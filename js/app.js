@@ -436,6 +436,7 @@ function s4Verlauf(roh){
 const S4_ZEITEN=[["7","7 Tage"],["30","30 Tage"],["alle","Gesamt"]];
 const S4_ARTEN={g:"gestrichen",s:"zu spät",v:"verschwunden",f:"fehlte"};
 let s4AlleAus=false;   // Ausfälle im Einzelnen: alle statt der neuesten vier
+let s4Info=false;   // „So wird gezählt“ (Datengrundlage und Regeln) statt der Zahlen
 const fz0=x=>(+x||0).toLocaleString("de-DE");
 function s4Ausfall(a){
   const p=a.p, art=a.art, wo={timeZone:"Europe/Berlin"};
@@ -486,13 +487,33 @@ function s4Zeigen(meldung){
   const hinweise=[zus?`${zus===1?"1 Fahrt zeigte":fz(zus)+" Fahrten zeigte"} die MVG zusätzlich (nicht im Fahrplan) – ${zus===1?"sie zählt":"sie zählen"} mit.`:"",
     dbN?`Bei ${dbN===1?"1 Fahrt":fz(dbN)+" Fahrten"} ohne Echtzeit der MVG stammt sie von der Deutschen Bahn.`:"",
     he?`${he===1?"1 Fahrt":fz(he)+" Fahrten"} ohne Echtzeit („laut Fahrplan“) ${he===1?"ist":"sind"} nach dem Schnitt ihrer Woche verteilt (geschätzt).`:"",
-    bau?`${bau===1?"1 Fahrt entfiel":fz(bau)+" Fahrten entfielen"} wegen angekündigter Bauarbeiten – ${bau===1?"sie zählt":"sie zählen"} nicht.`:""].filter(Boolean).join(" ");
+    bau?`${bau===1?"1 Fahrt entfiel":fz(bau)+" Fahrten entfielen"} wegen angekündigter Bauarbeiten – ${bau===1?"sie zählt":"sie zählen"} nicht.`:"",
+    vn<n?`Verspätungen mit Grund werden ${tagD(z.vAb)?"erst seit "+tagD(z.vAb):"ab jetzt"} gezählt${vn?` – die Aufteilung beruht auf ${fz(vn)} der ${fz(n)} Fahrten`:""}.`:""].filter(Boolean);
   // einzelne Ausfälle (vom Zähler: höchstens die 40 neuesten der letzten 30 Tage); fehlt die Liste (ältere Fassung), kein Abschnitt
   const ausL=Array.isArray(z.ausfaelle)?z.ausfaelle.filter(a=>a&&typeof a==="object"&&Number.isFinite(a.p)&&Object.hasOwn(S4_ARTEN,a.art)).slice(0,40).map(a=>({p:a.p,art:a.art,
     t:Number.isFinite(a.t)?a.t:a.p,v:ganz(a.v),n:Number.isFinite(a.n)?a.n:null,z:typeof a.z==="string"?a.z.slice(0,40):"",g:typeof a.g==="string"?a.g.slice(0,80):"",q:a.q==="db"?"db":""})):null;
   $("#s4-stand").textContent=seit?`gezählt seit ${seit}`:"";
-  box.innerHTML=`<div class="s4-leiste"><div class="s4-tabs" role="group" aria-label="Zeitraum">${S4_ZEITEN.map(([k,t])=>`<button type="button" data-z="${k}" aria-pressed="${k===s4Zeit}">${t}</button>`).join("")}</div>
-      <span class="s4-anz"><b>${fz(n)}</b> ${basis}</span></div>
+  const ib=$("#s4-info");if(ib)ib.setAttribute("aria-pressed",String(s4Info));
+  const warn=s4Fehler?`⚠ Statistik gerade nicht abrufbar (${esc(s4Fehler)}) – gezeigt wird der Stand von ${fmtT(s4Geholt)}.`:alt?"⚠ Die Zählung läuft gerade nicht (letzter Abruf "+(s4Daten.stand?fmtD(s4Daten.stand)+" "+fmtT(s4Daten.stand):"unbekannt")+").":"";
+  const leiste=`<div class="s4-leiste"><div class="s4-tabs" role="group" aria-label="Zeitraum">${S4_ZEITEN.map(([k,t])=>`<button type="button" data-z="${k}" aria-pressed="${k===s4Zeit}">${t}</button>`).join("")}</div>
+      <span class="s4-anz"><b>${fz(n)}</b> ${basis}</span></div>`;
+  if(s4Info){   // Datengrundlage und Regeln (hinter dem Info-Knopf, damit die Zahlen übersichtlich bleiben)
+    const zt=(S4_ZEITEN.find(([k])=>k===s4Zeit)||[,""])[1];
+    if(ausL&&ausL.length&&aus>ausL.length)hinweise.push(`Einzeln gezeigt sind die neuesten ${fz(ausL.length)} Ausfälle (aus den letzten 30 Tagen, höchstens 40).`);
+    box.innerHTML=`${leiste}<div class="s4-info-t">
+      <h3>So wird gezählt</h3>
+      <p>${so?`Grundlage ist der Soll-Fahrplan des MVV (offene Fahrplandaten, CC BY 4.0${sollStand?", "+esc(sollStand):""}). Jede Fahrt daraus wird mit der Anzeige der MVG verglichen. `:""}Gezählt wird jede S4 ab Aubing Richtung Innenstadt mit ihrem letzten Stand vor der Abfahrt; fehlt der MVG die Echtzeit, nimmt der Zähler die der Deutschen Bahn.</p>
+      <p><b>Pünktlich</b> heißt unter 5 min. <b>Verspätet</b> ist eine Fahrt ab 5 min – getrennt danach, ob ein Grund genannt wurde. <b>Nicht planmäßig</b> = verspätet + ausgefallen.</p>
+      <p><b>Ausgefallen</b> ist eine S4, wenn die MVG (ohne ihre Echtzeit: die Deutsche Bahn) sie streicht, wenn sie erst abfährt, wenn laut Fahrplan schon die nächste fahren sollte (eine gestrichene zählt dabei nicht als „die nächste“), wenn sie vor der Abfahrt aus der Anzeige verschwindet${so?" oder wenn die MVG sie nie angezeigt hat. Lief der Zähler gerade nicht oder lieferte die MVG keine Daten, zählt eine fehlende Fahrt nicht":""}. Fahrten, die wegen angekündigter Bauarbeiten entfallen, zählen nicht.</p>
+      <p><b>Nicht bis Marienplatz:</b> Die S4 endet vorher (etwa in Pasing) oder fährt Ersatzverkehr; ausgefallene Fahrten zählen dort nicht.</p>
+      <p><b>Ohne Echtzeit</b> („laut Fahrplan“, Verspätung unbekannt): Solche Fahrten bekommen die Verteilung der gefahrenen Fahrten mit Echtzeit ihrer Woche – mit ≈ gekennzeichnet.</p>
+      <p><b>Häufigste Ursachen:</b> die genannten Gründe von Verspätungen ab 1 min und von Ausfällen; ein Zug kann mehrere Gründe haben.</p>
+      ${hinweise.length?`<h3>Zum Zeitraum „${esc(zt)}“</h3><p>${hinweise.join(" ")}</p>`:""}
+      <button type="button" class="s4-mehr" data-info>Zurück zur Statistik</button></div>
+    ${warn?`<div class="s4-f">${warn}</div>`:""}`;
+    return;
+  }
+  box.innerHTML=`${leiste}
     <div class="s4-cols"><div>
       <div class="s4-k">
         <div class="s4-kz s4-c-sp"><h4>Nicht planmäßig</h4><b>${gross(NP,vn)}</b><p>${vn?`${ca}${fz(rNp)} von ${fz(vn)} ${basis}`:n?"wird ab jetzt gezählt":"noch keine Fahrten"}</p>
@@ -506,22 +527,19 @@ function s4Zeigen(meldung){
       <div class="s4-vt s4-vt-sum"><i></i><span class="l">ab 5 min verspätet</span><span class="z">${fz(rSp)}</span><span class="p">${klein(SP,vn)}</span></div>
       <div class="s4-vt s4-vt-sum s4-vt-np s4-c-sp"><i></i><span class="l">nicht planmäßig gesamt<small>verspätet + ausgefallen</small></span><span class="z">${fz(rNp)}</span><span class="p">${klein(NP,vn)}</span></div>`
       :`<div class="empty">${n?"Die Aufteilung (pünktlich, verspätet mit/ohne Grund, ausgefallen) beginnt mit den nächsten Fahrten.":"Noch keine Fahrten gezählt."}</div>`}
-      ${hinweise?`<p class="s4-hr">${hinweise}</p>`:""}
     </div><div>
       ${ausL?`<h3>Ausfälle im Einzelnen <small>neueste zuerst${s4Zeit==="alle"?" · letzte 30 Tage":""}</small></h3>
       <div class="s4-al">${ausL.length?(s4AlleAus?ausL:ausL.slice(0,4)).map(s4Ausfall).join(""):`<div class="empty">${!n?"Noch keine Fahrten gezählt.":aus?"Für diesen Zeitraum sind keine einzelnen Ausfälle gespeichert (nur die letzten 30 Tage).":"Keine Ausfälle in diesem Zeitraum."}</div>`}</div>
       ${ausL.length>4?`<button type="button" class="s4-mehr" data-aus aria-expanded="${s4AlleAus}">${s4AlleAus?"Weniger zeigen":`Alle ${fz(ausL.length)} zeigen`}</button>`:""}
-      ${ausL.length&&aus>ausL.length&&(s4AlleAus||ausL.length<=4)?`<p class="s4-hr">Einzeln gezeigt sind die neuesten ${fz(ausL.length)} (aus den letzten 30 Tagen, höchstens 40).</p>`:""}`:""}
+      `:""}
       <h3${ausL?' class="s4-ab"':""}>Häufigste Ursachen <small>Verspätungen ab 1 min und Ausfälle</small></h3>
       <div class="s4-g">${top.length?top.map((t,i)=>`<div class="s4-r"><i>${i+1}</i><span title="${esc(t[0])}">${esc(t[0])}</span><div class="s4-bar"><u style="width:${Math.round(t[1]/max*100)}%"></u></div><em>${fz(t[1])}</em></div>`).join(""):`<div class="empty">${n?"In diesem Zeitraum wurde kein Grund genannt.":"Noch keine Fahrten gezählt."}</div>`}</div>
       ${s4Zeit==="alle"?s4Verlauf(s4Daten.wochen):""}
-      <div class="s4-abgl">${so?`<b>Abgleich mit dem Fahrplan:</b> Grundlage ist der Soll-Fahrplan des MVV (offene Fahrplandaten, CC BY 4.0${sollStand?", "+esc(sollStand):""}). Jede Fahrt daraus wird mit der Anzeige der MVG verglichen.`:`<b>So wird gezählt:</b>`}
-        Als <b>ausgefallen</b> zählt eine S4, wenn die MVG (ohne ihre Echtzeit: die Deutsche Bahn) sie streicht, wenn sie erst abfährt, wenn laut Fahrplan schon die nächste fahren sollte (eine gestrichene zählt dabei nicht als „die nächste“), wenn sie vor der Abfahrt aus der Anzeige verschwindet${so?" oder wenn die MVG sie nie angezeigt hat. Lief der Zähler gerade nicht oder lieferte die MVG keine Daten, zählt eine fehlende Fahrt nicht":""}. Fahrten, die wegen angekündigter Bauarbeiten entfallen, zählen nicht.</div>
     </div></div>
-    <div class="s4-f">${s4Fehler?`⚠ Statistik gerade nicht abrufbar (${esc(s4Fehler)}) – gezeigt wird der Stand von ${fmtT(s4Geholt)}. `:alt?"⚠ Die Zählung läuft gerade nicht (letzter Abruf "+(s4Daten.stand?fmtD(s4Daten.stand)+" "+fmtT(s4Daten.stand):"unbekannt")+"). ":""}Gezählt wird jede S4 ab Aubing Richtung Innenstadt mit ihrem letzten Stand vor der Abfahrt; fehlt der MVG die Echtzeit, nimmt der Zähler die der Deutschen Bahn. Endet eine S4 vorher (etwa in Pasing) oder fährt Ersatzverkehr, zählt sie als „nicht bis Marienplatz“; ausgefallene Fahrten zählen dort nicht. Ein Zug kann mehrere Gründe haben.${vn<n?` Verspätungen mit Grund werden ${tagD(z.vAb)?"erst seit "+tagD(z.vAb):"ab jetzt"} gezählt${vn?` – die Aufteilung beruht auf ${fz(vn)} der ${fz(n)} Fahrten`:""}.`:""}</div>`;
+    ${warn?`<div class="s4-f">${warn}</div>`:""}`;
 }
 async function s4Auf(){
-  s4WvWahl=-1;s4AlleAus=false;$("#s4stat").hidden=false;s4Zeigen();
+  s4WvWahl=-1;s4AlleAus=false;s4Info=false;$("#s4stat").hidden=false;s4Zeigen();
   clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);   // schließt nach 2 min von selbst
   try{const url=await datenAdresse();if(!url)throw new Error("Zähler nicht erreichbar");
     const r=await fetchT(`${url}/s4`,{cache:"no-store"});if(!r.ok)throw new Error("Fehler "+r.status);
@@ -532,6 +550,9 @@ async function s4Auf(){
 function s4Zu(){$("#s4stat").hidden=true;clearTimeout(s4Timer);}
 $("#deps").addEventListener("click",e=>{if(!e.target.closest("a,button"))s4Auf();});
 $("#s4stat").addEventListener("click",e=>{
+  if(e.target.closest("#s4-info,button[data-info]")){s4Info=!s4Info;s4Zeigen();$("#s4-inhalt").scrollTop=0;
+    (s4Info?$("#s4-inhalt").querySelector("button[data-info]"):$("#s4-info"))?.focus({preventScroll:true});
+    clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);return;}
   const wv=e.target.closest("button[data-wv]");
   if(wv){s4WvWahl=+wv.dataset.wv;s4Zeigen();$("#s4-inhalt").querySelector(`button[data-wv="${s4WvWahl}"]`)?.focus();clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);return;}
   if(e.target.closest("button[data-aus]")){s4AlleAus=!s4AlleAus;s4Zeigen();const k=$("#s4-inhalt").querySelector("button[data-aus]");
@@ -1309,18 +1330,23 @@ const LOK=new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",year:"2-digi
 const lokKey=ms=>{const t=Object.fromEntries(LOK.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return t.year+t.month+t.day+t.hour+t.minute;};   // wie im Zähler: JJMMTTHHMM
 function mitDb(d){
   if(d.realtime!==false||d.cancelled||WEST.test(d.destination||"")||!dbJ||!Number.isFinite(dbJ.z)||Date.now()-dbJ.z>12*60000)return d;   // nur Richtung Innenstadt (wie der Zähler)
-  const p=d.plannedDepartureTime, k=lokKey(p);
+  const p=d.plannedDepartureTime;if(!Number.isFinite(p))return d;
+  const k=lokKey(p);
   if(lokKey(p-3600000)===k||lokKey(p+3600000)===k)return d;   // Herbst: die Uhrzeit gibt es zweimal – nicht zuzuordnen
   const e=dbJ.k&&typeof dbJ.k==="object"?dbJ.k[k]:null;
   if(!e||typeof e!=="object"||e.zwei)return d;   // zwei Fahrten zur selben Minute: unklar, welche die MVG meint
   const x={...d,db:true};let neu=false;
   if(e.aus){x.cancelled=true;neu=true;}
   else if(Number.isFinite(e.d)&&e.d>=0&&e.d<=6*3600000){x.realtimeDepartureTime=p+e.d;x.delayInMinutes=Math.round(e.d/60000);x.realtime=true;neu=true;}
-  if(e.kurz&&!e.aus){x.dbKurz=true;x.dbBis=typeof e.bis==="string"?e.bis:"";neu=true;}
+  if(e.kurz&&!e.aus&&typeof e.bis==="string"&&KURZ.test(e.bis.replace(/Berg am Laim/gi,""))){x.dbKurz=true;x.dbBis=e.bis;neu=true;}
   if(!neu)return d;
   if(Array.isArray(e.g)&&e.g.length&&!(Array.isArray(d.infos)&&d.infos.length))x.infos=e.g.slice(0,2).map(m=>({message:String(m)}));
   return x;
 }
+const mitDbS=d=>{try{return mitDb(d);}catch{return d;}};
+function depsNeu(){deps=depsRoh.map(mitDbS).sort((a,b)=>depT(a)-depT(b));}   // stabil: ohne DB bleibt die Reihenfolge der MVG
+// Stand der DB inzwischen älter als 12 min (etwa während einer Störung der MVG): beim Zeichnen wieder nur die MVG
+function dbVeraltet(){if(dbJ&&!(Date.now()-dbJ.z<=12*60000)&&deps.some(d=>d.db))depsNeu();}
 async function dbJetzt(){
   // nur nötig, wenn eine der nächsten S4 Richtung Innenstadt ohne Echtzeit der MVG ist; höchstens alle 2 min
   const brauch=depsRoh.some(d=>d.realtime===false&&!d.cancelled&&!WEST.test(d.destination)&&depT(d)>Date.now()-30000&&depT(d)<Date.now()+3*3600000);
@@ -1329,7 +1355,7 @@ async function dbJetzt(){
   try{const url=await datenAdresse();if(!url)return;
     const r=await fetchT(`${url}/s4/db`,{cache:"no-store"});if(!r.ok)return;
     const j=await r.json();
-    if(j&&typeof j==="object"&&j.k&&typeof j.k==="object"&&!Array.isArray(j.k)){dbJ=j;deps=depsRoh.map(mitDb);renderDeps();}
+    if(j&&typeof j==="object"&&j.k&&typeof j.k==="object"&&!Array.isArray(j.k)){dbJ=j;depsNeu();renderDeps();nightRefresh();}
   }catch{}
 }
 // Fährt der Zug bis mindestens Marienplatz? Ziele davor heißen: der Zug endet vor der Stammstrecke oder mittendrin
@@ -1391,7 +1417,7 @@ async function loadDeps(){
     const roh=await getJSON(`${MVG}/departures?globalId=${AUBING}&limit=40&transportTypes=SBAHN`);
     if(!Array.isArray(roh))throw new Error("unerwartete Antwort");
     depsRoh=roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime));
-    deps=depsRoh.map(mitDb);
+    depsNeu();
     depsOk=Date.now();
     nightRefresh();
     renderDeps();
@@ -1405,6 +1431,7 @@ async function loadDeps(){
   }
 }
 function renderDeps(alt){
+  dbVeraltet();
   const now=Date.now();
   const list=deps.filter(d=>{
     if(alt&&(d.realtimeDepartureTime||d.plannedDepartureTime)<now-30000)return false;
@@ -1417,7 +1444,7 @@ function renderDeps(alt){
     const delay=d.delayInMinutes>0?`<small class="late">+${Math.round(d.delayInMinutes)} · plan ${fmtT(d.plannedDepartureTime)}${q}</small>`:`<small>${fmtT(t)}${q}</small>`;
     const info=[...(d.infos||[]).map(i=>i.message),d.sev?"Ersatzverkehr":""].filter(Boolean).join(" · ");
     const kurz=endetVorher(d)&&!d.cancelled;   // endet vor Marienplatz: Zeile rot markieren
-    const sub=[d.db&&d.cancelled?"gestrichen laut DB":"",kurz&&!d.sev?(d.dbKurz&&!zielKurz(d)&&!hinweisKurz(d)?`laut DB nur bis ${d.dbBis||"vor Marienplatz"}`:"nicht bis Marienplatz"):"",info,!info&&d.platform?"Gl. "+d.platform:""].filter(Boolean).join(" · ");
+    const sub=[d.db&&d.cancelled?"gestrichen laut DB":"",kurz&&!d.sev?(d.dbKurz&&!zielKurz(d)&&!hinweisKurz(d)?`laut DB nur bis ${d.dbBis}`:"nicht bis Marienplatz"):"",info,!info&&d.platform?"Gl. "+d.platform:""].filter(Boolean).join(" · ");
     return `<div class="dep ${kurz?"kurz":""}"><span><span class="line ${/^[A-Z_]+$/.test(d.transportType)?d.transportType:""} l-${esc(d.label)}">${esc(d.label)}</span></span>
       <span class="dest">${esc(d.destination)}<small>${esc(sub)}</small></span>
       <span class="min ${d.cancelled?"cxl":d.delayInMinutes>0?"late":""}">${d.cancelled?"fällt aus":m===0?"jetzt":m+'<span class="mu"> min</span>'}${d.cancelled?"":delay}</span></div>`;   // „min“ eigens: klein neben der großen Zahl
@@ -2087,6 +2114,7 @@ async function katerTry(){
 }
 setTimeout(katerTry,3000);setInterval(katerTry,60000);
 function renderNight(){
+  if(typeof dbVeraltet==="function")dbVeraltet();
   const setz=(sel,v)=>{const x=$(sel);if(x.textContent!==v)x.textContent=v;};
   setz("#nt-clock",nowHM());
   setz("#nt-date",new Date().toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"}));
