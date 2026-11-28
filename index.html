@@ -161,6 +161,13 @@ select.pill{appearance:none;-webkit-appearance:none;font:600 .85rem var(--f-disp
 .s4-tag{font:800 .6rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;border-radius:4px;padding:2px 6px;white-space:nowrap}
 .s4-tag.g{background:#fde2e1;color:#b42318} .s4-tag.s{background:#ffedd5;color:#9a3412} .s4-tag.v{background:#ede9fe;color:#5b21b6} .s4-tag.f{background:#e0e7ff;color:#3730a3}
 .s4-mehr{margin-top:4px;font:600 .8rem var(--f-display);color:var(--accent);background:none;border:0;padding:6px 0;cursor:pointer;touch-action:manipulation}
+#s4-info[aria-pressed="true"],:root:not([data-skin="holo"]) #s4-info[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-skin="holo"] #s4-info[aria-pressed="true"]{background:rgba(85,230,255,.18);border-color:var(--accent);color:var(--accent)}
+.s4-info-t{max-width:760px}
+.s4-info-t p{margin:0 0 10px;font-size:.86rem;line-height:1.45;color:var(--ink)}
+.s4-info-t p b{font-weight:700}
+.s4-info-t h3+p{margin-top:0}
+.s4-info-t p+h3{margin-top:16px}
 .s4-abgl{margin:20px 0 0;padding:10px 12px;border-radius:12px;background:rgba(36,86,214,.06);font-size:.8rem;line-height:1.4;color:var(--ink)}
 .s4-abgl b{font-weight:700}
 @media (prefers-color-scheme:dark){:root:not([data-skin="holo"]):not([data-theme="light"]) .s4-abgl{background:rgba(138,180,255,.08)}
@@ -1571,7 +1578,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 <body>
 <div class="grr" id="grr" hidden><div class="grr-in"><svg viewBox="0 0 200 190" aria-hidden="true"> <g stroke="#e5383b" stroke-width="5.5" stroke-linecap="round" fill="none"><path d="M158 16v9h-9M172 16v9h9M158 41v-9h-9M172 41v-9h9"/></g> <path d="M50 96 16 54l60 14z" fill="#4a5568"/><path d="M150 96 184 54l-60 14z" fill="#4a5568"/> <path d="M48 86 30 63l30 8z" fill="#f2a1b3"/><path d="M152 86 170 63l-30 8z" fill="#f2a1b3"/> <path d="M38 118c0-44 28-66 62-66s62 22 62 66c0 34-27 54-62 54s-62-20-62-54z" fill="#4a5568"/> <path d="M100 54c-6 0-10 16-11 34-12 4-23 16-24 34 0 28 17 46 35 46s35-18 35-46c-1-18-12-30-24-34-1-18-5-34-11-34z" fill="#fff"/> <path d="M60 100q16-9 30 3-14 8-30-3z" fill="#cfe3a8"/><path d="M140 100q-16-9-30 3 14 8 30-3z" fill="#cfe3a8"/> <ellipse cx="77" cy="101.5" rx="2.6" ry="4.6" fill="#1d2633"/><ellipse cx="123" cy="101.5" rx="2.6" ry="4.6" fill="#1d2633"/> <path d="M56 84l34 12M144 84l-34 12" stroke="#1d2633" stroke-width="7" stroke-linecap="round"/> <path d="M93 116h14l-7 8z" fill="#f08aa0"/> <path d="M80 133q20-12 40 0-4 22-20 24-16-2-20-24z" fill="#3a1820"/> <ellipse cx="100" cy="149" rx="9" ry="5.5" fill="#ff7a8a"/> <path d="M86 132l5 11 4-10zM114 132l-5 11-4-10z" fill="#fff"/> <g stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"><path d="M66 126 28 118M66 132 26 134M134 126l38-8M134 132l40 2"/></g></svg><div class="grr-t" id="grr-t"></div><div class="grr-s" id="grr-s"></div><div class="grr-acts" id="grr-acts"></div><small>Irgendwo antippen zum Schließen</small></div></div>
 <div class="dienste" id="s4stat" hidden><div class="dn-in s4-in" id="s4-in" role="dialog" aria-label="Statistik der S4 ab Aubing">
-  <div class="dn-kopf"><h2>S4 → Innenstadt · Statistik</h2><span class="dn-stand" id="s4-stand"></span><button type="button" class="dn-zu" id="s4-zu" aria-label="Schließen"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
+  <div class="dn-kopf"><h2>S4 → Innenstadt · Statistik</h2><span class="dn-stand" id="s4-stand"></span><button type="button" class="dn-zu s4-ib" id="s4-info" aria-label="So wird gezählt" aria-pressed="false"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="2.6" r="1.2" fill="currentColor"/><path d="M6 5.4v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><button type="button" class="dn-zu" id="s4-zu" aria-label="Schließen"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
   <div class="s4-inhalt" id="s4-inhalt"></div>
 </div></div>
 <div class="dienste" id="dienste" hidden><div class="dn-in" id="dn-in" role="dialog" aria-label="Dienste der kommenden Tage">
