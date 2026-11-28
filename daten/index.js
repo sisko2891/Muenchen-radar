@@ -123,6 +123,7 @@ function s4Iris(xml) {
 // Richtung Innenstadt: erster Halt nach Aubing ist Leienfelsstraße (bei Bauarbeiten auch gleich Pasing)
 const s4DbOst = dp => dp && /^S\s*4$/i.test(dp.l || "") && /Leienfels|Pasing/i.test(String(dp.ppth || dp.cpth || "").split("|")[0]);
 let s4Merk = null;                                 // Antwort für die Seite kurz merken (eine Minute je Rechner-Instanz)
+let s4DbMerk = null;                               // ebenso der Stand der DB für die Abfahrtsanzeige (30 s)
 
 export default {
   async fetch(req, env) {
@@ -138,6 +139,16 @@ export default {
         } catch { if (!s4Merk) return json(req, 502, { error: "Zähler gerade nicht erreichbar" }); }
       }
       return json(req, 200, s4Merk.v);
+    }
+    if (pfad === "/s4/db" && req.method === "GET") {   // Stand der DB für die Abfahrtsanzeige (öffentliche Fahrplandaten)
+      if (!s4DbMerk || Date.now() - s4DbMerk.t > 30e3) {
+        try {
+          const r = await env.DATEN.get(env.DATEN.idFromName("daten")).fetch(new Request("https://intern/s4/dbjetzt"));
+          if (!r.ok) throw new Error(String(r.status));
+          s4DbMerk = { t: Date.now(), v: await r.json() };
+        } catch { if (!s4DbMerk) return json(req, 502, { error: "Zähler gerade nicht erreichbar" }); }
+      }
+      return json(req, 200, s4DbMerk.v);
     }
     if (pfad.startsWith("/s4")) return json(req, 404, { error: "unbekannt" });   // die inneren Wege (/s4/…) sind von außen nicht erreichbar
     // Pause setzen: angekündigt zu großer Körper wird schon hier abgewiesen (der Speicher-Dienst liest ohnehin höchstens 500 Byte)
@@ -314,6 +325,10 @@ export class DatenState {
       return json(req, 200, await this.s4Zaehlen(liste, now, db));
     }
     if (url.pathname === "/s4/lesen") return json(req, 200, await this.s4Lesen(Date.now()));
+    if (url.pathname === "/s4/dbjetzt") {   // aktueller Stand der DB je Planzeit (Ortszeit JJMMTTHHMM) für die Abfahrtsanzeige
+      const j = ((await this.s.get("s4db")) || {}).jetzt;
+      return json(req, 200, j && typeof j === "object" && Number.isFinite(j.z) ? { z: j.z, k: j.k && typeof j.k === "object" ? j.k : {} } : { z: null, k: {} });
+    }
     if (url.pathname === "/s4/hilfe" && req.method === "POST") return json(req, 200, await this.s4Hilfe(await req.json().catch(() => null), Date.now()));   // ohne Körper: selbst holen
     const [art, name] = teile;
     const ip = anschluss(req.headers.get("CF-Connecting-IP") || "?");
@@ -661,12 +676,17 @@ export class DatenState {
           // nichts Verwertbares (etwa nur Nachrichten); mit Status (cs, etwa Streichung aufgehoben) zählt auch „nichts“
           if (d === null && !aus && !dp.cs) continue;
           const g = [...new Set(e.m.filter(m => m.t === "d" && Object.hasOwn(S4_DB_GRUND, m.c)).map(m => S4_DB_GRUND[m.c]))].slice(0, 4);
-          // geänderter Laufweg ohne Marienplatz: endet vorher
-          karte[pt] = { d, ...(d !== null ? { ct } : {}), aus, kurz: typeof dp.cpth === "string" && !/Marienplatz/i.test(dp.cpth), g };
+          // geänderter Laufweg ohne Marienplatz: endet vorher (bis: letzter Halt laut DB, für die Abfahrtsanzeige)
+          const kurz = typeof dp.cpth === "string" && !/Marienplatz/i.test(dp.cpth), bis = kurz ? String(dp.cpth.split("|").pop() || "").replace(/\s+/g, " ").trim().slice(0, 40) : "";
+          karte[pt] = { d, ...(d !== null ? { ct } : {}), aus, kurz, ...(bis ? { bis } : {}), g };
         } catch { /* eine kaputte Fahrt verdirbt nicht die übrigen */ }
       }
       z.ok = now;
+      // für die Abfahrtsanzeige: der eben geholte Stand der Fahrten von vor 30 min bis in 3 h (Planzeit in Ortszeit)
+      const von = s4Lokal(now - 30 * 60e3), bis = s4Lokal(now + 3 * 3600e3);
+      z.jetzt = { z: now, k: Object.fromEntries(Object.entries(karte).filter(([pt]) => pt >= von && pt <= bis).slice(0, 200)) };
     } catch (e) { z.fehler = now; console.log("DB-Echtzeit nicht geholt (" + e.message + ")"); }
+    if (!z.jetzt && alt.jetzt && typeof alt.jetzt === "object") z.jetzt = alt.jetzt;   // gescheitert: der letzte Stand (die Seite prüft sein Alter)
     await this.s.put("s4db", z);
     return karte;
   }

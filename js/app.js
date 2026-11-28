@@ -1301,7 +1301,37 @@ loadLuft();setInterval(()=>{if(!document.hidden)loadLuft();},30*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-luftOk>30*60000)loadLuft();});   // nach längerer Pause nicht bis zum nächsten Takt warten
 
 /* ---------- Abfahrten ---------- */
-let deps=[], depsOk=0;
+let deps=[], depsRoh=[], depsOk=0;
+// Fehlt der MVG die Echtzeit einer S4, nimmt die Anzeige den Stand der DB (vom S4-Zähler alle 5 min geholt, höchstens 12 min
+// alt): Abfahrt, gestrichen, geänderter Laufweg ohne Marienplatz, Grund. Die MVG bleibt Hauptquelle (ihre Streichung gilt).
+let dbJ=null, dbJHol=0;
+const LOK=new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",year:"2-digit",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const lokKey=ms=>{const t=Object.fromEntries(LOK.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return t.year+t.month+t.day+t.hour+t.minute;};   // wie im Zähler: JJMMTTHHMM
+function mitDb(d){
+  if(d.realtime!==false||d.cancelled||WEST.test(d.destination||"")||!dbJ||!Number.isFinite(dbJ.z)||Date.now()-dbJ.z>12*60000)return d;   // nur Richtung Innenstadt (wie der Zähler)
+  const p=d.plannedDepartureTime, k=lokKey(p);
+  if(lokKey(p-3600000)===k||lokKey(p+3600000)===k)return d;   // Herbst: die Uhrzeit gibt es zweimal – nicht zuzuordnen
+  const e=dbJ.k&&typeof dbJ.k==="object"?dbJ.k[k]:null;
+  if(!e||typeof e!=="object"||e.zwei)return d;   // zwei Fahrten zur selben Minute: unklar, welche die MVG meint
+  const x={...d,db:true};let neu=false;
+  if(e.aus){x.cancelled=true;neu=true;}
+  else if(Number.isFinite(e.d)&&e.d>=0&&e.d<=6*3600000){x.realtimeDepartureTime=p+e.d;x.delayInMinutes=Math.round(e.d/60000);x.realtime=true;neu=true;}
+  if(e.kurz&&!e.aus){x.dbKurz=true;x.dbBis=typeof e.bis==="string"?e.bis:"";neu=true;}
+  if(!neu)return d;
+  if(Array.isArray(e.g)&&e.g.length&&!(Array.isArray(d.infos)&&d.infos.length))x.infos=e.g.slice(0,2).map(m=>({message:String(m)}));
+  return x;
+}
+async function dbJetzt(){
+  // nur nötig, wenn eine der nächsten S4 Richtung Innenstadt ohne Echtzeit der MVG ist; höchstens alle 2 min
+  const brauch=depsRoh.some(d=>d.realtime===false&&!d.cancelled&&!WEST.test(d.destination)&&depT(d)>Date.now()-30000&&depT(d)<Date.now()+3*3600000);
+  if(!brauch||Date.now()-dbJHol<2*60000)return;
+  dbJHol=Date.now();
+  try{const url=await datenAdresse();if(!url)return;
+    const r=await fetchT(`${url}/s4/db`,{cache:"no-store"});if(!r.ok)return;
+    const j=await r.json();
+    if(j&&typeof j==="object"&&j.k&&typeof j.k==="object"&&!Array.isArray(j.k)){dbJ=j;deps=depsRoh.map(mitDb);renderDeps();}
+  }catch{}
+}
 // Fährt der Zug bis mindestens Marienplatz? Ziele davor heißen: der Zug endet vor der Stammstrecke oder mittendrin
 // (so sieht es bei Bauarbeiten und Sperrungen aus, z. B. „Pasing“ statt „Ebersberg“)
 const KURZ=/Leienfels|Pasing|\bLaim\b|Hirschgarten|Donnersbergerbr|Hackerbr|Hauptbahnhof|\bHbf\b|Karlsplatz|Stachus|Heimeranplatz/i;
@@ -1309,8 +1339,9 @@ const KURZ=/Leienfels|Pasing|\bLaim\b|Hirschgarten|Donnersbergerbr|Hackerbr|Haup
 const kurzHinweis=t=>/\b(nur bis|endet|wendet)\b/i.test(t)&&KURZ.test(String(t).replace(/Berg am Laim/gi,""));
 const hinweisKurz=d=>(Array.isArray(d.infos)?d.infos:[]).map(i=>String(i?.message??"")).find(kurzHinweis)||"";
 const zielKurz=d=>!/Berg am Laim/i.test(d.destination)&&KURZ.test(d.destination);
-const endetVorher=d=>!!d.sev||zielKurz(d)||!!hinweisKurz(d);
-const kurzEnde=d=>zielKurz(d)?d.destination:((hinweisKurz(d).replace(/Berg am Laim/gi,"").match(KURZ)||[d.destination])[0]);   // wo der Zug tatsächlich endet
+const endetVorher=d=>!!d.sev||zielKurz(d)||!!hinweisKurz(d)||!!d.dbKurz;
+const kurzEnde=d=>zielKurz(d)?d.destination:hinweisKurz(d)?((hinweisKurz(d).replace(/Berg am Laim/gi,"").match(KURZ)||[d.destination])[0])
+  :d.dbKurz&&d.dbBis?d.dbBis:d.destination;   // wo der Zug tatsächlich endet
 const depT=d=>d.realtimeDepartureTime||d.plannedDepartureTime;
 const depsFrisch=()=>deps.length>0&&Date.now()-depsOk<180000;
 const stadtZuege=()=>deps.filter(d=>!WEST.test(d.destination)&&depT(d)>Date.now()-30000);
@@ -1346,7 +1377,8 @@ function showDepStatus(){
     const cx=z.filter(d=>d.cancelled).length, late=Math.max(0,...z.map(d=>d.cancelled?0:d.delayInMinutes||0));
     const echt=z.some(d=>d.realtime&&!d.cancelled);   // liefert die MVG gerade Echtzeitdaten? Sonst wäre „pünktlich“ nur geraten
     p.className="punkt "+(cx?"bad":late>=5?"warn":echt?"ok":"");
-    p.lastElementChild.textContent=cx?`${cx} ${cx===1?"Ausfall":"Ausfälle"}${late>=3?` · bis +${late} min`:""}`:late>=3?`bis +${late} min`:echt?"pünktlich":"laut Fahrplan";
+    const nurDb=echt&&!z.some(d=>d.realtime&&!d.cancelled&&!d.db);   // Echtzeit gerade nur von der DB
+    p.lastElementChild.textContent=cx?`${cx} ${cx===1?"Ausfall":"Ausfälle"}${late>=3?` · bis +${late} min`:""}`:late>=3?`bis +${late} min`:echt?(nurDb?"pünktlich · DB":"pünktlich"):"laut Fahrplan";
   }
   const a=depAlarm(), el=$("#dep-alarm");
   document.querySelector(".board-deps").classList.toggle("alarm",a?.l==="rot");
@@ -1358,10 +1390,12 @@ async function loadDeps(){
     // nur vollständige Einträge (Linie und Abfahrtszeit) – ein lückenhafter Eintrag stünde sonst als „NaN min“ da
     const roh=await getJSON(`${MVG}/departures?globalId=${AUBING}&limit=40&transportTypes=SBAHN`);
     if(!Array.isArray(roh))throw new Error("unerwartete Antwort");
-    deps=roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime));
+    depsRoh=roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime));
+    deps=depsRoh.map(mitDb);
     depsOk=Date.now();
     nightRefresh();
     renderDeps();
+    dbJetzt();
     $("#dep-stamp").textContent="Stand "+fmtT(Date.now())+" · aktualisiert alle 30 s";
   }catch(e){
     // kurzer Aussetzer: die letzten Abfahrten (höchstens 3 min alt) weiter anzeigen, abgefahrene Züge ausblenden
@@ -1379,10 +1413,11 @@ function renderDeps(alt){
   $("#deps").innerHTML=list.length?list.map(d=>{
     const t=d.realtimeDepartureTime||d.plannedDepartureTime;
     const m=Math.max(0,Math.round((t-now)/60000));
-    const delay=d.delayInMinutes>0?`<small class="late">+${Math.round(d.delayInMinutes)} · plan ${fmtT(d.plannedDepartureTime)}</small>`:`<small>${fmtT(t)}</small>`;
+    const q=d.db?" · DB":"";   // Zeit von der Deutschen Bahn (die MVG hat keine Echtzeit)
+    const delay=d.delayInMinutes>0?`<small class="late">+${Math.round(d.delayInMinutes)} · plan ${fmtT(d.plannedDepartureTime)}${q}</small>`:`<small>${fmtT(t)}${q}</small>`;
     const info=[...(d.infos||[]).map(i=>i.message),d.sev?"Ersatzverkehr":""].filter(Boolean).join(" · ");
     const kurz=endetVorher(d)&&!d.cancelled;   // endet vor Marienplatz: Zeile rot markieren
-    const sub=[kurz&&!d.sev?"nicht bis Marienplatz":"",info,!info&&d.platform?"Gl. "+d.platform:""].filter(Boolean).join(" · ");
+    const sub=[d.db&&d.cancelled?"gestrichen laut DB":"",kurz&&!d.sev?(d.dbKurz&&!zielKurz(d)&&!hinweisKurz(d)?`laut DB nur bis ${d.dbBis||"vor Marienplatz"}`:"nicht bis Marienplatz"):"",info,!info&&d.platform?"Gl. "+d.platform:""].filter(Boolean).join(" · ");
     return `<div class="dep ${kurz?"kurz":""}"><span><span class="line ${/^[A-Z_]+$/.test(d.transportType)?d.transportType:""} l-${esc(d.label)}">${esc(d.label)}</span></span>
       <span class="dest">${esc(d.destination)}<small>${esc(sub)}</small></span>
       <span class="min ${d.cancelled?"cxl":d.delayInMinutes>0?"late":""}">${d.cancelled?"fällt aus":m===0?"jetzt":m+'<span class="mu"> min</span>'}${d.cancelled?"":delay}</span></div>`;   // „min“ eigens: klein neben der großen Zahl
