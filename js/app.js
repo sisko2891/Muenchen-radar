@@ -1754,11 +1754,58 @@ function renderFilms(){
 document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.onclick=()=>{cinema=b.dataset.c;store.set("cinema",cinema);loadCinema(cinema);});
 
 /* ---------- Reiter ---------- */
+/* ---------- Aubing & Freiham: Überschriften aus dem Viertel (data/aubing.json, stündlich vom Datenabgleich) ---------- */
+let abDaten=null, abFehler=null, abGeholt=0, abFilter=store.get("aubingFilter",""), abNeuAb=0;
+if(!["","nachrichten","blaulicht","rathaus"].includes(abFilter))abFilter="";
+const AB_K={nachrichten:"Nachrichten",blaulicht:"Blaulicht",rathaus:"Rathaus"};
+// Datum einer Meldung → Zeitpunkt (reines Datum: 12 Uhr)
+const abMs=d=>typeof d!=="string"?NaN:/^\d{4}-\d{2}-\d{2}$/.test(d)?Date.parse(d+"T12:00:00"):Date.parse(d);
+function abZeit(d){
+  const t=abMs(d);if(!Number.isFinite(t))return "";
+  const nurTag=/^\d{4}-\d{2}-\d{2}$/.test(d), tag=nurTag?d:dayKey(d), heute=berlinDay(), diff=Math.round((Date.parse(heute)-Date.parse(tag))/864e5);
+  if(!nurTag&&diff===0&&t<=Date.now()){const m=Math.round((Date.now()-t)/60000);return m<60?(m<=1?"gerade":`vor ${m} min`):`vor ${Math.round(m/60)} h`;}
+  if(diff===0)return "heute";if(diff===1)return "gestern";
+  const wt=new Date(tag+"T12:00:00Z").toLocaleDateString("de-DE",{weekday:"short",timeZone:"UTC"}).replace(".","");
+  if(diff>1&&diff<7)return wt;
+  return (diff<0?wt+" ":"")+tag.slice(8,10)+"."+tag.slice(5,7)+".";
+}
+async function loadAubing(){
+  try{const d=await getJSON("data/aubing.json");if(!d||!Array.isArray(d.eintraege))throw new Error("unerwartete Antwort");abDaten=d;abFehler=null;abGeholt=Date.now();}
+  catch(e){abFehler=errTxt(e);}
+  renderAubing();
+}
+function renderAubing(){
+  const liste=$("#ab-liste"), fuss=$("#ab-fuss");if(!liste)return;
+  document.querySelectorAll("#ab-filter .chip").forEach(c=>c.setAttribute("aria-pressed",String(c.dataset.k===abFilter)));
+  if(!abDaten){liste.innerHTML=`<div class="empty">${abFehler?"Meldungen gerade nicht abrufbar ("+esc(abFehler)+").":"Lade…"}</div>`;fuss.textContent="";return;}
+  // neueste zuerst: Zeitpunkt der Meldung, höchstens der Zeitpunkt, an dem sie zuerst auftauchte (angekündigte Termine nicht ganz oben)
+  const sk=e=>{const t=abMs(e.d), s=Number.isFinite(e.s)?e.s:NaN;return Number.isFinite(t)&&Number.isFinite(s)?Math.min(t,s):Number.isFinite(t)?t:Number.isFinite(s)?s:0;};
+  const ok=abDaten.eintraege.filter(e=>e&&typeof e.t==="string"&&typeof e.u==="string"&&/^https:\/\//.test(e.u)&&Object.hasOwn(AB_K,e.k));
+  const l=ok.filter(e=>!abFilter||e.k===abFilter).sort((a,b)=>sk(b)-sk(a)).slice(0,40);
+  liste.innerHTML=l.length?l.map(e=>{
+    const neu=Number.isFinite(e.s)&&e.s>abNeuAb, auch=Array.isArray(e.a)?e.a.filter(x=>typeof x==="string").slice(0,3):[];
+    return `<div class="ab-i"><span class="ab-k ${e.k}">${AB_K[e.k]}</span><a class="ab-t" href="${esc(e.u)}" target="_blank" rel="noopener noreferrer">${esc(e.t)}${e.p===true?'<span class="ab-plus" title="Bezahlartikel">PLUS</span>':""}${neu?'<span class="ab-neu">NEU</span>':""}</a><span class="ab-z">${esc(abZeit(e.d))}</span><span class="ab-q">${esc(typeof e.q==="string"?e.q:"")}${auch.length?" · auch bei "+auch.map(esc).join(", "):""}</span></div>`;
+  }).join(""):`<div class="empty">${ok.length?"Keine Meldungen in dieser Auswahl.":"Zurzeit keine Meldungen."}</div>`;
+  // Fuß: Stand, ausgefallene Quellen (letzter Lauf gescheitert), stehender Abgleich
+  const qs=Array.isArray(abDaten.quellen)?abDaten.quellen.filter(q=>q&&typeof q.n==="string"&&q.fehler&&(!Number.isFinite(q.ok)||!Number.isFinite(q.lauf)||q.ok<q.lauf)):[];
+  const stand=Number.isFinite(abDaten.stand)?abDaten.stand:0, alt=stand&&Date.now()-stand>6*3600000;
+  fuss.innerHTML=["Nur Überschriften mit Link zur Quelle",stand?`Stand ${alt?fmtD(stand)+" ":""}${fmtT(stand)}`:"",
+    alt?"<b>⚠ Abgleich steht</b>":"",abFehler?`<b>⚠ nicht neu geladen</b> (${esc(abFehler)})`:"",
+    ...qs.map(q=>`<b>⚠ ${esc(q.n)} gerade nicht erreichbar</b>${Number.isFinite(q.ok)?` (zuletzt ${Date.now()-q.ok>20*3600000?fmtD(q.ok)+" ":""}${fmtT(q.ok)})`:""}`)].filter(Boolean).join(" · ");
+}
+// „NEU“: was seit dem letzten Öffnen des Reiters dazukam (beim ersten Mal: die letzten 24 h)
+function aubingAuf(){
+  const g=store.get("aubingGesehen",0);abNeuAb=Number.isFinite(g)&&g>0?g:Date.now()-24*3600000;store.set("aubingGesehen",Date.now());
+  if(!abDaten||Date.now()-abGeholt>30*60000)loadAubing();else renderAubing();
+}
+$("#ab-filter").addEventListener("click",e=>{const c=e.target.closest(".chip");if(!c)return;abFilter=c.dataset.k||"";store.set("aubingFilter",abFilter);renderAubing();});
+
 function route(){
-  const v=["live","kino","events"].includes(location.hash.slice(1))?location.hash.slice(1):"live";
+  const v=["live","kino","events","aubing"].includes(location.hash.slice(1))?location.hash.slice(1):"live";
   document.querySelectorAll("section[data-view]").forEach(s=>s.hidden=s.dataset.view!==v);
   document.querySelectorAll(".tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+v?"page":"false"));
   if(v==="kino")loadCinema(cinema);
+  if(v==="aubing")aubingAuf();
 }
 addEventListener("hashchange",route);route();
 renderKw();loadEvents();
@@ -1768,7 +1815,7 @@ loadCinemas();loadKinoPreise();
 
 /* ---------- Dauerbetrieb (iPad an der Wand) ---------- */
 // Events, Kino, Pollen und Ferien stündlich neu laden; fehlgeschlagene Abrufe behalten die alten Daten
-setInterval(()=>{loadEvents();loadCinemas();loadKinoPreise();loadPollen();loadFerien();},60*60000);
+setInterval(()=>{loadEvents();loadCinemas();loadKinoPreise();loadPollen();loadFerien();loadAubing();},60*60000);
 // Uhrzeit-Wechsel: nach Mitternacht Kino-Tag neu wählen
 let lastDay=dayKey(new Date().toISOString());
 setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDay=d;day=null;renderFilms();}},60000);
