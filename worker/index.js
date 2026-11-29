@@ -6,6 +6,8 @@ const ORIGINS = ["https://sisko2891.github.io"];
 const CLIENT = "1bb50063-6b0c-4d11-bd99-387f4a91cc46";
 const LOGIN = "https://login.tado.com/oauth2";
 const API = "https://my.tado.com/api/v2";
+// Fenster frisch geöffnet: Heizung des Raums so lange aus, danach die vorige Einstellung (nur auf eine frische Erkennung)
+const FENSTER_PAUSE = 20 * 60e3, FENSTER_FRISCH = 15 * 60e3;
 
 function cors(req) {
   const o = req.headers.get("Origin") || "";
@@ -147,9 +149,10 @@ export class TadoState {
       const body = req.method === "POST" ? (await req.json().catch(() => null)) || {} : {};
       switch (url.pathname) {
         case "/status": return json(req, 200, await this.status());
-        case "/set": return json(req, 200, await this.setTemp(body.zone, body.temp));
-        case "/off": return json(req, 200, await this.overlay(body.zone, { type: "HEATING", power: "OFF" }, "MANUAL"));
-        case "/auto": return json(req, 200, await this.auto(body.zone));
+        // eigener Eingriff in einen Raum: eine laufende Fenster-Pause dort stellt danach nichts mehr zurück (der Eingriff gilt)
+        case "/set": await this.pauseAbbrechen(body.zone); return json(req, 200, await this.setTemp(body.zone, body.temp));
+        case "/off": await this.pauseAbbrechen(body.zone); return json(req, 200, await this.overlay(body.zone, { type: "HEATING", power: "OFF" }, "MANUAL"));
+        case "/auto": await this.pauseAbbrechen(body.zone); return json(req, 200, await this.auto(body.zone));
         case "/login/start": return json(req, 200, await this.loginStart());
         case "/login/poll": return json(req, 200, await this.loginPoll());
         default: return json(req, 404, { error: "unbekannt" });
@@ -187,7 +190,7 @@ export class TadoState {
     await this.s.delete("device");
     await this.s.delete("home");
     await this.s.delete("lostReason");
-    this.cache = null; await this.s.delete(["z", "letzter", "zones", "overlayOk", "overlayOk:MANUAL", "overlayOk:BLOCK"]);   // neues Konto/Zuhause: nichts Altes behalten
+    this.cache = null; await this.s.delete(["z", "letzter", "zones", "overlayOk", "overlayOk:MANUAL", "overlayOk:BLOCK", "fp"]);   // neues Konto/Zuhause: nichts Altes behalten
     return { fertig: true };
   }
 
@@ -312,7 +315,22 @@ export class TadoState {
         manuell: !!s.overlay,
       };
     });
+    const vorF = {};   // Beginn der Öffnungen vor diesem Abruf (neue Öffnung: Beginn neu gesetzt)
+    for (const [k, m] of Object.entries(z.merk || {})) vorF[k] = m && m.f;
     if (this.merken(z, raeume, states, now)) schreiben = true;
+    // Fenster frisch geöffnet, Raum heizt mit einer Temperatur, tado hat nicht schon selbst abgeschaltet: 20 min aus
+    let fp = (await this.s.get("fp")) || {}, gemacht = false;
+    for (const r of raeume) {
+      const m = z.merk?.[r.id];
+      if (!r.fensterOffen || !m?.f || m.f === vorF[String(r.id)] || now - m.f > FENSTER_FRISCH || fp[r.id]) continue;
+      if (!r.an || r.soll == null || states[String(r.id)]?.openWindow) continue;
+      try { await this.fensterAus(h, r, states[String(r.id)], now, fp); gemacht = true; }
+      catch (e) { console.log("Fenster-Pause nicht gesetzt (" + (e.message || e) + ")"); }
+    }
+    if (Object.values(fp).some(x => !(x.bis > now))) {   // Rückstellung überfällig (Wecker verpasst): jetzt nachholen
+      try { await this.fensterZurueck(now); fp = (await this.s.get("fp")) || {}; gemacht = true; } catch { /* nächster Abruf */ }
+    }
+    for (const r of raeume) { const x = fp[r.id]; r.pause = x && x.bis > now ? { bis: x.bis, danach: x.vorher ? x.soll ?? null : null, plan: !x.vorher } : null; }
     if (now - (z.mt || 0) > 10 * 60e3) schreiben = true;      // Zeitpunkt des letzten Abrufs höchstens alle 10 min sichern
     const v = { stand: new Date().toISOString(), zuhause: st.presence ? st.presence === "HOME" : null, raeume };
     if (!this.cache || this.cache.at <= now) this.cache = { at: now, v };   // eine früher begonnene, langsamere Runde überschreibt keinen neueren Stand
@@ -323,7 +341,87 @@ export class TadoState {
       await this.s.put("z", z);
       await this.s.put("letzter", { v });
     }
+    if (gemacht) return this.statusHolen(true);   // eben selbst geschaltet: den neuen Stand zeigen
     return v;
+  }
+
+  // ---------- Fenster-Pause: frisch geöffnetes Fenster → Heizung des Raums 20 min aus, danach die vorige Einstellung
+  // Lief der Raum nach Zeitplan, endet die Pause bei tado selbst (Timer) – auch wenn dieser Dienst ausfällt. War eine
+  // Temperatur von Hand gesetzt, ist die Pause dauerhaft „Aus“, und der Wecker stellt danach genau diese Einstellung
+  // wieder her. Steht beim Zurückstellen nicht mehr unsere Pause (jemand hat den Raum inzwischen geändert), bleibt alles.
+  async fensterAus(h, r, st, now, fp) {
+    const ov = st && st.overlay;
+    const vorher = ov && ov.setting ? { setting: ov.setting, term: ov.termination || {} } : null;   // null: Zeitplan
+    const dauer = Math.round(FENSTER_PAUSE / 1000);
+    const varianten = vorher ? [{ typeSkillBasedApp: "MANUAL" }, { type: "MANUAL" }]
+      : [{ typeSkillBasedApp: "TIMER", durationInSeconds: dauer }, { type: "TIMER", durationInSeconds: dauer }, { typeSkillBasedApp: "MANUAL" }, { type: "MANUAL" }];
+    const term = await this.overlaySetzen(h, r.id, { type: "HEATING", power: "OFF" }, varianten);
+    fp[r.id] = { start: now, bis: now + FENSTER_PAUSE, art: /TIMER/.test(JSON.stringify(term)) ? "TIMER" : "MANUAL", vorher, soll: r.soll };
+    await this.s.put("fp", fp);
+    await this.weckerStellen(fp);
+  }
+  async overlaySetzen(h, z, setting, varianten) {   // erste Schreibweise, die tado annimmt
+    let last;
+    for (const term of varianten) {
+      try { await this.api("PUT", `/homes/${h}/zones/${z}/overlay`, { setting, termination: term }); return term; }
+      catch (e) { last = e; if (e.status !== 422 && e.status !== 400) throw e; }
+    }
+    throw last;
+  }
+  async weckerStellen(fp) {
+    const t = Math.min(...Object.values(fp).map(x => x.bis).filter(Number.isFinite));
+    if (Number.isFinite(t)) await this.s.setAlarm(Math.max(Date.now() + 1000, t));
+    else if (this.s.deleteAlarm) await this.s.deleteAlarm();
+  }
+  async alarm() {   // Wecker des Speicher-Dienstes
+    try { await this.fensterZurueck(Date.now()); }
+    catch (e) { console.log("Fenster-Pause: Zurückstellen gestört (" + (e.message || e) + ")"); await this.s.setAlarm(Date.now() + 5 * 60e3); }
+  }
+  async fensterZurueck(now) {
+    const fp = (await this.s.get("fp")) || {};
+    const faellig = Object.entries(fp).filter(([, x]) => !(x.bis > now));
+    if (faellig.length) {
+      const h = await this.home();
+      for (const [z, x] of faellig) {
+        try {
+          const st = await this.api("GET", `/homes/${h}/zones/${z}/state`);
+          const ov = st && st.overlay;
+          const unsere = !!ov && ov.setting?.power === "OFF" && ov.termination?.type === (x.art === "TIMER" ? "TIMER" : "MANUAL");
+          if (unsere) {
+            if (!x.vorher) await this.api("DELETE", `/homes/${h}/zones/${z}/overlay`);
+            else await this.wiederherstellen(h, z, x.vorher, now);
+          }
+          delete fp[z];
+        } catch (e) {
+          if (e.code === 409) { delete fp[z]; continue; }   // tado nicht mehr verbunden: hier nichts mehr zu tun
+          x.versuche = (x.versuche || 0) + 1;
+          if (x.versuche > 144) { delete fp[z]; console.log("Fenster-Pause: Zurückstellen nach 12 h aufgegeben"); }
+          else x.bis = now + 5 * 60e3;                     // später erneut
+        }
+      }
+      await this.s.put("fp", fp);
+      this.cache = null;
+    }
+    await this.weckerStellen(fp);
+  }
+  async wiederherstellen(h, z, vorher, now) {
+    const t = vorher.term || {}, ende = Date.parse(t.expiry || ""), art = t.typeSkillBasedApp || t.type;
+    // die vorige Einstellung wäre inzwischen ohnehin abgelaufen: Zeitplan
+    if (Number.isFinite(ende) && ende <= now + 60e3) { await this.api("DELETE", `/homes/${h}/zones/${z}/overlay`); return; }
+    const s0 = vorher.setting || {}, c = Number(s0.temperature?.celsius);
+    const setting = s0.power === "ON" && c >= 5 && c <= 25 ? { type: "HEATING", power: "ON", temperature: { celsius: c } } : { type: "HEATING", power: "OFF" };
+    const d = Number.isFinite(ende) ? Math.max(60, Math.round((ende - now) / 1000)) : null;
+    const varianten = art === "TIMER" && d ? [{ typeSkillBasedApp: "TIMER", durationInSeconds: d }, { type: "TIMER", durationInSeconds: d }]
+      : art === "NEXT_TIME_BLOCK" || art === "TADO_MODE" ? [{ typeSkillBasedApp: "NEXT_TIME_BLOCK" }, { type: "TADO_MODE" }, { typeSkillBasedApp: "MANUAL" }, { type: "MANUAL" }]
+        : [{ typeSkillBasedApp: "MANUAL" }, { type: "MANUAL" }];
+    await this.overlaySetzen(h, z, setting, varianten);
+  }
+  async pauseAbbrechen(zone) {
+    const z = String(this.zone(zone)), fp = (await this.s.get("fp")) || {};
+    if (!fp[z]) return;
+    delete fp[z];
+    await this.s.put("fp", fp);
+    await this.weckerStellen(fp);
   }
   // Merker je Raum: Seit wann steht ein Fenster offen, seit wann ist die Luft zu feucht? Die Seite zeigt daraus Hinweise.
   // - Fenster: tado erkennt das Öffnen am Temperatursturz und beendet seine Meldung nach einer festen Zeit von selbst –

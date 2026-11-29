@@ -729,11 +729,14 @@ function renderHeat(){
     const heating=(r.leistung||0)>0;
     // länger als FEUCHT_MIN über 65 % Luftfeuchte: Kachel gelb, Hinweis „lüften“ (nicht, wenn das Fenster ohnehin offen ist)
     const feucht=!!r.feuchtSeit&&Date.now()-r.feuchtSeit>=FEUCHT_MIN*60000&&!r.fensterOffen;
+    // Fenster-Pause des Heizungsdienstes: Heizung kurz aus, danach die vorige Einstellung
+    const pause=r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()?{bis:r.pause.bis,danach:Number.isFinite(r.pause.danach)?r.pause.danach:null}:null;
     return `<div class="room ${heating?"heating":""} ${r.an||pend?"":"off"} ${pend?.busy?"busy":""} ${feucht?"feucht":""}" data-z="${esc(r.id)}" title="${esc(r.name)}${heating?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · seit ${dauerTxt(Date.now()-r.feuchtSeit)} über 65 % Luftfeuchte`:""}">
       <span class="nm">${esc(r.name)}</span><span class="tp">${f1(r.ist)}°</span>
       <div class="ring"><svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" class="rg-bg"/><circle cx="48" cy="48" r="40" class="rg-arc" stroke-dasharray="${(Math.min(1,Math.max(0.03,((r.ist??10)-10)/18))*251.3).toFixed(1)} 251.3" transform="rotate(-90 48 48)"/></svg><div><b>${f1(r.ist)}°</b><small>${soll!=null?"→ "+f1(soll)+"°":"aus"}</small></div></div>
       <span class="sub">${r.feuchte!=null?Math.round(r.feuchte)+" % Feuchte":""}</span>
-      ${r.fenster?'<span class="badge">Fenster offen</span>':r.fensterOffen?'<span class="badge frage">Fenster offen?</span>':feucht?'<span class="badge lueften">lüften</span>':""}
+      ${pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · aus bis ${fmtT(pause.bis)}</span>`
+        :r.fenster?'<span class="badge">Fenster offen</span>':r.fensterOffen?'<span class="badge frage">Fenster offen?</span>':feucht?'<span class="badge lueften">lüften</span>':""}
       <div class="rc"><div class="ctl tmp"><button class="rb" data-a="minus" aria-label="${esc(r.name)} kälter">−</button><span class="sv">${soll!=null?f1(soll)+"°":"aus"}</span><button class="rb" data-a="plus" aria-label="${esc(r.name)} wärmer">+</button></div>
       <div class="ctl">${r.an?'<button class="rb sm" data-a="off">Aus</button>':""}${r.manuell?'<button class="rb sm" data-a="auto">Zeitplan</button>':""}</div></div>
       ${heating?`<span class="bar" style="width:${Math.min(100,Math.max(8,r.leistung))}%"></span>`:""}</div>`;
