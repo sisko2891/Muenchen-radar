@@ -574,6 +574,9 @@ $("#s4stat").addEventListener("click",e=>{
   if(e.target===e.currentTarget||e.target.closest("#s4-zu"))s4Zu();
 });
 addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#s4stat").hidden)s4Zu();});
+// wer blättert oder tippt, liest noch: Uhr neu starten (sonst schließt sich die Erklärung nach 2 min mitten im Lesen)
+const s4Wach=()=>{if(!$("#s4stat").hidden){clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);}};
+$("#s4-inhalt").addEventListener("scroll",s4Wach,{passive:true});$("#s4stat").addEventListener("pointerdown",s4Wach,{passive:true});
 // Passt das Dienst-Feld nicht mehr in die Kopfzeile, heißt erst der WLAN-Knopf kurz „WLAN“; reicht das nicht
 // (laufender Nachtdienst, Fahrzeit, lange Bemerkung), weicht das Feld in die Zeile darunter aus
 function fitDutySel(){
@@ -645,7 +648,7 @@ loadPriv();
 
 /* ---------- Heizung (tado über eigenen Dienst, Passwort serverseitig geprüft) ---------- */
 const HEAT_KEY="heizungPass";
-let heatUrl=null, heatData=null, heatPending={}, heatLogin=null;
+let heatUrl=null, heatData=null, heatPending={}, heatLogin=null, heatSeq=0;   // heatSeq: zählt Eingaben – ein Abruf von davor ist überholt
 const f1=v=>v==null?"–":(Math.round(v*10)/10).toLocaleString("de-DE",{minimumFractionDigits:1,maximumFractionDigits:1});
 async function heatCall(path,body){
   const r=await fetchT(heatUrl+path,{method:body?"POST":"GET",cache:"no-store",
@@ -757,7 +760,8 @@ function renderHeat(){
       const a=b.dataset.a;
       clearTimeout(heatPending[id]?.timer);
       if(a==="off"||a==="auto"){const p=heatPending[id]={t:a==="off"?null:r.soll,busy:true};renderHeat();return heatAct("/"+a,{zone:id},id,p);}
-      const cur=heatPending[id]?.t??r.soll??(r.ist!=null?Math.round(r.ist*2)/2:20);
+      const ps=r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()?(Number.isFinite(r.pause.soll)?r.pause.soll:Number.isFinite(r.pause.danach)?r.pause.danach:null):null;   // Einstellung von vor der Fenster-Pause
+      const cur=heatPending[id]?.t??r.soll??ps??(r.ist!=null?Math.round(r.ist*2)/2:20);
       const t=Math.min(25,Math.max(5,cur+(a==="plus"?.5:-.5)));
       const p=heatPending[id]={t};
       p.timer=setTimeout(()=>{if(heatPending[id]!==p)return;p.busy=true;renderHeat();heatAct("/set",{zone:id,temp:t},id,p);},1200);
@@ -766,7 +770,9 @@ function renderHeat(){
   });
 }
 async function heatAct(path,body,zone,p){
+  heatSeq++;
   try{const d=heatGut(await heatCall(path,body));if(!p||heatPending[zone]===p){heatData=d;heatMsg("");}}catch(e){heatFail(e);}
+  heatSeq++;
   if(zone!=null&&(!p||heatPending[zone]===p))delete heatPending[zone];   // nur die eigene Eingabe abräumen, nicht eine neuere
   renderHeat();
 }
@@ -775,7 +781,8 @@ async function loadHeat(){
   if(!heatUrl||!store.get(HEAT_KEY,"")){renderHeat();return;}
   if($("#heat").hidden)renderHeat();   // Feld samt Umschalter sofort zeigen, nicht erst nach der ersten Antwort
   if(Object.keys(heatPending).length)return; // während einer Eingabe nicht überschreiben
-  try{const d=heatGut(await heatCall("/status"));if(!Object.keys(heatPending).length){heatData=d;heatMsg("");}}catch(e){heatFail(e);}
+  const seq=heatSeq;
+  try{const d=heatGut(await heatCall("/status"));if(seq===heatSeq&&!Object.keys(heatPending).length){heatData=d;heatMsg("");}}catch(e){heatFail(e);}
   renderHeat();
 }
 $("#heat-form").onsubmit=async e=>{
@@ -809,7 +816,7 @@ $("#rswitch").querySelectorAll("button").forEach(b=>b.onclick=()=>{store.set("re
 const LICHT_KEY="lichtPass";
 const LICHT_AUSBLENDEN=["badezimmer","balkon","flur"];   // Bereiche, die im Licht-Feld nicht angezeigt werden
 const LICHT_REIHENFOLGE=["küche","wohnzimmer","arbeitszimmer","schlafzimmer","wohnung"]; // weitere Bereiche danach
-let lichtUrl=null, lichtData=null, lichtBusy={}, lichtPoll=null;
+let lichtUrl=null, lichtData=null, lichtBusy={}, lichtPoll=null, lichtSeq=0;   // lichtSeq: zählt Eingaben – ein Abruf von davor ist überholt
 const BULB='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 async function lichtCall(path,body){
   const r=await fetchT(lichtUrl+path,{method:body?"POST":"GET",cache:"no-store",
@@ -886,7 +893,9 @@ $("#licht-list").addEventListener("pointerdown",()=>{lichtTouch=true;clearTimeou
 addEventListener("pointerup",lichtLos);addEventListener("pointercancel",lichtLos);
 async function lichtAct(path,body,id,optimistic){
   if(id)lichtBusy[id]=optimistic||{};renderLicht();
+  lichtSeq++;
   try{lichtData=lichtGut(await lichtCall(path,body));lichtMsg("");}catch(e){lichtFail(e);}
+  lichtSeq++;
   if(id)delete lichtBusy[id];renderLicht();
 }
 async function loadLicht(){
@@ -895,7 +904,8 @@ async function loadLicht(){
   if($("#licht").hidden)renderLicht();   // Feld samt Umschalter sofort zeigen, nicht erst nach der ersten Antwort
   if(Object.keys(lichtBusy).length||lichtTouch)return;
   if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#licht-list"))return; // nicht während der Bedienung neu zeichnen
-  try{const d=lichtGut(await lichtCall("/status"));if(!Object.keys(lichtBusy).length){lichtData=d;lichtMsg("");}}catch(e){lichtFail(e);}
+  const seq=lichtSeq;
+  try{const d=lichtGut(await lichtCall("/status"));if(seq===lichtSeq&&!Object.keys(lichtBusy).length){lichtData=d;lichtMsg("");}}catch(e){lichtFail(e);}
   renderLicht();
 }
 $("#licht-form").onsubmit=async e=>{
@@ -1021,7 +1031,7 @@ const feiertag=d=>feiertageJahr(+d.slice(0,4))[d]||null;
 function schulfrei(d){const y=+d.slice(0,4);const t=new Date(Date.UTC(y,10,22));while(t.getUTCDay()!==3)t.setUTCDate(t.getUTCDate()-1);return d===t.toISOString().slice(0,10)?"Buß- und Bettag":null;}
 let ferien=[];
 const ferienAm=d=>(ferien.find(f=>f.von<=d&&d<=f.bis)||{}).name||null;
-function loadFerien(){getJSON("data/ferien.json").then(x=>{ferien=x.ferien||[];if(calData)renderCal();if(!$("#dienste").hidden)dienstZeigen();}).catch(()=>{});}
+function loadFerien(){getJSON("data/ferien.json").then(x=>{ferien=(Array.isArray(x?.ferien)?x.ferien:[]).filter(f=>f&&typeof f.von==="string"&&typeof f.bis==="string");if(calData)renderCal();if(!$("#dienste").hidden)dienstZeigen();}).catch(()=>{});}
 loadFerien();
 setInterval(loadCal,60*60000);
 setInterval(()=>{if(calData)renderCal();},60000);
@@ -1357,7 +1367,17 @@ function mitDb(d){
   return x;
 }
 const mitDbS=d=>{try{return mitDb(d);}catch{return d;}};
-function depsNeu(){deps=depsRoh.map(mitDbS).sort((a,b)=>depT(a)-depT(b));}   // stabil: ohne DB bleibt die Reihenfolge der MVG
+// Fahrten ohne Echtzeit liefert die MVG nur bis zur Planzeit. Meldet die DB für so eine Fahrt eine spätere Abfahrt, bleibt
+// sie aus dem zuletzt gesehenen Eintrag der MVG stehen, bis sie laut DB abgefahren ist (sonst verschwände gerade die verspätete S4).
+const depsMerk=new Map();   // Planzeit -> letzter Eintrag der MVG (nur Richtung Innenstadt, ohne Echtzeit)
+function depsNeu(){
+  const now=Date.now(), da=new Set(depsRoh.map(d=>d.plannedDepartureTime));
+  for(const d of depsRoh){if(d.realtime===false&&!d.cancelled&&!WEST.test(d.destination||""))depsMerk.set(d.plannedDepartureTime,d);else depsMerk.delete(d.plannedDepartureTime);}
+  for(const p of [...depsMerk.keys()])if(p<now-35*60000||p>now+4*3600000)depsMerk.delete(p);
+  const nach=[...depsMerk.values()].filter(d=>!da.has(d.plannedDepartureTime)&&d.plannedDepartureTime<=now).map(mitDbS)
+    .filter(x=>x.db&&x.realtime&&!x.cancelled&&x.realtimeDepartureTime>now-30000);
+  deps=[...depsRoh.map(mitDbS),...nach].sort((a,b)=>depT(a)-depT(b));
+}
 // Stand der DB inzwischen älter als 12 min (etwa während einer Störung der MVG): beim Zeichnen wieder nur die MVG
 function dbVeraltet(){if(dbJ&&!(Date.now()-dbJ.z<=12*60000)&&deps.some(d=>d.db))depsNeu();}
 async function dbJetzt(){
@@ -1614,8 +1634,9 @@ function presaleTxt(e){const t=presaleTs(e);if(isNaN(t))return "";return t>Date.
 const isNew=e=>e.tag!=="woche"&&Date.parse(e.firstSeen)>baseSeen+864e5&&Date.now()-Date.parse(e.firstSeen)<14*864e5;
 async function loadEvents(){
   try{const d=await getJSON("data/events.json");if(!Array.isArray(d.events))throw new Error("unerwartete Antwort");
-    events=d.events.filter(e=>e&&typeof e.title==="string"&&typeof e.tag==="string");baseSeen=Math.min(...events.map(e=>Date.parse(e.firstSeen)));
-    const s=Object.entries(d.sources||{}).map(([k,v])=>`${k} ${v.ok?"✓":"✗"}`).join(" · ");
+    const txt=v=>typeof v==="string"?v:"";   // Datumsfelder nur als Text übernehmen (sonst scheitert das Zeichnen an split/Vergleich)
+    events=d.events.filter(e=>e&&typeof e.title==="string"&&typeof e.tag==="string").map(e=>({...e,start:txt(e.start),end:txt(e.end),presale:txt(e.presale)}));baseSeen=Math.min(...events.map(e=>Date.parse(e.firstSeen)));
+    const s=Object.entries(d.sources||{}).map(([k,v])=>`${k} ${v?.ok?"✓":"✗"}`).join(" · ");
     $("#ev-stamp").textContent=`Stand ${new Date(d.updated).toLocaleString("de-DE",{timeZone:"Europe/Berlin"})} · ${s}`;
     renderEvents();renderHits();renderKev();
   }catch(e){if(!events.length){$("#ev-list").innerHTML=`<div class="empty">Events nicht geladen (${esc(errTxt(e))}).</div>`;}}
@@ -1694,7 +1715,7 @@ async function loadCinema(id){
   if(!cinemaCache[id]){
     $("#films").innerHTML='<div class="empty">Lade Programm…</div>';
     try{cinemaCache[id]=kinoOk(await getJSON(KINO+id+"/"));}
-    catch(e){$("#films").innerHTML=`<div class="empty">Programm nicht abrufbar (${esc(errTxt(e))}).</div>`;return;}
+    catch(e){if(id===cinema)$("#films").innerHTML=`<div class="empty">Programm nicht abrufbar (${esc(errTxt(e))}).</div>`;return;}   // inzwischen anderes Kino gewählt: dessen Programm stehen lassen
   }
   renderFilms();renderHits();
 }
@@ -1706,7 +1727,9 @@ const eur=v=>Number(v).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFr
 const berlinWochentag=iso=>new Date(dayKey(iso)+"T12:00:00").getDay();
 const KINO_SEITE={"3209":["https://www.cineplex.de/germering/","cineplex.de/germering"],"1081":["https://www.mathaeser.de/","mathaeser.de"]};   // Programm beim Kino selbst
 let kinoPreise=null, kinoIdx=null;
-function loadKinoPreise(){getJSON("data/kino.json").then(x=>{kinoPreise=x;kinoIdx=null;renderFilms();}).catch(()=>{});}
+function loadKinoPreise(){getJSON("data/kino.json").then(x=>{const t=v=>typeof v==="string"?v:"";
+  if(x&&typeof x==="object"&&Array.isArray(x.mathaeser))x.mathaeser=x.mathaeser.filter(v=>v&&typeof v==="object"&&typeof v.t==="string").map(v=>({...v,o:t(v.o),s:t(v.s),g:t(v.g),a:t(v.a),v:Array.isArray(v.v)?v.v.filter(y=>typeof y==="string"):[]}));
+  kinoPreise=x&&typeof x==="object"?x:null;kinoIdx=null;renderFilms();}).catch(()=>{});}
 const K_STOP=new Set(["der","die","das","the","und","and","ov","omu","3d","in","a","of"]);
 const kNorm=t=>(t||"").toLowerCase().replace(/ß/g,"ss").replace(/\([^()]*\)/g," ").replace(/[^a-z0-9äöü ]+/g," ").split(" ").filter(w=>w&&!K_STOP.has(w));
 function kAehn(a,b){const A=new Set(kNorm(a)),B=new Set(kNorm(b));if(!A.size||!B.size)return 0;let n=0;A.forEach(w=>{if(B.has(w))n++;});return n/Math.min(A.size,B.size);}
@@ -1907,7 +1930,7 @@ $("#night").addEventListener("click",()=>{wakeUntil=Date.now()+2*60000;updateNig
 function nightRefresh(){const n=document.getElementById("night");if(n&&!n.hidden)renderNight();}
 // Futter & Katzenklo: Zeitpunkte im Lichtdienst (gleicher Stand auf allen Geräten), orange nach 12 h bzw. 24 h
 const PET_DUE={futter:24,klo:24}, PET_GRR=30, PET_FX={futter:["🐟","❤️","🐟","✨","❤️","🐾"],klo:["✨","🫧","✨","🐾","🫧","✨"]};
-let petData=null, toastTimer=null;
+let petData=null, toastTimer=null, petGen=0;   // petGen: zählt Einträge – eine Abfrage von davor ist überholt
 function petAgo(t){if(!t)return "–";const m=Math.max(0,Math.round((Date.now()-t)/60000));
   if(m<1)return "jetzt";if(m<60)return m+" min";const h=Math.floor(m/60);if(h<3)return `${h} h ${String(m%60).padStart(2,"0")}`;if(h<48)return h+" h";return Math.floor(h/24)+" Tg";}
 // ab 30 h ohne Eintrag: großer verärgerter Kater; Antippen schließt ihn für 3 h (pro Gerät), nie nachts
@@ -1938,7 +1961,8 @@ async function loadPet(){
   if(!lichtUrl){try{lichtUrl=(await getJSON("data/licht.json")).url||null;}catch{}}
   if(!lichtUrl||!store.get(LICHT_KEY,"")){renderPet();nzZeigen();return;}
   const gen=nzGen;   // ändert jemand an diesem Gerät eine Notiz, während die Abfrage läuft, ist ihre Antwort schon überholt
-  try{petData=await lichtCall("/kater");if(!nzBusy&&gen===nzGen)nzListe=nzSauber(petData?.notizen);}
+  const pg=petGen;
+  try{const d=await lichtCall("/kater");if(pg===petGen||!petData)petData=d;if(!nzBusy&&gen===nzGen)nzListe=nzSauber(d?.notizen);}
   catch(e){if(e.status===401){petData=null;nzListe=[];}if(e.status===401||e.status===429)lichtFail(e);}   // altes Passwort: nicht alle 2 min weiter falsch fragen (der Dienst sperrt sonst den Anschluss)
   renderPet();nzZeigen();
 }
@@ -1959,9 +1983,10 @@ document.querySelectorAll(".petb").forEach(b=>b.onclick=async()=>{
   const art=b.dataset.art;if(petBusy[art])return;petBusy[art]=true;setTimeout(()=>{petBusy[art]=false;},3000);
   b.classList.remove("pop");void b.offsetWidth;b.classList.add("pop");petBurst(b,art);
   if(navigator.vibrate)navigator.vibrate(20);
-  try{petData=await lichtCall("/kater",{art});renderPet();
-    toast(`${art==="futter"?"Gefüttert":"Klo gereinigt"} um ${fmtT(Date.now())}`,async()=>{petData=await lichtCall("/kater",{art,zurueck:true});renderPet();});}
-  catch(e){toast("Nicht gespeichert: "+errTxt(e));}
+  petGen++;
+  try{petData=await lichtCall("/kater",{art});petGen++;renderPet();
+    toast(`${art==="futter"?"Gefüttert":"Klo gereinigt"} um ${fmtT(Date.now())}`,async()=>{petGen++;try{petData=await lichtCall("/kater",{art,zurueck:true});}finally{petGen++;}renderPet();});}
+  catch(e){petGen++;toast("Nicht gespeichert: "+errTxt(e));}
 });
 setTimeout(loadPet,1200);setInterval(()=>{if(!document.hidden){renderPet();nzZeigen();}},30000);let petTick=0;setInterval(()=>{if(document.hidden)return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(!night||petTick++%3===0)loadPet();},2*60000);   // alle 2 min (nachts alle 6 min): Futter, Klo und Notizen
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadPet();});
