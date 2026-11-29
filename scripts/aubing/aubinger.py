@@ -13,6 +13,7 @@ Orts-Schlagwort, Überschrift oder – ganz ohne Orts-Schlagwort – häufige Ne
 Stadtbezirk 22 gehört. Bezahlte Beiträge (Schlagwort „sponsored“) und Nachrufe/Danksagungen
 (Namen von Privatpersonen) fallen heraus.
 """
+import hashlib
 import re
 import time
 import urllib.parse
@@ -109,6 +110,12 @@ def _url(x):
         return None
     host = p.netloc[4:] if p.netloc.startswith("www.") else p.netloc      # eine Schreibweise, sonst doppelt
     return urllib.parse.urlunsplit(("https", host, p.path, "", ""))
+
+
+def _kenn(u):
+    """Kennung einer ausgeschlossenen Adresse für merk: Nachruf-Adressen tragen den Namen im Kürzel und
+    gehören nicht in den Merkzettel (der liegt im öffentlichen Projekt)."""
+    return hashlib.sha256(u.encode()).hexdigest()[:16]
 
 
 def _tag(x):
@@ -323,8 +330,8 @@ def gemerkt(merk):
             if e:
                 items.append(e)
         for x in merk.get("raus") if isinstance(merk.get("raus"), list) else []:
-            if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and _d_ok(x[1]) and _url(x[0]):
-                raus[_url(x[0])] = x[1]
+            if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and _d_ok(x[1]) and re.fullmatch(r"[0-9a-f]{16}", x[0]):
+                raus[x[0]] = x[1]
         if isinstance(merk.get("feed"), str) and _d_ok(merk["feed"]):
             seit = merk["feed"]
     except Exception:
@@ -350,7 +357,7 @@ def _merken(merk, items, raus, jetzt):
     if not isinstance(merk, dict):
         return
     grenze = (jetzt.date() - timedelta(days=MAX_TAGE)).isoformat()
-    raus = sorted({u: d for u, d in raus if d is None or d[:10] >= grenze}.items(),
+    raus = sorted({_kenn(u): d for u, d in raus if d is None or d[:10] >= grenze}.items(),
                   key=lambda x: x[1] or "", reverse=True)[:MERK_RAUS]
     # nur die eigenen Schlüssel ersetzen (alte Werte samt Müll fallen damit weg), fremde nicht anfassen
     merk.update({"v": MERK_V, "feed": g.iso(jetzt), "items": [dict(e) for e in items[:MAX_N]],
@@ -393,7 +400,7 @@ def holen(get, merk, jetzt):
             time.sleep(PAUSE)
             seite = get(START)
             if roh_liste(seite):
-                neu = [e for e in parse_liste(seite) if e["u"] not in raus]
+                neu = [e for e in parse_liste(seite) if _kenn(e["u"]) not in raus]
                 fehler += " – Ausweichweg Startseite"
             else:
                 fehler += "; Startseite: 0 Einträge gelesen – Seite geändert?"

@@ -87,7 +87,7 @@ WERBE_PFAD = re.compile(r"/(?:vorteilswelt|anzeigen?|advertorial|sonderthemen|ge
                         r"|leserreisen?|az-angebote?|mediadaten|abo-services|die-az)/", re.I)
 
 # ---------- Seitenaufbau ----------
-LDJSON_RE = re.compile(r"<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>", re.S | re.I)
+LDJSON_RE = re.compile(r"<script\b[^<>]{0,2000}application/ld\+json[^<>]{0,2000}>(.*?)</script>", re.S | re.I)
 PAYWALL_RE = re.compile(r"contentIsPaywall\s*=\s*(true|false)\b")
 HEADLINE_RE = re.compile(r"<h[1-6]\b[^>]*\bclass=\"[^\"]*\bheadline\b[^\"]*\"[^>]*>\s*"
                          r"<a\b[^>]*?\bhref=\"([^\"]+)\"[^>]*>(.{0,1500}?)</a>", re.S | re.I)
@@ -654,6 +654,10 @@ def holen(get, merk, jetzt):
                 continue
             items.append(g.eintrag(e["t"], e["u"], e["d"], NAME, kategorie(e["t"], e.get("b")), e.get("p") == 1))
         items = ordnen(items)[:MAX_N]
+        for e in art.values():            # Titel über Privatpersonen (Nachruf …) nicht im öffentlichen Merkzettel halten
+            if g.privat(e["t"]):
+                e["t"], e["w"] = "(ausgeschlossen)", 1
+                e.pop("g", None)
         _merk_schreiben(merk, art, orte, gelistet)
         return items, ("; ".join(fehler) or None)
     except Exception as e:

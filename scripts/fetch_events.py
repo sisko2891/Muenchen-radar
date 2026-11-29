@@ -23,10 +23,16 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 NOW = datetime.now(timezone.utc)
 
 
+MAX_BYTES = 20 * 1024 * 1024
+
+
 def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "de-DE,de;q=0.9"})
     with urllib.request.urlopen(req, timeout=40) as r:
-        return r.read().decode("utf-8", "replace")
+        roh = r.read(MAX_BYTES + 1)        # Obergrenze: eine endlose oder riesige Antwort legt nicht den ganzen Lauf lahm
+        if len(roh) > MAX_BYTES:
+            raise ValueError("Antwort zu groß")
+        return roh.decode("utf-8", "replace")
 
 
 def clean(s):
@@ -363,8 +369,12 @@ def main():
                     e2.update({k: o.get(k) for k in ("start", "end", "when")})
             events += got
         except Exception as e:
-            print(name, "FEHLER", e, file=sys.stderr)
-            status[name] = {"ok": False, "error": str(e)[:200]}
+            text = str(e)
+            for geheim in (os.environ.get("TICKETMASTER_KEY", "").strip(),):   # der Schlüssel reist in der Adresse – nie in die öffentliche Datei
+                if geheim:
+                    text = text.replace(geheim, "…")
+            print(name, "FEHLER", text, file=sys.stderr)
+            status[name] = {"ok": False, "error": text[:200]}
             # alte Daten dieser Quelle behalten
             events += [e2 for e2 in old.values() if hat(e2, name)]
 

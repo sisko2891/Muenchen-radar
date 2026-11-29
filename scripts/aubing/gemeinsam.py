@@ -90,7 +90,8 @@ def absolut(url, basis, hosts):
         if p.scheme not in ("http", "https") or not re.fullmatch(r"[a-z0-9.-]+", host) \
                 or not any(host == h or host.endswith("." + h) for h in hosts):
             return None
-        return urlunsplit(("https", host, p.path or "/", p.query, ""))
+        u = urlunsplit(("https", host, p.path or "/", p.query, ""))
+        return u if len(u) <= 500 else None        # überlange Adressen sind kaputt (und blähten data/aubing*.json auf)
     except (ValueError, TypeError, AttributeError):
         return None
 

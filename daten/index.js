@@ -322,14 +322,20 @@ export class DatenState {
       const liste = await req.json().catch(() => null), now = Date.now();
       // Reserve-Echtzeit der DB: scheitert sie, zählt der Zähler wie bisher nur mit der MVG
       const db = Array.isArray(liste) ? await this.s4Db(now).catch(e => { console.log("DB-Echtzeit: Fehler (" + e.message + ")"); return null; }) : null;
-      return json(req, 200, await this.s4Zaehlen(liste, now, db));
+      const erg = await this.s4Zaehlen(liste, now, db);
+      this.s4Stat = null;   // neu gezählt: die gemerkte Statistik gilt nicht mehr
+      return json(req, 200, erg);
     }
-    if (url.pathname === "/s4/lesen") return json(req, 200, await this.s4Lesen(Date.now()));
+    if (url.pathname === "/s4/lesen") {
+      const now = Date.now();
+      if (!this.s4Stat || now - this.s4Stat.t > 55e3) { const p = this.s4Lesen(now); this.s4Stat = { t: now, p }; p.catch(() => { if (this.s4Stat?.p === p) this.s4Stat = null; }); }
+      return json(req, 200, await this.s4Stat.p);
+    }
     if (url.pathname === "/s4/dbjetzt") {   // aktueller Stand der DB je Planzeit (Ortszeit JJMMTTHHMM) für die Abfahrtsanzeige
       const j = ((await this.s.get("s4db")) || {}).jetzt;
       return json(req, 200, j && typeof j === "object" && Number.isFinite(j.z) ? { z: j.z, k: j.k && typeof j.k === "object" ? j.k : {} } : { z: null, k: {} });
     }
-    if (url.pathname === "/s4/hilfe" && req.method === "POST") return json(req, 200, await this.s4Hilfe(await req.json().catch(() => null), Date.now()));   // ohne Körper: selbst holen
+    if (url.pathname === "/s4/hilfe" && req.method === "POST") { this.s4Stat = null; return json(req, 200, await this.s4Hilfe(await req.json().catch(() => null), Date.now())); }   // ohne Körper: selbst holen
     const [art, name] = teile;
     const ip = anschluss(req.headers.get("CF-Connecting-IP") || "?");
     if (teile.length === 2 && art === "pause" && name === "privat") {

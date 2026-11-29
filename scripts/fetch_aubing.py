@@ -8,11 +8,12 @@ nur, wenn ihr Abruf ganz ohne Fehler lief („ok“); sonst zeigt die Seite nach
 lang kein einziger Abruf einer Quelle, fallen ihre (gemerkten) Meldungen heraus, und der Ablauf meldet es.
 Merkzettel des Abgleichs (nicht Teil der Seite): data/aubing-merk.json.
 """
-import codecs
+import copy
 import difflib
 import json
 import math
 import re
+import signal
 import sys
 import time
 import urllib.request
@@ -34,6 +35,18 @@ HALTEN = timedelta(days=7)            # so lange bleibt der letzte Stand einer Q
 MAX_JE_QUELLE, MAX_GESAMT = 25, 80
 MERK_MAX = 60_000                     # Zeichen je Quelle; größer: Merkzettel der Quelle verwerfen
 BUDGET = 7 * 60                       # Sekunden; danach behalten die übrigen Quellen ihren letzten Stand (Schritt: 10 min)
+QUELLE_MAX = 150                      # Sekunden je Quelle (hartes Limit: Tröpfel-Antwort, entgleiste Regex)
+GESAMT_MAX = 9 * 60 - 20              # spätestens dann ist die letzte Quelle abgebrochen (Schritt: 10 min)
+ZEICHENSAETZE = {"utf-8", "utf8", "iso-8859-1", "iso-8859-15", "latin-1", "windows-1252", "cp1252", "us-ascii", "ascii"}
+MAX_URL = 500                         # längere Adressen gelten als kaputt
+
+
+class Frist(BaseException):
+    """Zeitlimit einer Quelle. Bewusst keine Exception: die Module fangen „except Exception“ und liefen sonst weiter."""
+
+
+def _frist(signum, frame):
+    raise Frist()
 
 
 def get(url):
@@ -53,10 +66,8 @@ def get(url):
                 raise ValueError("Antwort zu groß")
             if not d.eof:
                 raise ValueError("Antwort unvollständig")
-        cs = r.headers.get_content_charset() or "utf-8"
-        try:
-            codecs.lookup(cs)
-        except LookupError:
+        cs = (r.headers.get_content_charset() or "utf-8").lower()
+        if cs not in ZEICHENSAETZE:                    # nur Textkodierungen, die die Quellen wirklich benutzen (nicht punycode, utf-7 …)
             cs = "utf-8"
         return roh.decode(cs, "replace")
 
@@ -87,7 +98,7 @@ def pruefen(items, name):
     for e in items if isinstance(items, list) else []:
         if not isinstance(e, dict):
             continue
-        u = e.get("u") if isinstance(e.get("u"), str) and e["u"].startswith("https://") else None
+        u = e.get("u") if isinstance(e.get("u"), str) and e["u"].startswith("https://") and len(e["u"]) <= MAX_URL else None
         d = e.get("d") if zeit(e.get("d")) else None
         x = g.eintrag(e.get("t"), u, d, g.kurz(e.get("q") or name, 40), e.get("k"), e.get("p") is True)
         if x and not g.werbung(x["t"], x["u"]) and not g.privat(x["t"]):
@@ -130,17 +141,24 @@ def main():
         if (vorher and jetzt_ms - vorher < (mod.INTERVALL - 300) * 1000) or time.monotonic() - start > BUDGET:
             items, neu = alt, False              # Mindestabstand (oder Zeit aufgebraucht): letzter Stand bleibt
         else:
-            m = st.get("merk") if isinstance(st.get("merk"), dict) else {}
+            m_alt = st.get("merk") if isinstance(st.get("merk"), dict) else {}
+            m = copy.deepcopy(m_alt)             # bei Abbruch mitten im Modul bleibt der alte Merkzettel
             gelungen = [0]                       # Abrufe, die geklappt haben (Totalausfall oder nur teilweise gestört?)
 
             def get_z(url):
                 r = get(url)
                 gelungen[0] += 1
                 return r
+            signal.signal(signal.SIGALRM, _frist)
+            signal.alarm(max(5, int(min(QUELLE_MAX, GESAMT_MAX - (time.monotonic() - start)))))
             try:
                 roh, fehler = mod.holen(get_z, m, jetzt)
+            except Frist:                        # hängt (Tröpfel-Antwort, Regex): nur diese Quelle, die anderen laufen weiter
+                roh, fehler, m = None, "Zeitlimit überschritten", m_alt
             except Exception as e:               # Module werfen nicht – falls doch, nur diese Quelle
                 roh, fehler = None, type(e).__name__
+            finally:
+                signal.alarm(0)
             items, neu = pruefen(roh, mod.NAME), True
             if not isinstance(roh, list):
                 fehler = fehler or "ungültige Rückgabe"

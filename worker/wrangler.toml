@@ -10,3 +10,12 @@ class_name = "TadoState"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TadoState"]
+
+# Meldungen des Dienstes (z. B. „Fenster-Pause: Zurückstellen gestört“) aufbewahren – wie beim Datenspeicher.
+# Die einzelnen Anfragen (Adresse, Kopfzeilen) werden bewusst NICHT mitgeschrieben.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
