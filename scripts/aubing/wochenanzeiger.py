@@ -548,7 +548,7 @@ def _holen(get, merk, jetzt):
     gewinnspiele, bekannte, grenze = set(gw["ids"]), set(zustand["a"]), _grenze(jetzt)
 
     # 2. Ortsseiten, je Ort Rückfall auf RSS und danach auf den gemerkten Stand
-    alle, orte, vorrat, leer = [], {}, [], []
+    alle, orte, vorrat, leer, ersatz = [], {}, [], [], []
     for ort, pfad in ORTE.items():
         teil, notiz = None, []
         if not netz.aus:
@@ -587,9 +587,16 @@ def _holen(get, merk, jetzt):
                 leer.append(ort)
             else:
                 notiz.append("keine Daten")
-        if notiz:
+        if notiz and "RSS-Ersatz genutzt" in notiz and teil is not None:
+            ersatz.append(f"{ort}: " + ", ".join(notiz))       # Ersatz hat geklappt – Störung nur, wenn alle Ortsseiten ausfallen
+        elif notiz:
             fehler.append(f"{ort}: " + ", ".join(notiz))
         alle += teil or []
+    if ersatz and len(ersatz) == len(ORTE):
+        fehler.extend(ersatz)                                  # keine einzige Ortsseite lesbar: Seite umgebaut?
+    else:
+        for x in ersatz:
+            print("Wochenanzeiger " + x)                       # einzelne Ortsseite gestört, RSS sprang ein: nur ins Protokoll
     if netz.aus:
         fehler.append(f"Abruf nach {MAX_FEHLER_FOLGE} Fehlern in Folge abgebrochen"
                       + (f"; letzter Stand: {', '.join(vorrat)}" if vorrat else "")
