@@ -748,7 +748,7 @@ function renderHeat(){
       <span class="nm">${esc(r.name)}</span><span class="tp">${f1(r.ist)}°</span>
       <div class="ring"><svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" class="rg-bg"/><circle cx="48" cy="48" r="40" class="rg-arc" stroke-dasharray="${(Math.min(1,Math.max(0.03,((r.ist??10)-10)/18))*251.3).toFixed(1)} 251.3" transform="rotate(-90 48 48)"/></svg><div><b>${f1(r.ist)}°</b><small>${soll!=null?"→ "+f1(soll)+"°":"aus"}</small></div></div>
       <span class="sub">${r.feuchte!=null?Math.round(r.feuchte)+" % Feuchte":""}</span>
-      ${pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · aus bis ${fmtT(pause.bis)}</span>`
+      ${pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
         :r.fenster?'<span class="badge">Fenster offen</span>':r.fensterOffen?'<span class="badge frage">Fenster offen?</span>':feucht?'<span class="badge lueften">lüften</span>':""}
       <div class="rc"><div class="ctl tmp"><button class="rb" data-a="minus" aria-label="${esc(r.name)} kälter">−</button><span class="sv">${soll!=null?f1(soll)+"°":"aus"}</span><button class="rb" data-a="plus" aria-label="${esc(r.name)} wärmer">+</button></div>
       <div class="ctl">${r.an?'<button class="rb sm" data-a="off">Aus</button>':""}${r.manuell?'<button class="rb sm" data-a="auto">Zeitplan</button>':""}</div></div>
@@ -1592,7 +1592,7 @@ function renderMsgs(){
   msgsHtml=sig;
   const offen=new Set([...document.querySelectorAll("#msgs details[open],#umsgs details[open]")].map(d=>d.dataset.k));
   $("#msgs").className="";
-  $("#msgs").innerHTML=list.length?`<p class="muted" style="margin:0 0 6px">${list.length} Meldungen zwischen Aubing und Marienplatz · antippen für Details</p>`+list.map(m=>msgHTML(m,offen)).join(""):'<div class="empty">Keine Meldungen zwischen Aubing und Marienplatz.</div>';
+  $("#msgs").innerHTML=list.length?`<p class="muted" style="margin:0 0 6px">${list.length===1?"1 Meldung":list.length+" Meldungen"} zwischen Aubing und Marienplatz · antippen für Details</p>`+list.map(m=>msgHTML(m,offen)).join(""):'<div class="empty">Keine Meldungen zwischen Aubing und Marienplatz.</div>';
   $("#umsgs").className="";
   $("#umsgs").innerHTML=ul.length?ul.map(m=>msgHTML(m,offen)).join(""):'<div class="empty">Keine aktuellen U-Bahn-Störungen.</div>';
 }
@@ -1711,10 +1711,25 @@ const kinoOk=d=>{if(!Array.isArray(d?.movies)||!Array.isArray(d?.showtimes))thro
 // Treffer aus Merkliste/„Neu im Kino“ öffnet das Kino, in dem der Film läuft
 function kinoWahl(id){if(!["3209","1081"].includes(id))return;cinema=id;store.set("cinema",cinema);if(location.hash==="#kino")loadCinema(cinema);}
 function dayKey(iso){return new Date(iso).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"});}
+// Reserve: liefert kino.de für ein Kino kein Programm (oder ist nicht erreichbar), gilt die eigene Datei aus dem Datenabgleich –
+// gleiche Form wie die kino.de-Antwort, dazu stand (Abrufzeit) und quelle (Name der Quelle). Älter als 30 h oder ohne
+// kommende Vorstellung: nicht verwenden. Liefert kino.de wieder, hat kino.de Vorrang.
+const KINO_RESERVE={"3209":"data/kino-germering.json"};
+async function kinoHolen(id,alt){
+  let d=null,fehler=null;
+  // Abruffehler beim Neuladen, aber schon ein echtes kino.de-Programm da: das bleibt stehen (Aufrufer fängt den Fehler)
+  try{d=kinoOk(await getJSON(KINO+id+"/"));}catch(e){fehler=e;if(alt&&!alt.reserve&&alt.showtimes?.length)throw e;}
+  if(d?.showtimes.length||!KINO_RESERVE[id]){if(d)return d;throw fehler;}
+  try{
+    const r=kinoOk(await getJSON(KINO_RESERVE[id])),jetzt=Date.now(),alter=jetzt-Date.parse(r.stand);
+    if(alter>=0&&alter<30*3600e3&&r.showtimes.some(s=>Date.parse(s.showtime)>jetzt)){r.reserve=typeof r.quelle==="string"&&r.quelle?r.quelle:"Reservequelle";return r;}
+  }catch{}
+  if(d)return d;throw fehler;
+}
 async function loadCinema(id){
   if(!cinemaCache[id]){
     $("#films").innerHTML='<div class="empty">Lade Programm…</div>';
-    try{cinemaCache[id]=kinoOk(await getJSON(KINO+id+"/"));}
+    try{cinemaCache[id]=await kinoHolen(id);}
     catch(e){if(id===cinema)$("#films").innerHTML=`<div class="empty">Programm nicht abrufbar (${esc(errTxt(e))}).</div>`;return;}   // inzwischen anderes Kino gewählt: dessen Programm stehen lassen
   }
   renderFilms();renderHits();
@@ -1764,15 +1779,16 @@ function renderFilms(){
   const c=cinemaCache[cinema];if(!c)return;
   // Die Quelle (kino.de) liefert für dieses Kino gar kein Programm: das klar sagen und zum Kino selbst verweisen –
   // „keine Vorstellungen“ wäre falsch. Stündlich wird neu geladen; liefert kino.de wieder, steht das Programm von selbst da.
-  if(!c.showtimes.length){
+  // nur heute und kommende Tage (die Reserve enthält auch schon gelaufene Vorstellungen; über Mitternacht bleiben Daten im Zwischenspeicher)
+  const today=dayKey(new Date().toISOString());
+  const days=[...new Set(c.showtimes.map(s=>dayKey(s.showtime)))].filter(d=>d>=today).sort().slice(0,8);
+  if(!days.length){
     const [url,txt]=KINO_SEITE[cinema]||[];
     $("#day-pick").innerHTML="";
     $("#films").innerHTML=`<div class="empty kino-leer"><b>Programm gerade nicht verfügbar.</b> Die Quelle kino.de liefert für das ${esc(c.name)} zurzeit keine Vorstellungen – deshalb fehlen hier Programm und Preise.${url?` Das aktuelle Programm steht beim Kino selbst: <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(txt)}</a>.`:""}</div>`;
     return;
   }
-  const days=[...new Set(c.showtimes.map(s=>dayKey(s.showtime)))].sort().slice(0,8);
   if(!days.includes(day))day=days[0];
-  const today=dayKey(new Date().toISOString());
   $("#day-pick").innerHTML=days.map(d=>{const dt=new Date(d+"T12:00:00");const lbl=d===today?"Heute":dt.toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"});
     const kt=cinema==="3209"&&dt.getDay()===GER.rabattTag;   // Kinotag in Germering
     return `<button class="chip ${kt?"kt":""}" data-d="${d}" aria-pressed="${d===day}" ${kt?'title="Best Price Day: −50 % mit Cineplex PLUS"':""}>${lbl}${kt?" · −50 %":""}</button>`;}).join("");
@@ -1800,7 +1816,8 @@ function renderFilms(){
   const hinweis=cinema==="1081"
     ?(kinoPreise?`Preise für den <b>Premium-Sessel</b>, berechnet aus Programm und Preisliste des Kinos (Stand ${new Date(kinoPreise.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})}). Grün = günstiger als der Abendpreis des Tages. 3D ist ausgeblendet. Der genaue Preis steht beim Ticketkauf.`:"Preise werden geladen …")
     :`Preise für den <b>Premium-Recliner</b> (Sofa klein daneben) laut Online-Preisliste: ${eur(GER.erw)} + Überlänge + Sitz. Nicht enthalten: Saalzuschlag Ultimate Studio (+2 €) bzw. ICE (+5 €). <b>Dienstag −50 %</b> mit Cineplex PLUS.`;
-  $("#films").innerHTML=karten.length?`<p class="muted kino-hinweis">${hinweis}</p>`+karten.join(""):'<div class="empty">Keine Vorstellungen an diesem Tag.</div>';
+  const reserve=c.reserve?` Programm laut ${esc(c.reserve)} (Stand ${new Date(c.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})}), weil kino.de zurzeit nichts liefert.`:"";
+  $("#films").innerHTML=karten.length?`<p class="muted kino-hinweis">${hinweis}${reserve}</p>`+karten.join(""):'<div class="empty">Keine Vorstellungen an diesem Tag.</div>';
 }
 document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.onclick=()=>{cinema=b.dataset.c;store.set("cinema",cinema);loadCinema(cinema);});
 
@@ -1875,7 +1892,7 @@ function route(){
 addEventListener("hashchange",route);route();
 renderKw();loadEvents();
 // beide Kinos im Hintergrund laden, damit die Merkliste Filme findet
-function loadCinemas(){["3209","1081"].forEach(id=>getJSON(KINO+id+"/").then(d=>{cinemaCache[id]=kinoOk(d);renderHits();renderKev();if(id===cinema)renderFilms();}).catch(()=>{}));}
+function loadCinemas(){["3209","1081"].forEach(id=>kinoHolen(id,cinemaCache[id]).then(d=>{cinemaCache[id]=d;renderHits();renderKev();if(id===cinema)renderFilms();}).catch(()=>{}));}
 loadCinemas();loadKinoPreise();
 
 /* ---------- Dauerbetrieb (iPad an der Wand) ---------- */
