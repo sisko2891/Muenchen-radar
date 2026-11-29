@@ -398,21 +398,25 @@ select.pill{appearance:none;-webkit-appearance:none;font:600 .85rem var(--f-disp
 .tabs a[aria-current="page"]{color:var(--ink);border-color:var(--accent)}
 section[data-view]{display:grid;gap:12px}
 /* Reiter Aubing & Freiham: Überschriften mit Link zur Quelle */
-.ab-kopf{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
-.ab-kopf h2{margin:0}
-.ab-l{display:grid;margin-top:8px}
-.ab-i{display:grid;grid-template-columns:116px minmax(0,1fr) auto;gap:4px 14px;align-items:start;padding:11px 2px;border-top:1px solid var(--line)}
-.ab-i:first-child{border-top:0}
-.ab-k{justify-self:start;font:700 .66rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:6px;margin-top:2px;white-space:nowrap}
-.ab-k.nachrichten{background:rgba(36,86,214,.1);color:var(--accent)} .ab-k.blaulicht{background:rgba(198,40,40,.1);color:var(--bad)} .ab-k.rathaus{background:rgba(23,128,61,.1);color:var(--ok)}
-.ab-t{font-weight:700;color:var(--ink);text-decoration:none;line-height:1.3;font-size:1rem;overflow-wrap:anywhere}
-.ab-q{grid-column:2;font-size:.8rem;color:var(--muted)}
-.ab-z{font:600 .78rem var(--f-mono);color:var(--muted);white-space:nowrap;margin-top:3px}
-.ab-neu,.ab-plus{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font:800 .6rem var(--f-display);letter-spacing:.06em;vertical-align:2px}
-.ab-neu{background:var(--amber);color:#111} .ab-plus{border:1px solid var(--line);color:var(--muted)}
-.ab-f{margin-top:10px;font-size:.76rem;color:var(--muted)}
-.ab-f b{color:var(--warn)}
-@media (max-width:560px){.ab-i{grid-template-columns:minmax(0,1fr) auto}.ab-k{grid-column:1}.ab-t{grid-column:1/-1}.ab-z{grid-column:2;grid-row:1}.ab-q{grid-column:1/-1}}
+.af-kopf{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.af-kopf h2{margin:0}
+.af-l{display:grid;margin-top:8px}
+.af-i{display:grid;grid-template-columns:116px minmax(0,1fr) auto;gap:4px 14px;align-items:start;padding:11px 2px;border-top:1px solid var(--line)}
+.af-i:first-child{border-top:0}
+.af-k{justify-self:start;font:700 .66rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:6px;margin-top:2px;white-space:nowrap}
+.af-k.nachrichten{background:rgba(36,86,214,.1);color:var(--accent)} .af-k.blaulicht{background:rgba(198,40,40,.1);color:var(--bad)} .af-k.rathaus{background:rgba(23,128,61,.1);color:var(--ok)}
+.af-t{font-weight:700;color:var(--ink);text-decoration:none;line-height:1.3;font-size:1rem;overflow-wrap:anywhere}
+.af-q{grid-column:2;font-size:.8rem;color:var(--muted)}
+.af-z{font:600 .78rem var(--f-mono);color:var(--muted);white-space:nowrap;margin-top:3px}
+.af-neu,.af-plus{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font:800 .6rem var(--f-display);letter-spacing:.06em;vertical-align:2px}
+.af-neu{background:var(--amber);color:#111} .af-plus{border:1px solid var(--line);color:var(--muted)}
+.af-f{margin-top:10px;font-size:.76rem;color:var(--muted)}
+.af-f b{color:var(--warn)}
+/* vier Reiter: auf schmalen Handys enger und notfalls schiebbar, statt die Seite zu verbreitern */
+@media (max-width:520px){.tabs{max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs a{flex:none}}
+@media (max-width:400px){.tabs a{padding-left:10px!important;padding-right:10px!important;letter-spacing:.04em!important}}
+@media (max-width:340px){:root:not([data-skin="holo"]) .tabs a{padding-left:8px!important;padding-right:8px!important;font-size:.86rem!important}}
+@media (max-width:560px){.af-i{grid-template-columns:minmax(0,1fr) auto}.af-k{grid-column:1}.af-t{grid-column:1/-1}.af-z{grid-column:2;grid-row:1}.af-q{grid-column:1/-1}}
 
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
 .msg{display:grid;gap:4px;padding:10px 0;border-top:1px solid var(--line)}
@@ -1774,10 +1778,10 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <!-- AUBING & FREIHAM -->
   <section data-view="aubing" hidden>
     <div class="card">
-      <div class="ab-kopf"><h2>Aubing &amp; Freiham</h2>
-        <div class="chips" id="ab-filter" role="group" aria-label="Auswahl"><button class="chip" data-k="" aria-pressed="true">Alle</button><button class="chip" data-k="nachrichten" aria-pressed="false">Nachrichten</button><button class="chip" data-k="blaulicht" aria-pressed="false">Blaulicht</button><button class="chip" data-k="rathaus" aria-pressed="false">Rathaus</button></div></div>
-      <div class="ab-l" id="ab-liste"><div class="empty">Lade…</div></div>
-      <div class="ab-f" id="ab-fuss"></div>
+      <div class="af-kopf"><h2>Aubing &amp; Freiham</h2>
+        <div class="chips" id="af-filter" role="group" aria-label="Auswahl"><button class="chip" data-k="" aria-pressed="true">Alle</button><button class="chip" data-k="nachrichten" aria-pressed="false">Nachrichten</button><button class="chip" data-k="blaulicht" aria-pressed="false">Blaulicht</button><button class="chip" data-k="rathaus" aria-pressed="false">Rathaus</button></div></div>
+      <div class="af-l" id="af-liste"><div class="empty">Lade…</div></div>
+      <div class="af-f" id="af-fuss"></div>
     </div>
   </section>
 

@@ -3,14 +3,18 @@
 
 Quellen (je ein Modul in scripts/aubing/): Aubinger Online, Wochenanzeiger, freiham.de, Rathaus (Bezirksausschuss 22,
 Bürgerversammlung, Stadtrat, Rathaus Umschau), Abendzeitung. Übernommen werden nur Überschrift, Link, Quelle und Datum.
-Jede Quelle hat einen Mindestabstand (INTERVALL); dazwischen bleibt ihr letzter Stand. Fällt eine Quelle aus, bleibt
-ihr letzter Stand bis zu 7 Tage stehen, und die Seite zeigt einen Hinweis.
+Jede Quelle hat einen Mindestabstand (INTERVALL); dazwischen bleibt ihr letzter Stand. Als erreicht gilt eine Quelle
+nur, wenn ihr Abruf ganz ohne Fehler lief („ok“); sonst zeigt die Seite nach einer Weile einen Hinweis. Gelang 7 Tage
+lang kein einziger Abruf einer Quelle, fallen ihre (gemerkten) Meldungen heraus, und der Ablauf meldet es.
 Merkzettel des Abgleichs (nicht Teil der Seite): data/aubing-merk.json.
 """
+import codecs
 import difflib
 import json
+import math
 import re
 import sys
+import time
 import urllib.request
 import zlib
 from datetime import datetime, timedelta
@@ -24,30 +28,46 @@ QUELLEN = [aubinger, wochenanzeiger, freiham, rathaus, az]
 OUT = Path(__file__).resolve().parent.parent / "data" / "aubing.json"
 MERK = OUT.with_name("aubing-merk.json")
 UA = "Mozilla/5.0 (compatible; Lokalnachrichten-Leser/1.0)"
-MAX_BYTES = 8 * 1024 * 1024          # größere Antworten gelten als Fehler
+MAX_BYTES = 16 * 1024 * 1024         # größere Antworten gelten als Fehler (der größte Feed hat entpackt knapp 5 MB)
 MAX_ALTER = timedelta(days=120)       # ältere Meldungen fallen heraus
-HALTEN = timedelta(days=7)            # so lange bleibt der letzte Stand einer ausgefallenen Quelle
+HALTEN = timedelta(days=7)            # so lange bleibt der letzte Stand einer Quelle ohne fehlerfreien Abruf
 MAX_JE_QUELLE, MAX_GESAMT = 25, 80
 MERK_MAX = 60_000                     # Zeichen je Quelle; größer: Merkzettel der Quelle verwerfen
+BUDGET = 7 * 60                       # Sekunden; danach behalten die übrigen Quellen ihren letzten Stand (Schritt: 10 min)
 
 
 def get(url):
-    """Abruf mit ehrlichem, neutralem User-Agent; gzip wird entpackt (mit Obergrenze). Wirft bei Fehlern."""
+    """Abruf mit ehrlichem, neutralem User-Agent; gzip wird entpackt (mit Obergrenze). Wirft bei Fehlern, auch bei
+    abgeschnittenen Antworten."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "de-DE,de;q=0.9", "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(req, timeout=30) as r:
         roh = r.read(MAX_BYTES + 1)
         if len(roh) > MAX_BYTES:
             raise ValueError("Antwort zu groß")
+        if r.length:                                   # angekündigte Länge nicht erreicht
+            raise ValueError("Antwort unvollständig")
         if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
             d = zlib.decompressobj(16 + zlib.MAX_WBITS)
             roh = d.decompress(roh, MAX_BYTES + 1)
             if len(roh) > MAX_BYTES or d.unconsumed_tail:
                 raise ValueError("Antwort zu groß")
-        return roh.decode(r.headers.get_content_charset() or "utf-8", "replace")
+            if not d.eof:
+                raise ValueError("Antwort unvollständig")
+        cs = r.headers.get_content_charset() or "utf-8"
+        try:
+            codecs.lookup(cs)
+        except LookupError:
+            cs = "utf-8"
+        return roh.decode(cs, "replace")
 
 
 def ms(dt):
     return int(dt.timestamp() * 1000)
+
+
+def zahl(x, bis=None):
+    """Endliche Zahl (Zeitstempel in ms), höchstens „bis“; sonst None."""
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and (bis is None or x <= bis) else None
 
 
 def zeit(d):
@@ -77,74 +97,111 @@ def pruefen(items, name):
 
 def laden(p):
     try:
-        j = json.loads(p.read_text())
+        j = json.loads(p.read_text(), parse_constant=lambda c: None)   # NaN/Infinity aus einer kaputten Datei: weg
         return j if isinstance(j, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
+NORM = lambda t: re.sub(r"\W+", " ", t.lower()).strip()   # noqa: E731
+
+
+def gleich(a, b):
+    """Dieselbe Meldung bei zwei Quellen? Nur bei fast gleicher, nicht zu kurzer Überschrift mit denselben Zahlen."""
+    x, y = NORM(a), NORM(b)
+    if len(x.split()) < 4 or len(y.split()) < 4 or re.findall(r"\d+", x) != re.findall(r"\d+", y):
+        return False
+    return difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.9
+
+
 def main():
-    jetzt = datetime.now(g.BERLIN)
+    start, jetzt = time.monotonic(), datetime.now(g.BERLIN)
+    jetzt_ms = ms(jetzt)
     merk = laden(MERK)
     st_alle = merk.get("quellen") if isinstance(merk.get("quellen"), dict) else {}
     erst = merk.get("erst") if isinstance(merk.get("erst"), dict) else {}
-    status, alle = [], []
+    status, alle, info, warn = [], [], {}, []
     for mod in QUELLEN:
         st = st_alle.get(mod.NAME) if isinstance(st_alle.get(mod.NAME), dict) else {}
-        lauf = st.get("lauf") if isinstance(st.get("lauf"), (int, float)) else 0
+        for k in ("lauf", "ok", "teil", "start"):   # nur endliche Zeitpunkte, nicht in der Zukunft
+            st[k] = zahl(st.get(k), jetzt_ms + 300_000)
+        vorher = st["lauf"]
         alt = pruefen(st.get("items"), mod.NAME)
-        if ms(jetzt) - lauf < (mod.INTERVALL - 300) * 1000:
-            items, neu = alt, False          # Mindestabstand: letzter Stand bleibt
+        if (vorher and jetzt_ms - vorher < (mod.INTERVALL - 300) * 1000) or time.monotonic() - start > BUDGET:
+            items, neu = alt, False              # Mindestabstand (oder Zeit aufgebraucht): letzter Stand bleibt
         else:
             m = st.get("merk") if isinstance(st.get("merk"), dict) else {}
+            gelungen = [0]                       # Abrufe, die geklappt haben (Totalausfall oder nur teilweise gestört?)
+
+            def get_z(url):
+                r = get(url)
+                gelungen[0] += 1
+                return r
             try:
-                roh, fehler = mod.holen(get, m, jetzt)
-            except Exception as e:           # Module werfen nicht – falls doch, nur diese Quelle
+                roh, fehler = mod.holen(get_z, m, jetzt)
+            except Exception as e:               # Module werfen nicht – falls doch, nur diese Quelle
                 roh, fehler = None, type(e).__name__
-            items = pruefen(roh, mod.NAME)
-            neu = True
-            st["lauf"], st["fehler"] = ms(jetzt), (g.kurz(fehler, 200) if fehler else None)
-            if roh is not None and (items or not fehler):
-                st["ok"] = ms(jetzt)
-            elif alt and isinstance(st.get("ok"), (int, float)) and ms(jetzt) - st["ok"] < HALTEN.total_seconds() * 1000:
-                items = alt                  # Ausfall: letzter Stand bleibt eine Weile
-            st["merk"] = m if len(json.dumps(m, ensure_ascii=False)) <= MERK_MAX else {}
+            items, neu = pruefen(roh, mod.NAME), True
+            if not isinstance(roh, list):
+                fehler = fehler or "ungültige Rückgabe"
+            elif roh and not items:
+                fehler = fehler or f"ungültige Einträge ({len(roh)} verworfen)"
+            st["lauf"], st["start"] = jetzt_ms, st["start"] or jetzt_ms
+            st["fehler"] = g.kurz(fehler, 200) if fehler else None
+            if not fehler:
+                st["ok"] = jetzt_ms
+            elif gelungen[0]:
+                st["teil"] = jetzt_ms            # teilweise gestört: lebt noch, die Seite zeigt trotzdem einen Hinweis
+            if fehler and not items:
+                items = alt                      # Ausfall: letzter Stand bleibt (höchstens HALTEN, siehe unten)
+            st["merk"] = m if len(json.dumps(m, ensure_ascii=False, default=str)) <= MERK_MAX else {}
+        # 7 Tage lang kein einziger gelungener Abruf (seit „ok“/„teil“ bzw. dem ersten Lauf): Meldungen fallen heraus
+        seit = max(st["ok"] or 0, st["teil"] or 0) or st["start"]
+        if seit and jetzt_ms - seit > HALTEN.total_seconds() * 1000:
+            if items:
+                warn.append(mod.NAME)
+            items = []
+        if neu:
             st["items"] = items
         st_alle[mod.NAME] = st
-        status.append({"n": mod.NAME, "ok": st.get("ok"), "lauf": st.get("lauf"), "fehler": st.get("fehler")})
-        alle.extend(items)
-        print(f"{mod.NAME}: {len(items)} Meldungen" + (" (letzter Stand)" if not neu else "") + (" – Fehler" if neu and st.get("fehler") else ""))
+        info[mod.NAME] = {"erst": vorher is None, "vorher": vorher}
+        status.append({"n": mod.NAME, "ok": st["ok"], "lauf": st["lauf"], "iv": mod.INTERVALL, "fehler": st.get("fehler")})
+        alle.extend(dict(e, _m=mod.NAME) for e in items)
+        print(f"{mod.NAME}: {len(items)} Meldungen" + ("" if neu else " (letzter Stand)") + (" – Abruf gestört" if neu and st.get("fehler") else ""))
 
-    # zu alt, doppelt (gleiche Adresse/Überschrift; sehr ähnliche Überschrift bei anderer Quelle innerhalb von 3 Tagen)
+    # zu alt; doppelt (gleiche Adresse/Überschrift; dieselbe Meldung bei einer anderen Quelle innerhalb von 3 Tagen)
     alle = [e for e in alle if not zeit(e["d"]) or jetzt - zeit(e["d"]) <= MAX_ALTER]
     alle.sort(key=lambda e: zeit(e["d"]) or datetime(1970, 1, 1, tzinfo=g.BERLIN), reverse=True)
-    norm = lambda t: re.sub(r"\W+", " ", t.lower()).strip()   # noqa: E731
     out = []
     for e in g.entdoppeln(alle):
         z = zeit(e["d"])
         for o in out:
             zo = zeit(o["d"])
-            if o["q"] != e["q"] and (not z or not zo or abs(z - zo) <= timedelta(days=3)) \
-                    and difflib.SequenceMatcher(None, norm(o["t"]), norm(e["t"])).ratio() >= 0.88:
-                if e["q"] not in o.setdefault("a", []):
-                    o["a"].append(e["q"])
+            if o["_m"] != e["_m"] and (not z or not zo or abs(z - zo) <= timedelta(days=3)) and gleich(o["t"], e["t"]):
+                if len(o.setdefault("a", [])) < 3:
+                    o["a"].append({"q": e["q"], "u": e["u"]})
                 break
         else:
             out.append(dict(e))
     out = out[:MAX_GESAMT]
-    # wann jede Meldung zuerst auftauchte („neu“ auf der Seite); Merkliste 30 Tage
-    # (beim ersten Auftauchen höchstens ihr eigenes Datum: Ältere Meldungen, etwa beim ersten Lauf, gelten nicht als neu)
+    # wann jede Meldung zuerst auftauchte („NEU“ auf der Seite). Rückdatiert auf ihr eigenes Datum wird nur beim ersten
+    # Lauf einer Quelle (Erstimport) oder bei einer deutlich älteren Meldung (nachgerückt) – sonst gilt der jetzige Lauf.
     for e in out:
-        z = zeit(e["d"])
-        erst.setdefault(e["u"], min(ms(jetzt), ms(z)) if z else ms(jetzt))
-        e["s"] = erst[e["u"]]
+        z, q = zeit(e["d"]), info[e["_m"]]
+        if zahl(erst.get(e["u"])) is None:
+            alt_genug = z and (q["erst"] or (q["vorher"] and ms(z) < q["vorher"] - 864e5))
+            erst[e["u"]] = min(jetzt_ms, ms(z)) if alt_genug else jetzt_ms
+        e["s"] = int(erst[e["u"]])
+        del e["_m"]
     gesehen = {e["u"] for e in out}
-    erst = {u: s for u, s in erst.items() if isinstance(s, (int, float)) and (u in gesehen or ms(jetzt) - s < 30 * 864e5)}
+    erst = {u: s for u, s in erst.items() if zahl(s) is not None and (u in gesehen or jetzt_ms - s < 30 * 864e5)}
 
-    OUT.write_text(json.dumps({"stand": ms(jetzt), "quellen": status, "eintraege": out}, ensure_ascii=False, separators=(",", ":")) + "\n")
-    MERK.write_text(json.dumps({"v": 1, "quellen": st_alle, "erst": erst}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    OUT.write_text(json.dumps({"stand": jetzt_ms, "quellen": status, "eintraege": out}, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
+    MERK.write_text(json.dumps({"v": 1, "quellen": st_alle, "erst": erst}, ensure_ascii=False, separators=(",", ":"), default=str) + "\n")
     print(f"Aubing & Freiham: {len(out)} Meldungen")
-    # ganz ohne Ergebnis und alle Quellen gescheitert: Schritt rot (der Lauf geht weiter)
+    for n in warn:
+        print(f"::warning::Aubing & Freiham: {n} seit über 7 Tagen nicht erreichbar – Meldungen ausgeblendet")
+    # ganz ohne Ergebnis und alle Quellen gestört: Schritt rot (der Lauf geht weiter)
     return 1 if not out and all(s.get("fehler") for s in status) else 0
 
 
