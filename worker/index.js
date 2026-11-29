@@ -150,9 +150,9 @@ export class TadoState {
       switch (url.pathname) {
         case "/status": return json(req, 200, await this.status());
         // eigener Eingriff in einen Raum: eine laufende Fenster-Pause dort stellt danach nichts mehr zurück (der Eingriff gilt)
-        case "/set": await this.pauseAbbrechen(body.zone); return json(req, 200, await this.setTemp(body.zone, body.temp));
-        case "/off": await this.pauseAbbrechen(body.zone); return json(req, 200, await this.overlay(body.zone, { type: "HEATING", power: "OFF" }, "MANUAL"));
-        case "/auto": await this.pauseAbbrechen(body.zone); return json(req, 200, await this.auto(body.zone));
+        case "/set": return json(req, 200, await this.setTemp(body.zone, body.temp));
+        case "/off": return json(req, 200, await this.overlay(body.zone, { type: "HEATING", power: "OFF" }, "MANUAL"));
+        case "/auto": return json(req, 200, await this.auto(body.zone));
         case "/login/start": return json(req, 200, await this.loginStart());
         case "/login/poll": return json(req, 200, await this.loginPoll());
         default: return json(req, 404, { error: "unbekannt" });
@@ -357,8 +357,10 @@ export class TadoState {
       : [{ typeSkillBasedApp: "TIMER", durationInSeconds: dauer }, { type: "TIMER", durationInSeconds: dauer }, { typeSkillBasedApp: "MANUAL" }, { type: "MANUAL" }];
     const term = await this.overlaySetzen(h, r.id, { type: "HEATING", power: "OFF" }, varianten);
     fp[r.id] = { start: now, bis: now + FENSTER_PAUSE, art: /TIMER/.test(JSON.stringify(term)) ? "TIMER" : "MANUAL", vorher, soll: r.soll };
-    await this.s.put("fp", fp);
-    await this.weckerStellen(fp);
+    const f = (await this.s.get("fp")) || {};   // frisch lesen: der Wecker kann inzwischen andere Räume zurückgestellt haben
+    f[r.id] = fp[r.id];
+    await this.s.put("fp", f);
+    await this.weckerStellen(f);
   }
   async overlaySetzen(h, z, setting, varianten) {   // erste Schreibweise, die tado annimmt
     let last;
@@ -378,34 +380,38 @@ export class TadoState {
     catch (e) { console.log("Fenster-Pause: Zurückstellen gestört (" + (e.message || e) + ")"); await this.s.setAlarm(Date.now() + 5 * 60e3); }
   }
   async fensterZurueck(now) {
-    const fp = (await this.s.get("fp")) || {};
+    let fp = (await this.s.get("fp")) || {};
     const faellig = Object.entries(fp).filter(([, x]) => !(x.bis > now));
     if (faellig.length) {
-      const h = await this.home();
+      const h = await this.home(), weg = new Set(), neu = {};
+      const noch = async (z, x) => ((await this.s.get("fp")) || {})[z]?.start === x.start;   // Pause inzwischen abgebrochen oder erledigt?
       for (const [z, x] of faellig) {
         try {
           const st = await this.api("GET", `/homes/${h}/zones/${z}/state`);
           const ov = st && st.overlay;
           const unsere = !!ov && ov.setting?.power === "OFF" && ov.termination?.type === (x.art === "TIMER" ? "TIMER" : "MANUAL");
+          if (!(await noch(z, x))) continue;
           if (unsere) {
             if (!x.vorher) await this.api("DELETE", `/homes/${h}/zones/${z}/overlay`);
             else await this.wiederherstellen(h, z, x.vorher, now);
           }
-          delete fp[z];
+          weg.add(z);
         } catch (e) {
-          if (e.code === 409) { delete fp[z]; continue; }   // tado nicht mehr verbunden: hier nichts mehr zu tun
+          if (e.code === 409) { weg.add(z); continue; }   // tado nicht mehr verbunden: hier nichts mehr zu tun
           x.versuche = (x.versuche || 0) + 1;
-          if (x.versuche > 144) { delete fp[z]; console.log("Fenster-Pause: Zurückstellen nach 12 h aufgegeben"); }
-          else x.bis = now + 5 * 60e3;                     // später erneut
+          if (now - (x.start || now) > 48 * 3600e3) { weg.add(z); console.log("Fenster-Pause: Zurückstellen nach 2 Tagen aufgegeben"); }
+          else { x.bis = now + (e.code === 429 || x.versuche > 12 ? 30 : 5) * 60e3; neu[z] = x; }   // später erneut (Abfragegrenze: seltener)
         }
       }
-      await this.s.put("fp", fp);
+      const f = (await this.s.get("fp")) || {};   // frisch lesen und nur die eigenen Räume ändern
+      for (const [z, x] of faellig) { if (f[z]?.start !== x.start) continue; if (weg.has(z)) delete f[z]; else if (neu[z]) f[z] = neu[z]; }
+      await this.s.put("fp", f); fp = f;
       this.cache = null;
     }
     await this.weckerStellen(fp);
   }
   async wiederherstellen(h, z, vorher, now) {
-    const t = vorher.term || {}, ende = Date.parse(t.expiry || ""), art = t.typeSkillBasedApp || t.type;
+    const t = vorher.term || {}, ende = Date.parse(t.expiry || t.projectedExpiry || ""), art = t.typeSkillBasedApp || t.type;
     // die vorige Einstellung wäre inzwischen ohnehin abgelaufen: Zeitplan
     if (Number.isFinite(ende) && ende <= now + 60e3) { await this.api("DELETE", `/homes/${h}/zones/${z}/overlay`); return; }
     const s0 = vorher.setting || {}, c = Number(s0.temperature?.celsius);
@@ -483,6 +489,7 @@ export class TadoState {
     for (const term of variants) {
       try {
         await this.api("PUT", `/homes/${h}/zones/${z}/overlay`, { setting, termination: term });
+        await this.pauseAbbrechen(z);   // der Eingriff ist bei tado angekommen: erst jetzt stellt die Fenster-Pause nichts mehr zurück
         // nur eine Variante merken, die zum gewünschten Ende passt (die dauerhafte Notlösung nie für „bis Zeitblock“)
         if (termination === "MANUAL" || !/MANUAL/.test(JSON.stringify(term))) await this.s.put(merkName, term);
         return this.status(true);
@@ -502,6 +509,7 @@ export class TadoState {
     const z = this.zone(zone);
     const h = await this.home();
     await this.api("DELETE", `/homes/${h}/zones/${z}/overlay`);
+    await this.pauseAbbrechen(z);
     return this.status(true);
   }
 }

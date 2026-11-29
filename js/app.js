@@ -57,6 +57,10 @@ function abgemeldetZeigen(){
   try{dnPause=undefined;dnWahl=null;}catch{}
   try{privData=null;calData=null;renderDuty();renderCal();}catch{}   // Dienste und Termine aus der Seite nehmen
   for(const id of ["dn-inhalt","dn-konto","dn-abruf"]){const el=document.getElementById(id);if(el){el.innerHTML="";el._html="";}}   // auch die Übersicht
+  // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN
+  try{heatData=null;lichtData=null;petData=null;nzListe=[];wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();}catch{}
+  for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}
+  for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";
   document.querySelectorAll("img[src^='data:'],img[src^='blob:']").forEach(i=>i.removeAttribute("src"));   // Bild des Hausherrn
   const m=document.createElement("div");m.className="abgemeldet";m.textContent="Dieses Gerät ist abgemeldet – die Seite lädt gleich neu.";
   document.body.append(m);document.documentElement.classList.add("abgemeldet");
@@ -122,17 +126,22 @@ function datenAdresse(){
 async function zugangKey(geheim,name,id){
   const te=new TextEncoder(), fp=hexOf(await crypto.subtle.digest("SHA-256",te.encode(id+"\n"+geheim))).slice(0,16), c=store.get("zugang",{})||{};
   if(c[id]?.f===fp)return c[id].k;
+  if(zugangNeu[id]?.f===fp)return zugangNeu[id].k;
   const base=await crypto.subtle.importKey("raw",te.encode(geheim),"PBKDF2",false,["deriveBits"]);
   const k=hexOf(await crypto.subtle.deriveBits({name:"PBKDF2",salt:te.encode("katzingers-castle/zugang/v1/"+name),iterations:600000,hash:"SHA-256"},base,256));
-  const neu=store.get("zugang",{})||{};neu[id]={f:fp,k};store.set("zugang",neu);return k;   // frisch lesen: gleichzeitige Berechnungen überschreiben sich nicht
+  zugangNeu[id]={f:fp,k};return k;   // noch unbestätigt: nur im Speicher der Seite, nicht auf dem Gerät
 }
+// erst wenn der Speicher den Schlüssel angenommen hat, wird er auf dem Gerät gemerkt – von einer falschen Eingabe bleibt nichts zurück
+const zugangNeu={};
+function zugangMerken(id){const n=zugangNeu[id];if(!n)return;delete zugangNeu[id];const neu=store.get("zugang",{})||{};neu[id]=n;store.set("zugang",neu);}   // frisch lesen: gleichzeitige Berechnungen überschreiben sich nicht
 // liefert {inhalt,t}; Fehler tragen .status: 401 Schlüssel falsch, 404 nichts abgelegt, 429 gesperrt, 0 keine Verbindung
 async function datenHolen(name,geheim,id=name){
   const url=await datenAdresse();
   if(!url){const e=new Error("Speicher nicht erreichbar");e.status=0;throw e;}
   let r;try{r=await fetchT(`${url}/blob/${name}`,{cache:"no-store",headers:{"X-Castle-Key":await zugangKey(geheim,name,id),"X-Castle-Geraet":GERAET}});}catch(e){e.status=0;throw e;}
   const d=await r.json().catch(()=>({}));
-  if(!r.ok){const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;e.data=d;throw e;}
+  if(!r.ok){if(r.status===401)delete zugangNeu[id];const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;e.data=d;throw e;}
+  zugangMerken(id);
   return d;
 }
 // Passte ein gespeichertes Geheimnis nicht (z. B. nach PIN-Wechsel), wird es 6 Stunden nicht von selbst erneut probiert –
@@ -279,6 +288,7 @@ async function pauseRuf(body){
     headers:{"X-Castle-Key":await zugangKey(pin,"privat","privat"),"X-Castle-Geraet":GERAET,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined});
   const d=await r.json().catch(()=>({}));
   if(!r.ok){const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;e.data=d;throw e;}
+  zugangMerken("privat");
   const p=d.pause;return p&&typeof p==="object"&&Number.isFinite(p.seit)?{seit:p.seit,bis:Number.isFinite(p.bis)?p.bis:null}:null;
 }
 // PIN passt nicht (mehr), z. B. nach einem Wechsel: wie beim Laden der Dienste – merken (keine weiteren Fehlversuche,
@@ -1419,7 +1429,8 @@ async function loadDeps(){
     // nur vollständige Einträge (Linie und Abfahrtszeit) – ein lückenhafter Eintrag stünde sonst als „NaN min“ da
     const roh=await getJSON(`${MVG}/departures?globalId=${AUBING}&limit=40&transportTypes=SBAHN`);
     if(!Array.isArray(roh))throw new Error("unerwartete Antwort");
-    depsRoh=roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime));
+    depsRoh=roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime))
+      .map(d=>({...d,destination:String(d.destination??""),infos:(Array.isArray(d.infos)?d.infos:[]).filter(i=>i&&typeof i==="object")}));
     depsNeu();
     depsOk=Date.now();
     nightRefresh();
@@ -1428,8 +1439,10 @@ async function loadDeps(){
     $("#dep-stamp").textContent="Stand "+fmtT(Date.now())+" · aktualisiert alle 30 s";
   }catch(e){
     // kurzer Aussetzer: die letzten Abfahrten (höchstens 3 min alt) weiter anzeigen, abgefahrene Züge ausblenden
-    if(deps.length&&Date.now()-depsOk<180000){renderDeps(true);$("#dep-stamp").textContent="Stand "+fmtT(depsOk)+" · Verbindung gestört, neuer Versuch läuft";}
-    else{$("#deps").innerHTML=`<div class="empty" style="color:#9fb0c8">Abfahrten gerade nicht abrufbar (${esc(errTxt(e))}). Neuer Versuch in 30 s.</div>`;showDepStatus();
+    // (lässt sich der letzte Stand nicht zeichnen, etwa wegen einer unerwarteten Form der Antwort: lieber die klare Meldung als ein stehengebliebener Stand)
+    let alt=false;
+    if(deps.length&&Date.now()-depsOk<180000){try{renderDeps(true);alt=true;$("#dep-stamp").textContent="Stand "+fmtT(depsOk)+" · Verbindung gestört, neuer Versuch läuft";}catch{}}
+    if(!alt){$("#deps").innerHTML=`<div class="empty" style="color:#9fb0c8">Abfahrten gerade nicht abrufbar (${esc(errTxt(e))}). Neuer Versuch in 30 s.</div>`;showDepStatus();
       $("#dep-stamp").textContent=(depsOk?"Stand "+fmtT(depsOk)+" · ":"")+"Verbindung gestört";}
   }
 }
@@ -1465,7 +1478,7 @@ const isS4=m=>(m.lines||[]).some(l=>l.label==="S4");
 // S4-Abschnitt Aubing–Marienplatz vs. Außenäste
 const SEG=/Aubing|Leienfelsstra|Pasing|Laim|Hirschgarten|Donnersbergerbr|Hackerbr|Hauptbahnhof|Karlsplatz|Stachus|Marienplatz|Stammstrecke|Westkreuz/i;
 const OUTER=/Puchheim|Eichenau|F[üu]rstenfeldbruck|Buchenau|Sch[öo]ngeising|Grafrath|T[üu]rkenfeld|Geltendorf|Isartor|Rosenheimer Platz|Ostbahnhof|Leuchtenbergring|Berg am Laim|Trudering|Gronsdorf|Haar|Vaterstetten|Baldham|Zorneding|Eglharting|Kirchseeon|Grafing|Ebersberg/i;
-const plain=m=>m.title+" "+String(m.description||"").replace(/<[^>]+>/g," ");
+const plain=m=>m.title+" "+String(m.description||"").replace(/<[^<>]+>/g," ");
 // „Berg am Laim“ und „Neuaubing“ enthalten die Namen „Laim“ bzw. „Aubing“, liegen aber nicht auf dem Abschnitt
 const ohneOst=s=>String(s).replace(/Berg am Laim|Neuaubing/gi," ");
 // betrifft Aubing–Marienplatz: Station im Abschnitt genannt, oder Störung ohne Ortsangabe
@@ -1503,7 +1516,8 @@ function msgHTML(m,offen){
 }
 let msgsOk=0, msgsPlan=[], msgsPlanOk=0;
 // lückenhafte Einträge auslassen bzw. auffüllen, damit eine einzelne kaputte Meldung nicht alle anderen verschluckt
-const msgNorm=a=>a.filter(m=>m&&typeof m==="object").map(m=>({...m,title:String(m.title??""),description:String(m.description??""),lines:Array.isArray(m.lines)?m.lines.filter(l=>l&&typeof l==="object"):[]}));
+const nurObj=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==="object"):[];
+const msgNorm=a=>a.filter(m=>m&&typeof m==="object").map(m=>({...m,title:String(m.title??""),description:String(m.description??""),lines:nurObj(m.lines),incidentDurations:nurObj(m.incidentDurations),links:nurObj(m.links)}));
 // Die volle Liste der MVG ist rund 260 KB groß (ungepackt) und fast nur fremde Linien: Laufende Störungen (für den Hinweis im
 // Abfahrtskasten und die U-Bahn-Liste) filtert die MVG selbst (wenige KB) und kommen weiter alle 2 min; geplante Änderungen
 // (SCHEDULE_CHANGE, Tage vorher veröffentlicht) holt die Seite nur alle 30 min mit der vollen Liste.
@@ -1646,7 +1660,7 @@ function renderKev(){
   // Konzerte: erst seit dem letzten Abgleich neu aufgetauchte (inkl. Neu im VVK)
   const conc=events.filter(e=>isNew(e)&&/konzert|vvk|show/.test(e.tag)).sort((a,b)=>Date.parse(b.firstSeen)-Date.parse(a.firstSeen)).slice(0,8);
   // Filme: Kinostart in den letzten 7 Tagen oder demnächst, aus beiden Kinos
-  const now=Date.now(), films={};
+  const now=Date.now(), films=Object.create(null);   // ohne Grundobjekt: eine Kennung wie "constructor" trifft nichts Eingebautes
   Object.entries(cinemaCache).forEach(([id,c])=>c.movies.forEach(m=>{
     const r=Date.parse(m.release_date);
     if(!(r>now-7*864e5&&r<now+21*864e5))return;
@@ -1670,7 +1684,9 @@ document.addEventListener("error",e=>{const t=e.target;if(t&&t.tagName==="IMG"&&
 let cinema=store.get("cinema","3209"), day=null; const cinemaCache={};
 if(!["3209","1081"].includes(cinema))cinema="3209";
 // Antwort des Kinoprogramms nur übernehmen, wenn sie die erwartete Form hat
-const kinoOk=d=>{if(!Array.isArray(d?.movies)||!Array.isArray(d?.showtimes))throw new Error("unerwartete Antwort");d.name=typeof d.name==="string"&&d.name?d.name:"Kino";return d;};
+const kinoOk=d=>{if(!Array.isArray(d?.movies)||!Array.isArray(d?.showtimes))throw new Error("unerwartete Antwort");d.name=typeof d.name==="string"&&d.name?d.name:"Kino";
+  d.movies=d.movies.filter(m=>m&&typeof m==="object"&&typeof m.title==="string");
+  d.showtimes=d.showtimes.filter(s=>s&&typeof s==="object"&&typeof s.showtime==="string"&&s.movie&&typeof s.movie==="object"&&(s.version==null||Array.isArray(s.version)));return d;};
 // Treffer aus Merkliste/„Neu im Kino“ öffnet das Kino, in dem der Film läuft
 function kinoWahl(id){if(!["3209","1081"].includes(id))return;cinema=id;store.set("cinema",cinema);if(location.hash==="#kino")loadCinema(cinema);}
 function dayKey(iso){return new Date(iso).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"});}
@@ -1692,7 +1708,7 @@ const KINO_SEITE={"3209":["https://www.cineplex.de/germering/","cineplex.de/germ
 let kinoPreise=null, kinoIdx=null;
 function loadKinoPreise(){getJSON("data/kino.json").then(x=>{kinoPreise=x;kinoIdx=null;renderFilms();}).catch(()=>{});}
 const K_STOP=new Set(["der","die","das","the","und","and","ov","omu","3d","in","a","of"]);
-const kNorm=t=>(t||"").toLowerCase().replace(/ß/g,"ss").replace(/\(.*?\)/g," ").replace(/[^a-z0-9äöü ]+/g," ").split(" ").filter(w=>w&&!K_STOP.has(w));
+const kNorm=t=>(t||"").toLowerCase().replace(/ß/g,"ss").replace(/\([^()]*\)/g," ").replace(/[^a-z0-9äöü ]+/g," ").split(" ").filter(w=>w&&!K_STOP.has(w));
 function kAehn(a,b){const A=new Set(kNorm(a)),B=new Set(kNorm(b));if(!A.size||!B.size)return 0;let n=0;A.forEach(w=>{if(B.has(w))n++;});return n/Math.min(A.size,B.size);}
 // Vorstellung der Mathäser-Seite zu Film und Uhrzeit finden (gleicher Tag, gleiche Uhrzeit, ähnlichster Titel).
 // Laufen zwei Fassungen desselben Films zur selben Minute, entscheidet die Sprachfassung (Original oder deutsch).
@@ -1738,10 +1754,10 @@ function renderFilms(){
     const kt=cinema==="3209"&&dt.getDay()===GER.rabattTag;   // Kinotag in Germering
     return `<button class="chip ${kt?"kt":""}" data-d="${d}" aria-pressed="${d===day}" ${kt?'title="Best Price Day: −50 % mit Cineplex PLUS"':""}>${lbl}${kt?" · −50 %":""}</button>`;}).join("");
   $("#day-pick").querySelectorAll(".chip").forEach(b=>b.onclick=()=>{day=b.dataset.d;renderFilms();});
-  const movies=Object.fromEntries(c.movies.map(m=>[m.id,m]));
-  const by={};c.showtimes.filter(s=>dayKey(s.showtime)===day).forEach(s=>(by[s.movie.id]??=[]).push(s));
+  const movies=new Map(c.movies.map(m=>[String(m.id),m]));
+  const by=Object.create(null);c.showtimes.filter(s=>dayKey(s.showtime)===day).forEach(s=>(by[s.movie.id]??=[]).push(s));
   const re=kwRe();const now=Date.now();
-  const rows=Object.entries(by).map(([id,st])=>({m:movies[id]||{title:"Unbekannter Film"},st:st.sort((a,b)=>a.showtime.localeCompare(b.showtime))}))
+  const rows=Object.entries(by).map(([id,st])=>({m:movies.get(id)||{title:"Unbekannter Film"},st:st.sort((a,b)=>a.showtime.localeCompare(b.showtime))}))
     .sort((a,b)=>a.m.title.localeCompare(b.m.title,"de"));
   // je Film: Vorstellungen nach Preis gruppieren (günstigster zuerst), 3D-Vorstellungen fallen weg
   const karten=rows.map(({m,st})=>{

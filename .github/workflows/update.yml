@@ -157,7 +157,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # geänderte öffentliche Daten
-          git add -u data
+          # nur die Dateien, die dieser Abgleich schreibt – Adressdateien der Dienste, Soll-Fahrplan und Selbsttest nie
           for f in events events-seen ferien pollen kino aubing aubing-merk; do [ -f "data/$f.json" ] && git add "data/$f.json"; done
           # Sicherung: Verschlüsselte private Dateien werden nie (wieder) ins Projekt aufgenommen
           if git diff --cached --name-only --diff-filter=AM | grep -q '\.enc\.json$'; then echo "::error::private Datei würde ins Projekt gelangen – abgebrochen"; exit 1; fi

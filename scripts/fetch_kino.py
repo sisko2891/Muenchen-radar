@@ -36,10 +36,16 @@ PREISE = {
 }
 
 
+MAX_BYTES = 20 * 1024 * 1024
+
+
 def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "de-DE,de;q=0.9"})
     with urllib.request.urlopen(req, timeout=40) as r:
-        return r.read().decode("utf-8", "replace")
+        roh = r.read(MAX_BYTES + 1)        # Obergrenze: eine endlose oder riesige Antwort legt nicht den ganzen Lauf lahm
+        if len(roh) > MAX_BYTES:
+            raise ValueError("Antwort zu groß")
+        return roh.decode("utf-8", "replace")
 
 
 def euro(s):

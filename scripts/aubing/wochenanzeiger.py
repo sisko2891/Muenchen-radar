@@ -58,7 +58,7 @@ RSS = {
     "Westkreuz": BASIS + "/api/content/public/rss?path=L29ydGUvd2VzdGtyZXV6",
 }
 
-NGSTATE_RE = re.compile(r"<script\b[^>]*\bid\s*=\s*[\"']?ng-state\b[\"']?[^>]*>(.*?)</script\s*>", re.S | re.I)
+NGSTATE_RE = re.compile(r"<script\b[^<>]{0,2000}\bid\s*=\s*[\"']?ng-state\b[\"']?[^<>]{0,2000}>(.*?)</script\s*>", re.S | re.I)
 UUID_RE = re.compile(r"cnt-id-ps-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-f])", re.I)
 ALT_RE = re.compile(r"^(?:https?://(?:www\.)?wochenanzeiger\.de)?/((?:mwa)?\d{1,9})/?$", re.I)  # Altartikel: /167911
 MOJI_RE = re.compile("Ã[\u0080-¿„–—œŸ]")  # UTF-8, als Latin-1/cp1252 gelesen („GrÃ¼nen“)

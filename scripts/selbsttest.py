@@ -76,8 +76,11 @@ def seite_pruefen(t, seite, herkunft, jetzt):
     for name in ("daten", "heizung", "licht", "weg"):
         c, _, d = holen(seite + f"data/{name}.json")
         u = (json_von(d) or {}).get("url") if c == 200 else None
-        if isinstance(u, str) and re.fullmatch(r"https://[a-z0-9.-]+", u):
+        # Passwörter gehen nur an die eigenen Dienste (wie in daten.py): genau ein Rechnername unter dem eigenen workers.dev-Konto
+        if isinstance(u, str) and re.fullmatch(r"https://[a-z0-9-]+\.katzingers-castle\.workers\.dev", u):
             dienste[name] = u
+        elif u:
+            dienste[name] = False                      # Adresse da, aber nicht die eines eigenen Dienstes: melden, nichts hinschicken
     return dienste
 
 
@@ -133,6 +136,9 @@ def dienste_pruefen(t, dienste, herkunft, jetzt):
         t.p("speicher", c2 == 401 and cors, "Datenspeicher erreichbar und geschützt" if c2 == 401 and cors else "Datenspeicher: Schutz oder Freigabe für die Seite stimmt nicht")
     for k, name, pfad, pw in (("heizung", "Heizung", "/status", "HEIZUNG_PASS"), ("licht", "Licht", "/status", "LICHT_PASS"), ("weg", "Arbeitsweg", "/check", "WEG_PASS")):
         u, geheim = dienste.get(k), os.environ.get(pw, "").strip()
+        if u is False:
+            t.p(k, False, f"{name}: Adresse des Dienstes auf der Seite ist unerwartet")
+            continue
         if not u:
             continue                                   # Dienst nicht eingerichtet (keine Adresse auf der Seite)
         c0, h0, _ = holen(u + pfad, o)                 # ohne Passwort: muss abgewiesen werden (zählt nicht als Fehlversuch)

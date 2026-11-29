@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -609,6 +610,14 @@ def ruhig_melden():
     print("Dienste: erledigt")
 
 
+def grund_neutral(e):
+    """Grund eines gescheiterten Abrufs fürs öffentliche Protokoll: nur grobe Klassen. Eine leere Antwort (keine Dienste,
+    keine Termine) sieht aus wie jede andere unerwartete Antwort – sonst verriete der Typ, dass nichts eingetragen ist."""
+    if isinstance(e, SystemExit):
+        return str(e)
+    return "Netz" if isinstance(e, (urllib.error.URLError, TimeoutError, OSError)) else "Antwort unerwartet"
+
+
 class _Mitschrift:
     """Gibt alles wie gewohnt aus und merkt sich die Zeilen – ein pausierter Lauf gibt später genau dieselben aus."""
     def __init__(self, ziel):
@@ -675,7 +684,7 @@ def main():
     except SystemExit:
         raise
     except Exception as e:  # noqa: BLE001 – ohne Traceback: Funktionsnamen und Zeilen verrieten sonst, ob pausiert ist
-        raise SystemExit(f"Abruf der Dienste gescheitert ({type(e).__name__}) – der bisherige Stand bleibt") from None
+        raise SystemExit(f"Abruf der Dienste gescheitert ({grund_neutral(e)}) – der bisherige Stand bleibt") from None
 
 
 def abgleich(pin):
@@ -741,8 +750,7 @@ def echter_lauf(pin, verlauf, vorhanden, mit):
         except Exception:  # noqa: BLE001 – ohne Stundenkonto bleiben die Dienste aktuell; das Konto zeigt den letzten Stand
             konto_fehl += 1
     except (Exception, SystemExit) as e:  # noqa: BLE001 – Inhalte des Fehlers bleiben aus dem Protokoll
-        grund = str(e) if isinstance(e, SystemExit) else type(e).__name__
-        text = f"Abruf der Dienste gescheitert ({grund}) – der bisherige Stand bleibt"
+        text = f"Abruf der Dienste gescheitert ({grund_neutral(e)}) – der bisherige Stand bleibt"
         try:
             verlauf_schreiben({**verlauf, "fehler_t": jetzt(), "ausgang": {"zeilen": mit.zeilen(), "exit": text, "fehler": True}})
         except Exception:  # noqa: BLE001

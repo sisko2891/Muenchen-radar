@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import daten  # noqa: E402 – geschützter Speicher
-from fetch_privat import (FEHLER_PAUSE_H, SOFORT, encrypt, jetzt,  # noqa: E402 – gleiche Verschlüsselung wie bei den Diensten
+from fetch_privat import (FEHLER_PAUSE_H, SOFORT, encrypt, grund_neutral, jetzt,  # noqa: E402 – gleiche Verschlüsselung wie bei den Diensten
                           verlauf_lesen, verlauf_schreiben)
 
 BASE = "https://timetreeapp.com"
@@ -72,7 +72,7 @@ def calendars():
         if cals:
             return cals, path, d
     # nichts erhalten (Störung bei TimeTree): abbrechen, damit der bisherige Stand nicht durch einen leeren ersetzt wird
-    raise SystemExit(f"keine Kalender erhalten ({fehler})")
+    raise RuntimeError(f"keine Kalender erhalten ({fehler})")
 
 
 def labels(cal_id):
@@ -197,7 +197,7 @@ def build():
                     "farbe": color_css(lab.get(str(ev.get("label_id")))) or color_css(c.get("color")),
                 })
     if not anzahl:   # die Synchronisation liefert sonst den gesamten Bestand, auch Vergangenes
-        raise SystemExit("keine Termine erhalten")
+        raise RuntimeError("keine Termine erhalten")
     out.sort(key=lambda t: (t["d"], not t["ganztag"], t["von"] or ""))
     return {"stand": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "termine": out}
 
@@ -227,7 +227,7 @@ def main():
     try:
         data = build()
     except (Exception, SystemExit) as e:  # noqa: BLE001 – Inhalte des Fehlers bleiben aus dem Protokoll
-        grund = str(e) if isinstance(e, SystemExit) else type(e).__name__
+        grund = grund_neutral(e)
         try:
             verlauf_schreiben({**verlauf_lesen(), "kal_fehler_t": jetzt()})
         except Exception:  # noqa: BLE001
