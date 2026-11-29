@@ -1688,6 +1688,7 @@ async function loadCinema(id){
 const GER={erw:10,recliner:5.5,sofa:3,ueber:m=>m>=181?3:m>=151?2:m>=121?1:0,rabattTag:2,rabatt:.5,min:5};   // rabattTag 2 = Dienstag (Best Price Day mit Cineplex PLUS)
 const eur=v=>Number(v).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+" €";
 const berlinWochentag=iso=>new Date(dayKey(iso)+"T12:00:00").getDay();
+const KINO_SEITE={"3209":["https://www.cineplex.de/germering/","cineplex.de/germering"],"1081":["https://www.mathaeser.de/","mathaeser.de"]};   // Programm beim Kino selbst
 let kinoPreise=null, kinoIdx=null;
 function loadKinoPreise(){getJSON("data/kino.json").then(x=>{kinoPreise=x;kinoIdx=null;renderFilms();}).catch(()=>{});}
 const K_STOP=new Set(["der","die","das","the","und","and","ov","omu","3d","in","a","of"]);
@@ -1722,6 +1723,14 @@ function kinoPreis(m,s){
 function renderFilms(){
   document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===cinema));
   const c=cinemaCache[cinema];if(!c)return;
+  // Die Quelle (kino.de) liefert für dieses Kino gar kein Programm: das klar sagen und zum Kino selbst verweisen –
+  // „keine Vorstellungen“ wäre falsch. Stündlich wird neu geladen; liefert kino.de wieder, steht das Programm von selbst da.
+  if(!c.showtimes.length){
+    const [url,txt]=KINO_SEITE[cinema]||[];
+    $("#day-pick").innerHTML="";
+    $("#films").innerHTML=`<div class="empty kino-leer"><b>Programm gerade nicht verfügbar.</b> Die Quelle kino.de liefert für das ${esc(c.name)} zurzeit keine Vorstellungen – deshalb fehlen hier Programm und Preise.${url?` Das aktuelle Programm steht beim Kino selbst: <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(txt)}</a>.`:""}</div>`;
+    return;
+  }
   const days=[...new Set(c.showtimes.map(s=>dayKey(s.showtime)))].sort().slice(0,8);
   if(!days.includes(day))day=days[0];
   const today=dayKey(new Date().toISOString());
