@@ -1754,8 +1754,9 @@ function renderFilms(){
 document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.onclick=()=>{cinema=b.dataset.c;store.set("cinema",cinema);loadCinema(cinema);});
 
 /* ---------- Reiter ---------- */
-/* ---------- Aubing & Freiham: Überschriften aus dem Viertel (data/aubing.json, stündlich vom Datenabgleich) ---------- */
-let abDaten=null, abFehler=null, abGeholt=0, abFilter=store.get("aubingFilter",""), abNeuAb=0;
+/* ---------- Aubing & Freiham: Überschriften aus dem Viertel (data/aubing.json, vom Datenabgleich etwa alle 2–3 h) ---------- */
+// abNeuAb: Stand der Daten, die beim letzten Öffnen des Reiters zu sehen waren (null: noch offen, wird beim Zeichnen gesetzt)
+let abDaten=null, abFehler=null, abGeholt=0, abFilter=store.get("aubingFilter",""), abNeuAb=null, abMerken=false;
 if(!["","nachrichten","blaulicht","rathaus"].includes(abFilter))abFilter="";
 const AB_K={nachrichten:"Nachrichten",blaulicht:"Blaulicht",rathaus:"Rathaus"};
 // Datum einer Meldung → Zeitpunkt (reines Datum: 12 Uhr)
@@ -1775,30 +1776,43 @@ async function loadAubing(){
   renderAubing();
 }
 function renderAubing(){
-  const liste=$("#ab-liste"), fuss=$("#ab-fuss");if(!liste)return;
-  document.querySelectorAll("#ab-filter .chip").forEach(c=>c.setAttribute("aria-pressed",String(c.dataset.k===abFilter)));
+  const liste=$("#af-liste"), fuss=$("#af-fuss");if(!liste)return;
+  document.querySelectorAll("#af-filter .chip").forEach(c=>c.setAttribute("aria-pressed",String(c.dataset.k===abFilter)));
   if(!abDaten){liste.innerHTML=`<div class="empty">${abFehler?"Meldungen gerade nicht abrufbar ("+esc(abFehler)+").":"Lade…"}</div>`;fuss.textContent="";return;}
   // neueste zuerst: Zeitpunkt der Meldung, höchstens der Zeitpunkt, an dem sie zuerst auftauchte (angekündigte Termine nicht ganz oben)
   const sk=e=>{const t=abMs(e.d), s=Number.isFinite(e.s)?e.s:NaN;return Number.isFinite(t)&&Number.isFinite(s)?Math.min(t,s):Number.isFinite(t)?t:Number.isFinite(s)?s:0;};
   const ok=abDaten.eintraege.filter(e=>e&&typeof e.t==="string"&&typeof e.u==="string"&&/^https:\/\//.test(e.u)&&Object.hasOwn(AB_K,e.k));
   const l=ok.filter(e=>!abFilter||e.k===abFilter).sort((a,b)=>sk(b)-sk(a)).slice(0,40);
+  // „NEU“: zuerst aufgetaucht nach dem Stand, der beim letzten Öffnen zu sehen war (beim ersten Mal: die letzten 24 h)
+  const sichtbar=!document.querySelector('section[data-view="aubing"]')?.hidden;
+  if(abNeuAb===null&&sichtbar){const g=store.get("aubingGesehenStand",null);abNeuAb=Number.isFinite(g)&&g>0?g:(Number.isFinite(abDaten.stand)?abDaten.stand:Date.now())-24*3600000;}
+  // gemerkt wird der Stand, der beim Öffnen zu sehen war – was danach bei offenem Reiter nachkommt, bleibt beim nächsten Mal NEU
+  if(sichtbar&&abMerken&&Number.isFinite(abDaten.stand)){store.set("aubingGesehenStand",abDaten.stand);abMerken=false;}
+  const neuAb=abNeuAb===null?Infinity:abNeuAb;
   liste.innerHTML=l.length?l.map(e=>{
-    const neu=Number.isFinite(e.s)&&e.s>abNeuAb, auch=Array.isArray(e.a)?e.a.filter(x=>typeof x==="string").slice(0,3):[];
-    return `<div class="ab-i"><span class="ab-k ${e.k}">${AB_K[e.k]}</span><a class="ab-t" href="${esc(e.u)}" target="_blank" rel="noopener noreferrer">${esc(e.t)}${e.p===true?'<span class="ab-plus" title="Bezahlartikel">PLUS</span>':""}${neu?'<span class="ab-neu">NEU</span>':""}</a><span class="ab-z">${esc(abZeit(e.d))}</span><span class="ab-q">${esc(typeof e.q==="string"?e.q:"")}${auch.length?" · auch bei "+auch.map(esc).join(", "):""}</span></div>`;
+    const neu=Number.isFinite(e.s)&&e.s>neuAb;
+    const auch=(Array.isArray(e.a)?e.a:[]).filter(x=>x&&typeof x.q==="string"&&typeof x.u==="string"&&/^https:\/\//.test(x.u)).slice(0,3);
+    return `<div class="af-i"><span class="af-k ${e.k}">${AB_K[e.k]}</span><a class="af-t" href="${esc(e.u)}" target="_blank" rel="noopener noreferrer">${esc(e.t)}${e.p===true?'<span class="af-plus" title="Bezahlartikel">PLUS</span>':""}${neu?'<span class="af-neu">NEU</span>':""}</a><span class="af-z">${esc(abZeit(e.d))}</span><span class="af-q">${esc(typeof e.q==="string"?e.q:"")}${auch.length?" · auch bei "+auch.map(x=>`<a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(x.q)}</a>`).join(", "):""}</span></div>`;
   }).join(""):`<div class="empty">${ok.length?"Keine Meldungen in dieser Auswahl.":"Zurzeit keine Meldungen."}</div>`;
-  // Fuß: Stand, ausgefallene Quellen (letzter Lauf gescheitert), stehender Abgleich
-  const qs=Array.isArray(abDaten.quellen)?abDaten.quellen.filter(q=>q&&typeof q.n==="string"&&q.fehler&&(!Number.isFinite(q.ok)||!Number.isFinite(q.lauf)||q.ok<q.lauf)):[];
-  const stand=Number.isFinite(abDaten.stand)?abDaten.stand:0, alt=stand&&Date.now()-stand>6*3600000;
+  // Fuß: Stand, gestörte Quellen (letzter Abruf mit Fehler und seit über 2 Abständen, mindestens 6 h, kein fehlerfreier),
+  // stehender Abgleich (über 12 h – nachts ruht er bis zu etwa 8 h)
+  const qs=Array.isArray(abDaten.quellen)?abDaten.quellen.filter(q=>q&&typeof q.n==="string"&&q.fehler&&
+    (!Number.isFinite(q.ok)||Date.now()-q.ok>Math.max(2*(Number.isFinite(q.iv)?q.iv:3600)*1000,6*3600000))):[];
+  const stand=Number.isFinite(abDaten.stand)?abDaten.stand:0, alt=stand&&Date.now()-stand>12*3600000;
   fuss.innerHTML=["Nur Überschriften mit Link zur Quelle",stand?`Stand ${alt?fmtD(stand)+" ":""}${fmtT(stand)}`:"",
     alt?"<b>⚠ Abgleich steht</b>":"",abFehler?`<b>⚠ nicht neu geladen</b> (${esc(abFehler)})`:"",
-    ...qs.map(q=>`<b>⚠ ${esc(q.n)} gerade nicht erreichbar</b>${Number.isFinite(q.ok)?` (zuletzt ${Date.now()-q.ok>20*3600000?fmtD(q.ok)+" ":""}${fmtT(q.ok)})`:""}`)].filter(Boolean).join(" · ");
+    ...qs.map(q=>`<b>⚠ ${esc(q.n)}: Abruf gestört</b>${Number.isFinite(q.ok)?` (zuletzt vollständig ${Date.now()-q.ok>20*3600000?fmtD(q.ok)+" ":""}${fmtT(q.ok)})`:""}`)].filter(Boolean).join(" · ");
 }
-// „NEU“: was seit dem letzten Öffnen des Reiters dazukam (beim ersten Mal: die letzten 24 h)
+// Reiter geöffnet: „NEU“ gilt gegenüber dem beim letzten Mal gezeigten Stand (wird beim nächsten Zeichnen festgelegt)
 function aubingAuf(){
-  const g=store.get("aubingGesehen",0);abNeuAb=Number.isFinite(g)&&g>0?g:Date.now()-24*3600000;store.set("aubingGesehen",Date.now());
+  abNeuAb=null;abMerken=true;
   if(!abDaten||Date.now()-abGeholt>30*60000)loadAubing();else renderAubing();
 }
-$("#ab-filter").addEventListener("click",e=>{const c=e.target.closest(".chip");if(!c)return;abFilter=c.dataset.k||"";store.set("aubingFilter",abFilter);renderAubing();});
+// Zeitangaben („vor 5 min“, „heute“) aktuell halten, solange der Reiter zu sehen ist
+const abSichtbar=()=>abDaten&&!document.hidden&&!document.querySelector('section[data-view="aubing"]')?.hidden;
+setInterval(()=>{if(abSichtbar())renderAubing();},60000);
+document.addEventListener("visibilitychange",()=>{if(abSichtbar())renderAubing();});
+$("#af-filter").addEventListener("click",e=>{const c=e.target.closest(".chip");if(!c)return;abFilter=c.dataset.k||"";store.set("aubingFilter",abFilter);renderAubing();});
 
 function route(){
   const v=["live","kino","events","aubing"].includes(location.hash.slice(1))?location.hash.slice(1):"live";
