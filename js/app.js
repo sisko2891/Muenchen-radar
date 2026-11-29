@@ -1614,7 +1614,10 @@ function renderHits(){
   const re=kwRe();const hits=[];
   if(re){
     events.filter(e=>re.test(e.title)).forEach(e=>hits.push(`<div class="ev hit">${evDate(e)}<div><a href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a><div class="muted">${esc(e.location)} · ${esc(e.source)}</div></div></div>`));
-    Object.entries(cinemaCache).forEach(([id,c])=>c.movies.filter(m=>re.test(m.title)).forEach(m=>hits.push(`<div class="ev hit"><div class="date"><b>🎬</b></div><div><a href="#kino" data-c="${esc(id)}">${esc(m.title)}</a><div class="muted">${esc(c.name)}</div></div></div>`)));
+    // Filme, deren Vorstellungen alle vor heute liegen (Reserve über Mitternacht), sind keine Treffer mehr
+    const heute=dayKey(new Date().toISOString());
+    Object.entries(cinemaCache).forEach(([id,c])=>{const laeuft=new Map();c.showtimes.forEach(s=>{const k=String(s.movie?.id);laeuft.set(k,laeuft.get(k)||dayKey(s.showtime)>=heute);});
+      c.movies.filter(m=>laeuft.get(String(m.id))!==false&&re.test(m.title)).forEach(m=>hits.push(`<div class="ev hit"><div class="date"><b>🎬</b></div><div><a href="#kino" data-c="${esc(id)}">${esc(m.title)}</a><div class="muted">${esc(c.name)}</div></div></div>`));});
   }
   $("#kw-hits").innerHTML=hits.length?hits.join(""):(re?'<div class="empty">Aktuell keine Treffer. Die Liste wird mehrmals täglich aktualisiert.</div>':"");
   $("#kw-hits").querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));
@@ -1715,21 +1718,28 @@ function dayKey(iso){return new Date(iso).toLocaleDateString("sv-SE",{timeZone:"
 // gleiche Form wie die kino.de-Antwort, dazu stand (Abrufzeit) und quelle (Name der Quelle). Älter als 30 h oder ohne
 // kommende Vorstellung: nicht verwenden. Liefert kino.de wieder, hat kino.de Vorrang.
 const KINO_RESERVE={"3209":"data/kino-germering.json"};
+const kommt=x=>Array.isArray(x?.showtimes)&&x.showtimes.some(s=>Date.parse(s.showtime)>Date.now());   // noch eine Vorstellung vor sich
 async function kinoHolen(id,alt){
   let d=null,fehler=null;
-  // Abruffehler beim Neuladen, aber schon ein echtes kino.de-Programm da: das bleibt stehen (Aufrufer fängt den Fehler)
-  try{d=kinoOk(await getJSON(KINO+id+"/"));}catch(e){fehler=e;if(alt&&!alt.reserve&&alt.showtimes?.length)throw e;}
-  if(d?.showtimes.length||!KINO_RESERVE[id]){if(d)return d;throw fehler;}
+  // Abruffehler beim Neuladen, aber schon ein echtes kino.de-Programm mit kommenden Vorstellungen da: das bleibt stehen (Aufrufer fängt den Fehler)
+  try{d=kinoOk(await getJSON(KINO+id+"/"));}catch(e){fehler=e;if(alt&&!alt.reserve&&kommt(alt))throw e;}
+  if(kommt(d)||!KINO_RESERVE[id]){if(d)return d;throw fehler;}
   try{
     const r=kinoOk(await getJSON(KINO_RESERVE[id])),jetzt=Date.now(),alter=jetzt-Date.parse(r.stand);
     if(alter>=0&&alter<30*3600e3&&r.showtimes.some(s=>Date.parse(s.showtime)>jetzt)){r.reserve=typeof r.quelle==="string"&&r.quelle?r.quelle:"Reservequelle";return r;}
   }catch{}
-  if(d)return d;throw fehler;
+  if(d)return d;
+  if(alt?.reserve)return {name:alt.name,movies:[],showtimes:[]};   // keine gültige Reserve mehr: die alte nicht über 30 h hinaus stehen lassen
+  throw fehler;
 }
+// je Kino nur ein Abruf zugleich (Seitenstart: Kino-Reiter und Hintergrund-Laden wollen dasselbe Kino)
+const kinoLauf=Object.create(null);
+const kinoLaden=id=>kinoLauf[id]??=kinoHolen(id,cinemaCache[id]).finally(()=>{delete kinoLauf[id];});
 async function loadCinema(id){
   if(!cinemaCache[id]){
+    if(id===cinema){document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===id));$("#day-pick").innerHTML="";}
     $("#films").innerHTML='<div class="empty">Lade Programm…</div>';
-    try{cinemaCache[id]=await kinoHolen(id);}
+    try{cinemaCache[id]=await kinoLaden(id);}
     catch(e){if(id===cinema)$("#films").innerHTML=`<div class="empty">Programm nicht abrufbar (${esc(errTxt(e))}).</div>`;return;}   // inzwischen anderes Kino gewählt: dessen Programm stehen lassen
   }
   renderFilms();renderHits();
@@ -1892,7 +1902,7 @@ function route(){
 addEventListener("hashchange",route);route();
 renderKw();loadEvents();
 // beide Kinos im Hintergrund laden, damit die Merkliste Filme findet
-function loadCinemas(){["3209","1081"].forEach(id=>kinoHolen(id,cinemaCache[id]).then(d=>{cinemaCache[id]=d;renderHits();renderKev();if(id===cinema)renderFilms();}).catch(()=>{}));}
+function loadCinemas(){["3209","1081"].forEach(id=>kinoLaden(id).then(d=>{cinemaCache[id]=d;renderHits();renderKev();if(id===cinema)renderFilms();}).catch(()=>{}));}
 loadCinemas();loadKinoPreise();
 
 /* ---------- Dauerbetrieb (iPad an der Wand) ---------- */
@@ -1900,7 +1910,7 @@ loadCinemas();loadKinoPreise();
 setInterval(()=>{loadEvents();loadCinemas();loadKinoPreise();loadPollen();loadFerien();loadAubing();},60*60000);
 // Uhrzeit-Wechsel: nach Mitternacht Kino-Tag neu wählen
 let lastDay=dayKey(new Date().toISOString());
-setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDay=d;day=null;renderFilms();}},60000);
+setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDay=d;day=null;renderFilms();renderHits();}},60000);
 // Seite aktuell halten, ohne dass die Wand-Anzeige je leer bleibt:
 // – neu geladen wird nur, wenn die Seite gerade erreichbar ist (sonst stünde bei einem WLAN-Aussetzer eine Fehlerseite da)
 // – stündlich wird geprüft, ob eine neue Version online ist; dann lädt die Seite neu, sobald 2 min niemand bedient hat
