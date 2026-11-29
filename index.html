@@ -1595,6 +1595,39 @@ html.nz-offen[data-skin="holo"] .crest img{box-shadow:0 0 0 2px var(--nz-a),0 0 
 /* nachts liegt die schwarze Nachtanzeige über allem: Notiz-Band, Leuchtrand und Zettel darunter nicht weiter animieren */
 html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel) *{animation-play-state:paused!important;visibility:hidden}
 #cal-stamp.alt{color:var(--bad);font-weight:700}
+/* ── Design-Prüfung 29.11.2026 ── */
+/* Fenster-Hinweise in der Raumkachel: Weiß auf #3b8fd9 hatte nur 3,4:1, „Fenster offen?“ 3,3:1; die Uhrzeit bricht nie um */
+.room .badge{background:#1f6fc0}
+.room .badge .nw{white-space:nowrap}
+.room .badge.frage{background:#5f7189}
+/* Kontrast mindestens 4,5:1 */
+:root:not([data-skin="holo"]) .room.feucht .sub{color:#8a5200}
+.pg.g .pr,.pg.g .pr small,.kino-hinweis b{color:var(--ok)}
+@media (prefers-color-scheme:dark){
+  :root:not([data-skin="holo"]):not([data-theme="light"]) .room.feucht .sub{color:var(--warn)}
+  :root:not([data-theme="light"]) .tag.now,:root:not([data-theme="light"]) .tag.plan{color:#1b0508}
+}
+:root[data-theme="dark"]:not([data-skin="holo"]) .room.feucht .sub{color:var(--warn)}
+:root[data-theme="dark"] .tag.now,:root[data-theme="dark"] .tag.plan,:root[data-skin="holo"] .tag.now{color:#1b0508}
+/* Tippflächen unter 40 px: unsichtbar vergrößert – Aussehen und Abstände bleiben unverändert */
+.s4-mehr,.kw button,.af-t,:root[data-skin="holo"] :is(.rb,button.chip,.dn-zu,.s4-tabs button,.times a){position:relative}
+.s4-mehr::after,.kw button::after,.af-t::after,:root[data-skin="holo"] :is(.rb,button.chip,.dn-zu,.s4-tabs button,.times a)::after{content:"";position:absolute}
+.s4-mehr::after{inset:-7px -4px}
+.kw button::after{inset:-11px -9px -11px -7px}
+.af-t::after{inset:-10px 0}
+.af-q a{position:relative;z-index:1}
+:root[data-skin="holo"] .rb::after{inset:-3px}
+:root[data-skin="holo"] .rb.sm::after{inset:-7px -2px}
+:root[data-skin="holo"] button.chip::after{inset:-5px 0}
+:root[data-skin="holo"] .dn-zu::after{inset:-6px}
+:root[data-skin="holo"] .s4-tabs button::after{inset:-7px 0}
+:root[data-skin="holo"] .times a::after{inset:-2px}   /* Zeilenabstand 5 px: mehr überlappt die Nachbarzeile */
+/* Licht: Szenen-Auswahl in allen Kacheln gleich breit */
+.lamp select{width:7.5rem}
+/* Handy: die vier Filter von „Aubing & Freiham“ in einer Zeile */
+@media (max-width:480px){#af-filter{gap:5px}#af-filter .chip{padding-left:9px;padding-right:9px}}
+/* Handy, Holo: Titel passt neben das Wappen (wie im Standard-Design), der Kopf wird eine Zeile kürzer */
+@media (max-width:480px){:root[data-skin="holo"] h1{font-size:1.3rem;letter-spacing:.1em}}
 </style>
 </head>
 <body>
