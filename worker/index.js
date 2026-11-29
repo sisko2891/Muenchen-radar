@@ -321,16 +321,32 @@ export class TadoState {
     // Fenster frisch geöffnet, Raum heizt mit einer Temperatur, tado hat nicht schon selbst abgeschaltet: 20 min aus
     let fp = (await this.s.get("fp")) || {}, gemacht = false;
     for (const r of raeume) {
+      const x = fp[r.id];
+      // „Aus“ eines früheren Abrufs blieb ohne Antwort (Netzfehler, Störung bei tado): Ist es angekommen? Raum aus → die
+      // Pause gilt. Raum heizt → nicht angekommen: Vormerkung weg, neuer Versuch (solange die Erkennung frisch ist).
+      if (x && x.offen && x.start < now) {
+        const f = (await this.s.get("fp")) || {};
+        if (f[r.id]?.start === x.start) { if (r.an) delete f[r.id]; else delete f[r.id].offen; await this.s.put("fp", f); await this.weckerStellen(f); }
+        if (r.an) { delete fp[r.id]; const mm = z.merk?.[r.id]; if (mm?.f) { mm.fn = 1; schreiben = true; } } else delete x.offen;
+      }
       const m = z.merk?.[r.id];
-      if (!r.fensterOffen || !m?.f || m.f === vorF[String(r.id)] || now - m.f > FENSTER_FRISCH || fp[r.id]) continue;
-      if (!r.an || r.soll == null || states[String(r.id)]?.openWindow) continue;
-      try { await this.fensterAus(h, r, states[String(r.id)], now, fp); gemacht = true; }
-      catch (e) { console.log("Fenster-Pause nicht gesetzt (" + (e.message || e) + ")"); }
+      if (!m) continue;
+      const neu = !!m.f && m.f !== vorF[String(r.id)];
+      // m.fn: Das Ausschalten ist gescheitert – die nächsten Abrufe holen es nach, solange die Erkennung frisch ist
+      // (FENSTER_FRISCH) und tado das Fenster weiter meldet
+      const frisch = r.fensterOffen && !!m.f && now - m.f <= FENSTER_FRISCH && !fp[r.id];
+      if (m.fn && (neu || !frisch)) { delete m.fn; schreiben = true; }
+      if (!frisch || !(neu || m.fn)) continue;
+      if (!r.an || r.soll == null || states[String(r.id)]?.openWindow) { if (m.fn) { delete m.fn; schreiben = true; } continue; }
+      try { await this.fensterAus(h, r, states[String(r.id)], now, fp); gemacht = true; if (m.fn) { delete m.fn; schreiben = true; } }
+      catch (e) { if (!fp[r.id] && !m.fn) { m.fn = 1; schreiben = true; } console.log("Fenster-Pause nicht gesetzt (" + (e.message || e) + ")"); }
     }
     if (Object.values(fp).some(x => !(x.bis > now))) {   // Rückstellung überfällig (Wecker verpasst): jetzt nachholen
       try { await this.fensterZurueck(now); fp = (await this.s.get("fp")) || {}; gemacht = true; } catch { /* nächster Abruf */ }
     }
-    for (const r of raeume) { const x = fp[r.id]; r.pause = x && x.bis > now ? { bis: x.bis, danach: x.vorher ? x.soll ?? null : null, plan: !x.vorher } : null; }
+    // Pause nur melden, wenn der Raum wirklich aus ist (jemand hat ihn in der tado-App geändert, tados Timer ist schon abgelaufen:
+    // keine Kachel „Fenster · aus bis …“ an einem heizenden Raum) – außer in der ersten Minute, solange tados Stand nachzieht
+    for (const r of raeume) { const x = fp[r.id]; r.pause = x && x.bis > now && (!r.an || (!x.offen && now - x.start < 60e3)) ? { bis: x.bis, danach: x.vorher ? x.soll ?? null : null, plan: !x.vorher, soll: x.soll ?? null } : null; }
     if (now - (z.mt || 0) > 10 * 60e3) schreiben = true;      // Zeitpunkt des letzten Abrufs höchstens alle 10 min sichern
     const v = { stand: new Date().toISOString(), zuhause: st.presence ? st.presence === "HOME" : null, raeume };
     if (!this.cache || this.cache.at <= now) this.cache = { at: now, v };   // eine früher begonnene, langsamere Runde überschreibt keinen neueren Stand
@@ -355,12 +371,22 @@ export class TadoState {
     const dauer = Math.round(FENSTER_PAUSE / 1000);
     const varianten = vorher ? [{ typeSkillBasedApp: "MANUAL" }, { type: "MANUAL" }]
       : [{ typeSkillBasedApp: "TIMER", durationInSeconds: dauer }, { type: "TIMER", durationInSeconds: dauer }, { typeSkillBasedApp: "MANUAL" }, { type: "MANUAL" }];
-    const term = await this.overlaySetzen(h, r.id, { type: "HEATING", power: "OFF" }, varianten);
+    // Vormerken, BEVOR tado schaltet: Kommt „Aus“ an, die Antwort aber nicht (Netzfehler, Zeitüberschreitung, Abbruch
+    // dieses Dienstes), stellt der Wecker trotzdem zurück. offen: Antwort steht aus; art: erst mit der Antwort bekannt.
+    // (frisch lesen: der Wecker kann inzwischen andere Räume zurückgestellt haben)
+    const sichern = async x => { const f = (await this.s.get("fp")) || {}; if (x) f[r.id] = x; else if (f[r.id]?.start === now) delete f[r.id]; await this.s.put("fp", f); await this.weckerStellen(f); };
+    fp[r.id] = { start: now, bis: now + FENSTER_PAUSE, art: vorher ? "MANUAL" : null, vorher, soll: r.soll, offen: 1 };
+    await sichern(fp[r.id]);
+    let term;
+    try { term = await this.overlaySetzen(h, r.id, { type: "HEATING", power: "OFF" }, varianten); }
+    catch (e) {
+      // tado hat eindeutig abgelehnt (4xx, Abfragegrenze, nicht verbunden): nichts geschaltet → Vormerkung weg.
+      // Sonst bleibt sie: Der nächste Abruf (oder der Wecker) sieht nach, ob „Aus“ gesetzt ist.
+      if ((e.status >= 400 && e.status < 500) || e.code === 429 || e.code === 409) { delete fp[r.id]; await sichern(null); }
+      throw e;
+    }
     fp[r.id] = { start: now, bis: now + FENSTER_PAUSE, art: /TIMER/.test(JSON.stringify(term)) ? "TIMER" : "MANUAL", vorher, soll: r.soll };
-    const f = (await this.s.get("fp")) || {};   // frisch lesen: der Wecker kann inzwischen andere Räume zurückgestellt haben
-    f[r.id] = fp[r.id];
-    await this.s.put("fp", f);
-    await this.weckerStellen(f);
+    await sichern(fp[r.id]);
   }
   async overlaySetzen(h, z, setting, varianten) {   // erste Schreibweise, die tado annimmt
     let last;
@@ -389,7 +415,7 @@ export class TadoState {
         try {
           const st = await this.api("GET", `/homes/${h}/zones/${z}/state`);
           const ov = st && st.overlay;
-          const unsere = !!ov && ov.setting?.power === "OFF" && ov.termination?.type === (x.art === "TIMER" ? "TIMER" : "MANUAL");
+          const unsere = !!ov && ov.setting?.power === "OFF" && (!x.art || ov.termination?.type === (x.art === "TIMER" ? "TIMER" : "MANUAL"));   // art offen (Antwort blieb aus): jedes „Aus“
           if (!(await noch(z, x))) continue;
           if (unsere) {
             if (!x.vorher) await this.api("DELETE", `/homes/${h}/zones/${z}/overlay`);

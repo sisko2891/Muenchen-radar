@@ -190,17 +190,21 @@ def main():
     # zu alt; doppelt (gleiche Adresse/Überschrift; dieselbe Meldung bei einer anderen Quelle innerhalb von 3 Tagen)
     alle = [e for e in alle if not zeit(e["d"]) or jetzt - zeit(e["d"]) <= MAX_ALTER]
     alle.sort(key=lambda e: zeit(e["d"]) or datetime(1970, 1, 1, tzinfo=g.BERLIN), reverse=True)
-    out = []
-    for e in g.entdoppeln(alle):
-        z = zeit(e["d"])
-        for o in out:
-            zo = zeit(o["d"])
-            if o["_m"] != e["_m"] and (not z or not zo or abs(z - zo) <= timedelta(days=3)) and gleich(o["t"], e["t"]):
-                if len(o.setdefault("a", [])) < 3:
-                    o["a"].append({"q": e["q"], "u": e["u"]})
-                break
-        else:
-            out.append(dict(e))
+    out, adressen, titel = [], set(), {}
+    for e in alle:
+        if e["u"] in adressen:
+            continue
+        adressen.add(e["u"])
+        z, k = zeit(e["d"]), (NORM(e["t"]), (e.get("d") or "")[:10])
+        o = titel.get(k)                         # wortgleich am selben Tag (auch kurze Überschriften)
+        if o is None:
+            o = next((x for x in out if x["_m"] != e["_m"] and (not z or not zeit(x["d"]) or abs(z - zeit(x["d"])) <= timedelta(days=3))
+                      and gleich(x["t"], e["t"])), None)
+        if o is None:
+            titel[k] = e = dict(e)
+            out.append(e)
+        elif o["_m"] != e["_m"] and len(o.setdefault("a", [])) < 3:   # andere Quelle: als „auch bei“ nennen
+            o["a"].append({"q": e["q"], "u": e["u"]})
     out = out[:MAX_GESAMT]
     # wann jede Meldung zuerst auftauchte („NEU“ auf der Seite). Rückdatiert auf ihr eigenes Datum wird nur beim ersten
     # Lauf einer Quelle (Erstimport) oder bei einer deutlich älteren Meldung (nachgerückt) – sonst gilt der jetzige Lauf.
