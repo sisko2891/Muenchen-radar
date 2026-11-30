@@ -76,7 +76,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .crest{position:relative;flex:none;width:48px;height:48px;margin:4px 0 12px;border:0;background:none;padding:0;cursor:pointer}
 .crest img{width:48px;height:48px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--nav);box-shadow:0 0 0 2px #e0a100}
 .crest .crown{position:absolute;width:24px;height:17px;left:-6px;top:-10px;transform:rotate(-22deg);filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.35))}
-.haupt{min-width:0;display:flex;flex-direction:column}
+.haupt{min-width:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}   /* iPad als Web-App: Inhalt unter der Statusleiste beginnen */
 /* --sx/--sy: Einbrennschutz – der Inhalt wandert alle 2 min um 1 px (die Breite bleibt gleich) */
 .seite{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
   padding:calc(20px + var(--sy,0px)) calc(24px - var(--sx,0px)) 20px calc(24px + var(--sx,0px))}
