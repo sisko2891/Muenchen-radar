@@ -110,6 +110,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 /* Zeilen brechen um statt abgeschnitten zu werden (schmale Kacheln auf dem iPad hochkant und am Handy): oben höchstens 2, unten 3 */
 .kachel small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--mu);font-size:.78rem;overflow-wrap:break-word;hyphens:auto}
 .kachel small:first-child{-webkit-line-clamp:2}
+.kachel[href="#s4"] small:first-child{-webkit-line-clamp:3}   /* S4: lange Ziele („Grafing Bahnhof“) dürfen 3 Zeilen nehmen – die Planzeit bleibt sichtbar */
 .kachel small .wa{color:var(--wa)}
 .kachel small .kz{white-space:nowrap}   /* „· 07:14“ nicht hinter dem Punkt umbrechen */
 /* lange Werte („Homeoffice“, „morgen hh:mm“): kleiner, nach Breite der Kachel (ohne Unterstützung für cqi: feste Größe) */
