@@ -131,9 +131,18 @@ def dienste_pruefen(t, dienste, herkunft, jetzt):
         stand = (json_von(d) or {}).get("stand") if c == 200 else None
         frisch = isinstance(stand, (int, float)) and jetzt.timestamp() * 1000 - stand < 20 * 60e3
         t.p("s4", frisch, "S4-Zähler läuft" if frisch else "S4-Zähler steht")
-        c2, _, _ = holen(u + "/blob/privat", o)
+        c2, h2, _ = holen(u + "/blob/privat", o)
         cors = h.get("access-control-allow-origin") == herkunft
         t.p("speicher", c2 == 401 and cors, "Datenspeicher erreichbar und geschützt" if c2 == 401 and cors else "Datenspeicher: Schutz oder Freigabe für die Seite stimmt nicht")
+        # eigene Daten (Homeoffice-Auswahl): ohne Schlüssel abgewiesen, Freigabe nur für die Seite
+        c3, h3, _ = holen(u + "/eigen/privat", o)
+        ok3 = c3 == 401 and h3.get("access-control-allow-origin") == herkunft
+        t.p("eigen", ok3, "Eigene Daten geschützt" if ok3 else "Datenspeicher (eigene Daten): Schutz oder Freigabe für die Seite stimmt nicht")
+        # Schreiben (PUT) erlaubt die Freigabe nur für Abrufpause und eigene Daten – nicht für Ablagen und Zähler
+        c4, h4, _ = holen(u + "/pause/privat", o)
+        put = lambda hh: "PUT" in [m.strip().upper() for m in str(hh.get("access-control-allow-methods", "")).split(",")]
+        ok4 = c4 == 401 and put(h3) and put(h4) and not put(h) and not put(h2)
+        t.p("freigabe", ok4, "Freigabe zum Schreiben nur für Pause und eigene Daten" if ok4 else "Datenspeicher: Freigabe zum Schreiben stimmt nicht")
     for k, name, pfad, pw in (("heizung", "Heizung", "/status", "HEIZUNG_PASS"), ("licht", "Licht", "/status", "LICHT_PASS"), ("weg", "Arbeitsweg", "/check", "WEG_PASS")):
         u, geheim = dienste.get(k), os.environ.get(pw, "").strip()
         if u is False:
