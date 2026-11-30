@@ -2260,9 +2260,9 @@ const rein=s=>String(s??"").replace(/\*\*|\^\^/g,"").trim();                    
 const fett=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\^\^(.+?)\^\^/g,'<span class="wa">$1</span>');
 
 /* ---------- Partnerin („sie“): Arbeitstage ----------
-   Mo–Fr, S4 ab Aubing 6–9 Uhr, zurück gegen 16 Uhr. Kein Arbeitstag: Wochenende, Feiertag (Bayern), Urlaub laut Kalender
+   Mo–Fr, S4 ab Aubing 6–9 Uhr, zurück gegen 18 Uhr. Kein Arbeitstag: Wochenende, Feiertag (Bayern), Urlaub laut Kalender
    (Titel enthält „Urlaub“ UND Farbe der Partnerin, terminWer = „zwei“), Homeoffice/frei laut Wochenauswahl. Ohne Auswahl: Büro. */
-const SIE_AB="06:00", SIE_BIS="09:00", SIE_ZURUECK="16:00";
+const SIE_AB="06:00", SIE_BIS="09:00", SIE_ZURUECK="18:00";
 const HO_ART={B:"Büro",H:"Homeoffice",F:"frei"};
 const urlaubAm=(d,cal)=>(Array.isArray(cal?.termine)?cal.termine:[]).some(t=>t&&typeof t.d==="string"&&t.d<=d&&(typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d)>=d
   &&/urlaub/i.test(String(t.titel||""))&&terminWer(t.farbe)==="zwei");
