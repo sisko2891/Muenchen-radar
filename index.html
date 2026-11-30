@@ -137,7 +137,9 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .tk{--tk-f:var(--rand);display:flex;flex-direction:column;min-width:0;background:var(--k);border-radius:14px;box-shadow:inset 3px 0 0 var(--tk-f);container-type:inline-size}
 .tk.work{--tk-f:var(--gelb)} .tk.free{--tk-f:var(--lila)} .tk.closed{--tk-f:var(--mu)} .tk.aend{--tk-f:var(--ba)}
 .tk>a{color:inherit;text-decoration:none;min-width:0}
-.tk-k{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;padding:8px 12px 6px 15px}
+/* Kopf als Tippfläche mindestens 44 px hoch; steht nur der Kopf in der Karte (Besuch, ohne PIN), füllt er die ganze Karte (52 px) */
+.tk-k{display:flex;align-items:center;align-content:center;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;min-height:44px;padding:8px 12px 6px 15px}
+.tage2.kurz .tk{min-height:52px} .tk>.tk-k:only-child{flex:1}
 .tk-t{min-width:0;font-size:.88rem;color:var(--mu2)} .tk-t b{color:var(--ink);font-weight:700}
 .tk-ft{display:inline-block;font:600 .68rem var(--f);padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--lila) 20%,transparent);color:var(--lila);margin-left:6px;vertical-align:1px}
 .tk-wx{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:.9rem}
@@ -155,7 +157,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .tk-z.ab>span{color:var(--ac)}
 .tk-z.mk .zl-tag{margin-left:5px}
 @container (max-width:230px){.tk-z{grid-template-columns:2.3rem minmax(0,1fr);gap:6px;font-size:.8rem}.tk-k{padding-left:13px}.tk-b{padding-left:13px}}
-.rechts{display:flex;flex-direction:column;gap:16px;min-width:0;background:var(--rechts);border-left:1px solid var(--nav-rand);
+.rechts{display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--rechts);border-left:1px solid var(--nav-rand);
   padding:calc(22px + var(--sy,0px)) calc(20px - var(--sx,0px)) 20px calc(20px + var(--sx,0px))}
 .rechts h3{font:700 .7rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 6px}
 .uhr{font:200 4rem/1 var(--f);letter-spacing:-.02em}
@@ -177,17 +179,22 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .std b{display:block;color:var(--ink);font-size:.88rem}
 .std u{display:block;text-decoration:none;color:var(--ac);font-size:.65rem;min-height:.9em}
 .wx-alt{font-weight:600;font-size:.9em;color:var(--wa);letter-spacing:0;text-transform:none;white-space:nowrap}
-.zh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}   /* Licht, Notiz (ohne Heizungs-Passwort dazu der Hinweis, breit) */
+.zh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}   /* ohne Heizungs-Passwort: der Hinweis darauf (breit) */
 .zh span{display:block;min-width:0;background:var(--k2);border-radius:10px;padding:5px 8px;font-size:.7rem;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zh b{display:block;color:var(--ink);font-size:1rem;font-weight:500;overflow:hidden;text-overflow:ellipsis}
-.zh .n b{color:var(--gelb)}
 .zh span.breit{grid-column:1/-1}
 .zuhause a.zh{color:inherit;text-decoration:none}
+/* Licht und Notiz: klein rechts in der Kopfzeile „Zuhause“ (antippen → „Steuern“); die Tippfläche reicht nach oben und unten
+   in den freien Rand, ohne die Zeile höher zu machen. Passt es neben der Absenkung nicht, rutschen sie rechts in eine 2. Zeile. */
+.zh-k{display:flex;gap:5px;margin:-8px 0 -6px auto;padding:8px 0 6px 8px;color:inherit;text-decoration:none;font:500 .7rem/1.25 var(--f);letter-spacing:0;text-transform:none}
+.zh-k span{padding:1px 7px;border-radius:999px;background:var(--k2);color:var(--mu);white-space:nowrap}
+.zh-k b{font-weight:600;color:var(--ink)}
+.zh-k .n b{color:var(--gelb)}
 /* Futter und Klo auf der Übersicht: große Kacheln mit Napf und Katzenklo; antippen stellt zurück (wie auf „Steuern“) */
 .zh-pet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:6px}
-.pk{position:relative;display:flex;align-items:center;gap:9px;min-width:0;min-height:62px;padding:7px 10px;border:0;border-radius:12px;background:var(--k2);
+.pk{position:relative;display:flex;align-items:center;gap:9px;min-width:0;min-height:50px;padding:5px 10px;border:0;border-radius:12px;background:var(--k2);
   color:var(--mu);font:500 .74rem/1.2 var(--f);text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.pk>svg{width:40px;height:40px;flex:none}
+.pk>svg{width:34px;height:34px;flex:none}
 .pk>span{min-width:0}
 .pk b{display:block;margin-top:1px;color:var(--ink);font-size:1.02rem;font-weight:600}
 .pk.due{box-shadow:inset 0 0 0 2px var(--wa)} .pk.due b{color:var(--wa)}
@@ -200,7 +207,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 /* Räume auf der Übersicht: ruhige Liste, je Zeile Name · Ist · Feuchte · − Soll + (Tippflächen 40 px). Darunter klein der Hinweis
    wie auf „Steuern“ (Absenkung, Fenster, lüften) bzw. die eigene Eingabe. Schmale Spalte (iPad hochkant): Feuchte unter der Temperatur. */
 .zuhause{container-type:inline-size}
-.zuhause h3{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.zuhause h3{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
 .zh-ab{font:600 .72rem var(--f);letter-spacing:0;text-transform:none;color:var(--ac);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .zh-r{display:grid;margin-bottom:6px;border-radius:12px;background:var(--k2);overflow:hidden}
 .zr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:40px}
@@ -223,6 +230,15 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zr-c.nur{padding-right:12px}
 .zr.neu .zr-s{color:var(--ac)} .zr.busy{opacity:.6} .zr.ok .zr-s{color:var(--ok)}
 .zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Sicherheitsnetz (app.js rechtsEng): Passt die rechte Spalte der Wand trotzdem nicht ohne Blättern (Fenster-Hinweis, Unwetter-
+   oder Notizband, Notizzettel, 6 Räume), rückt sie enger zusammen. Uhr und Wetter bleiben gleich groß, Tippflächen ≥ 40 px. */
+.rechts.eng{gap:4px;padding-top:calc(14px + var(--sy,0px));padding-bottom:8px}
+.rechts.eng :is(.zh-pet,.zh-r,.zh-f){margin-bottom:4px}
+.rechts.eng h3{margin-bottom:4px}
+.rechts.eng .lage{margin-top:4px}
+.rechts.eng .zh-k{margin-top:-4px;padding-top:4px}   /* Tippfläche nicht über den (jetzt nahen) Wetter-Block */
+.rechts.eng .pk{min-height:40px;padding-top:3px;padding-bottom:3px}
+.rechts.eng .pk>svg{width:28px;height:28px}
 @container (max-width:280px){
   .zr-a{grid-template-columns:minmax(0,1fr) auto;padding-right:2px}
   .zr-n{grid-column:1;grid-row:1} .zr-i{grid-column:2;grid-row:1}
@@ -1084,13 +1100,14 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         </div>
         <div class="status" id="status">
           <span class="nz-zettel" id="nz-zettel" role="status" hidden></span>
-          <a class="pill" id="pill-rain" href="#wetter" hidden><i></i></a>
+          <!-- „Fenster offen“ vor „Regen“: das Dringende zuerst; der lange Hinweis steht allein in der Zeile, die kurzen teilen sich die nächste -->
           <button type="button" class="pill" id="pill-fenster" hidden><i></i></button>
+          <a class="pill" id="pill-rain" href="#wetter" hidden><i></i></a>
           <a class="pill" id="pill-watch" href="#freizeit" hidden><i></i></a>
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
         </div>
         <a class="wxk" id="wx-kurz" href="#wetter" aria-label="Wetter Aubing – antippen für Stunden und 7 Tage"><h3>Wetter Aubing</h3><div class="empty">Lade Wetter…</div></a>
-        <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span></h3>
+        <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span><a class="zh-k" id="zuhause-l" href="#steuern" aria-label="Licht und Notizen – antippen zum Steuern" hidden></a></h3>
           <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Steuern“, mit Rückgängig); die Bilder kommen von dort (app.js) -->
           <div class="zh-pet" id="zuhause-pet" hidden>
             <button type="button" class="pk" data-art="futter" aria-label="Futter – antippen: jetzt gefüttert"><span>Futter<b>–</b></span></button>
@@ -1099,7 +1116,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <!-- Räume: je Zeile Name · Ist · Feuchte · − Soll + (regeln wie auf „Steuern“, app.js raeumeHTML/heatTipp) -->
           <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
           <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
-          <a class="zh" id="zuhause-l" href="#steuern" aria-label="Licht und Notizen – antippen zum Steuern" hidden></a>
+          <a class="zh" id="zuhause-h" href="#steuern" hidden><span class="breit">Heizung<b>Passwort unter „Steuern“</b></span></a>
         </div>
       </aside>
     </section>

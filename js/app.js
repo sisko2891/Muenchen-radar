@@ -53,12 +53,13 @@ binde("#sp-ab","click",()=>{
 function abgemeldetZeigen(){
   if(abgemeldet)return;abgemeldet=true;
   try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);}catch{}
+  // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN – vor dem Neuzeichnen
+  // (renderDuty zeichnet die Übersicht neu; mit noch vorhandenen Daten stünden die Räume sonst wieder da)
+  try{heatData=null;lichtData=null;petData=null;nzListe=[];wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();}catch{}
   try{privData=null;calData=null;renderDuty();renderCal();}catch{}   // Dienste und Termine aus der Seite nehmen
   for(const id of ["dn-inhalt","dn-konto","dn-abruf"]){const el=document.getElementById(id);if(el){el.innerHTML="";el._html="";}}   // auch die Übersicht
-  // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN
-  try{heatData=null;lichtData=null;petData=null;nzListe=[];wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();}catch{}
   for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss",
-    "fokus","fokus-kacheln","zeitleiste","zuhause-l","ho-wahl","ab-band","lage-t"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
+    "fokus","fokus-kacheln","zeitleiste","tageskarten","zuhause-l","zuhause-r","zuhause-f","zuhause-ab","zuhause-pet","ho-wahl","ab-band","lage-t"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
   for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";
   document.querySelectorAll("img[src^='data:'],img[src^='blob:']").forEach(i=>i.removeAttribute("src"));   // Bild des Hausherrn
   const m=document.createElement("div");m.className="abgemeldet";m.textContent="Dieses Gerät ist abgemeldet – die Seite lädt gleich neu.";
@@ -2075,6 +2076,7 @@ function nzZeigen(){
     nb.innerHTML=band?`<div class="nz-n-k"><i class="nz-led"></i>Notiz von <span class="nz-wer ${nzWk(band.von)}">${esc(band.von)}</span> · ${esc(fmtT(band.t))}</div><div class="nz-n-t">${esc(nzTypo(band.text))}</div>`:"";}
   const h=document.querySelector(".nt-hint");if(h)h.textContent=band?"Antippen, um die Notiz zu lesen":"Antippen für 2 Minuten volle Ansicht";
   if(offen("nz-pop"))nzPopZeigen();
+  if(uebBereit)rechtsEng();   // Zettel/Band kam oder ging: passt die rechte Spalte noch?
 }
 // Aktion an den Lichtdienst; die Anzeige ändert sich sofort und wird bei einem Fehler zurückgesetzt
 async function nzAktion(aktion,id,vorher){
@@ -2585,11 +2587,14 @@ function tageskarten(jetzt,q,mitPriv,qs){
     k.merk=mg.slice(0,2).map(x=>({u:x.t?fmtT(x.t):"",titel:x.titel,s:[x.ort,x.mehr.length?"auch "+x.mehr.slice(0,2).join(", "):""].filter(Boolean).join(" · ")}));
     if(!mitPriv)return k;
     // du: Dienst „05:30–13:48 Früh“ mit Losfahrzeit, sonst gesperrt (mit Bemerkung), geändert oder frei
-    const ds=dl.filter(s=>s.d===d), es=(Array.isArray(q.priv.eintraege)?q.priv.eintraege:[]).filter(e=>e&&e.d===d);
+    const ds=dl.filter(s=>s.d===d), es=(Array.isArray(q.priv.eintraege)?q.priv.eintraege:[]).filter(e=>e&&e.d===d);let nv=null;
     if(ds.length){const s=ds[0], wz=wegZeiten(s,q.weg);
       k.du={k:"work",txt:`${s.e.von}–${s.e.bis} ${dienstArt(s).replace(/dienst$/,"")}`,s:`los ${wz.live||gemessen?"":"ca. "}${fmtT(wz.los)}`+(ds.length>1?` · ${ds.length-1} weiterer`:""),bem:rein(s.e.bem)};}
     else if(es.some(e=>e.gesperrt))k.du={k:"closed",txt:"gesperrt",s:rein(es.find(e=>e.gesperrt).bem)};
     else if(es.some(dnAend))k.du={k:"aend",txt:"geändert",s:"siehe Dienstplan"};
+    // Nachtdienst vom Vortag, der erst an diesem Tag endet (über Mitternacht): kein „frei“
+    else if((nv=dl.find(s=>s.d<d&&s.b>berlinMs(d,"00:00"))))
+      k.du={k:"work",txt:`bis ${nv.e.bis} ${dienstArt(nv).replace(/dienst$/,"")}`,s:`seit ${WT_KURZ[wTag(nv.d)]} ${nv.e.von}`};
     else k.du={k:"free",txt:"frei",s:""};
     const st=sieTag(d,qs);k.sie={k:st.k,txt:SIE_TXT[st.k],s:st.k==="B"?"S4 ab 6 Uhr":st.k==="U"?"laut Kalender":""};
     // Termine des Tages: ganztägige und weiterlaufende zuerst, dann nach Uhrzeit; ihr Urlaub steht schon bei „sie“
@@ -3097,6 +3102,7 @@ function warnungZeigen(){
   const h=z.length?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";
   el.className="warnung"+(w.stufe?" "+w.stufe:"");el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
+  if(uebBereit)rechtsEng();   // das Band nimmt der rechten Spalte Höhe
 }
 async function loadDwd(){
   try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();}
@@ -3112,7 +3118,8 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now(
    - je Raum eine Zeile „Name · Ist · Feuchte · − Soll +“: −/+ über heatTipp (derselbe Weg wie auf „Steuern“: gebündelt, ein
      /set, gleiche Fehler- und Sperrbehandlung); ohne Heizungs-Passwort nur die Anzeige. Antippen von Name/Werten → „Steuern“.
      Darunter klein, was auf „Steuern“ als Hinweis steht (Absenkung, Fenster-Pause, Fenster offen, lüften) bzw. die Rückmeldung.
-   - Licht und Notizen kompakt, antippen → „Steuern“ */
+   - Licht und Notizen klein in der Kopfzeile, antippen → „Steuern“
+   Passt die rechte Spalte der Wand nicht ohne Blättern, rückt sie enger zusammen (rechtsEng, Klasse „eng“ in index.html). */
 function petVor(t){const a=petAgo(t);return !t?"noch nie":a==="jetzt"?"jetzt":"vor "+a;}
 const ZH_RAEUME=6, ZH_OK_MS=5000;   // höchstens 6 Räume · „gesetzt“ steht 5 s
 const ZH_TROPFEN='<svg viewBox="0 0 10 13" aria-hidden="true"><path d="M5 .6C3.6 2.8.8 6 .8 8.5a4.2 4.2 0 0 0 8.4 0C9.2 6 6.4 2.8 5 .6Z" fill="currentColor"/></svg>';
@@ -3152,21 +3159,28 @@ function zuhauseZeigen(){
       if(b.getAttribute("aria-label")!==lab)b.setAttribute("aria-label",lab);
       b.title=(a==="futter"?"Zuletzt gefüttert":"Klo zuletzt gereinigt")+(x?": "+new Date(x).toLocaleString("de-DE",{timeZone:"Europe/Berlin",weekday:"short",hour:"2-digit",minute:"2-digit"}):": noch nie");}}
   // Räume (Zeilen mit −/+); ohne Heizungsdaten und ohne Passwort der Hinweis darauf
-  const rh=raeumeHTML(heizPw);
+  const rh=raeumeHTML(heizPw), hp=$("#zuhause-h"), ohnePw=!rh&&!!heatUrl&&!heizPw;
   rz.hidden=!rh;if(rz._html!==rh){rz.innerHTML=rh;rz._html=rh;}
-  if(!rh&&heatUrl&&!heizPw)t.push(`<span class="breit">Heizung<b>Passwort unter „Steuern“</b></span>`);
+  if(hp)hp.hidden=!ohnePw;
   // Störung der Heizung (wie auf „Steuern“ im Hinweis über den Räumen): kurz, antippen → „Steuern“
   const hm=$("#heat-msg"), hf=$("#zuhause-f"), fehler=heizPw&&hm&&!hm.hidden?hm.textContent.replace(/\s+/g," ").trim():"";
   if(hf){hf.hidden=!fehler;if(hf.textContent!==fehler)hf.textContent=fehler;}
   if(lichtData&&lichtPw){const an=lichtData.bereiche.filter(b=>b.an&&!LICHT_AUSBLENDEN.includes(b.name.trim().toLowerCase()));
-    // Anzahl statt Raumname (ein Name passt nicht in das schmale Feld); die Namen stehen im title
-    t.push(`<span${an.length?` title="${esc(an.map(b=>b.name).join(", "))}"`:""}>Licht<b>${an.length?an.length+" an":"aus"}</b></span>`);}
-  if(nzAktiv()){const n=nzGueltig().length;t.push(`<span class="${n?"n":""}">Notiz<b>${n?n+" offen":"–"}</b></span>`);}
+    // Anzahl statt Raumname (ein Name passt nicht in das kleine Feld); die Namen stehen im title
+    t.push(`<span${an.length?` title="${esc(an.map(b=>b.name).join(", "))}"`:""}>Licht <b>${an.length?an.length+" an":"aus"}</b></span>`);}
+  if(nzAktiv()){const n=nzGueltig().length;t.push(`<span class="${n?"n":""}">Notiz <b>${n?n+" offen":"–"}</b></span>`);}
   // laufende Absenkung (beide außer Haus) – privat, nicht im Besuchsmodus – klein neben der Überschrift
   const ab=!besuch&&privData?absenkAnzeige():null, abEl=$("#zuhause-ab"), abT=ab?.aktiv?`abgesenkt 18° bis ${fmtT(ab.aktiv.bis)}`:"";
   if(abEl){abEl.hidden=!abT;if(abEl.textContent!==abT)abEl.textContent=abT;}
-  box.hidden=!t.length&&!petOk&&!rh&&!fehler;l.hidden=!t.length;
+  box.hidden=!t.length&&!petOk&&!rh&&!fehler&&!ohnePw;l.hidden=!t.length;
   const h=t.join("");if(l._html!==h){l.innerHTML=h;l._html=h;}
+  rechtsEng();
+}
+// Sicherheitsnetz Wand: Die rechte Spalte soll ohne Blättern passen. Erst ohne „eng“ messen, nur wenn sie dann überläuft, „eng“
+// setzen (beides im selben Durchlauf, also ohne Flackern). Unsichtbar (andere Seite): nichts ändern.
+function rechtsEng(){
+  const re=$(".rechts");if(!re||!re.clientHeight)return;
+  re.classList.remove("eng");if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
 }
 function uebersichtZeigen(){
   let L=null;try{L=lageJetzt();}catch(e){console.warn("Lage:",e&&e.message);}
