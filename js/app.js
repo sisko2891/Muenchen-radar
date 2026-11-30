@@ -896,9 +896,13 @@ function renderCal(){
     const items=calData.termine.filter(t=>t.d<=d&&(t.bis_d||t.d)>=d&&!(!t.ganztag&&t.d<d&&t.bis_d===d&&t.bis==="00:00"));
     const gz=t=>t.ganztag||(t.d<d&&(t.bis_d||t.d)>d);   // ganztägig oder Zwischentag eines mehrtägigen Termins
     const duty=(dienstDaten()?.eintraege||[]).filter(e=>e.d===d&&e.von);
+    // gesperrte Tage und „Änd“ ohne Uhrzeit (wie in der Dienstliste: „GESPERRT Schulung“) – sonst stünde dort „–“ wie frei.
+    // dayInfo liest dienstDaten(): im Besuchsmodus und ohne PIN leer
+    const di=dayInfo(d), dnTag=(art,bem,seit)=>({k:"0",h:`<div class="cal-it duty allday dn${seit?" neu":""}"><i style="background:var(--amber)"></i>${tm("Dienst","")}<span class="ti"><em>${esc(art)}</em> ${esc(bem||(seit?"Bemerkung entfernt":""))}</span></div>`});
     // ganztägig zuerst, danach Dienste und Termine nach Uhrzeit gemischt
     const tm=(lang,kurz)=>`<span class="tm"><span class="tl">${lang}</span><span class="ts">${kurz}</span></span>`;
-    const all=[...duty.map(e=>({k:"1"+e.von,h:`<div class="cal-it duty"><i style="background:var(--amber)"></i>${tm(esc(e.von)+"–"+esc(e.bis),esc(e.von))}<span class="ti">Dienst${e.bem?` (${esc(e.bem)})`:""}</span></div>`})),
+    const all=[...(di.zu.length?[dnTag("gesperrt",di.bem,di.seit)]:[]),...di.aend.map(e=>dnTag(dnName(e),(e.bem||"").trim(),+e.bemSeit)),
+      ...duty.map(e=>({k:"1"+e.von,h:`<div class="cal-it duty"><i style="background:var(--amber)"></i>${tm(esc(e.von)+"–"+esc(e.bis),esc(e.von))}<span class="ti">Dienst${e.bem?` (${esc(e.bem)})`:""}</span></div>`})),
       ...items.map(t=>({k:gz(t)?"0":(t.d<d?"1 ":"1"+t.von),h:`<div class="cal-it ${gz(t)?"allday":""} ${d===today&&t.bis&&!t.ganztag&&t.bis<now&&t.bis_d===d?"past":""}"><i style="${/^#[0-9a-f]{6}$/i.test(t.farbe||"")?`background:${t.farbe}`:""}"></i>${gz(t)?tm("ganztägig",""):t.d<d?tm("bis "+esc(t.bis),"→"+esc(t.bis)):tm(esc(t.von)+(t.bis&&t.bis_d===t.d?"–"+esc(t.bis):""),esc(t.von))}<span class="ti">${esc(t.titel||"Termin")}</span></div>`}))];
     const rows=all.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0).map(x=>x.h);
     const l=calDayLabel(d,k);
@@ -1254,9 +1258,12 @@ function wxSeiteZeigen(){
   const el=$("#wx");if(!el)return;
   if(!wxRoh){el.innerHTML=`<div class="empty">${esc(wxFehlTxt())}</div>`;el.classList.remove("alarm");return;}
   const {c,h,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), pp=v=>v>=10?`${v} %`:"";
+  // Spalte „14:00“ = die Stunde 14–15 Uhr: Temperatur zu ihrem Beginn (Augenblickswert bei 14:00), Symbol und Regen aus den
+  // Werten bei 15:00 – Wettercode und Niederschlag der Quelle gelten für die Stunde VOR ihrer Zeitmarke (wie regenAb)
+  const codeAb=i=>h.weather_code?.[i+1]??h.weather_code?.[i];
   const next=h.time.map((t,i)=>i).filter(i=>i>iNow).slice(0,11);
   const cols=[`<div class="wx-c now"><span class="t">Jetzt</span>${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<b>${Math.round(c.temperature_2m)}°</b><span class="pp">${pp(regenAb(h,iNow))}</span></div>`]
-    .concat(next.map(i=>`<div class="wx-c"><span class="t">${esc(h.time[i].slice(11,16))}</span>${ico(h.weather_code[i],h.is_day?.[i],WMO[h.weather_code[i]])}<b>${Math.round(h.temperature_2m[i])}°</b><span class="pp">${pp(regenAb(h,i))}</span></div>`));
+    .concat(next.map(i=>`<div class="wx-c"><span class="t">${esc(h.time[i].slice(11,16))}</span>${ico(codeAb(i),h.is_day?.[i],WMO[codeAb(i)])}<b>${Math.round(h.temperature_2m[i])}°</b><span class="pp">${pp(regenAb(h,i))}</span></div>`));
   const hm=dy.time[0]?` · heute ${Math.round(dy.temperature_2m_max[0])}° / ${Math.round(dy.temperature_2m_min[0])}°`:"";
   el.innerHTML=`<div class="wx-gross">${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<span class="wx-g">${Math.round(c.temperature_2m)}°</span>
       <div><b>${esc(s?s.t+(s.s&&s.s!=="trocken"?", "+s.s:""):WMO[c.weather_code]||"")}${wxAltTxt()}</b><small>${esc((WMO[c.weather_code]&&!(s&&s.t===WMO[c.weather_code])?WMO[c.weather_code]+" · ":"")+"gefühlt "+Math.round(c.apparent_temperature)+"°"+hm)}</small></div></div>
@@ -1597,7 +1604,8 @@ async function loadEvents(){
     const txt=v=>typeof v==="string"?v:"";   // Datumsfelder nur als Text übernehmen (sonst scheitert das Zeichnen an split/Vergleich)
     events=d.events.filter(e=>e&&typeof e.title==="string"&&typeof e.tag==="string").map(e=>({...e,start:txt(e.start),end:txt(e.end),presale:txt(e.presale)}));baseSeen=Math.min(...events.map(e=>Date.parse(e.firstSeen)));
     const s=Object.entries(d.sources||{}).map(([k,v])=>`${k} ${v?.ok?"✓":"✗"}`).join(" · ");
-    setzT("#ev-stamp",`Stand ${new Date(d.updated).toLocaleString("de-DE",{timeZone:"Europe/Berlin"})} · ${s}`);
+    const up=Date.parse(d.updated);   // kurz wie überall: „Stand 30.11., 10:00“ (ohne Jahr und Sekunden)
+    setzT("#ev-stamp",[Number.isFinite(up)?"Stand "+new Date(up).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"",s].filter(Boolean).join(" · "));
     renderEvents();renderHits();renderKev();
   }catch(e){if(!events.length){const l=$("#ev-list");if(l)l.innerHTML=`<div class="empty">Events nicht geladen (${esc(errTxt(e))}).</div>`;}}
 }
@@ -2445,7 +2453,9 @@ function lageBerechnen(jetzt,q){
   // ---- 5. TAG: Wetter-Satz, nächster Termin, Tipp, S4 klein
   if(!fokus){
     art="TAG";
-    const s=q.wx&&q.wx.satz, kl=x=>x?x.charAt(0).toLowerCase()+x.slice(1):x;
+    // „Heute trocken bis 14 Uhr“, „Heute bedeckt“ – aber „Heute Regen bis 19 Uhr“: klein nur, wenn der Satz mit einem
+    // Adjektiv beginnt (Trocken und die Adjektive der Wettercodes); Substantive (Regen, Schnee, Nebel, Gewitter …) bleiben groß
+    const s=q.wx&&q.wx.satz, kl=x=>x&&/^(Trocken|Klar|Überwiegend|Teils|Bedeckt|Leichter|Starker|Gefrierender|Heftige)(?![\wäöüß])/.test(x)?x.charAt(0).toLowerCase()+x.slice(1):x;
     const plan=sieInfo&&wd>=1&&wd<=5?"Wochenplan: "+[0,1,2,3,4].map(i=>{const d=dnPlus(dnMontag(heute),i),t=sieTag(d,qs);return WT_KURZ[wTag(d)]+" "+({B:"Büro",H:"HO",F:"frei",U:"Urlaub",FT:"Feiertag"}[t.k]||"");}).join(" · "):"";
     fokus={lab:[WT_LANG[wd],feiertag(heute)||"",zeileTxt()].filter(Boolean).join(" · "),kl:"",ziel:"wetter",
       titel:s?`Heute **${kl(s.t)}**`:`**${WT_LANG[wd]}**, ${new Date(jetzt).toLocaleDateString("de-DE",{day:"numeric",month:"long",timeZone:"Europe/Berlin"})}`,
@@ -2639,8 +2649,10 @@ function fokusZeigen(L){
   if(L.bus&&L.bus.length)h+=busZeileHTML(L.bus,Date.now());
   f.dataset.art=L.art;
   if(f._html!==h){f.innerHTML=h;f._html=h;}
+  // oben „S4 Ebersberg · 07:14“: nie direkt hinter dem Punkt umbrechen – „· 07:14“ bleibt zusammen (.kz, index.html)
+  const oben=t=>esc(t).replace(/ · (\S+)/g,' <span class="kz">· $1</span>');
   // Unterzeile mit Auszeichnung (^^…^^ orange, z. B. „+2 min“); fremde Texte darin sind mit rein() bereinigt
-  const kh=L.kacheln.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small>${esc(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("");
+  const kh=L.kacheln.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small>${oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("");
   if(k._html!==kh){k.innerHTML=kh;k._html=kh;}
   const z=$("#lage-t");if(z){z.hidden=!L.zeile;if(z.textContent!==L.zeile)z.textContent=L.zeile;}
 }
@@ -2651,7 +2663,18 @@ function zeitleisteZeigen(L){
     const inner=`<span class="u">${esc(x.u)}</span><b>${x.s4?'<span class="s4b">S4</span>':""}${fett(x.b)}${x.tag?`<span class="zl-tag">${esc(x.tag)}</span>`:""}</b>${x.s?`<small>${fett(x.s)}</small>`:""}`;
     return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}">${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("");
   if(el._html!==h){el.innerHTML=h;el._html=h;}
+  zlRand();
 }
+// Wand (iPad quer): Die Zeitleiste blättert im eigenen Kasten. Läuft sie über, wird sie unten weich ausgeblendet (.mehr, index.html),
+// solange darunter noch etwas kommt – nicht mitten in einer Zeile abgeschnitten. Am Handy blättert die Seite (kein eigener Bildlauf):
+// dort bleibt die Klasse weg.
+function zlRand(){
+  const el=$("#zeitleiste");if(!el)return;
+  const mehr=/auto|scroll/.test(getComputedStyle(el).overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>2;
+  if(el.classList.contains("mehr")!==mehr)el.classList.toggle("mehr",mehr);
+}
+binde("#zeitleiste","scroll",zlRand,{passive:true});addEventListener("resize",zlRand);
+document.fonts?.ready?.then(zlRand).catch(()=>{});
 // PIN-Kachel: auf der Dienst-Seite gleich ins PIN-Feld
 binde(document,"click",e=>{if(e.target.closest("a[data-pin]"))setTimeout(()=>$("#pin-input")?.focus(),80);});
 
@@ -2906,9 +2929,12 @@ function absenkLeeren(){
 function absenkBand(){
   const el=$("#ab-band");if(!el)return;
   const a=!besuch?absenkAnzeige():null;
+  // Wochentag, Datum und Uhrzeit nicht auseinanderbrechen („Mi 02.12. 09:00“ bleibt eine Einheit): geschützte Leerzeichen,
+  // hinter dem Bis-Strich ein Wortverbinder (U+2060), damit auch „09:00–15:00“ zusammenbleibt
+  const nb=s=>String(s).replace(/ /g,"\u00a0").replace(/–/g,"–\u2060");
   let h="";
-  if(a?.aktiv)h=`<div class="abb an"><span><b>Abgesenkt auf 18° bis ${esc(fmtT(a.aktiv.bis))}</b><small>ihr seid beide außer Haus · danach die vorige Einstellung${a.naechste?` · nächste ${esc(tagKurz(bTag(a.naechste.von)))} ${esc(fmtT(a.naechste.von))}`:""}</small></span><button type="button" class="btn" id="ab-da">Wir sind da</button></div>`;
-  else if(a?.naechste)h=`<div class="abb"><span><b>Nächste Absenkung ${esc(bTag(a.naechste.von)===berlinDay()?"heute":tagKurz(bTag(a.naechste.von)))} ${esc(fmtT(a.naechste.von))}–${esc(fmtT(a.naechste.bis))}</b><small>alle Räume 18°, solange ihr beide außer Haus seid</small></span></div>`;
+  if(a?.aktiv)h=`<div class="abb an"><span><b>Abgesenkt auf 18° bis ${esc(fmtT(a.aktiv.bis))}</b><small>ihr seid beide außer Haus · danach die vorige Einstellung${a.naechste?` · nächste ${esc(nb(tagKurz(bTag(a.naechste.von))+" "+fmtT(a.naechste.von)))}`:""}</small></span><button type="button" class="btn" id="ab-da">Wir sind da</button></div>`;
+  else if(a?.naechste)h=`<div class="abb"><span><b>Nächste Absenkung ${esc(nb((bTag(a.naechste.von)===berlinDay()?"heute":tagKurz(bTag(a.naechste.von)))+" "+fmtT(a.naechste.von)+"–"+fmtT(a.naechste.bis)))}</b><small>alle Räume 18°, solange ihr beide außer Haus seid</small></span></div>`;
   if(h&&abInfo)h+=`<div class="ab-fehler">${esc(abInfo)}</div>`;
   el.hidden=!h;if(el._html!==h){el.innerHTML=h;el._html=h;}
 }

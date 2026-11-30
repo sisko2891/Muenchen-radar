@@ -111,6 +111,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .kachel small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--mu);font-size:.78rem;overflow-wrap:break-word;hyphens:auto}
 .kachel small:first-child{-webkit-line-clamp:2}
 .kachel small .wa{color:var(--wa)}
+.kachel small .kz{white-space:nowrap}   /* „· 07:14“ nicht hinter dem Punkt umbrechen */
 /* lange Werte („Homeoffice“, „morgen hh:mm“): kleiner, nach Breite der Kachel (ohne Unterstützung für cqi: feste Größe) */
 .kachel b.lang{font-size:1.45rem;font-size:clamp(1rem,17cqi,1.45rem);line-height:1.6;overflow-wrap:break-word;hyphens:auto}
 .kachel b.late{color:var(--wa)} .kachel.aus b{color:var(--ba);text-decoration:line-through}
@@ -474,6 +475,9 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .cal-it .ts{display:none}
 .cal-it .ti{min-width:0;overflow-wrap:break-word;font-weight:600}   /* lange Titel brechen um (nicht abschneiden) */
 .cal-it.duty .ti{color:var(--mu);font-weight:400}
+/* gesperrter Tag / „Änd“ aus dem Dienstplan: Kennzeichen wie in der Dienstliste („GESPERRT Schulung“), geändert rot */
+.cal-it.dn .ti em{font:700 .66rem var(--f);font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:var(--mu2);background:var(--k3);border-radius:6px;padding:1px 6px;margin-right:4px;vertical-align:1px}
+.cal-it.dn.neu .ti,.cal-it.dn.neu .ti em{color:var(--ba)}
 .cal-it.past{opacity:.45}
 .cal-it.ft i{background:var(--ba)} .cal-it.sf i{background:var(--ok)}
 .cal-it.ft .ti,.cal-day.feiertag .cal-dl,.cal-day.feiertag .cal-dl b{color:var(--ba)}
@@ -840,6 +844,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .s-start{grid-template-rows:minmax(0,1fr)!important}
   .mitte{min-height:0;overflow:hidden}
   .zl{flex:1;overflow:auto;overscroll-behavior:contain}
+  /* läuft die Zeitleiste über (app.js setzt .mehr, solange unten noch etwas kommt), blendet sie unten weich aus, statt den
+     letzten Eintrag mitten in der Zeile abzuschneiden – ganz nach unten geblättert ist alles klar zu sehen */
+  .zl.mehr{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent)}
   .rechts{overflow:auto}
   .s-wetter{overflow:auto;grid-template-rows:auto!important}
   .haupt>.s-wetter>.box{overflow:visible}
