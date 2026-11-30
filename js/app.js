@@ -24,42 +24,41 @@ const fetchT=(url,opt={},ms=20000)=>fetch(url,{...opt,...(typeof AbortSignal!=="
 async function getJSON(url){const r=await fetchT(url,{cache:/^https?:/i.test(url)?"no-store":"no-cache"});if(!r.ok)throw new Error(r.status);return r.json();}
 // verständlicher Fehlertext statt Browser-Meldungen wie „Failed to fetch“
 const errTxt=e=>e?.name==="TimeoutError"?"Zeitüberschreitung":/^(Failed to fetch|Load failed|NetworkError)/.test(e?.message||"")?"keine Verbindung":(e?.message||"Fehler");
-function setPill(el,state,text){el.className="pill "+state;el.innerHTML='<i></i><span class="pt">'+esc(text)+"</span>";}
+function setPill(el,state,text){if(!el)return;el.className="pill "+state;el.innerHTML='<i></i><span class="pt">'+esc(text)+"</span>";}
+// Bindung nur, wenn es das Element gibt: Fehlt eine ID (Umbau), läuft der Rest der Seite trotzdem weiter
+function binde(sel,ev,fn,opt){const el=typeof sel==="string"?$(sel):sel;if(el)el.addEventListener(ev,fn,opt);return el;}
+const offen=id=>{const e=document.getElementById(id);return !!e&&!e.hidden;};   // Fenster/Overlay gerade sichtbar?
+const setzT=(sel,v)=>{const e=$(sel);if(e&&e.textContent!==v)e.textContent=v;};
+var seite="start", uebBereit=false;   // gezeigte Seite (Router weiter unten) · Übersicht erst zeichnen, wenn das Skript ganz geladen ist
 
-/* ---------- Design-Auswahl ---------- */
-function setSkin(v){if(v==="holo")document.documentElement.dataset.skin="holo";else delete document.documentElement.dataset.skin;store.set("skin",v==="holo"?"holo":null);}
-// Antippen des Wappens öffnet die Auswahl direkt darunter; Auswahl oder Antippen daneben schließt sie
-function skinPop(auf){
-  const pop=$("#skinpop");pop.hidden=!auf;abmeldenZurueck();besuchKnopf();if(!auf)return;
-  const cur=document.documentElement.dataset.skin||"standard", r=$("#crest").getBoundingClientRect(), box=$("#skinpop-in");
-  box.style.left=Math.max(12,Math.round(r.left))+"px";box.style.top=Math.round(r.bottom+10)+"px";
-  box.querySelectorAll("button[data-skin]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.skin===cur));
-}
-$("#crest").onclick=()=>skinPop($("#skinpop").hidden);
-$("#skinpop").addEventListener("click",e=>{const b=e.target.closest("button[data-skin]");if(b)setSkin(b.dataset.skin);if(b||!e.target.closest("#skinpop-in"))skinPop(false);});
+/* ---------- Dieses Gerät (Seite „Steuern“): Besuchsmodus und Abmelden ---------- */
 // „Dieses Gerät abmelden“: entfernt PIN, Passwörter und die gemerkten privaten Daten von diesem Gerät (Einstellungen wie
-// Design, Kino oder Merkliste bleiben). Zweimal tippen, damit ein versehentlicher Tipper am Wand-Display nichts löscht.
+// Kino oder Merkliste bleiben). Zweimal tippen, damit ein versehentlicher Tipper am Wand-Display nichts löscht.
 const GERAET_ZUGANG=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang"];
-const GERAET_GEHEIM=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang","geraet","ablage:privat","ablage:kalender","ablage:kater","falsch:privat","falsch:kalender","dienstGesehen"];
+const GERAET_GEHEIM=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang","geraet","ablage:privat","ablage:kalender","ablage:kater","falsch:privat","falsch:kalender","dienstGesehen","wegMin",
+  "ablage:eigen","abPlan","abWeg"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan, hier beendete Absenkungen
 let abmeldenBis=0, abmeldenAb=0;
-$("#sp-ab").onclick=()=>{
+binde("#crest","click",()=>zeige("start"));   // Wappen: zurück zur Übersicht
+binde("#sp-ab","click",()=>{
   const b=$("#sp-ab");
   if(Date.now()>abmeldenBis){abmeldenBis=Date.now()+6000;abmeldenAb=Date.now()+700;b.classList.add("sicher");b.querySelector("b").textContent="Wirklich? Nochmal tippen";
     setTimeout(()=>{if(Date.now()>=abmeldenBis)abmeldenZurueck();},6100);return;}
   if(Date.now()<abmeldenAb)return;   // Doppeltipp oder Prellen: Die Nachfrage muss erst zu lesen sein
+  try{absenkLeeren();}catch{}   // Absenkplan im Heizungsdienst löschen, solange das Passwort noch da ist
   GERAET_GEHEIM.forEach(k=>{try{localStorage.removeItem(k);}catch{}});
   abgemeldetZeigen();
-};
+});
 // nach dem Abmelden: Inhalt sofort leeren (keine Dienste/Termine mehr im Speicher der Seite) und neu laden, sobald die Seite
 // erreichbar ist – offline stünde sonst eine Fehlerseite an der Wand. Gilt auch für weitere offene Tabs dieses Browsers.
 function abgemeldetZeigen(){
   if(abgemeldet)return;abgemeldet=true;
-  try{dnPause=undefined;dnWahl=null;}catch{}
+  try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);clearTimeout(abTimer);}catch{}
   try{privData=null;calData=null;renderDuty();renderCal();}catch{}   // Dienste und Termine aus der Seite nehmen
   for(const id of ["dn-inhalt","dn-konto","dn-abruf"]){const el=document.getElementById(id);if(el){el.innerHTML="";el._html="";}}   // auch die Übersicht
   // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN
   try{heatData=null;lichtData=null;petData=null;nzListe=[];wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();}catch{}
-  for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}
+  for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss",
+    "fokus","fokus-kacheln","zeitleiste","zuhause-l","ho-wahl","ab-band","lage-t"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
   for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";
   document.querySelectorAll("img[src^='data:'],img[src^='blob:']").forEach(i=>i.removeAttribute("src"));   // Bild des Hausherrn
   const m=document.createElement("div");m.className="abgemeldet";m.textContent="Dieses Gerät ist abgemeldet – die Seite lädt gleich neu.";
@@ -67,36 +66,39 @@ function abgemeldetZeigen(){
   const neu=async()=>{try{await pageText();location.reload();}catch{setTimeout(neu,30000);}};neu();
 }
 addEventListener("storage",e=>{if(e.key===null||(GERAET_ZUGANG.includes(e.key)&&e.newValue===null&&e.oldValue!==null))abgemeldetZeigen();});
-function abmeldenZurueck(){abmeldenBis=0;const b=$("#sp-ab");b.classList.remove("sicher");b.querySelector("b").textContent="Dieses Gerät abmelden";}
+function abmeldenZurueck(){abmeldenBis=0;const b=$("#sp-ab");if(!b)return;b.classList.remove("sicher");const t=b.querySelector("b");if(t)t.textContent="Gerät abmelden";}
 // Besuchsmodus: Einschalten sofort, Ausschalten nur mit zweitem Tipp (Bestätigung, wie beim Abmelden)
 let besuchBis=0, besuchAb=0;
 function besuchKnopf(){const b=$("#sp-besuch");if(!b)return;besuchBis=0;b.classList.remove("sicher");b.setAttribute("aria-pressed",besuch);
-  b.querySelector("small").textContent=besuch?"an – zum Beenden antippen":"Dienste ausblenden";}
+  const s=b.querySelector("small");if(s)s.textContent=besuch?"an – zum Beenden antippen":"Privates ausblenden";}
 function besuchSetzen(an){
   besuch=an;store.set("besuch",an);
-  renderDuty();if(typeof renderCal==="function"&&calData)renderCal();if(typeof ringZeigen==="function")ringZeigen();nightRefresh();
-  if(typeof loadWeg==="function")loadWeg();fitDutySel();besuchKnopf();
+  renderDuty();if(typeof renderCal==="function")renderCal();if(uebBereit)uebersichtZeigen();nightRefresh();
+  if(typeof loadWeg==="function")loadWeg();besuchKnopf();
+  try{hoSeiteZeigen();renderHeat();}catch{}   // Homeoffice-Auswahl und Absenkung sind privat
   if(!an&&typeof pauseLaden==="function")pauseLaden();
 }
-$("#sp-besuch").onclick=e=>{
-  e.stopPropagation();const b=$("#sp-besuch");
-  if(!besuch){besuchSetzen(true);skinPop(false);toast("Besuchsmodus an");return;}
-  if(Date.now()>besuchBis){besuchBis=Date.now()+6000;besuchAb=Date.now()+700;b.classList.add("sicher");b.querySelector("small").textContent="Dienste wieder zeigen? Nochmal tippen";
+binde("#sp-besuch","click",e=>{
+  e.stopPropagation();const b=$("#sp-besuch"), s=b.querySelector("small");
+  if(!besuch){besuchSetzen(true);toast("Besuchsmodus an");return;}
+  if(Date.now()>besuchBis){besuchBis=Date.now()+6000;besuchAb=Date.now()+700;b.classList.add("sicher");if(s)s.textContent="Privates wieder zeigen? Nochmal tippen";
     setTimeout(()=>{if(Date.now()>=besuchBis)besuchKnopf();},6100);return;}
   if(Date.now()<besuchAb)return;   // Doppeltipp: die Nachfrage muss erst zu lesen sein
-  besuchSetzen(false);skinPop(false);toast("Besuchsmodus aus");
-};
+  besuchSetzen(false);toast("Besuchsmodus aus");
+});
 
-/* ---------- Uhr ---------- */
-function tick(){$("#cdate").textContent=new Date().toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"Europe/Berlin"});$("#clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"});}
-var ringBereit=false;   // der Tagesbogen braucht Dienste und Termine; er wird erst gezeichnet, wenn das Skript ganz geladen ist
-tick();setInterval(()=>{tick();if(ringBereit)ringZeigen();},10000);
+/* ---------- Uhr (rechte Spalte der Übersicht) ---------- */
+function tick(){
+  setzT("#clock",new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}));
+  setzT("#cdate",new Date().toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"}));
+}
+tick();setInterval(()=>{tick();if(uebBereit)uebersichtZeigen();},10000);
 
 /* ---------- Privat: Dienste (verschlüsselt, PIN) ---------- */
 const PIN_KEY="privatPin";
 let privDa=false, privData=null;
-// Besuchsmodus (versteckt in der Design-Auswahl am Wappen): blendet alle Dienste aus – Feld, Übersicht, Kalender,
-// Tagesbogen, Nachtanzeige und Fahrzeit. Gilt nur auf diesem Gerät und bleibt an, bis das Ausschalten bestätigt wird.
+// Besuchsmodus (Seite „Steuern“): blendet alles Private aus – Dienste, Termine, Zeitleiste, Nachtanzeige und Fahrzeit.
+// Gilt nur auf diesem Gerät und bleibt an, bis das Ausschalten bestätigt wird.
 let besuch=store.get("besuch",false)===true;
 const dienstDaten=()=>besuch?null:privData;
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -198,12 +200,19 @@ function dienstFeldLeeren(kn){
   const pt=kn.querySelector(".pt");if(pt)pt.textContent="";const st=$("#dn-stand");if(st)st.textContent="";
   for(const id of ["dn-inhalt","dn-konto","dn-abruf","dn-fuss"]){const el=document.getElementById(id);if(el&&el._html!==""){el.innerHTML="";el._html="";}}   // auch die (verborgene) Übersicht
 }
+// Hinweis auf der Dienst-Seite statt der Dienste (gesperrt, Besuch, Speicher nicht erreichbar); leer = Dienste zeigen
+function dnSperre(text,pin){
+  const s=$("#dn-sperre");if(!s)return;s.hidden=!text;setzT("#dn-sperre-t",text||"");
+  const f=$("#pin-form");if(f)f.hidden=!pin;
+}
 function renderDuty(){
-  const pill=$("#pill-duty"), kn=$("#duty-days");
-  if(besuch){pill.hidden=kn.hidden=true;$("#pin-form").hidden=true;dienstZu();dienstFeldLeeren(kn);return;}   // Besuch: kein Dienst-Feld, auch keine PIN-Abfrage
-  if(!privDa&&!privData){pill.hidden=kn.hidden=true;$("#pin-form").hidden=true;dienstZu();dienstFeldLeeren(kn);return;}
-  if(!privData){pill.hidden=false;pill.className="pill duty lock";pill.innerHTML="<i></i>Privat · PIN";kn.hidden=true;dienstZu();dienstFeldLeeren(kn);return;}
-  pill.hidden=true;   // freigeschaltet: das Dienst-Feld zeigt heute, angetippt die kommenden Tage
+  try{hoSeiteZeigen();}catch{}   // Homeoffice-Auswahl (Seite „Dienst“): nur mit PIN, nicht im Besuchsmodus
+  const pill=$("#pill-duty"), kn=$("#duty-days");if(!pill||!kn)return;
+  if(besuch){pill.hidden=kn.hidden=true;dnSperre("Besuchsmodus: Dienste sind ausgeblendet (beenden unter „Steuern“).");dienstZu();dienstFeldLeeren(kn);return;}   // Besuch: kein Dienst-Feld, auch keine PIN-Abfrage
+  if(!privDa&&!privData){pill.hidden=kn.hidden=true;dnSperre("Dienste gerade nicht erreichbar – neuer Versuch läuft.");dienstZu();dienstFeldLeeren(kn);return;}
+  if(!privData){pill.hidden=false;pill.className="pill duty lock";pill.innerHTML="<i></i>Privat · PIN";kn.hidden=true;
+    dnSperre("Dienste, Stundenkonto und Fahrzeit sind mit der PIN geschützt.",true);dienstZu();dienstFeldLeeren(kn);return;}
+  pill.hidden=true;dnSperre("");   // freigeschaltet: das Dienst-Feld zeigt heute, angetippt die Dienst-Seite
   const today=berlinDay(), yest=berlinDay(-1);
   // laufender Nachtdienst vom Vortag
   const night=(privData.eintraege||[]).find(e=>e.d===yest&&e.ueber&&nowHM()<e.bis);
@@ -217,12 +226,12 @@ function renderDuty(){
   // roter Punkt, solange eine Änderung noch nicht angesehen wurde (Übersicht einmal öffnen)
   kn.classList.toggle("aend",dienstNeu()>(+store.get(DN_GESEHEN,0)||0));
   const t=kn.dataset.label||heute, pt=kn.querySelector(".pt");   // bei Fahrzeit steht stattdessen die Fahrzeit da
-  if(pt.textContent!==t)pt.textContent=t;
+  if(pt&&pt.textContent!==t)pt.textContent=t;
   kn.hidden=false;
-  if(!$("#dienste").hidden)dienstZeigen();
-  if(ringBereit)ringZeigen();
+  if(seite==="dienst")dienstZeigen();
+  if(uebBereit)uebersichtZeigen();
 }
-/* Übersicht der kommenden Dienste: klappt unter dem Dienst-Feld auf, nach Kalenderwochen geordnet */
+/* Übersicht der kommenden Dienste (Seite „Dienst“), nach Kalenderwochen geordnet */
 const dnMontag=d=>{const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()-(t.getUTCDay()+6)%7);return t.toISOString().slice(0,10);};
 const dnPlus=(d,n)=>{const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10);};
 function dnKW(d){const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()+3-(t.getUTCDay()+6)%7);const j=new Date(Date.UTC(t.getUTCFullYear(),0,4));return 1+Math.round(((t-j)/864e5-3+(j.getUTCDay()+6)%7)/7);}
@@ -247,10 +256,13 @@ function dnTagHTML(d,today,night){
     z.push(`<span class="dn-g"><em>${esc(dnName(e))}</em>${(e.bem||"").trim()?`<b>${esc(e.bem.trim())}</b>`:+e.bemSeit?`<b>Bemerkung entfernt</b>`:""}</span>`);
     if(+e.bemSeit)z.push(`<span class="dn-ae">geändert ${esc(fmtD(e.bemSeit*1000))} ${esc(fmtT(e.bemSeit*1000))}${(e.bemAlt||"").trim()?` · vorher ${esc(e.bemAlt.trim())}`:""}</span>`);
   }
+  // ihr Tag (Partnerin) an Werktagen: Büro, Homeoffice, frei oder Urlaub (laut Auswahl bzw. Kalender)
+  const sieT=!besuch&&!ft&&wTag(d)>=1&&wTag(d)<=5?sieTag(d,{cal:calData,ho:hoGeladen?hoSicht():null}):null;
   if(!i.zeit.length&&!i.zu.length&&!i.aend.length){
     z.push(`<span class="dn-frei">${esc(i.es.length?([...new Set(i.es.map(dnName).filter(Boolean))].join(" · ")||"frei"):"kein Eintrag")}</span>`);
     for(const b of new Set(i.es.map(e=>(e.bem||"").trim()).filter(Boolean)))z.push(`<span class="dn-b">${esc(b)}</span>`);
   }
+  if(sieT)z.push(`<span class="dn-sie s-${sieT.k}">sie: ${esc(SIE_TXT[sieT.k])}</span>`);
   return `<div class="dn-tag ${i.art}${d===today?" heute":""}${dt.getUTCDay()%6===0?" we":""}${(i.zu.length&&i.seit)||i.aend.some(e=>+e.bemSeit)?" aend":""}${ft?" ft":""}" data-d="${esc(d)}"><span class="dn-d"><b>${esc(d===today?"Heute":wd)}</b><small>${esc(d===today?wd+" ":"")}${dnTM(d)}</small>${fe?`<small class="dn-fe" title="${esc(fe)}">Ferien</small>`:""}</span><span class="dn-m">${z.join("")}</span></div>`;
 }
 function dienstZeigen(){
@@ -263,9 +275,9 @@ function dienstZeigen(){
   const html=[...wochen].map(([m,ds])=>{
     const titel=m===m0?"Diese Woche":m===dnPlus(m0,7)?"Nächste Woche":"KW "+dnKW(m);
     return `<section class="dn-w"><h3>${titel}<small>${m===m0||m===dnPlus(m0,7)?"KW "+dnKW(m)+" · ":""}${ds.length<2?dnTM(ds[0]):(ds[0].slice(0,7)===ds[ds.length-1].slice(0,7)?ds[0].slice(8,10)+".":dnTM(ds[0]))+"–"+dnTM(ds[ds.length-1])}</small></h3>${ds.map(d=>dnTagHTML(d,today,night)).join("")}</section>`;}).join("");
-  const box=$("#dn-inhalt");if(box._html!==html){box.innerHTML=html;box._html=html;}
-  $("#dn-in").style.setProperty("--dn-n",Math.min(3,wochen.size));
-  const stand=Date.parse(privData.stand||""), alt=stand&&Date.now()-stand>DN_ALT, st=$("#dn-stand");
+  const box=$("#dn-inhalt"), st=$("#dn-stand");if(!box||!st)return;
+  if(box._html!==html){box.innerHTML=html;box._html=html;}
+  const stand=Date.parse(privData.stand||""), alt=stand&&Date.now()-stand>DN_ALT;
   // Bemerkungen gesperrter Tage kommen aus der Druckansicht; ist sie seit über 12 h nicht lesbar, steht ihr Stand dabei
   const bemSt=Date.parse(privData.bemStand||""), bemAlt=!!(stand&&bemSt&&stand-bemSt>12*3600e3&&ein.some(e=>e.gesperrt&&e.d>=today));
   const pz=pauseAktiv();
@@ -274,7 +286,7 @@ function dienstZeigen(){
   st.textContent=stand?`Stand ${fmtD(stand)} ${fmtT(stand)}${pz?" · Abruf pausiert":alt?" – Abruf klappt gerade nicht":""}${bemAlt&&!pz?` · Bemerkungen gesperrter Tage: Stand ${fmtD(bemSt)} ${fmtT(bemSt)}`:""}${pinSchwach?" · ⚠ Dienst-PIN zu schwach – bitte in GitHub ändern (mind. 10 Zeichen, Buchstaben und Ziffern)":""}`:"";st.classList.toggle("alt",pinSchwach||!pz&&(!!alt||bemAlt));
   kontoZeigen();abrufZeigen();
   // Fahrzeit zur Arbeit: einrichten bzw. Stand
-  const fuss=$("#dn-fuss"), ohnePass=wegUrl&&!store.get(WEG_KEY,""), ws=typeof wegStatus!=="undefined"?wegStatus:"";
+  const fuss=$("#dn-fuss"), ohnePass=wegUrl&&!store.get(WEG_KEY,""), ws=typeof wegStatus!=="undefined"?wegStatus:"";if(!fuss)return;
   fuss.hidden=!(ohnePass||ws);
   const fh=ohnePass?`<button type="button" class="dn-weg" id="dn-weg">🚗 Fahrzeit einrichten …</button>`:esc(ws);
   if(fuss._html!==fh){fuss.innerHTML=fh;fuss._html=fh;}
@@ -295,13 +307,14 @@ async function pauseRuf(body){
 // die die eigene Adresse sperren könnten), Dienste aus der Seite nehmen, PIN-Feld zeigen
 function pinUngueltig(){
   privData=null;store.set("ablage:privat",null);store.set("falsch:privat",Date.now());dnPause=undefined;dnWahl=null;dnFehler="";
-  dienstZu();renderDuty();if(typeof renderCal==="function"&&calData)renderCal();if(ringBereit)ringZeigen();nightRefresh();   // überall
+  hoDaten=null;hoGeladen=false;hoStand=null;hoAenderung={};clearTimeout(hoTimer);store.set("ablage:eigen",null);
+  dienstZu();renderDuty();if(typeof renderCal==="function"&&calData)renderCal();if(uebBereit)uebersichtZeigen();nightRefresh();   // überall
 }
 async function pauseLaden(){
   if(!dienstDaten()||falschGemerkt("privat"))return;
   try{dnPause=await pauseRuf();dnFehler="";}
   catch(e){if(e.status===401)pinUngueltig();}   // nicht erreichbar: bisheriger Stand bleibt
-  renderDuty();if(!$("#dienste").hidden)dienstZeigen();
+  renderDuty();if(seite==="dienst")dienstZeigen();
 }
 const dnTagLang=d=>new Date(d+"T12:00:00Z").toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"UTC"});
 // „wieder ab“: der Tag, an dem der Abruf wieder läuft (Pause endet dort um 0 Uhr)
@@ -362,9 +375,8 @@ async function abrufSetzen(body){
     const t="Nicht gespeichert: "+(e.status===429?"gesperrt":errTxt(e));
     if(dnWahl){dnWahl.busy=false;dnWahl.fehler=t;}else dnFehler=t;abrufZeigen();}
 }
-$("#dienste").addEventListener("click",e=>{
+binde("#dienste","click",e=>{
   const art=e.target.closest("[data-ab-art]"), b=e.target.closest("[data-ab]");if(!art&&!b)return;
-  clearTimeout(dienstTimer);dienstTimer=setTimeout(dienstZu,2*60000);   // wer hier wählt, liest noch
   if(art){dnWahl={...dnWahl,art:art.dataset.abArt,fehler:""};abrufZeigen(`[data-ab-art="${art.dataset.abArt}"]`);return;}
   const a=b.dataset.ab;
   if(a==="wahl"){dnWahl={art:"offen"};dnFehler="";abrufZeigen();}
@@ -377,45 +389,34 @@ $("#dienste").addEventListener("click",e=>{
   }
 });
 // Datum: nur Vorschau und Merker anpassen, das Feld bleibt stehen (sonst ginge beim Tippen der Fokus verloren)
-$("#dienste").addEventListener("change",e=>{
+binde("#dienste","change",e=>{
   if(e.target.id!=="ab-tag"||!dnWahl)return;
   const v=e.target.value;dnWahl={...dnWahl,tag:/^\d{4}-\d{2}-\d{2}$/.test(v)?v:dnWahl.tag,fehler:""};
   const el=$("#dn-abruf"), pv=el.querySelector(".ab-vorschau"), f=el.querySelector(".ab-fehler");
   if(pv)pv.textContent=/^\d{4}-\d{2}-\d{2}$/.test(v)?`Abruf wieder ab ${dnTagLang(v)}`:"Bitte ein Datum wählen";
   f?.remove();el._html=abrufHTML();
 });
-// Platz der Übersicht: unter dem Dienst-Feld, linksbündig mit ihm, aber nie über den Rand hinaus
-function dienstOrt(){
-  const k=$("#duty-days").getBoundingClientRect(), b=$("#dn-in"), oben=Math.round(Math.max(8,k.bottom+8));
-  b.style.top=oben+"px";b.style.maxHeight=Math.max(200,innerHeight-oben-12)+"px";
-  b.classList.toggle("eng",innerHeight-oben-12<720);   // wenig Höhe (Handy): alles scrollt gemeinsam, die Dienste behalten Platz
-  b.style.left=Math.round(Math.max(12,Math.min(k.left,innerWidth-b.offsetWidth-12)))+"px";
-}
-let dienstTimer=null;
-function dienstAuf(){
+// Die Dienste stehen auf der Seite „Dienst“: dienstAuf() öffnet sie (für ältere Aufrufer), der Router ruft dienstSeite()
+function dienstAuf(){zeige("dienst");}
+function dienstSeite(){
+  hoSeiteZeigen();
   if(!dienstDaten())return;
-  const kn=$("#duty-days");
-  $("#dienste").hidden=false;dienstZeigen();dienstOrt();kn.setAttribute("aria-expanded","true");pauseLaden();
+  dienstZeigen();pauseLaden();
+  if(!hoLaeuft&&(!hoGeladen||Date.now()-hoFrisch>5*60000))hoLaden();   // Auswahl frisch holen (auf einem anderen Gerät geändert?)
   // Änderungen gelten damit als gesehen: der rote Punkt am Feld verschwindet, die Zeile in der Übersicht bleibt rot
-  store.set(DN_GESEHEN,Math.max(dienstNeu(),+store.get(DN_GESEHEN,0)||0));kn.classList.remove("aend");
-  clearTimeout(dienstTimer);dienstTimer=setTimeout(dienstZu,2*60000);   // schließt nach 2 min von selbst
+  store.set(DN_GESEHEN,Math.max(dienstNeu(),+store.get(DN_GESEHEN,0)||0));$("#duty-days")?.classList.remove("aend");
 }
-function dienstZu(){
-  const d=$("#dienste");if(!d||d.hidden)return;
-  d.hidden=true;$("#duty-days").setAttribute("aria-expanded","false");clearTimeout(dienstTimer);
-  dnWahl=null;dnFehler="";   // offene Auswahl und alte Meldungen nicht stehen lassen
-}
-$("#duty-days").addEventListener("click",()=>{$("#dienste").hidden?dienstAuf():dienstZu();});
-$("#dienste").addEventListener("click",e=>{
-  if(e.target.closest("#dn-weg")){dienstZu();$("#weg-form").hidden=false;$("#weg-pass").focus();return;}
-  if(e.target===e.currentTarget||e.target.closest("#dn-zu"))dienstZu();
+// Seite verlassen (oder Dienste gesperrt): offene Auswahl und alte Meldungen nicht stehen lassen
+function dienstZu(){dnWahl=null;dnFehler="";}
+binde("#duty-days","click",()=>zeige("dienst"));
+binde("#dienste","click",e=>{
+  if(e.target.closest("#dn-weg")){const f=$("#weg-form");if(f){f.hidden=false;$("#weg-pass")?.focus();}}
 });
-addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#dienste").hidden){dienstZu();$("#duty-days").focus();}});
 
-/* ---------- Statistik der S4 (Antippen der Abfahrten) ----------
+/* ---------- Statistik der S4 (Seite „S4“, rechts) ----------
    Gezählt wird im Cloudflare-Dienst daten/ (alle 5 Minuten, je Fahrt der letzte Stand vor der Abfahrt) – öffentliche
    Fahrplandaten, deshalb ohne PIN abrufbar. */
-let s4Daten=null, s4Zeit="30", s4Timer=null, s4Fehler=null, s4Geholt=0;
+let s4Daten=null, s4Zeit="30", s4Fehler=null, s4Geholt=0;
 let s4WvWahl=-1;   // im Wochenverlauf angetippte Woche (-1 = die neueste)
 // Verlauf je Woche (nur „Gesamt“): Säule = Anteil ab 5 min verspätet + ausgefallen. Der Zähler rechnet die Fahrten ohne
 // Echtzeit hoch wie in den Summen (sp, aus als Kommazahlen, bezogen auf mit). Antippen einer Säule zeigt ihre Werte darunter.
@@ -459,8 +460,8 @@ function s4Ausfall(a){
   return `<div class="s4-a"><span class="t">${esc(wt)} ${fmtT(p)}<small>${esc(tg)}</small></span><span class="w"><b>→ ${esc(a.z||"S4")}</b><small>${was}</small></span><span class="s4-tag ${art}">${S4_ARTEN[art]}</span></div>`;
 }
 function s4Zeigen(meldung){
-  const box=$("#s4-inhalt");
-  if(!s4Daten){box.innerHTML=`<div class="empty">${esc(meldung||"Lade Statistik …")}</div>`;$("#s4-stand").textContent="";return;}
+  const box=$("#s4-inhalt");if(!box)return;
+  if(!s4Daten){box.innerHTML=`<div class="empty">${esc(meldung||"Lade Statistik …")}</div>`;setzT("#s4-stand","");return;}
   const ganz=x=>{x=+x;return Number.isFinite(x)?Math.max(0,Math.round(x)):0;}, zahl=(o,k)=>ganz(o?.[k]);   // kaputte Werte (Text, negativ, unendlich) zählen als 0
   const z=s4Daten.z?.[s4Zeit]||{}, n=zahl(z,"n"), kurz=Math.min(n,zahl(z,"kurz"));
   const top=(Array.isArray(z.top)?z.top:[]).filter(t=>Array.isArray(t)&&typeof t[0]==="string").slice(0,10).map(t=>[t[0],ganz(t[1])]), max=Math.max(1,...top.map(t=>t[1]));
@@ -502,7 +503,7 @@ function s4Zeigen(meldung){
   // einzelne Ausfälle (vom Zähler: höchstens die 40 neuesten der letzten 30 Tage); fehlt die Liste (ältere Fassung), kein Abschnitt
   const ausL=Array.isArray(z.ausfaelle)?z.ausfaelle.filter(a=>a&&typeof a==="object"&&Number.isFinite(a.p)&&Object.hasOwn(S4_ARTEN,a.art)).slice(0,40).map(a=>({p:a.p,art:a.art,
     t:Number.isFinite(a.t)?a.t:a.p,v:ganz(a.v),n:Number.isFinite(a.n)?a.n:null,z:typeof a.z==="string"?a.z.slice(0,40):"",g:typeof a.g==="string"?a.g.slice(0,80):"",q:a.q==="db"?"db":""})):null;
-  $("#s4-stand").textContent=seit?`gezählt seit ${seit}`:"";
+  setzT("#s4-stand",seit?`gezählt seit ${seit}`:"");
   const ib=$("#s4-info");if(ib)ib.setAttribute("aria-pressed",String(s4Info));
   const warn=s4Fehler?`⚠ Statistik gerade nicht abrufbar (${esc(s4Fehler)}) – gezeigt wird der Stand von ${fmtT(s4Geholt)}.`:alt?"⚠ Die Zählung läuft gerade nicht (letzter Abruf "+(s4Daten.stand?fmtD(s4Daten.stand)+" "+fmtT(s4Daten.stand):"unbekannt")+").":"";
   const leiste=`<div class="s4-leiste"><div class="s4-tabs" role="group" aria-label="Zeitraum">${S4_ZEITEN.map(([k,t])=>`<button type="button" data-z="${k}" aria-pressed="${k===s4Zeit}">${t}</button>`).join("")}</div>
@@ -548,78 +549,44 @@ function s4Zeigen(meldung){
     </div></div>
     ${warn?`<div class="s4-f">${warn}</div>`:""}`;
 }
+// Seite „S4“ geöffnet: Statistik holen (öffentlich, ohne PIN); innerhalb einer Minute genügt der gemerkte Stand
 async function s4Auf(){
-  s4WvWahl=-1;s4AlleAus=false;s4Info=false;$("#s4stat").hidden=false;s4Zeigen();
-  clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);   // schließt nach 2 min von selbst
+  if(seite!=="s4"){zeige("s4");return;}   // ältere Aufrufer: Seite öffnen, der Router ruft wieder hierher
+  s4WvWahl=-1;s4AlleAus=false;s4Info=false;s4Zeigen();
+  if(s4Daten&&!s4Fehler&&Date.now()-s4Geholt<60000)return;
   try{const url=await datenAdresse();if(!url)throw new Error("Zähler nicht erreichbar");
     const r=await fetchT(`${url}/s4`,{cache:"no-store"});if(!r.ok)throw new Error("Fehler "+r.status);
     const d=await r.json();if(!d||typeof d.z!=="object")throw new Error("unerwartete Antwort");
     s4Daten=d;s4Fehler=null;s4Geholt=Date.now();s4Zeigen();}
   catch(e){if(!s4Daten)s4Zeigen("Statistik nicht abrufbar ("+errTxt(e)+").");else{s4Fehler=errTxt(e);s4Zeigen();}}
 }
-function s4Zu(){$("#s4stat").hidden=true;clearTimeout(s4Timer);}
-$("#deps").addEventListener("click",e=>{if(!e.target.closest("a,button"))s4Auf();});
-$("#s4stat").addEventListener("click",e=>{
-  if(e.target.closest("#s4-info,button[data-info]")){s4Info=!s4Info;s4Zeigen();$("#s4-inhalt").scrollTop=0;
-    (s4Info?$("#s4-inhalt").querySelector("button[data-info]"):$("#s4-info"))?.focus({preventScroll:true});
-    clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);return;}
+binde("#s4stat","click",e=>{
+  const box=$("#s4-inhalt");if(!box)return;
+  if(e.target.closest("#s4-info,button[data-info]")){s4Info=!s4Info;s4Zeigen();$("#s4stat").scrollTop=0;
+    (s4Info?box.querySelector("button[data-info]"):$("#s4-info"))?.focus({preventScroll:true});return;}
   const wv=e.target.closest("button[data-wv]");
-  if(wv){s4WvWahl=+wv.dataset.wv;s4Zeigen();$("#s4-inhalt").querySelector(`button[data-wv="${s4WvWahl}"]`)?.focus();clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);return;}
-  if(e.target.closest("button[data-aus]")){s4AlleAus=!s4AlleAus;s4Zeigen();const k=$("#s4-inhalt").querySelector("button[data-aus]");
-    k?.focus({preventScroll:true});if(!s4AlleAus)k?.scrollIntoView({block:"nearest"});   // aufgeklappt: Lesestelle bleibt; zugeklappt: Knopf ins Bild
-    clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);return;}
+  if(wv){s4WvWahl=+wv.dataset.wv;s4Zeigen();box.querySelector(`button[data-wv="${s4WvWahl}"]`)?.focus();return;}
+  if(e.target.closest("button[data-aus]")){s4AlleAus=!s4AlleAus;s4Zeigen();const k=box.querySelector("button[data-aus]");
+    k?.focus({preventScroll:true});if(!s4AlleAus)k?.scrollIntoView({block:"nearest"});return;}   // aufgeklappt: Lesestelle bleibt; zugeklappt: Knopf ins Bild
   const b=e.target.closest("button[data-z]");
-  if(b){s4Zeit=b.dataset.z;s4AlleAus=false;s4Zeigen();$("#s4-inhalt").querySelector(`button[data-z="${s4Zeit}"]`)?.focus();   // Fokus bleibt auf der Auswahl
-    clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);return;}   // wer umschaltet, liest noch: Uhr neu starten
-  if(e.target===e.currentTarget||e.target.closest("#s4-zu"))s4Zu();
+  if(b){s4Zeit=b.dataset.z;s4AlleAus=false;s4Zeigen();box.querySelector(`button[data-z="${s4Zeit}"]`)?.focus();}   // Fokus bleibt auf der Auswahl
 });
-addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#s4stat").hidden)s4Zu();});
-// wer blättert oder tippt, liest noch: Uhr neu starten (sonst schließt sich die Erklärung nach 2 min mitten im Lesen)
-const s4Wach=()=>{if(!$("#s4stat").hidden){clearTimeout(s4Timer);s4Timer=setTimeout(s4Zu,2*60000);}};
-$("#s4-inhalt").addEventListener("scroll",s4Wach,{passive:true});$("#s4stat").addEventListener("pointerdown",s4Wach,{passive:true});
-// Passt das Dienst-Feld nicht mehr in die Kopfzeile, heißt erst der WLAN-Knopf kurz „WLAN“; reicht das nicht
-// (laufender Nachtdienst, Fahrzeit, lange Bemerkung), weicht das Feld in die Zeile darunter aus
-function fitDutySel(){
-  const kn=$("#duty-days"), brand=document.querySelector(".brand"), wl=$("#pill-wlan"), nz=$("#nz-neu");
-  if(!kn||!brand)return;
-  const da=!kn.hidden, pt=kn.querySelector(".pt");
-  const pet=$("#pet");if(pet&&pet.parentElement!==brand)brand.appendChild(pet);   // Normalplatz: Futter/Klo/Notiz am Ende der Kopfzeile
-  if(da&&kn.parentElement!==brand)brand.insertBefore(kn,pet);   // Normalplatz: in der Kopfzeile neben dem Titel
-  // eng: Dienst-Text abgeschnitten, Kopfzeile läuft über, oder Futter/Klo/Notiz rutschen unter den WLAN-Knopf (iPad hochkant)
-  const unter=()=>{const a=$("#pet")?.getBoundingClientRect(),b=document.querySelector(".top-r")?.getBoundingClientRect();
-    return !!(a&&b&&a.width&&b.width&&a.top<b.bottom&&b.top<a.bottom&&a.right>b.left-8);};
-  const eng=()=>(da&&pt.scrollWidth>pt.clientWidth+1)||brand.scrollWidth>brand.clientWidth+1||unter();   // auch in der Hinweiszeile
-  // wird es eng: erst „WLAN“ kurz, dann der Notiz-Knopf nur als Stift, zuletzt WLAN nur als Zeichen – erst danach weicht das Dienst-Feld aus
-  const kuerzen=()=>{wl.classList.remove("kurz","mini");nz?.classList.remove("kurz");
-    if(eng())wl.classList.add("kurz");if(eng())nz?.classList.add("kurz");if(eng())wl.classList.add("mini");};
-  kuerzen();
-  if(da&&eng()){$("#status").prepend(kn);kuerzen();}
-  // iPad hochkant und immer noch zu eng: Futter/Klo/Notiz weichen in die Hinweiszeile aus, statt unter dem WLAN-Knopf zu liegen
-  if(pet&&innerWidth>=700&&unter()){$("#status").prepend(pet);kuerzen();}
-  if(!$("#dienste").hidden)dienstOrt();
-}
-new MutationObserver(fitDutySel).observe($("#duty-days"),{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["hidden"]});
-addEventListener("load",fitDutySel);addEventListener("resize",fitDutySel);
-// erst im nächsten Bild anpassen: nicht im Beobachter selbst umbauen (der Notiz-Knopf sitzt in #pet)
-if(window.ResizeObserver){const ro=new ResizeObserver(()=>requestAnimationFrame(fitDutySel));ro.observe($("#pet"));ro.observe($("#pill-duty"));}
-if(document.fonts?.ready)document.fonts.ready.then(fitDutySel);   // Futter/Klo-Anzeige ändert ihre Breite
-$("#pill-duty").onclick=()=>{
-  if(privData){renderDuty();return;}
-  const f=$("#pin-form");f.hidden=!f.hidden;if(!f.hidden)$("#pin-input").focus();
-};
+// gesperrt: „Privat · PIN“ führt zur PIN-Eingabe auf der Dienst-Seite
+binde("#pill-duty","click",()=>{zeige("dienst");if(!privData)setTimeout(()=>$("#pin-input")?.focus(),60);});
 // holt die Dienste mit dieser PIN und entschlüsselt sie; das Chiffrat wird für Netzaussetzer auf dem Gerät gemerkt
 async function privHolen(pin){
   const d=await datenHolen("privat",pin);
   const klar=d.t&&d.t===privHolen.t&&privData?privData:await decryptPriv(d.inhalt,pin);   // unverändert: nicht erneut entschlüsseln
-  privHolen.t=d.t;store.set("ablage:privat",d.inhalt);store.set("falsch:privat",0);
+  privHolen.t=d.t;store.set("ablage:privat",d.inhalt);store.set("falsch:privat",0);privFrisch=Date.now();   // frisch vom Speicher (für den Absenkplan)
   return klar;
 }
-$("#pin-form").onsubmit=async e=>{
+binde("#pin-form","submit",async e=>{
   e.preventDefault();const pin=$("#pin-input").value;if(!pin)return;$("#pin-err").textContent="Prüfe…";privHolen.t=0;
-  try{privData=await privHolen(pin);store.set(PIN_KEY,pin);if(typeof renderCal==="function")renderCal();$("#pin-form").hidden=true;$("#pin-input").value="";$("#pin-err").textContent="";renderDuty();pauseLaden();
-    if(typeof katerTry==="function")katerTry();if(typeof loadWeg==="function")loadWeg();}
+  const altPin=store.get(PIN_KEY,null);   // nach einem PIN-Wechsel ist die Homeoffice-Auswahl noch mit der alten verschlüsselt
+  try{privData=await privHolen(pin);store.set(PIN_KEY,pin);hoGeladen=false;hoLaden(altPin&&altPin!==pin?altPin:null);if(typeof renderCal==="function")renderCal();$("#pin-form").hidden=true;$("#pin-input").value="";$("#pin-err").textContent="";renderDuty();pauseLaden();
+    if(seite==="dienst")dienstSeite();if(typeof katerTry==="function")katerTry();if(typeof loadWeg==="function")loadWeg();}
   catch(e){$("#pin-err").textContent=e.status===401?"PIN "+sperrText(e):e.status!=null?sperrText(e):"PIN falsch";}
-};
+});
 async function loadPriv(){
   privDa=!!(await datenAdresse());
   const pin=store.get(PIN_KEY,null);
@@ -642,6 +609,8 @@ async function loadPriv(){
   if(typeof loadWeg==="function")loadWeg();
   if(privData&&typeof katerTry==="function")katerTry();
   if(privData)pauseLaden();
+  if(privData)hoLaden();   // Homeoffice-Auswahl (danach wird auch der Absenkplan geprüft)
+  try{updateNight();}catch{}   // Dienst bald: die Nachtanzeige endet 60 min vor dem Losfahren – nicht erst beim nächsten Takt
   if(offen)baldNochmal("privat",loadPriv);
 }
 loadPriv();
@@ -657,7 +626,7 @@ async function heatCall(path,body){
   if(!r.ok){const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;e.data=d;throw e;}
   return d;
 }
-function heatMsg(html){const m=$("#heat-msg");m.hidden=!html;m.innerHTML=html||"";}
+function heatMsg(html){const m=$("#heat-msg");if(!m)return;m.hidden=!html;m.innerHTML=html||"";}
 // Antwort des Heizungsdienstes prüfen: Übernommen wird nur eine Liste von Räumen – alles andere gilt als Störung
 // (der bisherige Stand bleibt stehen), statt die Anzeige mit einem Programmfehler anzuhalten.
 function heatGut(d){
@@ -702,33 +671,34 @@ function fensterWarnung(){
   // Räume, für die tado nichts mehr meldet (die aber weiter auskühlen), bekommen ein Fragezeichen
   return r.length?{raeume:r,aussen,seit:r[0].fensterSeit,namen:r.map(x=>x.name+(x.fenster?"":"?")).join(", ")}:null;
 }
-// Hinweis oben in der Kopfzeile; Antippen zeigt das Heizungsfeld
+// Hinweis in der rechten Spalte der Übersicht; Antippen zeigt die Heizung (Seite „Steuern“)
 function showFenster(){
-  const p=$("#pill-fenster"), w=fensterWarnung();
+  const p=$("#pill-fenster"), w=fensterWarnung();if(!p)return;
   p.hidden=!w;
   // das Feste zuerst: Wird der Hinweis aus Platzgründen gekürzt, bleibt lesbar, worum es geht
   if(w)setPill(p,"bad",`Fenster offen: ${w.namen} · seit ${dauerTxt(Date.now()-w.seit)}${w.aussen!=null?` · draußen ${w.aussen}°`:""}`);
   if(typeof nightRefresh==="function")nightRefresh();
 }
-$("#pill-fenster").onclick=()=>{store.set("rechts","heat");applyRSwitch();loadHeat();};
+binde("#pill-fenster","click",()=>{zeige("steuern");loadHeat();});
 /* ---------- Wöchentlicher Selbsttest (Ablauf „Wöchentlicher Selbsttest“ → data/selbsttest.json, öffentlich und neutral) ----------
    Ein Hinweis erscheint nur, wenn etwas nicht stimmt oder der letzte Test älter als 9 Tage ist; Antippen nennt die Punkte. */
 let selbst=null;
 const selbstFehler=()=>(selbst&&Array.isArray(selbst.punkte)?selbst.punkte:[]).filter(x=>x&&x.ok===false&&typeof x.text==="string").map(x=>x.text.slice(0,120)).slice(0,10);
 function showSelbst(){
-  const p=$("#pill-selbst"), t=Date.parse(selbst?.t), f=selbstFehler(), alt=Number.isFinite(t)&&Date.now()-t>9*864e5;
+  const p=$("#pill-selbst"), t=Date.parse(selbst?.t), f=selbstFehler(), alt=Number.isFinite(t)&&Date.now()-t>9*864e5;if(!p)return;
   p.hidden=!selbst||!(f.length||alt);
   if(!p.hidden)setPill(p,f.length?"bad":"warn",f.length?`Selbsttest: ${f.length} ${f.length===1?"Problem":"Probleme"}`:"Selbsttest überfällig");
 }
 async function loadSelbst(){try{const d=await getJSON("data/selbsttest.json");selbst=d&&typeof d==="object"?d:null;}catch{selbst=null;}showSelbst();}
-$("#pill-selbst").onclick=()=>{const f=selbstFehler();
-  toast(f.length?f.join(" · "):"Der letzte Selbsttest ist älter als 9 Tage – Ablauf „Wöchentlicher Selbsttest“ bei GitHub prüfen.");};
+binde("#pill-selbst","click",()=>{const f=selbstFehler();
+  toast(f.length?f.join(" · "):"Der letzte Selbsttest ist älter als 9 Tage – Ablauf „Wöchentlicher Selbsttest“ bei GitHub prüfen.");});
 setTimeout(loadSelbst,4000);setInterval(()=>{if(!document.hidden)loadSelbst();else showSelbst();},6*3600e3);
 setInterval(showFenster,60000);
 function renderHeat(){
   showFenster();
-  if(typeof applyRSwitch==="function")applyRSwitch();
-  const box=$("#heat");
+  if(uebBereit)zuhauseZeigen();   // kompakte Anzeige „Zuhause“ auf der Übersicht
+  try{absenkBand();}catch{}   // laufende/nächste Absenkung mit „Wir sind da“
+  const box=$("#heat");if(!box||!$("#heat-rooms"))return;
   if(!heatUrl){box.hidden=true;return;}
   box.hidden=false;
   const pass=store.get(HEAT_KEY,"");
@@ -746,9 +716,8 @@ function renderHeat(){
     const pause=r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()?{bis:r.pause.bis,danach:Number.isFinite(r.pause.danach)?r.pause.danach:null}:null;
     return `<div class="room ${heating?"heating":""} ${r.an||pend?"":"off"} ${pend?.busy?"busy":""} ${feucht?"feucht":""}" data-z="${esc(r.id)}" title="${esc(r.name)}${heating?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · seit ${dauerTxt(Date.now()-r.feuchtSeit)} über 65 % Luftfeuchte`:""}">
       <span class="nm">${esc(r.name)}</span><span class="tp">${f1(r.ist)}°</span>
-      <div class="ring"><svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" class="rg-bg"/><circle cx="48" cy="48" r="40" class="rg-arc" stroke-dasharray="${(Math.min(1,Math.max(0.03,((r.ist??10)-10)/18))*251.3).toFixed(1)} 251.3" transform="rotate(-90 48 48)"/></svg><div><b>${f1(r.ist)}°</b><small>${soll!=null?"→ "+f1(soll)+"°":"aus"}</small></div></div>
       <span class="sub">${r.feuchte!=null?Math.round(r.feuchte)+" % Feuchte":""}</span>
-      ${pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
+      ${r.ab&&!besuch?'<span class="badge ab" title="Ihr seid beide außer Haus: 18 °C, danach die vorige Einstellung">Absenkung 18°</span>':pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
         :r.fenster?'<span class="badge">Fenster offen</span>':r.fensterOffen?'<span class="badge frage">Fenster offen?</span>':feucht?'<span class="badge lueften">lüften</span>':""}
       <div class="rc"><div class="ctl tmp"><button class="rb" data-a="minus" aria-label="${esc(r.name)} kälter">−</button><span class="sv">${soll!=null?f1(soll)+"°":"aus"}</span><button class="rb" data-a="plus" aria-label="${esc(r.name)} wärmer">+</button></div>
       <div class="ctl">${r.an?'<button class="rb sm" data-a="off">Aus</button>':""}${r.manuell?'<button class="rb sm" data-a="auto">Zeitplan</button>':""}</div></div>
@@ -779,38 +748,22 @@ async function heatAct(path,body,zone,p){
 async function loadHeat(){
   if(!heatUrl){try{heatUrl=(await getJSON("data/heizung.json")).url||null;}catch{heatUrl=null;}}
   if(!heatUrl||!store.get(HEAT_KEY,"")){renderHeat();return;}
-  if($("#heat").hidden)renderHeat();   // Feld samt Umschalter sofort zeigen, nicht erst nach der ersten Antwort
+  if($("#heat")?.hidden)renderHeat();   // Feld sofort zeigen, nicht erst nach der ersten Antwort
   if(Object.keys(heatPending).length)return; // während einer Eingabe nicht überschreiben
   const seq=heatSeq;
   try{const d=heatGut(await heatCall("/status"));if(seq===heatSeq&&!Object.keys(heatPending).length){heatData=d;heatMsg("");}}catch(e){heatFail(e);}
-  renderHeat();
+  renderHeat();absenkPruefen();if(uebBereit)uebersichtZeigen();   // Zeitleiste: Absenkung
 }
-$("#heat-form").onsubmit=async e=>{
+binde("#heat-form","submit",async e=>{
   e.preventDefault();store.set(HEAT_KEY,$("#heat-pin").value);$("#heat-pin").value="";$("#heat-err").textContent="Prüfe…";
   await loadHeat();if(store.get(HEAT_KEY,""))$("#heat-err").textContent="";
-};
+});
 loadHeat();
-// regelmäßig aktualisieren; beim Umschalten zwischen Heizung und Licht wird sofort geladen.
-// Heizung alle 2 Minuten (Temperaturen ändern sich langsam, tado begrenzt die Abfragen). Nachts und solange das Licht-Feld
-// zu sehen ist nur alle 6 Minuten – ganz ohne Abruf gäbe es keine Hinweise auf offene Fenster.
-const rechtsZeigt=()=>document.querySelector(".hero-right")?.dataset.show||"heat";
+// regelmäßig aktualisieren (Seite „Steuern“ und „Zuhause“ auf der Übersicht): alle 2 Minuten – Temperaturen ändern sich
+// langsam, tado begrenzt die Abfragen. Nachts nur alle 6 Minuten; ganz ohne Abruf gäbe es keine Hinweise auf offene Fenster.
 let heatTick=0;
-setInterval(()=>{if(document.hidden)return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(heatTick++%(night||(heatUrl&&rechtsZeigt()!=="heat")?3:1)===0)loadHeat();},120000);
+setInterval(()=>{if(document.hidden)return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(heatTick++%(night?3:1)===0)loadHeat();},120000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadHeat();});
-
-/* ---------- Umschalter Heizung | Licht ---------- */
-function applyRSwitch(){
-  const hr=document.querySelector(".hero-right"), sw=$("#rswitch");if(!hr||!sw)return;
-  const hasHeat=!!(typeof heatUrl!=="undefined"&&heatUrl), hasLicht=!!(typeof lichtUrl!=="undefined"&&lichtUrl);
-  let show=store.get("rechts","heat");
-  if(!hasLicht)show="heat";else if(!hasHeat)show="licht";
-  hr.dataset.show=show;
-  sw.hidden=!(hasHeat&&hasLicht);
-  const kopf=$(show==="licht"?"#licht-head":"#heat-head");if(sw.parentElement!==kopf)kopf.prepend(sw);   // in die Titelzeile des sichtbaren Felds
-  sw.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.r===show));
-}
-$("#rswitch").querySelectorAll("button").forEach(b=>b.onclick=()=>{store.set("rechts",b.dataset.r);applyRSwitch();
-  if(b.dataset.r==="licht"&&typeof loadLicht==="function")loadLicht();else if(typeof loadHeat==="function")loadHeat();});
 
 /* ---------- Licht (Philips Hue, eigener Dienst und eigenes Passwort) ---------- */
 const LICHT_KEY="lichtPass";
@@ -825,7 +778,7 @@ async function lichtCall(path,body){
   if(!r.ok){const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;e.data=d;throw e;}
   return d;
 }
-function lichtMsg(h){const m=$("#licht-msg");m.hidden=!h;m.innerHTML=h||"";}
+function lichtMsg(h){const m=$("#licht-msg");if(!m)return;m.hidden=!h;m.innerHTML=h||"";}
 // wie bei der Heizung: nur eine Liste von Bereichen übernehmen, fehlende Angaben auffüllen
 function lichtGut(d){
   if(!d||!Array.isArray(d.bereiche))throw new Error("unerwartete Antwort");
@@ -854,8 +807,8 @@ async function lichtConnect(){
   }catch(e){lichtFail(e);}
 }
 function renderLicht(){
-  applyRSwitch();
-  const box=$("#licht");
+  if(uebBereit)zuhauseZeigen();
+  const box=$("#licht");if(!box||!$("#licht-list"))return;
   if(!lichtUrl){box.hidden=true;return;}
   box.hidden=false;
   const pass=store.get(LICHT_KEY,"");
@@ -889,7 +842,7 @@ function renderLicht(){
 // Sicherheitsnetz: spätestens nach 15 s gilt die Berührung als beendet.
 let lichtTouch=false, lichtDirty=false, lichtTouchT=null;
 function lichtLos(){if(!lichtTouch)return;lichtTouch=false;clearTimeout(lichtTouchT);setTimeout(()=>{if(lichtDirty&&!lichtTouch){lichtDirty=false;renderLicht();}},0);}
-$("#licht-list").addEventListener("pointerdown",()=>{lichtTouch=true;clearTimeout(lichtTouchT);lichtTouchT=setTimeout(lichtLos,15000);});
+binde("#licht-list","pointerdown",()=>{lichtTouch=true;clearTimeout(lichtTouchT);lichtTouchT=setTimeout(lichtLos,15000);});
 addEventListener("pointerup",lichtLos);addEventListener("pointercancel",lichtLos);
 async function lichtAct(path,body,id,optimistic){
   if(id)lichtBusy[id]=optimistic||{};renderLicht();
@@ -901,20 +854,22 @@ async function lichtAct(path,body,id,optimistic){
 async function loadLicht(){
   if(!lichtUrl){try{lichtUrl=(await getJSON("data/licht.json")).url||null;}catch{lichtUrl=null;}}
   if(!lichtUrl||!store.get(LICHT_KEY,"")){renderLicht();return;}
-  if($("#licht").hidden)renderLicht();   // Feld samt Umschalter sofort zeigen, nicht erst nach der ersten Antwort
+  if($("#licht")?.hidden)renderLicht();   // Feld sofort zeigen, nicht erst nach der ersten Antwort
   if(Object.keys(lichtBusy).length||lichtTouch)return;
   if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#licht-list"))return; // nicht während der Bedienung neu zeichnen
   const seq=lichtSeq;
   try{const d=lichtGut(await lichtCall("/status"));if(seq===lichtSeq&&!Object.keys(lichtBusy).length){lichtData=d;lichtMsg("");}}catch(e){lichtFail(e);}
   renderLicht();
 }
-$("#licht-form").onsubmit=async e=>{
+binde("#licht-form","submit",async e=>{
   e.preventDefault();store.set(LICHT_KEY,$("#licht-pass").value);$("#licht-pass").value="";$("#licht-err").textContent="Prüfe…";
   await loadLicht();if(store.get(LICHT_KEY,"")){$("#licht-err").textContent="";loadPet();}   // Futter/Klo und Notizen gleich frisch holen
-};
-$("#licht-aus").onclick=()=>lichtAct("/allesaus",{});
+});
+binde("#licht-aus","click",()=>lichtAct("/allesaus",{}));
 loadLicht();
-setInterval(()=>{if(document.hidden||(lichtUrl&&rechtsZeigt()!=="licht"))return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(!night||new Date().getMinutes()%5===0)loadLicht();},60000);
+// Seite „Steuern“ offen: jede Minute (nachts alle 5 min); sonst für „Zuhause“ auf der Übersicht alle 5 min, nachts gar nicht
+setInterval(()=>{if(document.hidden)return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil, m5=new Date().getMinutes()%5===0;
+  if(seite==="steuern"?(!night||m5):(!night&&m5))loadLicht();},60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadLicht();});
 
 /* ---------- Termine (TimeTree, eigenes Passwort) ---------- */
@@ -923,8 +878,9 @@ let calDa=false, calData=null;
 function calDayLabel(d,k){const dt=new Date(d+"T12:00:00");return {top:k===0?"Heute":k===1?"Morgen":dt.toLocaleDateString("de-DE",{weekday:"short"}),num:dt.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"})};}
 function renderCal(){
   const box=$("#cal");
-  if(ringBereit)ringZeigen();   // der Tagesbogen zeigt dieselben Termine
-  if(!calDa&&!calData){box.hidden=true;return;}
+  if(uebBereit)uebersichtZeigen();   // die Zeitleiste zeigt dieselben Termine
+  if(!box||!$("#cal-list"))return;
+  if(besuch||(!calDa&&!calData)){box.hidden=true;return;}   // Besuch: Termine sind privat
   box.hidden=false;
   if(!calData){$("#cal-form").hidden=false;$("#cal-list").innerHTML='<div class="empty">Termine sind mit einem eigenen Passwort geschützt.</div>';$("#cal-list")._html="";$("#cal-stamp").textContent="";return;}
   $("#cal-form").hidden=true;
@@ -951,49 +907,23 @@ function renderCal(){
   const pwSchwach=calData.pwSchwach===true;   // vom Abgleich, nur verschlüsselt
   st.textContent=(alt?"⚠ ":"")+"Stand "+new Date(calData.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})+(pwSchwach?" · ⚠ Kalender-Passwort zu schwach – bitte ändern":"");
   st.classList.toggle("alt",alt||pwSchwach);
-  // läuft jede Minute: nur bei Änderung neu aufbauen und vermessen (Größenänderungen fängt fitCal über resize/ResizeObserver)
-  const lst=$("#cal-list");if(lst._html!==html){lst.innerHTML=html;lst._html=html;fitCal();}
+  // läuft jede Minute: nur bei Änderung neu aufbauen
+  const lst=$("#cal-list");if(lst._html!==html){lst.innerHTML=html;lst._html=html;}
 }
-// So viele Tage zeigen, dass der Kalender mit dem Feld rechts (Heizung/Licht) abschließt; mindestens CAL_MIN
-const CAL_TAGE=14, CAL_MIN=8, CAL_ABRUF=16;
-function fitCal(){
-  const days=[...document.querySelectorAll("#cal-list .cal-day")];if(!days.length)return;
-  const right=document.querySelector(".hero-right"), cal=$("#cal");
-  const card=[...right.querySelectorAll(":scope > .card")].find(x=>!x.hidden&&x.offsetParent);
-  right.querySelectorAll(":scope > .card").forEach(x=>{if(x.style.minHeight)x.style.minHeight="";});
-  days.forEach(x=>x.hidden=false);cal.style.minHeight="";
-  const cols=getComputedStyle(days[0].parentElement).gridTemplateColumns.split(" ").length;
-  const r=right.getBoundingClientRect(), c=cal.getBoundingClientRect();
-  let n=days.length;
-  if(r.left<c.right||!r.height){n=Math.min(n,CAL_MIN);}   // Feld steht nicht daneben (Handy)
-  else{
-    n=n-n%cols;   // nur volle Reihen
-    for(let i=n;i<days.length;i++)days[i].hidden=true;
-    while(n>CAL_MIN&&cal.getBoundingClientRect().bottom>r.bottom+2){
-      n-=cols;for(let i=n;i<n+cols;i++)days[i].hidden=true;
-    }
-  }
-  days.forEach((x,i)=>x.hidden=i>=n);
-  // bündig mit dem Feld rechts abschließen
-  if(r.left>=c.right&&r.height){const c2=cal.getBoundingClientRect();
-    if(c2.bottom<r.bottom)cal.style.minHeight=Math.round(r.bottom-c2.top)+"px";
-    else if(card&&c2.bottom>r.bottom+1){const k=card.getBoundingClientRect();card.style.minHeight=Math.round(c2.bottom-k.top)+"px";}}
-}
-addEventListener("resize",()=>{if(calData)fitCal();});
-// Feld rechts und Tafel darüber beobachten: Ändert sich eine Höhe (Störungshinweis, Abfahrtszeilen), passt der Kalender sich an
-if(window.ResizeObserver){const ro=new ResizeObserver(()=>{if(calData)fitCal();});ro.observe(document.querySelector(".hero-right"));const tf=document.querySelector(".hero-left>.board");if(tf)ro.observe(tf);}
+// 14 Tage (soweit der letzte Abruf reicht – er holt CAL_ABRUF Tage ab dem Abruftag)
+const CAL_TAGE=14, CAL_ABRUF=16;
 // holt die Termine mit diesem Passwort und entschlüsselt sie; das Chiffrat wird für Netzaussetzer auf dem Gerät gemerkt
 async function calHolen(pw){
   const d=await datenHolen("kalender",pw);
   const klar=d.t&&d.t===calHolen.t&&calData?calData:await decryptPriv(d.inhalt,pw);   // unverändert: nicht erneut entschlüsseln
-  calHolen.t=d.t;store.set("ablage:kalender",d.inhalt);store.set("falsch:kalender",0);
+  calHolen.t=d.t;store.set("ablage:kalender",d.inhalt);store.set("falsch:kalender",0);calFrisch=Date.now();
   return klar;
 }
-$("#cal-form").onsubmit=async e=>{
+binde("#cal-form","submit",async e=>{
   e.preventDefault();const pw=$("#cal-pass").value;if(!pw)return;$("#cal-err").textContent="Prüfe…";calHolen.t=0;
   try{calData=await calHolen(pw);store.set(CAL_KEY,pw);$("#cal-pass").value="";$("#cal-err").textContent="";renderCal();if(typeof katerTry==="function")katerTry();}
   catch(e){$("#cal-err").textContent=e.status===401?"Passwort "+sperrText(e):e.status!=null?sperrText(e):"Passwort falsch";}
-};
+});
 async function loadCal(){
   calDa=!!(await datenAdresse());
   const pw=store.get(CAL_KEY,null);
@@ -1012,6 +942,7 @@ async function loadCal(){
   if(!calDa&&pw&&!calData&&!falschGemerkt("kalender")){const alt=store.get("ablage:kalender",null);if(alt){try{calData=await decryptPriv(alt,pw);}catch{}}}   // wie bei den Diensten
   renderCal();
   if(calData&&typeof katerTry==="function")katerTry();
+  absenkPruefen();   // Urlaub aus dem Kalender kann den Absenkplan ändern
   if(offen)baldNochmal("kalender",loadCal);
 }
 loadCal();
@@ -1031,23 +962,19 @@ const feiertag=d=>feiertageJahr(+d.slice(0,4))[d]||null;
 function schulfrei(d){const y=+d.slice(0,4);const t=new Date(Date.UTC(y,10,22));while(t.getUTCDay()!==3)t.setUTCDate(t.getUTCDate()-1);return d===t.toISOString().slice(0,10)?"Buß- und Bettag":null;}
 let ferien=[];
 const ferienAm=d=>(ferien.find(f=>f.von<=d&&d<=f.bis)||{}).name||null;
-function loadFerien(){getJSON("data/ferien.json").then(x=>{ferien=(Array.isArray(x?.ferien)?x.ferien:[]).filter(f=>f&&typeof f.von==="string"&&typeof f.bis==="string");if(calData)renderCal();if(!$("#dienste").hidden)dienstZeigen();}).catch(()=>{});}
+function loadFerien(){getJSON("data/ferien.json").then(x=>{ferien=(Array.isArray(x?.ferien)?x.ferien:[]).filter(f=>f&&typeof f.von==="string"&&typeof f.bis==="string");if(calData)renderCal();if(seite==="dienst")dienstZeigen();ferienZeigen();}).catch(()=>{});}
 loadFerien();
 setInterval(loadCal,60*60000);
 setInterval(()=>{if(calData)renderCal();},60000);
 
-/* ---------- Tagesbogen um die Uhr (ab iPad-Breite) ----------
-   Halbkreis über der Uhrzeit: ein laufendes Fenster von 6 Stunden zurück bis 18 Stunden voraus. „Jetzt“ steht immer
-   an derselben Stelle, die Stunden wandern; so bleibt ein Nachtdienst ein Stück. Außen der Dienst (gestrichelt:
-   gesperrter Tag), innen die Termine nach TimeTree-Farbe – blau = eigene, grün = die der zweiten Person. Ganztägige Termine von heute
-   stehen als Punkte über dem Datum. Ferien und Feiertage erscheinen hier nicht. */
+/* ---------- Zeitrechnung für Dienste, Termine und die Zeitleiste ---------- */
 // Zeitpunkt (ms) einer Münchner Ortszeit; zweistufig, damit auch die Tage der Zeitumstellung stimmen
 function berlinMs(d,hm){
   const [y,m,t]=d.split("-").map(Number), [h,mi]=(hm||"00:00").split(":").map(Number), u=Date.UTC(y,m-1,t,h,mi||0);
   const ab=x=>Date.parse(new Date(x).toLocaleString("sv-SE",{timeZone:"Europe/Berlin"}).replace(" ","T")+"Z")-x;
   return u-ab(u-ab(u));
 }
-// wem ein Termin gehört, sagt seine Farbe: Blautöne = ich, Grüntöne = zweite Person, alles andere bleibt aus dem Bogen
+// wem ein Termin gehört, sagt seine Farbe: Blautöne = ich, Grüntöne = zweite Person, alles andere: niemandem zugeordnet
 function terminWer(f){
   const m=/^#([0-9a-f]{6})$/i.exec(f||"");if(!m)return null;
   const n=parseInt(m[1],16), r=(n>>16)/255, g=(n>>8&255)/255, b=(n&255)/255, mx=Math.max(r,g,b), dl=mx-Math.min(r,g,b);
@@ -1055,41 +982,6 @@ function terminWer(f){
   const h=((mx===r?((g-b)/dl)%6:mx===g?(b-r)/dl+2:(r-g)/dl+4)*60+360)%360;
   return h>=75&&h<165?"zwei":h>=165&&h<262?"ich":null;
 }
-const RING_FREI=/ferien|feiertag|schulfrei/i;
-function ringZeigen(){
-  const el=$("#tagring");if(!el)return;
-  const H=3600e3, jetzt=Math.floor(Date.now()/60000)*60000, t0=jetzt-6*H, t1=t0+24*H, heute=berlinDay();
-  const f=v=>v.toFixed(1), P=(x,r)=>{const w=Math.PI-(x/24)*Math.PI;return [50+r*Math.cos(w),52-r*Math.sin(w)];};
-  const bogen=(a,b,r)=>{const [x1,y1]=P(a,r),[x2,y2]=P(b,r);return `M${f(x1)} ${f(y1)}A${r} ${r} 0 0 1 ${f(x2)} ${f(y2)}`;};
-  // Abschnitt (ms) auf das Fenster zuschneiden; null, wenn er außerhalb liegt
-  const teil=(a,b,r,kl)=>{a=Math.max(t0,a);b=Math.min(t1,b);return b>a?`<path class="${kl}" d="${bogen((a-t0)/H,(b-t0)/H,r)}"/>`:"";};
-  const RD=44.5, RI=37.6, RJ=33.2;
-  let s=`<path class="tr-sp" d="${bogen(0,24,RD)}"/><path class="tr-sp2" d="${bogen(0,24,RI)}"/><path class="tr-sp2" d="${bogen(0,24,RJ)}"/>`;
-  const tage=[...new Set([berlinDay(-1),heute,berlinDay(1)])];
-  if(dienstDaten()){
-    for(const d of tage){const i=dayInfo(d);if(i.zu.length&&!i.zeit.length)s+=teil(berlinMs(d),berlinMs(dnPlus(d,1)),RD,"tr-g");}
-    for(const e of dienstDaten().eintraege||[])if(e.von&&e.bis&&tage.includes(e.d))s+=teil(berlinMs(e.d,e.von),berlinMs(e.ueber?dnPlus(e.d,1):e.d,e.bis),RD,"tr-d");
-  }
-  const punkte=[];
-  for(const t of calData?.termine||[]){
-    const wer=terminWer(t.farbe), bis=t.bis_d||t.d;if(!wer||bis<tage[0]||t.d>tage[2])continue;
-    if(t.ganztag){
-      const frei=RING_FREI.test(t.titel||"")||[feiertag(heute),schulfrei(heute),ferienAm(heute)].includes((t.titel||"").trim());
-      if(t.d<=heute&&bis>=heute&&!frei&&!punkte.includes(wer))punkte.push(wer);
-    }else if(t.von&&t.bis){const a=berlinMs(t.d,t.von);s+=teil(a,Math.max(berlinMs(bis,t.bis),a+.8*H),wer==="ich"?RI:RJ,wer==="ich"?"tr-i":"tr-j");}
-  }
-  // Stundenmarken 0, 6, 12, 18 (Mitternacht hervorgehoben)
-  for(const d of tage)for(const st of [0,6,12,18]){
-    const x=(berlinMs(d,String(st).padStart(2,"0")+":00")-t0)/H;if(x<.15||x>23.85)continue;
-    const [a,b]=P(x,RD+3.6),[c,e]=P(x,RD+5.6),[g,h]=P(x,RD+9.5);
-    s+=`<line class="tr-t${st?"":" tr-0"}" x1="${f(a)}" y1="${f(b)}" x2="${f(c)}" y2="${f(e)}"/><text class="tr-n${st?"":" tr-0"}" x="${f(g)}" y="${f(h+2)}" text-anchor="middle">${st}</text>`;
-  }
-  const [zx,zy]=P(6,33),[zx2,zy2]=P(6,RD+4);
-  s+=`<line class="tr-z" x1="${f(zx)}" y1="${f(zy)}" x2="${f(zx2)}" y2="${f(zy2)}"/>`;
-  punkte.sort().forEach((wer,k)=>{s+=`<circle class="${wer==="ich"?"tr-pi":"tr-pj"}" cx="${f(50+(k-(punkte.length-1)/2)*7.5)}" cy="27" r="2.7"/>`;});
-  if(el._html!==s){el.innerHTML=s;el._html=s;}
-}
-ringBereit=true;ringZeigen();
 setInterval(loadPriv,60*60000);
 setInterval(()=>{if(privData)renderDuty();},60000);
 
@@ -1127,8 +1019,10 @@ function wegShow(){
 async function wegAbfrage(arrive,pass){
   const r=await fetchT(`${wegUrl}/verkehr?ankunft=${encodeURIComponent(arrive.toISOString())}`,{headers:{"X-Castle-Pass":pass,"X-Castle-Geraet":GERAET},cache:"no-store"});
   const d=await r.json().catch(()=>({}));
-  if(r.status===401){store.set(WEG_KEY,"");$("#weg-form").hidden=false;$("#weg-err").textContent="Passwort falsch";renderDuty();throw new Error("Passwort falsch");}
+  if(r.status===401){store.set(WEG_KEY,"");const f=$("#weg-form");if(f)f.hidden=false;setzT("#weg-err","Passwort falsch");renderDuty();throw new Error("Passwort falsch");}
   if(!r.ok)throw new Error(d.error||("Fehler "+r.status));
+  // Fahrzeit merken: Daraus schätzt die Nachtanzeige die Losfahrzeit, solange noch keine Abfrage läuft
+  if(Number.isFinite(+d.minuten)&&+d.minuten>0&&+d.minuten<240)store.set("wegMin",Math.round(+d.minuten));
   return d;
 }
 async function loadWeg(){
@@ -1155,13 +1049,23 @@ async function loadWeg(){
   catch(e){wegInfo=null;wegFehler="🚗 Fahrzeit-Fehler – Details in der Liste";setWegStatus("🚗 Fahrzeit-Fehler: "+errTxt(e));}
   wegShow();
 }
-$("#weg-form").onsubmit=async e=>{
+binde("#weg-form","submit",async e=>{
   e.preventDefault();store.set(WEG_KEY,$("#weg-pass").value);$("#weg-pass").value="";$("#weg-err").textContent="Prüfe…";
   try{const r=await fetchT(`${wegUrl}/check`,{headers:{"X-Castle-Pass":store.get(WEG_KEY,""),"X-Castle-Geraet":GERAET},cache:"no-store"});
     if(r.ok){$("#weg-form").hidden=true;$("#weg-err").textContent="";wegCheckAt=0;wegCheckOk=false;renderDuty();loadWeg();}
     else{store.set(WEG_KEY,"");$("#weg-err").textContent=r.status===429?"Gesperrt, später erneut":"Passwort falsch";}
   }catch{$("#weg-err").textContent="Dienst nicht erreichbar";}
-};
+});
+// Geschätzte Losfahrzeit (ms) zum nächsten Dienst: aus der laufenden Fahrzeit-Abfrage, sonst Ankunft minus der zuletzt
+// gemessenen Fahrzeit (ohne Messung WEG_SCHAETZ). null = kein Dienst mit Uhrzeit in Sicht (oder Besuchsmodus).
+const WEG_SCHAETZ=30;
+function losfahrMs(){
+  const ns=nextShift();if(!ns)return null;
+  const ankunft=ns.start.getTime()-WEG_VORLAUF*60e3;
+  if(wegInfo&&wegShift&&wegShift.e.d===ns.e.d&&wegShift.e.von===ns.e.von&&wegInfo.los){const l=Date.parse(wegInfo.los);if(Number.isFinite(l))return l;}
+  const m=+store.get("wegMin",0);
+  return ankunft-(m>0&&m<240?m:WEG_SCHAETZ)*60e3;
+}
 setInterval(wegShow,20000);                       // Wechsel auf „Jetzt losfahren“ und Ende des Fensters
 setInterval(()=>{if(!document.hidden)loadWeg();},60000); // außerhalb des Fensters ohne Abfrage
 setTimeout(loadWeg,2500);
@@ -1178,7 +1082,7 @@ function pollenHTML(){
   if(!hit.length)return `<span class="pol-l">Pollen</span> keine Belastung`;
   return `<span class="pol-l">Pollen</span> `+hit.map(([n,v])=>`<span class="pol" title="${esc(n)}: heute ${POL_TXT[v]}${m[n]!=null?`, morgen ${m[n]?POL_TXT[m[n]]:"keine"}`:""}">${esc(n)}<i class="pb ${v>=2.5?"hi":v>=1.5?"mid":"lo"}" style="--v:${v}"></i></span>`).join("");
 }
-function loadPollen(){getJSON("data/pollen.json").then(x=>{pollen=x;const el=document.querySelector("#wx .wx-pol");if(el)el.innerHTML=pollenHTML();}).catch(()=>{});}
+function loadPollen(){getJSON("data/pollen.json").then(x=>{pollen=x;if(wxRoh)wxZeigen();}).catch(()=>{});}
 loadPollen();
 const WMO={0:"Klar",1:"Überwiegend klar",2:"Teils bewölkt",3:"Bedeckt",45:"Nebel",48:"Reifnebel",51:"Leichter Niesel",53:"Niesel",55:"Starker Niesel",56:"Gefrierender Niesel",57:"Gefrierender Niesel",61:"Leichter Regen",63:"Regen",65:"Starker Regen",66:"Eisregen",67:"Eisregen",71:"Leichter Schnee",73:"Schnee",75:"Starker Schnee",77:"Schneegriesel",80:"Regenschauer",81:"Regenschauer",82:"Heftige Schauer",85:"Schneeschauer",86:"Schneeschauer",95:"Gewitter",96:"Gewitter mit Hagel",99:"Gewitter mit Hagel"};
 function wxIcon(code,day){
@@ -1194,66 +1098,68 @@ function wxIcon(code,day){
 }
 // Wind: Pfeil zeigt, wohin der Wind weht; Richtung als Herkunft (z. B. "aus SW")
 const DIRS=["N","NO","O","SO","S","SW","W","NW"];
+const windRicht=c=>DIRS[Math.round(((c.wind_direction_10m%360)+360)%360/45)%8];
 function windHTML(c){
   if(c.wind_speed_10m==null)return "";
-  const dir=DIRS[Math.round(((c.wind_direction_10m%360)+360)%360/45)%8];
+  const dir=windRicht(c);
   const gust=Math.round(c.wind_gusts_10m||0), strong=gust>=50;
   return `<span class="wx-wind ${strong?"gust":""}" title="Wind aus ${dir}">
     <svg viewBox="0 0 24 24" style="transform:rotate(${(c.wind_direction_10m+180)%360}deg)" aria-hidden="true"><path d="M12 3v18M12 3l-5 5.5M12 3l5 5.5" stroke="#9fd2ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
     <span>${Math.round(c.wind_speed_10m)} km/h <small>aus ${dir} · Böen ${gust}</small></span></span>`;
 }
 const ico=(code,day,label)=>`<svg role="img" aria-label="${esc(label||"")}"><use href="#i-${wxIcon(code,day)}"/></svg>`;
-const WX_URL="https://api.open-meteo.com/v1/forecast?latitude=48.15&longitude=11.41&current=temperature_2m,apparent_temperature,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day&timezone=Europe%2FBerlin&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max";
-let wxDaily=null, wxWeekOpen=false, wxWeekTimer=null;
-// mit Sonnenzeiten und Werten für 7 Tage; lehnt die Quelle die erweiterte Abfrage ab, läuft das Wetter mit der einfachen weiter
+// Sonnenauf- und -untergang gehören zur Grundabfrage (auch die einfache Rückfall-Abfrage liefert sie): Daraus kommen die Tag-/Nachtfarben
+const WX_URL="https://api.open-meteo.com/v1/forecast?latitude=48.15&longitude=11.41&current=temperature_2m,apparent_temperature,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day&timezone=Europe%2FBerlin&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset";
+// wxRoh: letzte vollständige Antwort {d,c,h,iNow} – Abruf (loadWx) und Darstellung (wxZeigen) sind getrennt
+let wxDaily=null, wxRoh=null;
+// mit Werten für 7 Tage; lehnt die Quelle die erweiterte Abfrage ab, läuft das Wetter mit der einfachen weiter
 async function wxAbruf(){
-  try{return await getJSON(WX_URL+",precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset&forecast_days=8");}
+  try{return await getJSON(WX_URL+",precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max&forecast_days=8");}
   catch(e){if(e.message!=="400")throw e;return getJSON(WX_URL+"&forecast_days=4");}
 }
 const SONNE='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="#ffc23d"/><g stroke="#ffc23d" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></g></svg>';
-// Tageslicht-Leiste: Balken über 24 h, helle Phase gelb, weiße Marke = jetzt
+// Sonnenzeiten aus dem Wetter für heute und die nächsten Tage merken (ms) – js/skin.js setzt damit beim nächsten Start
+// sofort die richtigen Farben; fehlen sie, rechnet skin.js selbst
+function sonneMerken(){
+  const d=wxDaily;if(!d||!Array.isArray(d.time)||!Array.isArray(d.sunrise)||!Array.isArray(d.sunset))return;
+  const heute=berlinDay(), m={}, ok=t=>typeof t==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(t);
+  d.time.forEach((t,i)=>{if(typeof t==="string"&&t>=heute&&ok(d.sunrise[i])&&ok(d.sunset[i])){const a=berlinMs(t,d.sunrise[i].slice(11,16)),u=berlinMs(t,d.sunset[i].slice(11,16));if(a<u)m[t]=[a,u];}});
+  if(Object.keys(m).length)store.set("sonne",m);
+  if(typeof themaSetzen==="function")themaSetzen();
+}
+// heutige Sonnenzeiten als "HH:MM" (aus dem Wetter, sonst gemerkt/gerechnet über js/skin.js)
+function sonnenZeiten(){
+  const d=wxDaily, i=d?.time?d.time.indexOf(berlinDay()):-1;
+  if(d?.sunrise?.[i]&&d?.sunset?.[i])return {auf:d.sunrise[i].slice(11,16),unter:d.sunset[i].slice(11,16),morgen:d.sunrise[i+1]?d.sunrise[i+1].slice(11,16):""};
+  if(typeof sonneHeute!=="function")return null;
+  const z=sonneHeute();return {auf:fmtT(z[0]),unter:fmtT(z[1]),morgen:""};
+}
+// Tageslicht-Leiste (Seite „Wetter“): Balken über 24 h, helle Phase gelb, Marke = jetzt
 function showSun(){
   const el=$("#sun");if(!el)return;
-  const d=wxDaily, i=d?.time?d.time.indexOf(berlinDay()):-1;
-  if(!d?.sunrise?.[i]||!d?.sunset?.[i]){el.hidden=true;return;}
-  const min=t=>+t.slice(0,2)*60+ +t.slice(3,5), auf=d.sunrise[i].slice(11,16), unter=d.sunset[i].slice(11,16), a=min(auf), u=min(unter), n=min(nowHM());
+  const z=sonnenZeiten();if(!z){el.hidden=true;return;}
+  const min=t=>+t.slice(0,2)*60+ +t.slice(3,5), a=min(z.auf), u=min(z.unter), n=min(nowHM());
   const dauer=m=>m<60?`${m} min`:`${Math.floor(m/60)} h ${String(m%60).padStart(2,"0")}`;
-  const hell=n>=a&&n<u, txt=n<a?`hell in ${dauer(a-n)}`:hell?`noch ${dauer(u-n)} hell`:d.sunrise[i+1]?`hell ab ${d.sunrise[i+1].slice(11,16)}`:"dunkel";
+  const hell=n>=a&&n<u, txt=n<a?`hell in ${dauer(a-n)}`:hell?`noch ${dauer(u-n)} hell`:z.morgen?`hell ab ${z.morgen}`:"dunkel";
   el.hidden=false;
-  el.innerHTML=`${SONNE}<span>${esc(auf)}</span><span class="sbar"><i class="hell" style="left:${(a/14.4).toFixed(1)}%;width:${((u-a)/14.4).toFixed(1)}%"></i><i class="nun" style="left:${(n/14.4).toFixed(1)}%"></i></span><span>${esc(unter)}</span><span class="st ${hell?"":"dunkel"}">${esc(txt)}</span>`;
-  el.title=`Sonnenaufgang ${auf}, Sonnenuntergang ${unter}, Tageslänge ${dauer(u-a)}`;
+  el.innerHTML=`${SONNE}<span>${esc(z.auf)}</span><span class="sbar"><i class="hell" style="left:${(a/14.4).toFixed(1)}%;width:${((u-a)/14.4).toFixed(1)}%"></i><i class="nun" style="left:${(n/14.4).toFixed(1)}%"></i></span><span>${esc(z.unter)}</span><span class="st ${hell?"":"dunkel"}">${esc(txt)}</span>`;
+  el.title=`Sonnenaufgang ${z.auf}, Sonnenuntergang ${z.unter}, Tageslänge ${dauer(u-a)}`;
 }
-// Wochenwetter (7 Tage ab morgen) unter der Tafel; wird durch Antippen des Wetterfelds auf- und zugeklappt
+// 7 Tage ab heute (Seite „Wetter“): Symbol, Höchst/Tiefst, Regenwahrscheinlichkeit, Regenmenge, Wind; darunter die Luft im Einzelnen
 function showWeek(){
-  const el=$("#wx-week"), d=wxDaily, ok=!!d?.precipitation_sum;
-  $("#wx").classList.toggle("tippbar",ok);
-  const m=document.querySelector("#wx .wx-more");if(m)m.hidden=!ok;
-  const auf=ok&&wxWeekOpen, war=!el.hidden;
-  document.querySelector(".board").classList.toggle("woche",auf);
-  el.hidden=!auf;
-  if(auf){
-    const i0=Math.max(0,d.time.indexOf(berlinDay())), z=x=>(Math.round(x*10)/10).toLocaleString("de-DE");
-    const lc=typeof luftAktuell==="function"?luftAktuell():null, lr=x=>x==null?"–":Math.round(x);
-    el.innerHTML=`<div class="ww-head"><h2>Wetter · nächste 7 Tage</h2><span>Regenmenge · Wind · antippen zum Schließen</span></div><div class="ww-grid">`+
-      [...Array(7)].map((_,k)=>i0+1+k).filter(i=>d.time[i]).map(i=>{
-        const dt=new Date(d.time[i]+"T12:00:00"), mm=d.precipitation_sum[i]||0, p=d.precipitation_probability_max?.[i]||0, w=Math.round(d.wind_speed_10m_max?.[i]||0), g=Math.round(d.wind_gusts_10m_max?.[i]||0);
-        return `<div class="ww-d"><span class="top"><span class="wd">${dt.toLocaleDateString("de-DE",{weekday:"short"}).replace(".","")} <small>${dt.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"})}</small></span>${p>=20?`<i>${p} %</i>`:""}</span>
-          <span class="mm">${ico(d.weather_code[i],1,WMO[d.weather_code[i]])}<b>${Math.round(d.temperature_2m_max[i])}°</b>${Math.round(d.temperature_2m_min[i])}°</span>
-          <span class="rg ${mm>=0.1?"":"tr"}">${mm>=0.1?z(mm)+" mm":"trocken"}</span>
-          <span class="wi ${g>=45?"sturm":""}">${g>=45?`Böen ${g} km/h`:`Wind ${w} km/h`}</span></div>`;}).join("")+`</div>`
-      +(lc?`<div class="ww-luft">Luft jetzt: <b>LQI ${Math.round(lc.european_aqi)} · ${LUFT_ST[luftStufe(lc.european_aqi)][1]}</b> · Feinstaub ${lr(lc.pm2_5)} · Ozon ${lr(lc.ozone)} · Stickstoffdioxid ${lr(lc.nitrogen_dioxide)} µg/m³</div>`:"");
-  }
-  if(auf!==war&&typeof fitCal==="function"&&calData)fitCal();   // Kalender rückt nach unten bzw. wieder hoch
+  const el=$("#wx-week"), d=wxDaily;if(!el)return;
+  if(!d?.time?.length||!wxRoh){el.hidden=true;el.innerHTML="";return;}
+  const i0=Math.max(0,d.time.indexOf(berlinDay())), z=x=>(Math.round(x*10)/10).toLocaleString("de-DE");
+  const lc=typeof luftAktuell==="function"?luftAktuell():null, lr=x=>x==null?"–":Math.round(x);
+  el.hidden=false;
+  el.innerHTML=`<h3>7 Tage</h3><div class="tage">`+[...Array(7)].map((_,k)=>i0+k).filter(i=>d.time[i]).map((i,k)=>{
+      const dt=new Date(d.time[i]+"T12:00:00"), p=d.precipitation_probability_max?.[i]||0, mm=d.precipitation_sum?.[i], g=Math.round(d.wind_gusts_10m_max?.[i]||0), w=Math.round(d.wind_speed_10m_max?.[i]||0);
+      const wd=k===0?"Heute":k===1?"Morgen":dt.toLocaleDateString("de-DE",{weekday:"short"}).replace(".","");
+      return `<div class="tg"><span class="wd">${wd}</span>${ico(d.weather_code[i],1,WMO[d.weather_code[i]])}<b>${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°</b><u>${p>=20?p+" %":""}</u>`
+        +(mm!=null?`<small>${mm>=0.1?z(mm)+" mm":"trocken"}</small>`:"")+(d.wind_speed_10m_max?`<small class="${g>=45?"sturm":""}">${g>=45?`Böen ${g}`:`Wind ${w}`}</small>`:"")+`</div>`;}).join("")+`</div>`
+    +(lc?`<div class="ww-luft">Luft jetzt: <b>LQI ${Math.round(lc.european_aqi)} · ${LUFT_ST[luftStufe(lc.european_aqi)][1]}</b> · Feinstaub ${lr(lc.pm2_5)} · Ozon ${lr(lc.ozone)} · Stickstoffdioxid ${lr(lc.nitrogen_dioxide)} µg/m³</div>`:"");
 }
-function wxWeekToggle(){
-  if(!wxDaily?.precipitation_sum)return;
-  wxWeekOpen=!wxWeekOpen;clearTimeout(wxWeekTimer);
-  if(wxWeekOpen)wxWeekTimer=setTimeout(()=>{wxWeekOpen=false;showWeek();},3*60000);   // klappt nach 3 min von selbst wieder zu
-  showWeek();
-}
-$("#wx").addEventListener("click",e=>{if(!e.target.closest("a,button,select,input"))wxWeekToggle();});
-$("#wx-week").addEventListener("click",wxWeekToggle);
-setInterval(showSun,60000);
+setInterval(()=>{showSun();if(typeof themaSetzen==="function")themaSetzen();},60000);   // Tageslicht-Leiste und Tag/Nacht-Farben minütlich
 // Die Stundenwerte der Wetterquelle für Niederschlag gelten für die Stunde VOR ihrer Zeitmarke: Der Wert bei 14:00
 // beschreibt 13–14 Uhr. regenAb(h,i) ist deshalb die Regenwahrscheinlichkeit der Stunde, die bei h.time[i] beginnt.
 const regenAb=(h,i)=>h.precipitation_probability?.[i+1]||0;
@@ -1276,49 +1182,85 @@ function regenHinweis(c,h,iNow,jetzt=Date.now()){
   }
   return null;
 }
+// Abruf: merkt die Rohdaten (wxRoh), Zustand für Nachtanzeige und Fensterhinweis (wxState) und die Sonnenzeiten; gezeichnet wird in wxZeigen
 async function loadWx(){
   try{
     const d=await wxAbruf();
-    if(!d.current||!d.hourly)throw new Error(d.reason||"unvollständige Antwort");
-    const h=d.hourly, c=d.current, nowH=c.time.slice(0,13);
+    if(!d.current||!d.hourly||!Array.isArray(d.hourly.time))throw new Error(d.reason||"unvollständige Antwort");
+    const h=d.hourly, c=d.current, nowH=String(c.time||"").slice(0,13);
     const iNow=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===nowH));
-    const next=h.time.map((t,i)=>i).filter(i=>h.time[i].slice(0,13)>nowH).slice(0,6);
-    const pp=v=>v>=10?`${v} %`:"";
-    const dy=d.daily;
-    const dayCols=[1,2,3].filter(i=>dy.time?.[i]).map(i=>{
-      const dt=new Date(dy.time[i]+"T12:00:00"), p=dy.precipitation_probability_max?.[i]||0;
-      const wd=i===1?"Morgen":dt.toLocaleDateString("de-DE",{weekday:"short"}).replace(".","");
-      return `<div class="wx-d"><span class="top"><span class="wd">${wd}</span>${p>=20?`<i>${p} %</i>`:""}</span><span class="mm">${ico(dy.weather_code[i],1,WMO[dy.weather_code[i]])}<b>${Math.round(dy.temperature_2m_max[i])}°</b>${Math.round(dy.temperature_2m_min[i])}°</span></div>`;});
-    const cols=[`<div class="wx-c now"><b>${Math.round(c.temperature_2m)}°</b><span class="pp">${pp(regenAb(h,iNow))}</span>${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<span class="t">Jetzt</span></div>`]
-      .concat(next.map(i=>`<div class="wx-c"><b>${Math.round(h.temperature_2m[i])}°</b><span class="pp">${pp(regenAb(h,i))}</span>${ico(h.weather_code[i],h.is_day[i],WMO[h.weather_code[i]])}<span class="t">${esc(h.time[i].slice(11,16))}</span></div>`));
-    $("#wx").innerHTML=`<div class="board-head"><h2>Wetter Aubing<span class="wx-more" hidden></span></h2>${windHTML(c)}</div>
-      <div class="wx-cur">${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<span class="wx-temp">${Math.round(c.temperature_2m)}°</span>
-        <span class="wx-desc">${esc(WMO[c.weather_code]||"")}<small>gefühlt ${Math.round(c.apparent_temperature)}° · H ${Math.round(d.daily.temperature_2m_max[0])}° T ${Math.round(d.daily.temperature_2m_min[0])}°</small><small class="wx-pol">${pollenHTML()}</small></span>
-        <span class="lqi" id="luft" hidden></span></div>
-      <div class="wx-strip">${cols.join("")}<div class="sun" id="sun" hidden></div></div>
-      <div class="wx-days">${dayCols.join("")}</div>`;
-    wxDaily=dy;wxOk=Date.now();showSun();showWeek();
-    showLuft();
+    const dy=d.daily&&Array.isArray(d.daily.time)?d.daily:{time:[]};
+    wxRoh={d,c,h,iNow};wxDaily=dy;wxOk=Date.now();
     wxState={temp:Math.round(c.temperature_2m),code:c.weather_code,day:c.is_day,morgen:dy.time[1]?{max:Math.round(dy.temperature_2m_max[1]),min:Math.round(dy.temperature_2m_min[1]),pp:dy.precipitation_probability_max?.[1]||0}:null};
-    showFenster();
-    nightRefresh();
-    const rg=regenHinweis(c,h,iNow), pr=$("#pill-rain");pr.hidden=!rg;
-    if(rg)setPill(pr,"warn",`${rg.schnee?"Schnee":"Regen"} ab ${rg.zeit} · ${rg.p} %`);
+    sonneMerken();
+    const rg=regenHinweis(c,h,iNow), pr=$("#pill-rain");
+    if(pr){pr.hidden=!rg;if(rg)setPill(pr,"warn",`${rg.schnee?"Schnee":"Regen"} ab ${rg.zeit} · ${rg.p} %`);}
+    wxZeigen();showFenster();nightRefresh();
   }catch(e){
     console.warn("Wetter:",e&&e.message);
     // alte Anzeige zunächst behalten; in 2 Minuten erneut versuchen. Wird sie zu alt, steht das dabei (ab 30 min)
     // bzw. sie verschwindet ganz (ab 3 h) – ein Wetterbericht von gestern hilft nicht.
-    const alt=Date.now()-wxOk, kopf=$("#wx .board-head h2");
-    if(!$("#wx .wx-strip")||alt>3*3600e3){
-      $("#wx").innerHTML=`<div class="empty" style="color:#9fb0c8">Wetter ${wxOk?"seit "+fmtT(wxOk)+" Uhr nicht abrufbar":"gerade nicht abrufbar"}, neuer Versuch läuft.</div>`;
-      document.querySelector(".board-wx")?.classList.remove("alarm");$("#pill-rain").hidden=true;wxDaily=null;wxState=null;showWeek();nightRefresh();
-    }else if(kopf&&alt>30*60000){
-      const s=kopf.querySelector(".wx-alt")||kopf.appendChild(Object.assign(document.createElement("small"),{className:"wx-alt"}));
-      s.textContent=" · Stand "+fmtT(wxOk);$("#pill-rain").hidden=true;
-    }
+    const alt=Date.now()-wxOk, pr=$("#pill-rain");
+    if(!wxRoh||alt>3*3600e3){wxRoh=null;wxDaily=null;wxState=null;if(pr)pr.hidden=true;wxZeigen();nightRefresh();}
+    else if(alt>30*60000){if(pr)pr.hidden=true;wxZeigen();}
     clearTimeout(window._wxRetry);window._wxRetry=setTimeout(loadWx,120000);
   }
 }
+// Wetter als Satz für die Übersicht: „Trocken bis 14 Uhr“ / „Regen bis 16 Uhr“ (Wechsel in den nächsten 12 Stunden, ab REGEN_AB %)
+function wxSatz(){
+  if(!wxRoh)return null;
+  const {c,h,iNow}=wxRoh, schnee=k=>/^(7[1-7]|8[56])$/.test(String(k)), nass=i=>regenAb(h,i)>=REGEN_AB;
+  const jetztNass=(c.precipitation||0)>0||nass(iNow), wort=schnee(c.weather_code)?"Schnee":"Regen";
+  for(let i=iNow+1;i<=iNow+12&&h.time[i];i++){
+    if(nass(i)===jetztNass)continue;
+    const u=+h.time[i].slice(11,13)+" Uhr";
+    return jetztNass?{t:`${wort} bis ${u}`,s:"danach trocken"}
+      :{t:`Trocken bis ${u}`,s:`danach ${schnee(h.weather_code?.[i+1])||schnee(h.weather_code?.[i])?"Schnee":"Regen"} ${regenAb(h,i)} %`};
+  }
+  return jetztNass?{t:WMO[c.weather_code]||wort,s:"die nächsten Stunden nass"}:{t:WMO[c.weather_code]||"Trocken",s:"trocken"};
+}
+const wxAltTxt=()=>wxRoh&&Date.now()-wxOk>30*60000?`<small class="wx-alt"> · Stand ${fmtT(wxOk)}</small>`:"";
+const wxFehlTxt=()=>`Wetter ${wxOk?"seit "+fmtT(wxOk)+" Uhr nicht abrufbar":"gerade nicht abrufbar"}, neuer Versuch läuft.`;
+// Chips: Wind, Luft, Pollen, Sonne (kompakt in der rechten Spalte)
+function wxChips(c){
+  const ch=[];
+  if(c.wind_speed_10m!=null){const g=Math.round(c.wind_gusts_10m||0);ch.push(`<span class="${g>=50?"wa":""}">Wind ${Math.round(c.wind_speed_10m)} km/h ${windRicht(c)} · Böen ${g}</span>`);}
+  const lc=luftAktuell();if(lc){const k=luftStufe(lc.european_aqi);ch.push(`<span class="${k>=3?"rot":k===2?"wa":""}">Luft ${LUFT_ST[k][1]}</span>`);}
+  const t=pollen?.tage?.[berlinDay()];
+  if(t){const hit=Object.entries(t).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).slice(0,2);ch.push(`<span class="${hit.some(x=>x[1]>=2.5)?"wa":""}">Pollen ${hit.length?esc(hit.map(x=>x[0]).join(", ")):"keine"}</span>`);}
+  const z=sonnenZeiten();if(z)ch.push(`<span>☀ ${esc(z.auf)}–${esc(z.unter)}</span>`);
+  return `<div class="wx-chips">${ch.join("")}</div>`;
+}
+// kompakt (rechte Spalte der Übersicht): Temperatur, Satz, Chips, 6 Zeitpunkte im 2-Stunden-Abstand
+function wxKurzZeigen(){
+  const el=$("#wx-kurz");if(!el)return;
+  let h;
+  if(!wxRoh)h=`<h3>Wetter Aubing</h3><div class="empty">${esc(wxFehlTxt())}</div>`;
+  else{
+    const {c,h:hh,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), pp=v=>v>=10?`${v} %`:"";
+    const std=[];for(let i=iNow+1;i<hh.time.length&&std.length<6;i+=2)std.push(`<div>${+hh.time[i].slice(11,13)}<b>${Math.round(hh.temperature_2m[i])}°</b><u>${pp(regenAb(hh,i))}</u></div>`);
+    const hm=dy.time[0]?`heute ${Math.round(dy.temperature_2m_max[0])}° / ${Math.round(dy.temperature_2m_min[0])}°`:"";
+    h=`<h3>Wetter Aubing${wxAltTxt()}</h3><div class="wx-jetzt"><span class="wx-g">${Math.round(c.temperature_2m)}°</span><div><b>${esc(s?.t||WMO[c.weather_code]||"")}</b><small>${esc([hm,s?.s].filter(Boolean).join(" · "))}</small></div></div>`
+      +wxChips(c)+(std.length?`<div class="std">${std.join("")}</div>`:"");
+  }
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
+}
+// Seite „Wetter“: jetzt (groß), Wind, Luft, Pollen, Tageslicht, 12 Stunden – die 7 Tage zeichnet showWeek
+function wxSeiteZeigen(){
+  const el=$("#wx");if(!el)return;
+  if(!wxRoh){el.innerHTML=`<div class="empty">${esc(wxFehlTxt())}</div>`;el.classList.remove("alarm");return;}
+  const {c,h,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), pp=v=>v>=10?`${v} %`:"";
+  const next=h.time.map((t,i)=>i).filter(i=>i>iNow).slice(0,11);
+  const cols=[`<div class="wx-c now"><span class="t">Jetzt</span>${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<b>${Math.round(c.temperature_2m)}°</b><span class="pp">${pp(regenAb(h,iNow))}</span></div>`]
+    .concat(next.map(i=>`<div class="wx-c"><span class="t">${esc(h.time[i].slice(11,16))}</span>${ico(h.weather_code[i],h.is_day?.[i],WMO[h.weather_code[i]])}<b>${Math.round(h.temperature_2m[i])}°</b><span class="pp">${pp(regenAb(h,i))}</span></div>`));
+  const hm=dy.time[0]?` · heute ${Math.round(dy.temperature_2m_max[0])}° / ${Math.round(dy.temperature_2m_min[0])}°`:"";
+  el.innerHTML=`<div class="wx-gross">${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<span class="wx-g">${Math.round(c.temperature_2m)}°</span>
+      <div><b>${esc(s?s.t+(s.s&&s.s!=="trocken"?", "+s.s:""):WMO[c.weather_code]||"")}${wxAltTxt()}</b><small>${esc(WMO[c.weather_code]||"")} · gefühlt ${Math.round(c.apparent_temperature)}°${hm}</small></div></div>
+    <div class="wx-zeile">${windHTML(c)}<span class="lqi" id="luft" hidden></span><span class="wx-pol">${pollenHTML()}</span></div>
+    <div class="sun" id="sun" hidden></div>
+    <h3 class="abst">Stündlich</h3><div class="wx-strip">${cols.join("")}</div>`;
+}
+function wxZeigen(){wxKurzZeigen();wxSeiteZeigen();showSun();showLuft();showWeek();try{warnungZeigen();}catch{}}   // Glätte-Hinweis hängt am Wetter
 loadWx();setInterval(()=>{if(!document.hidden)loadWx();},15*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-wxOk>5*60000)loadWx();});
 // Luftqualität (Open-Meteo, Europäischer Luftqualitätsindex): 0–20 sehr gut … ab 60 schlecht → Wetterfeld rot
@@ -1327,19 +1269,18 @@ const LUFT_ST=[[20,"sehr gut"],[40,"gut"],[60,"mäßig"],[80,"schlecht"],[100,"s
 const luftAktuell=()=>luft&&Date.now()-luftOk<3*3600e3&&luft.european_aqi!=null?luft:null;
 const luftStufe=v=>{const i=LUFT_ST.findIndex(x=>v<x[0]);return i<0?LUFT_ST.length-1:i;};
 function showLuft(){
-  const el=$("#luft"), box=document.querySelector(".board-wx");if(!el)return;
+  const el=$("#luft"), box=$("#wx");if(!el)return;
   const c=luftAktuell();
-  el.hidden=!c;if(!c){box.classList.remove("alarm");return;}
+  el.hidden=!c;if(!c){box?.classList.remove("alarm");return;}
   const v=c.european_aqi, k=luftStufe(v), r=x=>x==null?"–":Math.round(x);
-  el.className="lqi s"+(k+1);box.classList.toggle("alarm",k>=3);
+  el.className="lqi s"+(k+1);box?.classList.toggle("alarm",k>=3);
   el.innerHTML=`<small>LQI</small><b>${Math.round(v)}</b><span>${LUFT_ST[k][1]}</span>`;
   el.title=`Luftqualitätsindex (0–20 sehr gut, ab 60 schlecht) · Feinstaub ${r(c.pm2_5)}, Ozon ${r(c.ozone)}, NO₂ ${r(c.nitrogen_dioxide)} µg/m³`;
-  if(wxWeekOpen)showWeek();   // Einzelwerte stehen in der aufgeklappten Wochenansicht
 }
 async function loadLuft(){
   try{const d=await getJSON("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=48.15&longitude=11.41&current=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone&timezone=Europe%2FBerlin");
     if(d.current&&Number.isFinite(+d.current.european_aqi)){luft=d.current;luftOk=Date.now();}}catch{}
-  showLuft();
+  showLuft();wxKurzZeigen();showWeek();
 }
 loadLuft();setInterval(()=>{if(!document.hidden)loadLuft();},30*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-luftOk>30*60000)loadLuft();});   // nach längerer Pause nicht bis zum nächsten Takt warten
@@ -1431,8 +1372,8 @@ function depAlarm(){
 // Pünktlichkeit neben der Überschrift und Hinweis/rote Markierung des Kastens
 function showDepStatus(){
   const p=$("#dep-punkt"), z=depsFrisch()?stadtZuege().slice(0,6):[];
-  p.hidden=!z.length;
-  if(z.length){
+  if(p)p.hidden=!z.length;
+  if(p&&z.length){
     const cx=z.filter(d=>d.cancelled).length, late=Math.max(0,...z.map(d=>d.cancelled?0:d.delayInMinutes||0));
     const echt=z.some(d=>d.realtime&&!d.cancelled);   // liefert die MVG gerade Echtzeitdaten? Sonst wäre „pünktlich“ nur geraten
     p.className="punkt "+(cx?"bad":late>=5?"warn":echt?"ok":"");
@@ -1440,9 +1381,10 @@ function showDepStatus(){
     p.lastElementChild.textContent=cx?`${cx} ${cx===1?"Ausfall":"Ausfälle"}${late>=3?` · bis +${late} min`:""}`:late>=3?`bis +${late} min`:echt?(nurDb?"pünktlich · DB":"pünktlich"):"laut Fahrplan";
   }
   const a=depAlarm(), el=$("#dep-alarm");
-  document.querySelector(".board-deps").classList.toggle("alarm",a?.l==="rot");
-  el.hidden=!a;
-  if(a){el.className="dep-alarm"+(a.l==="gelb"?" gelb":"");el.innerHTML=`<span>${esc(a.t)}${a.s?`<small>${esc(a.s)}</small>`:""}</span>`;}
+  document.querySelector(".board-deps")?.classList.toggle("alarm",a?.l==="rot");
+  if(el){el.hidden=!a;
+    if(a){el.className="dep-alarm"+(a.l==="gelb"?" gelb":"");el.innerHTML=`<span>${esc(a.t)}${a.s?`<small>${esc(a.s)}</small>`:""}</span>`;}}
+  if(uebBereit)uebersichtZeigen();   // Fokus und Zeitleiste der Übersicht zeigen dieselben Züge und Hinweise
 }
 async function loadDeps(){
   try{
@@ -1455,25 +1397,28 @@ async function loadDeps(){
     depsOk=Date.now();
     nightRefresh();
     renderDeps();
-    dbJetzt();
-    $("#dep-stamp").textContent="Stand "+fmtT(Date.now())+" · aktualisiert alle 30 s";
+    dbJetzt();busPruefen();   // gestört: Bus-Alternative holen
+    setzT("#dep-stamp","Stand "+fmtT(Date.now())+" · aktualisiert alle 30 s");
   }catch(e){
     // kurzer Aussetzer: die letzten Abfahrten (höchstens 3 min alt) weiter anzeigen, abgefahrene Züge ausblenden
     // (lässt sich der letzte Stand nicht zeichnen, etwa wegen einer unerwarteten Form der Antwort: lieber die klare Meldung als ein stehengebliebener Stand)
     let alt=false;
-    if(deps.length&&Date.now()-depsOk<180000){try{renderDeps(true);alt=true;$("#dep-stamp").textContent="Stand "+fmtT(depsOk)+" · Verbindung gestört, neuer Versuch läuft";}catch{}}
-    if(!alt){$("#deps").innerHTML=`<div class="empty" style="color:#9fb0c8">Abfahrten gerade nicht abrufbar (${esc(errTxt(e))}). Neuer Versuch in 30 s.</div>`;showDepStatus();
-      $("#dep-stamp").textContent=(depsOk?"Stand "+fmtT(depsOk)+" · ":"")+"Verbindung gestört";}
+    if(deps.length&&Date.now()-depsOk<180000){try{renderDeps(true);alt=true;setzT("#dep-stamp","Stand "+fmtT(depsOk)+" · Verbindung gestört, neuer Versuch läuft");}catch{}}
+    if(!alt){depsFehler=errTxt(e);const box=$("#deps");if(box)box.innerHTML=`<div class="empty">Abfahrten gerade nicht abrufbar (${esc(depsFehler)}). Neuer Versuch in 30 s.</div>`;showDepStatus();
+      setzT("#dep-stamp",(depsOk?"Stand "+fmtT(depsOk)+" · ":"")+"Verbindung gestört");}
   }
 }
+let depsFehler="";   // letzter Abruffehler (für den Fokus der Übersicht)
+const DEP_N=4;   // so viele Fahrten Richtung Innenstadt zeigt die Seite „S4“
 function renderDeps(alt){
   dbVeraltet();
-  const now=Date.now();
+  const now=Date.now(), box=$("#deps");if(!box){showDepStatus();return;}
+  if(!alt)depsFehler="";
   const list=deps.filter(d=>{
     if(alt&&(d.realtimeDepartureTime||d.plannedDepartureTime)<now-30000)return false;
     return !WEST.test(d.destination);
-  }).slice(0,3);
-  $("#deps").innerHTML=list.length?list.map(d=>{
+  }).slice(0,DEP_N);
+  box.innerHTML=list.length?list.map(d=>{
     const t=d.realtimeDepartureTime||d.plannedDepartureTime;
     const m=Math.max(0,Math.round((t-now)/60000));
     const q=d.db?" · DB":"";   // Zeit von der Deutschen Bahn (die MVG hat keine Echtzeit)
@@ -1484,7 +1429,7 @@ function renderDeps(alt){
     return `<div class="dep ${kurz?"kurz":""}"><span><span class="line ${/^[A-Z_]+$/.test(d.transportType)?d.transportType:""} l-${esc(d.label)}">${esc(d.label)}</span></span>
       <span class="dest">${esc(d.destination)}<small>${esc(sub)}</small></span>
       <span class="min ${d.cancelled?"cxl":d.delayInMinutes>0?"late":""}">${d.cancelled?"fällt aus":m===0?"jetzt":m+'<span class="mu"> min</span>'}${d.cancelled?"":delay}</span></div>`;   // „min“ eigens: klein neben der großen Zahl
-  }).join(""):`<div class="empty" style="color:#9fb0c8">Keine Abfahrten in dieser Auswahl.</div>`;
+  }).join(""):`<div class="empty">Keine Abfahrten in dieser Auswahl.</div>`;
   showDepStatus();
 }
 loadDeps();
@@ -1549,7 +1494,7 @@ async function loadMsgs(){
     msgsOk=Date.now();renderMsgs();}
   catch(e){
     // Aussetzer: vorhandene Meldungen stehen lassen; nach 10 min ohne Daten zählen sie nicht mehr für den Hinweis im Abfahrtskasten
-    if(!msgs.length){$("#msgs").innerHTML=$("#umsgs").innerHTML=`<div class="empty">Störungsmeldungen nicht abrufbar (${esc(errTxt(e))}).</div>`;msgsHtml="";}
+    if(!msgs.length){for(const el of [$("#msgs"),$("#umsgs")])if(el)el.innerHTML=`<div class="empty">Störungsmeldungen nicht abrufbar (${esc(errTxt(e))}).</div>`;msgsHtml="";}
     showDepStatus();
   }
 }
@@ -1571,6 +1516,7 @@ function sauber(html){const h=String(html??"");let c=sauberMerk.get(h);if(c==nul
 function renderMsgs(){
   document.querySelectorAll("#msg-filter .chip").forEach(b=>b.setAttribute("aria-pressed",!!msgFilter[b.dataset.t]));
   showDepStatus();   // Störung auf der Stammstrecke erscheint als Hinweis im Abfahrtskasten
+  try{busPruefen();}catch{}   // Meldung zur S4: Bus-Alternative
   // Liste
   const seen=new Set();
   const list=msgs.filter(m=>{
@@ -1588,13 +1534,14 @@ function renderMsgs(){
   // unverändert? Dann nichts anfassen (sonst klappt eine gerade gelesene Meldung alle 2 min zu); aufgeklappte bleiben offen
   const sg=m=>m.title+isNow(m)+(m.description||"")+((m.incidentDurations?.[0]?.to)||m.validTo||"");
   const sig=list.map(sg).join("|")+"#"+ul.map(sg).join("|")+"#"+!!msgFilter.now;
-  if(sig===msgsHtml)return;
+  const mb=$("#msgs"), ub=$("#umsgs");
+  if(sig===msgsHtml||!mb||!ub)return;
   msgsHtml=sig;
   const offen=new Set([...document.querySelectorAll("#msgs details[open],#umsgs details[open]")].map(d=>d.dataset.k));
-  $("#msgs").className="";
-  $("#msgs").innerHTML=list.length?`<p class="muted" style="margin:0 0 6px">${list.length===1?"1 Meldung":list.length+" Meldungen"} zwischen Aubing und Marienplatz · antippen für Details</p>`+list.map(m=>msgHTML(m,offen)).join(""):'<div class="empty">Keine Meldungen zwischen Aubing und Marienplatz.</div>';
-  $("#umsgs").className="";
-  $("#umsgs").innerHTML=ul.length?ul.map(m=>msgHTML(m,offen)).join(""):'<div class="empty">Keine aktuellen U-Bahn-Störungen.</div>';
+  mb.className="";
+  mb.innerHTML=list.length?`<p class="muted" style="margin:0 0 6px">${list.length===1?"1 Meldung":list.length+" Meldungen"} zwischen Aubing und Marienplatz · antippen für Details</p>`+list.map(m=>msgHTML(m,offen)).join(""):'<div class="empty">Keine Meldungen zwischen Aubing und Marienplatz.</div>';
+  ub.className="";
+  ub.innerHTML=ul.length?ul.map(m=>msgHTML(m,offen)).join(""):'<div class="empty">Keine aktuellen U-Bahn-Störungen.</div>';
 }
 let msgsHtml="";
 document.querySelectorAll("#msg-filter .chip").forEach(b=>b.onclick=()=>{msgFilter[b.dataset.t]=!msgFilter[b.dataset.t];store.set("msgFilter",msgFilter);renderMsgs();});
@@ -1605,11 +1552,12 @@ setInterval(()=>{msgTick++;const night=typeof isNight==="function"&&isNight()&&D
 let keywords=store.get("keywords",["Harry Potter"]);
 const kwRe=()=>keywords.length?new RegExp(keywords.map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|"),"i"):null;
 function renderKw(){
+  if(!$("#kw-list")){renderHits();return;}
   $("#kw-list").innerHTML=keywords.map((k,i)=>`<span class="chip kw" aria-pressed="true">${esc(k)}<button type="button" data-i="${i}" aria-label="${esc(k)} entfernen">×</button></span>`).join("")||'<span class="empty">Noch keine Stichwörter.</span>';
   $("#kw-list").querySelectorAll("button").forEach(b=>b.onclick=()=>{keywords.splice(+b.dataset.i,1);store.set("keywords",keywords);renderKw();renderEvents();renderFilms();});
   renderHits();
 }
-$("#kw-form").onsubmit=e=>{e.preventDefault();const v=$("#kw-input").value.trim();if(v&&!keywords.includes(v)){keywords.push(v);store.set("keywords",keywords);}$("#kw-input").value="";renderKw();renderEvents();renderFilms();};
+binde("#kw-form","submit",e=>{e.preventDefault();const v=$("#kw-input").value.trim();if(v&&!keywords.includes(v)){keywords.push(v);store.set("keywords",keywords);}$("#kw-input").value="";renderKw();renderEvents();renderFilms();});
 function renderHits(){
   const re=kwRe();const hits=[];
   if(re){
@@ -1617,11 +1565,12 @@ function renderHits(){
     // Filme, deren Vorstellungen alle vor heute liegen (Reserve über Mitternacht), sind keine Treffer mehr
     const heute=dayKey(new Date().toISOString());
     Object.entries(cinemaCache).forEach(([id,c])=>{const laeuft=new Map();c.showtimes.forEach(s=>{const k=String(s.movie?.id);laeuft.set(k,laeuft.get(k)||dayKey(s.showtime)>=heute);});
-      c.movies.filter(m=>laeuft.get(String(m.id))!==false&&re.test(m.title)).forEach(m=>hits.push(`<div class="ev hit"><div class="date"><b>🎬</b></div><div><a href="#kino" data-c="${esc(id)}">${esc(m.title)}</a><div class="muted">${esc(c.name)}</div></div></div>`));});
+      c.movies.filter(m=>laeuft.get(String(m.id))!==false&&re.test(m.title)).forEach(m=>hits.push(`<div class="ev hit"><div class="date"><b>🎬</b></div><div><a href="#freizeit" data-c="${esc(id)}">${esc(m.title)}</a><div class="muted">${esc(c.name)}</div></div></div>`));});
   }
-  $("#kw-hits").innerHTML=hits.length?hits.join(""):(re?'<div class="empty">Aktuell keine Treffer. Die Liste wird mehrmals täglich aktualisiert.</div>':"");
-  $("#kw-hits").querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));
-  const p=$("#pill-watch");p.hidden=!hits.length;if(hits.length)setPill(p,"warn",`Merkliste: ${hits.length}`);
+  const kh=$("#kw-hits");
+  if(kh){kh.innerHTML=hits.length?hits.join(""):(re?'<div class="empty">Aktuell keine Treffer. Die Liste wird mehrmals täglich aktualisiert.</div>':"");
+    kh.querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));}
+  const p=$("#pill-watch");if(p){p.hidden=!hits.length;if(hits.length)setPill(p,"warn",`Merkliste: ${hits.length}`);}
 }
 
 /* ---------- Events ---------- */
@@ -1640,12 +1589,13 @@ async function loadEvents(){
     const txt=v=>typeof v==="string"?v:"";   // Datumsfelder nur als Text übernehmen (sonst scheitert das Zeichnen an split/Vergleich)
     events=d.events.filter(e=>e&&typeof e.title==="string"&&typeof e.tag==="string").map(e=>({...e,start:txt(e.start),end:txt(e.end),presale:txt(e.presale)}));baseSeen=Math.min(...events.map(e=>Date.parse(e.firstSeen)));
     const s=Object.entries(d.sources||{}).map(([k,v])=>`${k} ${v?.ok?"✓":"✗"}`).join(" · ");
-    $("#ev-stamp").textContent=`Stand ${new Date(d.updated).toLocaleString("de-DE",{timeZone:"Europe/Berlin"})} · ${s}`;
+    setzT("#ev-stamp",`Stand ${new Date(d.updated).toLocaleString("de-DE",{timeZone:"Europe/Berlin"})} · ${s}`);
     renderEvents();renderHits();renderKev();
-  }catch(e){if(!events.length){$("#ev-list").innerHTML=`<div class="empty">Events nicht geladen (${esc(errTxt(e))}).</div>`;}}
+  }catch(e){if(!events.length){const l=$("#ev-list");if(l)l.innerHTML=`<div class="empty">Events nicht geladen (${esc(errTxt(e))}).</div>`;}}
 }
 function renderEvents(){
   renderKev();
+  if(!$("#ev-list"))return;
   document.querySelectorAll("#ev-filter .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f===evFilter));
   const re=kwRe();
   let list=evFilter==="vvkbald"
@@ -1653,7 +1603,7 @@ function renderEvents(){
     : events.filter(e=>{const t=e.tag.split(",");return evFilter==="neu"?isNew(e):evFilter==="konzert"?t.includes("konzert")||t.includes("show"):t.includes(evFilter);});   // „Konzerte & Shows“: auch Musicals/Theater
   const rg=evRange();
   if(rg)list=list.filter(e=>e.start&&e.start<=rg[1]&&(e.end||e.start)>=rg[0]);
-  $("#ev-count").textContent=rg?`${list.length} ${list.length===1?"Event":"Events"}`:"";
+  setzT("#ev-count",rg?`${list.length} ${list.length===1?"Event":"Events"}`:"");
   $("#ev-list").innerHTML=list.length?list.map(e=>`<div class="ev ${re&&re.test(e.title)?"hit":""}">${evDate(e)}<div style="min-width:0">
     <a href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a> ${isNew(e)?'<span class="tag new">neu</span>':""}${e.cancelled?' <span class="tag now">abgesagt</span>':""}${presaleTxt(e)?` <span class="tag plan">${esc(presaleTxt(e))}</span>`:""}
     <div class="muted">${esc([e.when,e.location].filter(Boolean).join(" · "))}${e.end&&e.end!==e.start?` · bis ${esc(e.end.split("-").reverse().join("."))}`:""} · ${esc(e.source)}</div></div></div>`).join("")
@@ -1662,17 +1612,17 @@ function renderEvents(){
 document.querySelectorAll("#ev-filter .chip").forEach(b=>b.onclick=()=>{evFilter=b.dataset.f;store.set("evFilter",evFilter);renderEvents();});
 // Datumsfilter: Zeitraum als [von, bis] (JJJJ-MM-TT) oder null
 function evRange(){
-  const w=$("#ev-when").value, d0=berlinDay();
+  const w=$("#ev-when")?.value||"alle", d0=berlinDay();
   if(w==="alle")return null;
   if(w==="heute")return [d0,d0];
   if(w==="morgen"){const d=berlinDay(1);return [d,d];}
   if(w==="7")return [d0,berlinDay(6)];
   if(w==="30")return [d0,berlinDay(29)];
   if(w==="we"){const wd=new Date(d0+"T12:00:00").getDay();const sa=wd===0?-1:wd===6?0:6-wd;return [wd===0?d0:berlinDay(sa),berlinDay(sa+1)];}
-  if(w==="tag"){const v=$("#ev-day").value||d0;return [v,v];}
+  if(w==="tag"){const v=$("#ev-day")?.value||d0;return [v,v];}
   return null;
 }
-(()=>{const w=$("#ev-when"),d=$("#ev-day");
+(()=>{const w=$("#ev-when"),d=$("#ev-day");if(!w||!d)return;
   w.value=store.get("evWhen","alle");if(!w.value)w.value="alle";d.value=store.get("evDay","")||berlinDay();d.hidden=w.value!=="tag";
   w.onchange=()=>{store.set("evWhen",w.value);d.hidden=w.value!=="tag";if(w.value==="tag"&&!d.value)d.value=berlinDay();renderEvents();};
   // iPad: Auswahl im Kalender sofort übernehmen (input), alter gespeicherter Tag wird auf heute gesetzt
@@ -1695,9 +1645,10 @@ function renderKev(){
   const fl=Object.values(films).sort((a,b)=>nah(a)-nah(b)).slice(0,6);
   const fdate=iso=>{const r=Date.parse(iso);return r>now?"Start "+new Date(r).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit"}):"seit "+new Date(r).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin",weekday:"short",day:"2-digit",month:"2-digit"});};
   const loaded=Object.keys(cinemaCache).length;
-  $("#kev").innerHTML=`<h3>Konzerte</h3>`+(conc.length?conc.map(e=>`<a class="kev-item ${hit(e.title)}" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer"><span class="tag new">neu</span> ${esc(e.title)}<div class="muted" style="font-weight:400">${esc([e.start?e.start.split("-").reverse().join("."):"",e.location,presaleTxt(e)].filter(Boolean).join(" · "))}</div></a>`).join("")
+  if(!$("#kev"))return;
+  $("#kev").innerHTML=`<h3>Neu angekündigt · Konzerte</h3>`+(conc.length?conc.map(e=>`<a class="kev-item ${hit(e.title)}" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer"><span class="tag new">neu</span> ${esc(e.title)}<div class="muted" style="font-weight:400">${esc([e.start?e.start.split("-").reverse().join("."):"",e.location,presaleTxt(e)].filter(Boolean).join(" · "))}</div></a>`).join("")
       :`<div class="empty">Seit dem letzten Abgleich nichts Neues. Neue Ankündigungen erscheinen hier 14 Tage lang.</div>`)
-    +`<h3>Neu im Kino</h3>`+(fl.length?fl.map(({m,where,ids})=>`<a class="kev-item film-n ${hit(m.title)}" href="#kino" data-c="${esc(ids.has(cinema)?cinema:[...ids][0])}">${/^https:\/\//i.test(m.media?.poster_url||"")?`<img src="${esc(m.media.poster_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:"<span></span>"}<span style="min-width:0">${esc(m.title)}<div class="muted" style="font-weight:400">${esc(fdate(m.release_date))} · ${esc([...where].join(", "))}</div></span></a>`).join("")
+    +`<h3>Neu im Kino</h3>`+(fl.length?fl.map(({m,where,ids})=>`<a class="kev-item film-n ${hit(m.title)}" href="#freizeit" data-c="${esc(ids.has(cinema)?cinema:[...ids][0])}">${/^https:\/\//i.test(m.media?.poster_url||"")?`<img src="${esc(m.media.poster_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:"<span></span>"}<span style="min-width:0">${esc(m.title)}<div class="muted" style="font-weight:400">${esc(fdate(m.release_date))} · ${esc([...where].join(", "))}</div></span></a>`).join("")
       :`<div class="empty">${loaded?"Keine neuen Filmstarts.":"Lade Kinoprogramm…"}</div>`);
   $("#kev").querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));
 }
@@ -1712,7 +1663,7 @@ const kinoOk=d=>{if(!Array.isArray(d?.movies)||!Array.isArray(d?.showtimes))thro
   d.movies=d.movies.filter(m=>m&&typeof m==="object"&&typeof m.title==="string");
   d.showtimes=d.showtimes.filter(s=>s&&typeof s==="object"&&typeof s.showtime==="string"&&s.movie&&typeof s.movie==="object"&&(s.version==null||Array.isArray(s.version)));return d;};
 // Treffer aus Merkliste/„Neu im Kino“ öffnet das Kino, in dem der Film läuft
-function kinoWahl(id){if(!["3209","1081"].includes(id))return;cinema=id;store.set("cinema",cinema);if(location.hash==="#kino")loadCinema(cinema);}
+function kinoWahl(id){if(!["3209","1081"].includes(id))return;cinema=id;store.set("cinema",cinema);if(seite==="freizeit")loadCinema(cinema);}
 function dayKey(iso){return new Date(iso).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"});}
 // Reserve: liefert kino.de für ein Kino kein Programm (oder ist nicht erreichbar), gilt die eigene Datei aus dem Datenabgleich –
 // gleiche Form wie die kino.de-Antwort, dazu stand (Abrufzeit) und quelle (Name der Quelle). Älter als 30 h oder ohne
@@ -1736,6 +1687,7 @@ async function kinoHolen(id,alt){
 const kinoLauf=Object.create(null);
 const kinoLaden=id=>kinoLauf[id]??=kinoHolen(id,cinemaCache[id]).finally(()=>{delete kinoLauf[id];});
 async function loadCinema(id){
+  if(!$("#films")||!$("#day-pick"))return;
   if(!cinemaCache[id]){
     if(id===cinema){document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===id));$("#day-pick").innerHTML="";}
     $("#films").innerHTML='<div class="empty">Lade Programm…</div>';
@@ -1786,7 +1738,7 @@ function kinoPreis(m,s){
 }
 function renderFilms(){
   document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===cinema));
-  const c=cinemaCache[cinema];if(!c)return;
+  const c=cinemaCache[cinema];if(!c||!$("#films")||!$("#day-pick"))return;
   // Die Quelle (kino.de) liefert für dieses Kino gar kein Programm: das klar sagen und zum Kino selbst verweisen –
   // „keine Vorstellungen“ wäre falsch. Stündlich wird neu geladen; liefert kino.de wieder, steht das Programm von selbst da.
   // nur heute und kommende Tage (die Reserve enthält auch schon gelaufene Vorstellungen; über Mitternacht bleiben Daten im Zwischenspeicher)
@@ -1831,9 +1783,8 @@ function renderFilms(){
 }
 document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.onclick=()=>{cinema=b.dataset.c;store.set("cinema",cinema);loadCinema(cinema);});
 
-/* ---------- Reiter ---------- */
 /* ---------- Aubing & Freiham: Überschriften aus dem Viertel (data/aubing.json, vom Datenabgleich etwa alle 2–3 h) ---------- */
-// abNeuAb: Stand der Daten, die beim letzten Öffnen des Reiters zu sehen waren (null: noch offen, wird beim Zeichnen gesetzt)
+// abNeuAb: Stand der Daten, die beim letzten Öffnen der Seite zu sehen waren (null: noch offen, wird beim Zeichnen gesetzt)
 let abDaten=null, abFehler=null, abGeholt=0, abFilter=store.get("aubingFilter",""), abNeuAb=null, abMerken=false;
 if(!["","nachrichten","blaulicht","rathaus"].includes(abFilter))abFilter="";
 const AB_K={nachrichten:"Nachrichten",blaulicht:"Blaulicht",rathaus:"Rathaus"};
@@ -1854,7 +1805,7 @@ async function loadAubing(){
   renderAubing();
 }
 function renderAubing(){
-  const liste=$("#af-liste"), fuss=$("#af-fuss");if(!liste)return;
+  const liste=$("#af-liste"), fuss=$("#af-fuss");if(!liste||!fuss)return;
   document.querySelectorAll("#af-filter .chip").forEach(c=>c.setAttribute("aria-pressed",String(c.dataset.k===abFilter)));
   if(!abDaten){liste.innerHTML=`<div class="empty">${abFehler?"Meldungen gerade nicht abrufbar ("+esc(abFehler)+").":"Lade…"}</div>`;fuss.textContent="";return;}
   // neueste zuerst: Zeitpunkt der Meldung, höchstens der Zeitpunkt, an dem sie zuerst auftauchte (angekündigte Termine nicht ganz oben)
@@ -1862,7 +1813,7 @@ function renderAubing(){
   const ok=abDaten.eintraege.filter(e=>e&&typeof e.t==="string"&&typeof e.u==="string"&&/^https:\/\//.test(e.u)&&Object.hasOwn(AB_K,e.k));
   const l=ok.filter(e=>!abFilter||e.k===abFilter).sort((a,b)=>sk(b)-sk(a)).slice(0,40);
   // „NEU“: zuerst aufgetaucht nach dem Stand, der beim letzten Öffnen zu sehen war (beim ersten Mal: die letzten 24 h)
-  const sichtbar=!document.querySelector('section[data-view="aubing"]')?.hidden;
+  const sichtbar=seite==="aubing";
   if(abNeuAb===null&&sichtbar){const g=store.get("aubingGesehenStand",null);abNeuAb=Number.isFinite(g)&&g>0?g:(Number.isFinite(abDaten.stand)?abDaten.stand:Date.now())-24*3600000;}
   // gemerkt wird der Stand, der beim Öffnen zu sehen war – was danach bei offenem Reiter nachkommt, bleibt beim nächsten Mal NEU
   if(sichtbar&&abMerken&&Number.isFinite(abDaten.stand)){store.set("aubingGesehenStand",abDaten.stand);abMerken=false;}
@@ -1887,19 +1838,11 @@ function aubingAuf(){
   if(!abDaten||Date.now()-abGeholt>30*60000)loadAubing();else renderAubing();
 }
 // Zeitangaben („vor 5 min“, „heute“) aktuell halten, solange der Reiter zu sehen ist
-const abSichtbar=()=>abDaten&&!document.hidden&&!document.querySelector('section[data-view="aubing"]')?.hidden;
+const abSichtbar=()=>abDaten&&!document.hidden&&seite==="aubing";
 setInterval(()=>{if(abSichtbar())renderAubing();},60000);
 document.addEventListener("visibilitychange",()=>{if(abSichtbar())renderAubing();});
-$("#af-filter").addEventListener("click",e=>{const c=e.target.closest(".chip");if(!c)return;abFilter=c.dataset.k||"";store.set("aubingFilter",abFilter);renderAubing();});
+binde("#af-filter","click",e=>{const c=e.target.closest(".chip");if(!c)return;abFilter=c.dataset.k||"";store.set("aubingFilter",abFilter);renderAubing();});
 
-function route(){
-  const v=["live","kino","events","aubing"].includes(location.hash.slice(1))?location.hash.slice(1):"live";
-  document.querySelectorAll("section[data-view]").forEach(s=>s.hidden=s.dataset.view!==v);
-  document.querySelectorAll(".tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+v?"page":"false"));
-  if(v==="kino")loadCinema(cinema);
-  if(v==="aubing")aubingAuf();
-}
-addEventListener("hashchange",route);route();
 renderKw();loadEvents();
 // beide Kinos im Hintergrund laden, damit die Merkliste Filme findet
 function loadCinemas(){["3209","1081"].forEach(id=>kinoLaden(id).then(d=>{cinemaCache[id]=d;renderHits();renderKev();if(id===cinema)renderFilms();}).catch(()=>{}));}
@@ -1915,14 +1858,19 @@ setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDa
 // – neu geladen wird nur, wenn die Seite gerade erreichbar ist (sonst stünde bei einem WLAN-Aussetzer eine Fehlerseite da)
 // – stündlich wird geprüft, ob eine neue Version online ist; dann lädt die Seite neu, sobald 2 min niemand bedient hat
 // – unabhängig davon einmal nachts um 3:30
-let pageSig=null, pageNeu=false, lastTouch=0;
+let pageSig=null, pageNeu=false, lastTouch=Date.now();   // das Öffnen der Seite zählt als Bedienung (Lesezeichen auf #s4 springt nicht sofort weg)
 // jede Berührung zählt als Bedienung; in der Nacht verlängert sie außerdem die helle Phase um 2 Minuten
 addEventListener("pointerdown",()=>{lastTouch=Date.now();if(wakeUntil>lastTouch)wakeUntil=lastTouch+2*60000;},{passive:true,capture:true});
+addEventListener("keydown",()=>{lastTouch=Date.now();},{passive:true,capture:true});   // Tastatur und Mausrad zählen auch (Rechner, Handy mit Tastatur)
+addEventListener("wheel",()=>{lastTouch=Date.now();},{passive:true,capture:true});
 const sigOf=t=>{let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return t.length+":"+h;};
 async function pageText(){const r=await fetchT(location.pathname,{cache:"no-cache"});if(!r.ok)throw new Error(r.status);return r.text();}
+// Bedienung: Berührung vor weniger als 2 min, Eingabe im Feld, laufende Heizungs-/Lichtbefehle, offene Fenster (Notiz, WLAN,
+// Rückgängig) oder eine offene Auswahl der Abrufpause – dann weder neu laden noch zur Übersicht zurückspringen
 const inBedienung=()=>Date.now()-lastTouch<120000||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||"")
-  ||Object.keys(heatPending).length>0||Object.keys(lichtBusy).length>0||!$("#toast").hidden||!$("#wlan").hidden||!$("#dienste").hidden
-  ||!$("#nz-schreib").hidden||!$("#nz-pop").hidden||!$("#s4stat").hidden;   // (ein offener Notiz-Entwurf ginge sonst verloren)
+  ||Object.keys(heatPending).length>0||Object.keys(lichtBusy).length>0||offen("toast")||offen("wlan")
+  ||offen("nz-schreib")||offen("nz-pop")||!!dnWahl   // (ein offener Notiz-Entwurf ginge sonst verloren)
+  ||Object.keys(hoAenderung||{}).length>0||!!hoSpeichert;   // Homeoffice-Auswahl noch nicht gespeichert
 async function checkVersion(){
   try{const sig=sigOf(await pageText());
     if(pageSig===null)pageSig=sig;else if(sig!==pageSig)pageNeu=true;
@@ -1940,19 +1888,21 @@ setInterval(()=>{if(pageNeu)checkVersion();},60000);   // steht eine neue Versio
     try{await pageText();location.reload();}catch{setTimeout(versuch,10*60000);}};   // offline: alle 10 min erneut
   setTimeout(versuch,next-berlin);
 })();
-// Nachts abdunkeln (23:00–5:30). Antippen zeigt die Seite 2 Minuten hell.
-const NIGHT_FROM=23*60, NIGHT_TO=5*60+30;
+// Nachts abdunkeln (23:00–5:30). Antippen zeigt die Seite 2 Minuten hell. Steht ein Dienst an, endet die Nacht 60 min vor der
+// (geschätzten) Losfahrzeit – dann gelten auch wieder die Tagestakte der Abrufe.
+const NIGHT_FROM=23*60, NIGHT_TO=5*60+30, NACHT_VOR_LOS=60;
 let wakeUntil=0;
 function berlinMinutes(){const p=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Berlin"}).split(":");return +p[0]*60+ +p[1];}
-const isNight=()=>{const m=berlinMinutes();return m>=NIGHT_FROM||m<NIGHT_TO;};
-function updateNight(){const on=isNight()&&Date.now()>wakeUntil;
-  if(on&&$("#night").hidden){   // offen gelassene Design-Auswahl oder Notiz-Fenster stünden sonst über der Nachtanzeige
-    if(!$("#skinpop").hidden)skinPop(false);if(!$("#nz-schreib").hidden)nzSchreibZu();$("#nz-pop").hidden=true;}
+function dienstBald(){try{const l=losfahrMs();return l!=null&&Date.now()>=l-NACHT_VOR_LOS*60e3;}catch{return false;}}
+const isNight=()=>{const m=berlinMinutes();return (m>=NIGHT_FROM||m<NIGHT_TO)&&!dienstBald();};
+function updateNight(){const on=isNight()&&Date.now()>wakeUntil, n=$("#night");if(!n)return;
+  if(on&&n.hidden){   // offen gelassene Notiz-Fenster stünden sonst über der Nachtanzeige
+    if(offen("nz-schreib"))nzSchreibZu();const p=$("#nz-pop");if(p)p.hidden=true;}
   document.documentElement.classList.toggle("nacht",on);   // Animationen unter der Nachtanzeige anhalten (siehe index.html)
-  $("#night").hidden=!on;if(on)renderNight();}
+  n.hidden=!on;if(on)renderNight();}
 // Aufwecken mit „click“ (beim Loslassen): So landet das Antippen sicher auf der Nachtanzeige und nicht auf einem
 // Knopf darunter (Licht, Heizung, Futter). Danach sofort frische Abfahrten holen.
-$("#night").addEventListener("click",()=>{wakeUntil=Date.now()+2*60000;updateNight();if(typeof loadDeps==="function")loadDeps();if(typeof loadPet==="function")loadPet();});
+binde("#night","click",()=>{wakeUntil=Date.now()+2*60000;updateNight();if(typeof loadDeps==="function")loadDeps();if(typeof loadPet==="function")loadPet();});
 // Nachtanzeige: Uhr, Wetter, nächste S4, nächster Dienst – gedimmt
 function nightRefresh(){const n=document.getElementById("night");if(n&&!n.hidden)renderNight();}
 // Futter & Katzenklo: Zeitpunkte im Lichtdienst (gleicher Stand auf allen Geräten), orange nach 12 h bzw. 24 h
@@ -1963,7 +1913,7 @@ function petAgo(t){if(!t)return "–";const m=Math.max(0,Math.round((Date.now()-
 // ab 30 h ohne Eintrag: großer verärgerter Kater; Antippen schließt ihn für 3 h (pro Gerät), nie nachts
 const GRR_KEY="grrPause";
 function grrCheck(){
-  const g=$("#grr");if(!petData||!lichtUrl||!store.get(LICHT_KEY,"")){g.hidden=true;return;}
+  const g=$("#grr");if(!g)return;if(!petData||!lichtUrl||!store.get(LICHT_KEY,"")){g.hidden=true;return;}
   const over=["futter","klo"].filter(a=>petData[a]&&Date.now()-petData[a]>PET_GRR*3600e3);
   const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;
   if(!over.length||night||Date.now()<store.get(GRR_KEY,0)){g.hidden=true;return;}
@@ -1974,10 +1924,12 @@ function grrCheck(){
   $("#grr-acts").querySelectorAll("button").forEach(b=>b.onclick=e=>{e.stopPropagation();g.hidden=true;document.querySelector(`.petb[data-art="${b.dataset.art}"]`)?.click();});
   g.hidden=false;
 }
-$("#grr").addEventListener("click",()=>{store.set(GRR_KEY,Date.now()+3*3600e3);$("#grr").hidden=true;});
+binde("#grr","click",()=>{store.set(GRR_KEY,Date.now()+3*3600e3);$("#grr").hidden=true;});
 function renderPet(){
-  const box=$("#pet");const ok=!!(lichtUrl&&store.get(LICHT_KEY,"")&&petData);box.hidden=!ok;
-  $("#pill-wlan").hidden=!(ok&&petData.wlan);   // WLAN-Knopf nur, wenn im Lichtdienst ein Gäste-WLAN hinterlegt ist
+  const box=$("#pet");const ok=!!(lichtUrl&&store.get(LICHT_KEY,"")&&petData);
+  if(uebBereit)zuhauseZeigen();
+  const wl=$("#pill-wlan");if(wl)wl.hidden=!(ok&&petData.wlan);   // WLAN-Knopf nur, wenn im Lichtdienst ein Gäste-WLAN hinterlegt ist
+  if(!box)return;box.hidden=!ok;
   if(!ok)return;
   box.querySelectorAll(".petb").forEach(b=>{const a=b.dataset.art,t=petData[a];
     b.querySelector("small").textContent=petAgo(t);b.classList.toggle("due",!t||Date.now()-t>PET_DUE[a]*3600e3);
@@ -1994,13 +1946,14 @@ async function loadPet(){
   renderPet();nzZeigen();
 }
 function petBurst(b,art){
-  const r=b.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+  const r=b.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;if(!r.width)return;   // Knopf gerade nicht zu sehen (vom Kater-Alarm aus)
   PET_FX[art].forEach((e,i)=>{const s=document.createElement("span");s.className="petfx";s.textContent=e;
     const ang=-Math.PI/2+(i-2.5)*0.42+(Math.random()-.5)*.3, dist=46+Math.random()*30;
     s.style.cssText=`left:${cx}px;top:${cy}px;--dx:${Math.cos(ang)*dist}px;--dy:${Math.sin(ang)*dist+18}px;--rot:${(Math.random()-.5)*60}deg;animation-delay:${i*35}ms`;
     document.body.appendChild(s);setTimeout(()=>s.remove(),1200);});
 }
 function toast(text,undo){
+  if(!$("#toast")||!$("#toast-t")||!$("#toast-undo"))return;
   $("#toast-t").textContent=text;$("#toast").hidden=false;clearTimeout(toastTimer);
   $("#toast-undo").hidden=!undo;$("#toast-undo").onclick=async()=>{$("#toast").hidden=true;try{await undo();}catch(e){toast("Rückgängig nicht gespeichert: "+errTxt(e));}};
   toastTimer=setTimeout(()=>{$("#toast").hidden=true;},10000);
@@ -2041,20 +1994,12 @@ const nzTag=ms=>new Date(ms).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin
 const nzZeit=ms=>{const d=nzTag(ms);return (d===berlinDay()?"heute":d===berlinDay(-1)?"gestern":fmtD(ms))+" "+fmtT(ms);};
 const nzGilt=n=>{if(!n.bis)return "bis erledigt";const d=nzTag(n.bis-1);return d===berlinDay()?"bis heute":d===berlinDay(1)?"bis morgen":"bis "+fmtD(n.bis-1);};
 function nzAlter(ts){const m=Math.max(1,Math.round((Date.now()-ts)/6e4));return m<60?m+" min":Math.floor(m/60)+" h"+(m%60?" "+(m%60)+" min":"");}
-// Trägerwelle (Holo): nahtlos, Periode 1200, zweimal hintereinander; Amplitude wie eine Sprachaufnahme
-function nzWelle(ph=0,amp=1){let d="";for(let x=0;x<=2400;x+=2){const t=x/1200*2*Math.PI;
-  const e=Math.pow(Math.abs(Math.sin(2*t+ph)),1.6)*(.35+.65*Math.pow(Math.abs(Math.sin(5*t+1+ph)),2));
-  d+=(x?"L":"M")+x+" "+(20+(1.2+15*e)*amp*Math.sin(40*t)).toFixed(1);}return d;}
-let nzWellen=null;
 const nzSig=v=>`<svg class="nz-sig" viewBox="0 0 96 96" aria-hidden="true"><circle class="o" cx="48" cy="48" r="45"/><circle class="o2" cx="48" cy="48" r="38"/><circle class="rip" cx="48" cy="48" r="22"/><circle class="rip r2" cx="48" cy="48" r="22"/><circle class="ring" cx="48" cy="48" r="25"/><circle class="core ${nzWk(v)}" cx="48" cy="48" r="22"/><text x="48" y="49.5">${v==="B"?"B":"J"}</text></svg>`;
 const NZ_OK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12.5l4 4L18 8"/></svg>';
 const NZ_ERL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12.5l4.5 4.5L15 8.5"/><path d="M11.5 17L20 8.5"/></svg>';
 const NZ_UHR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
 function nzBandHtml(n,mehr){
-  if(!nzWellen)nzWellen=[nzWelle(),nzWelle(1.3,.6)];
   return `<section class="nz-band" role="alert" aria-label="Neue Notiz"${[...n.text].length>110?" data-lang":""} data-id="${esc(n.id)}">
-  <svg class="nz-spitze" viewBox="0 0 34 16" aria-hidden="true"><g class="rund"><path class="f" d="M0 14C8 14 12 9 14.9 3.8Q17 .2 19.1 3.8C22 9 26 14 34 14V16.5H0Z"/><path class="s" d="M0 14C8 14 12 9 14.9 3.8Q17 .2 19.1 3.8C22 9 26 14 34 14"/></g><g class="eckig"><path class="f" d="M3 14L14.6 2.6Q17 .6 19.4 2.6L31 14V16.5H3Z"/><path class="s" d="M3 14L14.6 2.6Q17 .6 19.4 2.6L31 14"/></g></svg>
-  <i class="nz-ecke tl"></i><i class="nz-ecke tr"></i><i class="nz-ecke bl"></i><i class="nz-ecke br"></i>
   ${nzSig(n.von)}
   <div class="nz-inhalt">
     <div class="nz-meta"><span class="nz-tag"><i class="nz-lampe"></i>Neue Notiz</span><span class="nz-nw">von ${esc(n.von)} · ${esc(nzZeit(n.t))}</span><span class="nz-nw nz-gilt">${esc(nzGilt(n))}</span>${mehr?`<span class="nz-mehr">+${mehr} weitere</span>`:""}
@@ -2065,53 +2010,39 @@ function nzBandHtml(n,mehr){
     <button type="button" class="nz-ok" data-a="gelesen">${NZ_OK}Gelesen</button>
     <button type="button" class="nz-erl" data-a="erledigt">${NZ_ERL}Schon erledigt</button>
   </div>
-  <div class="nz-wv" aria-hidden="true"><svg class="nz-wave" viewBox="0 0 2400 40" preserveAspectRatio="none"><path class="f" d="${nzWellen[1]}"/><path d="${nzWellen[0]}"/></svg></div>
 </section>`;
 }
-// Spitze genau unter die Mitte des Wappens setzen (nach jedem Layoutwechsel)
-// (gemessen am Platzhalter #nz: das Band selbst ist beim Einblenden skaliert, seine Maße stimmen dann nicht)
-function nzSpitze(){const b=document.querySelector("#nz .nz-band"),c=document.querySelector(".crest img");if(!b||!c)return;
-  const r=c.getBoundingClientRect(),q=$("#nz").getBoundingClientRect();b.style.setProperty("--nz-sx",Math.round(r.left+r.width/2-q.left)+"px");}
-addEventListener("resize",nzSpitze);
-// Holo: Text einmalig beim Eintreffen „entschlüsseln“ (~1,4 s); das Layout steht schon, weil der Rest unsichtbar da ist
-function nzDecode(el,text,dur=1400){
-  if(matchMedia("(prefers-reduced-motion:reduce)").matches)return;
-  const G="#%&@$01<>/=+*?",z=Array.from(text),t0=performance.now();   // nach Zeichen, nicht UTF-16 (Emoji bleiben ganz)
-  (function f(now){if(!el.isConnected)return;const k=Math.min(1,(now-t0)/dur),n=Math.floor(k*z.length),bis=Math.min(z.length,n+10);let s="";
-    for(let i=n;i<bis;i++)s+=/\s/.test(z[i])?z[i]:G[(Math.random()*G.length)|0];
-    el.innerHTML=esc(z.slice(0,n).join(""))+`<span style="color:var(--nz-a);opacity:.8">${esc(s)}</span><span style="visibility:hidden">${esc(z.slice(bis).join(""))}</span>`;
-    if(k<1)requestAnimationFrame(f);else el.textContent=text;})(t0);}
 function nzZeigen(){
   const an=nzAktiv(), alle=an?nzGueltig():[], neu=alle.filter(n=>!n.gelesen&&!nzEigen(n)), gel=alle.filter(n=>n.gelesen||nzEigen(n));
   const band=neu[neu.length-1]||null, zettel=gel[gel.length-1]||null, R=document.documentElement;
-  $("#nz-neu").hidden=!an;
+  const box=$("#nz"), z=$("#nz-zettel"), nb=$("#nz-nacht"), nn=$("#nz-neu");
+  if(uebBereit)zuhauseZeigen();
+  if(nn)nn.hidden=!an;
+  if(!box||!z||!nb)return;
   R.classList.toggle("nz-offen",!!band);R.classList.toggle("nz-gelesen",!band&&!!zettel);
-  $("#nz-licht").hidden=!band;
+  const li=$("#nz-licht");if(li)li.hidden=!band;
   // Spruchband: nur neu aufbauen, wenn sich etwas geändert hat (das Alter wird nur nachgeführt)
   const bk=band?[band.id,band.text,band.von,band.bis,neu.length,nzTag(Date.now())].join("|"):"";
-  const box=$("#nz");
   if(bk!==nzBandKey||(band&&box.querySelector(".nz-band.zu"))){nzBandKey=bk;   // „zu“: Gelesen schlug fehl – Band wieder aufbauen
     if(!band){box.innerHTML="";box.hidden=true;}
     else{box.innerHTML=nzBandHtml(band,neu.length-1);box.hidden=false;
       const sec=box.querySelector(".nz-band");
-      if(!nzGezeigt.has(band.id)){nzGezeigt.add(band.id);sec.classList.add("ein");
-        if(R.dataset.skin==="holo")nzDecode(sec.querySelector(".nz-text"),nzTypo(band.text));}
-      requestAnimationFrame(nzSpitze);}
-  }else if(band){const a=box.querySelector(".nz-a");if(a)a.textContent=nzAlter(band.t);nzSpitze();}
+      if(!nzGezeigt.has(band.id)){nzGezeigt.add(band.id);sec.classList.add("ein");}}
+  }else if(band){const a=box.querySelector(".nz-a");if(a)a.textContent=nzAlter(band.t);}
   // ruhiger Zettel in der Hinweiszeile (neueste gelesene Notiz; weitere über „+n“)
-  const wartet=!!zettel&&!zettel.gelesen, z=$("#nz-zettel"), zk=zettel&&!band?[zettel.id,zettel.text,zettel.von,gel.length,wartet].join("|"):"";
+  const wartet=!!zettel&&!zettel.gelesen, zk=zettel&&!band?[zettel.id,zettel.text,zettel.von,gel.length,wartet].join("|"):"";
   if(zk!==nzZettelKey){nzZettelKey=zk;
     if(!zk){z.innerHTML="";z.hidden=true;}
     else{z.innerHTML=`<span class="nz-z-ico" title="${wartet?"wartet auf Bestätigung":"gelesen"}">${wartet?NZ_UHR:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10.5L19 7.5V20H5z"/><path d="M8.5 12h7M8.5 15.5h5"/></svg>'}</span><span class="nz-z-t" role="button" tabindex="0" title="ganzen Text zeigen">${esc(nzTypo(zettel.text))}</span>${gel.length>1?`<span class="nz-z-mehr">+${gel.length-1}</span>`:""}<span class="nz-z-m">${wartet?'<span class="nz-z-w">wartet</span>':""}<span class="nz-wer ${nzWk(zettel.von)}">${esc(zettel.von)}</span>${esc(fmtT(zettel.t))}</span><button type="button" class="nz-z-ok" data-a="erledigt" data-id="${esc(zettel.id)}">${wartet?"Zurückziehen":NZ_OK+"Erledigt"}</button>`;
       z.classList.toggle("wartet",wartet);z.hidden=false;z.classList.remove("ein");void z.offsetWidth;z.classList.add("ein");}
   }
   // Nachtanzeige: gedämpft unter dem Datum, solange die Notiz ungelesen ist
-  const nk=band?[band.id,band.text,band.von].join("|"):"", nb=$("#nz-nacht");
+  const nk=band?[band.id,band.text,band.von].join("|"):"";
   if(nk!==nzNachtKey){nzNachtKey=nk;
     nb.hidden=!band;nb.toggleAttribute("data-lang",!!band&&[...band.text].length>110);
     nb.innerHTML=band?`<div class="nz-n-k"><i class="nz-led"></i>Notiz von <span class="nz-wer ${nzWk(band.von)}">${esc(band.von)}</span> · ${esc(fmtT(band.t))}</div><div class="nz-n-t">${esc(nzTypo(band.text))}</div>`:"";}
   const h=document.querySelector(".nt-hint");if(h)h.textContent=band?"Antippen, um die Notiz zu lesen":"Antippen für 2 Minuten volle Ansicht";
-  if(!$("#nz-pop").hidden)nzPopZeigen();
+  if(offen("nz-pop"))nzPopZeigen();
 }
 // Aktion an den Lichtdienst; die Anzeige ändert sich sofort und wird bei einem Fehler zurückgesetzt
 async function nzAktion(aktion,id,vorher){
@@ -2136,21 +2067,22 @@ async function nzErledigt(id){
   if(await nzAktion("erledigt",id,vorher))toast(zurueckgezogen?"Notiz zurückgezogen":"Notiz erledigt",async()=>{nzBusy++;nzGen++;
     try{const d=await lichtCall("/notiz",{aktion:"zurueck",id});nzListe=nzSauber(d?.notizen);}finally{nzBusy--;nzGen++;nzZeigen();}});
 }
-$("#nz").addEventListener("click",e=>{const b=e.target.closest("button[data-a]"),sec=e.target.closest(".nz-band");if(!b||!sec)return;
+binde("#nz","click",e=>{const b=e.target.closest("button[data-a]"),sec=e.target.closest(".nz-band");if(!b||!sec)return;
   if(b.dataset.a==="gelesen")nzGelesen(sec.dataset.id);else nzErledigt(sec.dataset.id);});
 // Zettel: „Erledigt“ oder Antippen des Textes zeigt alle gelesenen Notizen mit ganzem Text
 function nzPopZeigen(){
   const gel=nzGueltig().filter(n=>n.gelesen||nzEigen(n)).reverse(), box=$("#nz-pop-in");
   if(!gel.length||document.documentElement.classList.contains("nz-offen")){$("#nz-pop").hidden=true;return;}
   box.innerHTML=gel.map(n=>`<div class="nz-pop-n"><div class="nz-pop-k"><span class="nz-wer ${nzWk(n.von)}">${esc(n.von)}</span>${esc(nzZeit(n.t))} · ${esc(nzGilt(n))}${n.gelesen?"":" · wartet auf Bestätigung"}</div><div class="nz-pop-t">${esc(nzTypo(n.text))}</div><div class="nz-pop-z"><button type="button" data-a="zu">Schließen</button><button type="button" class="erl" data-a="erledigt" data-id="${esc(n.id)}">${n.gelesen?NZ_OK+"Erledigt":"Zurückziehen"}</button></div></div>`).join("");
-  const r=$("#nz-zettel").getBoundingClientRect(), w=box.offsetWidth;
-  box.style.left=Math.round(Math.max(12,Math.min(innerWidth-w-12,r.left)))+"px";box.style.top=Math.round(Math.max(12,Math.min(r.bottom+10,innerHeight-box.offsetHeight-12)))+"px";
+  const r=$("#nz-zettel").getBoundingClientRect(), w=box.offsetWidth, da=r.width>0;   // Zettel nicht zu sehen: mittig
+  box.style.left=Math.round(da?Math.max(12,Math.min(innerWidth-w-12,r.left)):(innerWidth-w)/2)+"px";
+  box.style.top=Math.round(Math.max(12,Math.min(da?r.bottom+10:innerHeight*.2,innerHeight-box.offsetHeight-12)))+"px";
 }
-$("#nz-zettel").addEventListener("click",e=>{const b=e.target.closest("button[data-a=erledigt]");
+binde("#nz-zettel","click",e=>{const b=e.target.closest("button[data-a=erledigt]");
   if(b){nzErledigt(b.dataset.id);return;}
   if(e.target.closest(".nz-z-t")){$("#nz-pop").hidden=false;nzPopZeigen();}});
-$("#nz-zettel").addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.closest(".nz-z-t")){e.preventDefault();$("#nz-pop").hidden=false;nzPopZeigen();}});
-$("#nz-pop").addEventListener("click",e=>{const b=e.target.closest("button[data-a]");
+binde("#nz-zettel","keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.closest(".nz-z-t")){e.preventDefault();$("#nz-pop").hidden=false;nzPopZeigen();}});
+binde("#nz-pop","click",e=>{const b=e.target.closest("button[data-a]");
   if(b?.dataset.a==="erledigt"){nzErledigt(b.dataset.id);return;}
   if(b||e.target===e.currentTarget)$("#nz-pop").hidden=true;});
 // Schreiben: Popover am ✎-Knopf; Absender (B/J) merkt sich jedes Gerät
@@ -2175,26 +2107,27 @@ function nzSchreibAuf(){
 function nzSchreibOrt(){
   const box=$("#nz-s-box");box.style.maxHeight=box.style.overflowY="";
   if(box.offsetHeight>innerHeight-24){box.style.maxHeight=(innerHeight-24)+"px";box.style.overflowY="auto";}   // Handy quer: Knöpfe erreichbar
-  const k=$("#nz-neu").getBoundingClientRect(), w=box.offsetWidth, left=Math.max(12,Math.min(innerWidth-w-12,k.left+k.width/2-w/2));
-  box.style.left=Math.round(left)+"px";box.style.top=Math.round(Math.min(k.bottom+14,Math.max(12,innerHeight-box.offsetHeight-12)))+"px";
-  box.style.setProperty("--pfeil",Math.round(k.left+k.width/2-left)+"px");
+  const k=$("#nz-neu").getBoundingClientRect(), w=box.offsetWidth, da=k.width>0;   // Knopf nicht zu sehen: mittig, ohne Pfeil
+  const left=da?Math.max(12,Math.min(innerWidth-w-12,k.left+k.width/2-w/2)):(innerWidth-w)/2;
+  box.style.left=Math.round(left)+"px";box.style.top=Math.round(Math.min(da?k.bottom+14:innerHeight*.12,Math.max(12,innerHeight-box.offsetHeight-12)))+"px";
+  box.style.setProperty("--pfeil",Math.round(k.left+k.width/2-left)+"px");box.classList.toggle("mitte",!da);
 }
-addEventListener("resize",()=>{if(!$("#nz-schreib").hidden)nzSchreibOrt();if(!$("#nz-pop").hidden)nzPopZeigen();});
-function nzSchreibZu(){$("#nz-schreib").hidden=true;$("#nz-neu").classList.remove("an");}
-$("#nz-neu").onclick=()=>{$("#nz-schreib").hidden?nzSchreibAuf():nzSchreibZu();};
+addEventListener("resize",()=>{if(offen("nz-schreib"))nzSchreibOrt();if(offen("nz-pop"))nzPopZeigen();});
+function nzSchreibZu(){const w=$("#nz-schreib");if(w)w.hidden=true;$("#nz-neu")?.classList.remove("an");}
+binde("#nz-neu","click",()=>{offen("nz-schreib")?nzSchreibZu():nzSchreibAuf();});
 // höchstens 200 Zeichen (wie der Dienst zählt: ein Emoji ist ein Zeichen)
-$("#nz-s-text").addEventListener("input",()=>{
+binde("#nz-s-text","input",()=>{
   const t=$("#nz-s-text"),z=[...t.value],zuviel=z.length-200;
   if(zuviel>0){const c=[...t.value.slice(0,t.selectionStart)].length, ab=Math.max(0,c-zuviel), vorn=z.slice(0,ab).join("");   // das zuletzt Eingefügte kürzen, nicht das Ende
     t.value=vorn+z.slice(Math.max(c,ab+zuviel)).join("");t.setSelectionRange(vorn.length,vorn.length);}
   if(isNight())wakeUntil=Math.max(wakeUntil,Date.now()+2*60000);   // nachts: solange getippt wird, bleibt die volle Ansicht
   nzSchreibStand();});
-$("#nz-s-gilt").addEventListener("click",e=>{const b=e.target.closest("button[data-g]");if(b){nzGiltWahl=b.dataset.g;nzSchreibStand();}});
-$("#nz-s-von").addEventListener("click",e=>{const b=e.target.closest("button[data-v]");if(b){store.set(NZ_VON,b.dataset.v);nzSchreibStand();}});
-$("#nz-s-zu").onclick=$("#nz-s-ab").onclick=nzSchreibZu;
-$("#nz-schreib").addEventListener("click",e=>{if(e.target===e.currentTarget)nzSchreibZu();});
-addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(!$("#nz-schreib").hidden)nzSchreibZu();if(!$("#nz-pop").hidden)$("#nz-pop").hidden=true;});
-$("#nz-s-box").addEventListener("submit",async e=>{
+binde("#nz-s-gilt","click",e=>{const b=e.target.closest("button[data-g]");if(b){nzGiltWahl=b.dataset.g;nzSchreibStand();}});
+binde("#nz-s-von","click",e=>{const b=e.target.closest("button[data-v]");if(b){store.set(NZ_VON,b.dataset.v);nzSchreibStand();}});
+binde("#nz-s-zu","click",nzSchreibZu);binde("#nz-s-ab","click",nzSchreibZu);
+binde("#nz-schreib","click",e=>{if(e.target===e.currentTarget)nzSchreibZu();});
+addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(offen("nz-schreib"))nzSchreibZu();if(offen("nz-pop"))$("#nz-pop").hidden=true;});
+binde("#nz-s-box","submit",async e=>{
   e.preventDefault();
   const text=$("#nz-s-text").value.replace(/\s+/g," ").trim(), von=store.get(NZ_VON,""), info=$("#nz-s-info"), los=$("#nz-s-los");
   const fehler=(t,grund="")=>{info.textContent=t;info.classList.add("nz-s-fehler");info.dataset.grund=grund;};
@@ -2221,7 +2154,7 @@ function qrSvg(text){
   for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))d+=`M${x+r} ${y+r}h1v1h-1z`;
   return `<svg viewBox="0 0 ${n+2*r} ${n+2*r}" shape-rendering="crispEdges" role="img" aria-label="QR-Code für das WLAN"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
-function wlanZu(){$("#wlan").hidden=true;$("#wlan-qr").innerHTML="";$("#wlan-pw").textContent="";$("#wlan-name").textContent="";clearTimeout(wlanTimer);}
+function wlanZu(){const w=$("#wlan");if(!w)return;w.hidden=true;$("#wlan-qr").innerHTML="";$("#wlan-pw").textContent="";$("#wlan-name").textContent="";clearTimeout(wlanTimer);}
 async function wlanZeigen(){
   try{
     const [w]=await Promise.all([lichtCall("/wlan"),ladeSkript("lib/qrcode.js")]);
@@ -2230,16 +2163,16 @@ async function wlanZeigen(){
     $("#wlan").hidden=false;clearTimeout(wlanTimer);wlanTimer=setTimeout(wlanZu,3*60000);   // schließt nach 3 min von selbst
   }catch(e){toast("WLAN-Code nicht verfügbar: "+errTxt(e));}
 }
-$("#pill-wlan").onclick=wlanZeigen;
-$("#wlan").addEventListener("click",wlanZu);
-$("#wlan-zeig").onclick=e=>{e.stopPropagation();$("#wlan-pw").hidden=false;$("#wlan-zeig").hidden=true;};
-$("#wlan-pw").addEventListener("click",e=>e.stopPropagation());
+binde("#pill-wlan","click",wlanZeigen);
+binde("#wlan","click",wlanZu);
+binde("#wlan-zeig","click",e=>{e.stopPropagation();$("#wlan-pw").hidden=false;$("#wlan-zeig").hidden=true;});
+binde("#wlan-pw","click",e=>e.stopPropagation());
 
 // Der Hausherr: Das Bild liegt im geschützten Speicher und wird nur mit Kalender-Passwort oder Dienst-PIN herausgegeben;
 // ohne bleibt die Burg. Gezeigt wird es erst, wenn eines der beiden Geheimnisse auf diesem Gerät nachweislich stimmt
 // (Termine oder Dienste sind entschlüsselt). Einmal geholt, bleibt es auf dem Gerät gemerkt (Abruf höchstens täglich).
 let katerOk=false, katerLeer=false, katerBusy=false, katerAt=0;
-const katerBild=src=>{if(/^data:image\/(jpeg|png|webp|avif|gif);base64,[A-Za-z0-9+/=]+$/.test(src||"")){document.querySelector(".crest img").src=src;katerOk=true;}};
+const katerBild=src=>{const img=document.querySelector(".crest img");if(img&&/^data:image\/(jpeg|png|webp|avif|gif);base64,[A-Za-z0-9+/=]+$/.test(src||"")){img.src=src;katerOk=true;}};
 async function katerTry(){
   if(katerBusy||!(calData||privData))return;
   if(!katerOk)katerBild(store.get("ablage:kater",null));
@@ -2256,7 +2189,7 @@ async function katerTry(){
 setTimeout(katerTry,3000);setInterval(katerTry,60000);
 function renderNight(){
   if(typeof dbVeraltet==="function")dbVeraltet();
-  const setz=(sel,v)=>{const x=$(sel);if(x.textContent!==v)x.textContent=v;};
+  const setz=setzT;
   setz("#nt-clock",nowHM());
   setz("#nt-date",new Date().toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"}));
   const it=(l,b,sub)=>`<div class="nt-it"><small>${l}</small><b>${b}</b>${sub?`<span>${sub}</span>`:""}</div>`;
@@ -2276,7 +2209,7 @@ function renderNight(){
       const tag=k===0?"Heute":k===1?"Morgen":new Date(n.e.d+"T12:00:00").toLocaleDateString("de-DE",{weekday:"long"});
       rows.push(it("Nächster Dienst",`${esc(n.e.von)}–${esc(n.e.bis||"")}`,tag));}
   }
-  const h=rows.join(""), el=$("#nt-rows");if(el._html!==h){el.innerHTML=h;el._html=h;}   // alle 10 s: nur bei Änderung neu aufbauen
+  const h=rows.join(""), el=$("#nt-rows");if(el&&el._html!==h){el.innerHTML=h;el._html=h;}   // alle 10 s: nur bei Änderung neu aufbauen
 }
 updateNight();setInterval(updateNight,10000);
 
@@ -2298,3 +2231,791 @@ keepAwake();
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)keepAwake();});
 // manche Safari-Versionen erlauben es erst nach einer Berührung
 addEventListener("pointerdown",keepAwake,{passive:true});
+
+/* ---------- Lage: Situationslogik für Fokus, Kacheln, Zeitleiste und Situationszeile der Übersicht ----------
+   Reine Funktionen (kein Seitenzugriff, mit festen Werten prüfbar): sieTag, dienstListe, naechsterDienst, wegZeiten, s4Stoerung,
+   lageBerechnen(jetzt, daten) → {art, fokus, kacheln, wahl, bus, zeitleiste, zeile}. lageDaten(jetzt) sammelt dafür den Stand
+   der Seite – im Besuchsmodus ohne alles Private (Dienste, Termine, Homeoffice, Urlaub, Absenkung, ihr Status).
+   Vorrang: DU_LOS (mit SIE_S4 = BEIDE) · SIE_S4 · HO_FRAGE · ABEND · TAG. */
+const LAGE_TAG=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin"});
+const bTag=ms=>LAGE_TAG.format(new Date(ms));                                   // Kalendertag (München) eines Zeitpunkts
+const bMin=ms=>{const [h,m]=fmtT(ms).split(":").map(Number);return (h%24)*60+m;}; // Minuten seit Mitternacht (München)
+const hmMin=s=>+s.slice(0,2)*60+ +s.slice(3,5);
+const wTag=d=>new Date(d+"T12:00:00Z").getUTCDay();                             // 0 = Sonntag
+const WT_KURZ=["So","Mo","Di","Mi","Do","Fr","Sa"], WT_LANG=["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
+const tagKurz=d=>WT_KURZ[wTag(d)]+" "+dnTM(d);                                  // „Mo 07.12.“
+const dauerKurz=m=>m<60?`${m} min`:`${Math.floor(m/60)} h ${String(m%60).padStart(2,"0")}`;
+const rein=s=>String(s??"").replace(/\*\*|\^\^/g,"").trim();                    // fremde Texte: keine Auszeichnung
+// **fett**, ^^orange^^ – nur in selbst gebauten Texten; alles wird vorher maskiert
+const fett=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\^\^(.+?)\^\^/g,'<span class="wa">$1</span>');
+
+/* ---------- Partnerin („sie“): Arbeitstage ----------
+   Mo–Fr, S4 ab Aubing 6–9 Uhr, zurück gegen 16 Uhr. Kein Arbeitstag: Wochenende, Feiertag (Bayern), Urlaub laut Kalender
+   (Titel enthält „Urlaub“ UND Farbe der Partnerin, terminWer = „zwei“), Homeoffice/frei laut Wochenauswahl. Ohne Auswahl: Büro. */
+const SIE_AB="06:00", SIE_BIS="09:00", SIE_ZURUECK="16:00";
+const HO_ART={B:"Büro",H:"Homeoffice",F:"frei"};
+const urlaubAm=(d,cal)=>(Array.isArray(cal?.termine)?cal.termine:[]).some(t=>t&&typeof t.d==="string"&&t.d<=d&&(typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d)>=d
+  &&/urlaub/i.test(String(t.titel||""))&&terminWer(t.farbe)==="zwei");
+// Auswahl {wochen:{Montag:{"1".."5":B|H|F}}} für einen Tag (null = nichts gewählt)
+const hoWahlAm=(d,ho)=>{const w=ho?.wochen?.[dnMontag(d)], v=w&&typeof w==="object"?w[String(wTag(d))]:null;return v==="B"||v==="H"||v==="F"?v:null;};
+// k: B Büro · H Homeoffice · F frei (gewählt) · U Urlaub (Kalender) · FT Feiertag · WE Wochenende; fest = nicht wählbar
+function sieTag(d,q={}){
+  const wd=wTag(d);
+  if(wd===0||wd===6)return {k:"WE",fest:true,txt:"Wochenende"};
+  const ft=feiertag(d);if(ft)return {k:"FT",fest:true,txt:ft};
+  if(urlaubAm(d,q.cal))return {k:"U",fest:true,txt:"Urlaub",kal:true};
+  const w=hoWahlAm(d,q.ho);
+  return w?{k:w,txt:HO_ART[w],wahl:true}:{k:"B",txt:"Büro",std:true};
+}
+const SIE_TXT={B:"Büro",H:"Homeoffice",F:"frei",U:"Urlaub",FT:"Feiertag",WE:"Wochenende"};
+
+/* ---------- Du: Dienste, Losfahren, Rückkehr ---------- */
+// Dienste mit Uhrzeit als Zeitspannen (ms), sortiert; gesperrte Tage und Tage ohne Uhrzeit zählen nicht (Anwesenheit unbekannt)
+function dienstListe(priv){
+  const hm=/^\d\d:\d\d$/;
+  return (Array.isArray(priv?.eintraege)?priv.eintraege:[]).filter(e=>e&&typeof e.d==="string"&&/^\d{4}-\d\d-\d\d$/.test(e.d)&&hm.test(e.von||"")&&hm.test(e.bis||"")&&!e.gesperrt)
+    .map(e=>({e,d:e.d,a:berlinMs(e.d,e.von),b:berlinMs(e.ueber||e.bis<=e.von?dnPlus(e.d,1):e.d,e.bis)})).filter(s=>s.b>s.a).sort((x,y)=>x.a-y.a);
+}
+const naechsterDienst=(jetzt,priv)=>dienstListe(priv).find(s=>s.a>jetzt)||null;
+const dienstArt=s=>{const h=+s.e.von.slice(0,2);return h>=3&&h<11?"Frühdienst":h>=11&&h<18?"Spätdienst":"Nachtdienst";};
+// Ankunft WEG_VORLAUF vor Beginn; Fahrzeit live vom Arbeitsweg-Dienst (nur 60 min vor der Ankunft), sonst die zuletzt
+// gemessene, ohne Messung WEG_SCHAETZ. Heimkehr = Dienstende + Fahrzeit.
+function wegZeiten(s,weg={}){
+  const ankunft=s.a-WEG_VORLAUF*60e3, li=weg&&weg.info&&weg.key===s.d+"|"+s.e.von&&Number.isFinite(Date.parse(weg.info.los))?weg.info:null;
+  const min=li&&+li.minuten>0&&+li.minuten<240?Math.round(+li.minuten):+weg?.min>0&&+weg.min<240?Math.round(+weg.min):WEG_SCHAETZ;
+  return {ankunft,los:li?Date.parse(li.los):ankunft-min*60e3,heim:s.b+min*60e3,min,stau:li?Math.max(0,Math.round(+li.stau||0)):null,live:!!li};
+}
+
+/* ---------- S4-Störung (für Fokus, Zeitleiste und die Bus-Alternative) ----------
+   Meldung der MVG zur S4 (laufend, Abschnitt Aubing–Marienplatz), Ausfall oder ab S4_SPAET Verspätung unter den nächsten vier
+   Fahrten Richtung Innenstadt, oder rote Ampel (fährt nicht bis Marienplatz, Stammstrecke gesperrt). */
+const S4_SPAET=10;
+function s4Stoerung(zuege,meld,alarm){
+  const z=(zuege||[]).slice(0,4), aus=z.filter(d=>d.cancelled), sp=z.filter(d=>!d.cancelled&&(+d.delayInMinutes||0)>=S4_SPAET);
+  const m=(meld||[]).find(x=>x&&isS4(x)&&x.type==="INCIDENT"&&isNow(x)&&onSeg(x)), rot=!!alarm&&alarm.l==="rot";
+  if(!aus.length&&!sp.length&&!m&&!rot)return null;
+  const max=Math.max(0,...z.filter(d=>!d.cancelled).map(d=>Math.round(+d.delayInMinutes||0)));
+  // Grund kurz: „S4: Verspätungen wegen Weichenstörung in Pasing“ → „Weichenstörung in Pasing“
+  const kurzG=t=>{const x=rein(t).replace(/^(S\d+\s*[,/+&und ]*)+:\s*/i,"").replace(/^(Verspätungen|Ausfälle|Einschränkungen|Behinderungen)(\s+und\s+\S+)?\s+(wegen|durch|aufgrund)\s+(einer|eines|einem)?\s*/i,"");return x?x.charAt(0).toUpperCase()+x.slice(1):"";};
+  const grund=m?kurzG(m.title)||"Störung":rot?alarm.t:aus.length?"S4 fällt aus":`Verspätungen bis ${max} min`;
+  const teile=[aus.length?(aus.length===1?`${fmtT(aus[0].plannedDepartureTime||depT(aus[0]))} fällt aus`:`${aus.length} Ausfälle`):"",max>=5?`Verspätungen bis ${max} min`:"",rot&&m?alarm.t:""].filter(Boolean);
+  return {grund,text:teile.join(" · "),aus:aus.length,max,meldung:!!m};
+}
+
+/* ---------- lageBerechnen: was ist jetzt wichtig? ----------
+   daten (siehe lageDaten): besuch, priv (Dienste), cal (Termine), ho (Homeoffice-Auswahl), hoGeladen, pin (PIN fehlt),
+   weg {info,key,min}, zuege (S4 Richtung Innenstadt), deps {frisch,ok,fehler}, alarm (depAlarm), stoerung (s4Stoerung),
+   bus (busAktuell), wx {satz,heute,morgen}, regen {t,p,schnee}, sonne [auf,unter], sonneMorgen, kino [{t,titel,kino}],
+   events [{t,titel,ort,hit}], evNext {titel,start,ort}, abs {aktiv,naechste}, glatt {t,temp}. */
+function lageBerechnen(jetzt,q){
+  q=q||{};
+  const heute=bTag(jetzt), morgen=dnPlus(heute,1), min=bMin(jetzt), wd=wTag(heute), endeHeute=berlinMs(morgen,"00:00");
+  const mitPriv=!q.besuch&&!!q.priv, sieInfo=mitPriv;   // „sie“ nur mit PIN und nie im Besuchsmodus
+  const qs={cal:q.besuch?null:q.cal,ho:q.besuch?null:q.ho};
+  const sieH=sieTag(heute,qs), sieM=sieTag(morgen,qs);
+  const dl=mitPriv?dienstListe(q.priv):[];
+  const lauf=dl.find(s=>s.a<=jetzt&&s.b>jetzt)||null, naechster=dl.find(s=>s.a>jetzt)||null;
+  const wz=naechster?wegZeiten(naechster,q.weg):null;
+  const zuege=Array.isArray(q.zuege)?q.zuege:[], st=q.stoerung||null, alarm=q.alarm||null, deps=q.deps||{};
+  const mz=t=>Math.max(0,Math.round((t-jetzt)/60000));
+  const passend=zuege.find(d=>!d.cancelled&&!endetVorher(d))||null;
+  const planT=d=>d.plannedDepartureTime||depT(d);
+  // S4-Fenster: werktags 6–9 Uhr – mit PIN nur an ihren Bürotagen, ohne PIN Mo–Fr ohne Feiertage
+  const s4Tag=sieInfo?sieH.k==="B":wd>=1&&wd<=5&&!feiertag(heute);
+  const s4Fenster=s4Tag&&min>=hmMin(SIE_AB)&&min<hmMin(SIE_BIS);
+  const duLos=!!(wz&&naechster.a-jetzt<=3*3600e3&&jetzt<wz.los+15*60e3);
+  const glatt=q.glatt?" · Glätte möglich":"";
+
+  // Kachel für eine S4-Fahrt: Ausfall rot durchgestrichen, Verspätung orange, die passende grün umrandet
+  const s4Kachel=(d,o)=>{
+    const kurz=endetVorher(d)&&!d.cancelled, sp=Math.round(+d.delayInMinutes||0), hl=d===passend;
+    if(d.cancelled)return {o:o||`${fmtT(planT(d))} · S4`,w:"fällt aus",u:d.db?"laut MVG und DB":"laut MVG",kl:"aus",ziel:"s4"};
+    return {o:o||(sp>0?`${fmtT(planT(d))} · +${sp} min`:`S4 ${kurz?kurzEnde(d):d.destination} · ${fmtT(planT(d))}`),w:mz(depT(d))+"′",wkl:sp>=5?"late":"",
+      u:kurz?`nur bis ${kurzEnde(d)}`:[d.platform?"Gl. "+d.platform:"",sp>0?"":(d.realtime?"pünktlich":"laut Fahrplan")].filter(Boolean).join(" · "),
+      kl:[hl?"hl":"",hl&&sp>=5?"wa":"",kurz?"kurz":""].filter(Boolean).join(" "),ziel:"s4"};
+  };
+  // Untertitel bei Störung: „07:14 fällt aus · 07:24 kommt 12 min später · Verspätungen bis 20 min“
+  const stSub=()=>{const t=[];for(const d of zuege.slice(0,3)){if(t.length>=2)break;
+      if(d.cancelled)t.push(`${fmtT(planT(d))} fällt aus`);else if((+d.delayInMinutes||0)>=5)t.push(`${fmtT(planT(d))} kommt ${Math.round(d.delayInMinutes)} min später`);}
+    if(st&&st.max>=5)t.push(`Verspätungen bis ${st.max} min`);return [...new Set(t)].join(" · ")||st?.text||"";};
+  const busListe=st&&Array.isArray(q.bus)?q.bus.filter(x=>x&&Array.isArray(x.ab)&&x.ab.length).map(x=>({linie:x.linie,halt:x.halt,ziel:x.ab[0].ziel,t:x.ab[0].t,weitere:x.ab.slice(1,3).map(d=>d.t)})):null;
+  const pinKachel=q.pin?{o:"Dienste & Homeoffice",w:"PIN",u:"antippen zum Freischalten",ziel:"dienst",kl:"pin",pin:true}:null;
+
+  let art="TAG", fokus, kacheln=[], wahl=null, bus=null;
+  // ---- 1. DU_LOS / BEIDE
+  if(duLos){
+    const lm=mz(wz.los), vorbei=jetzt>=wz.los, beide=s4Fenster&&sieInfo;
+    const auto=wz.live?`Auto ${wz.min} min${wz.stau?` · +${wz.stau} min Stau`:" · frei"}`:`Auto ca. ${wz.min} min`;
+    if(beide){
+      art="BEIDE";
+      const sm=passend?mz(depT(passend)):null;
+      fokus={lab:st?`Ihr müsst beide los · S4 gestört`:"Ihr müsst beide los",kl:st?"rot":"wa",ziel:"dienst",
+        titel:`Du ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · sie ${sm==null?"– S4 unklar":sm===0?"**jetzt**":`in **${sm} min**`}`,
+        sub:[auto+glatt,passend?`ihre S4 ${fmtT(depT(passend))}${passend.platform?" Gl. "+passend.platform:""}`:"",st?stSub():""].filter(Boolean).join(" · ")};
+      kacheln=[{o:"Dein Auto",w:vorbei?"jetzt":lm+"′",u:`losfahren ${fmtT(wz.los)}`,kl:"hl",ziel:"dienst"},
+        ...zuege.slice(0,2).map((d,i)=>s4Kachel(d,i===0?`Ihre S4 · ${fmtT(planT(d))}${(+d.delayInMinutes||0)>0?` · +${Math.round(d.delayInMinutes)}`:""}`:`danach S4 · ${fmtT(planT(d))}${(+d.delayInMinutes||0)>0?` · +${Math.round(d.delayInMinutes)}`:""}`))];
+      if(busListe&&busListe.length)bus=busListe;
+    }else{
+      art="DU_LOS";
+      fokus={lab:`Gleich los · ${dienstArt(naechster)} ${naechster.e.von}`,kl:vorbei?"rot":"wa",ziel:"dienst",
+        titel:vorbei?"**Jetzt losfahren!**":`Losfahren in **${dauerKurz(lm)}**`,
+        sub:`${auto} · losfahren ${wz.live?"":"ca. "}${fmtT(wz.los)}${glatt}`};
+      kacheln=[{o:"Fahrzeit",w:`${wz.min} min`,u:wz.live?(wz.stau?`davon ${wz.stau} min Stau`:"Verkehr frei"):"geschätzt · live ab 60 min vorher",kl:"hl",ziel:"dienst"},
+        {o:"Ankunft",w:fmtT(wz.ankunft),u:`Dienst ${naechster.e.von} · ${WEG_VORLAUF} min Puffer`,ziel:"dienst"},
+        {o:"Stau",w:wz.live?(wz.stau?`+${wz.stau} min`:"frei"):"–",u:wz.live?"laut Verkehrslage":"noch nicht abgefragt",wkl:wz.stau>=10?"late":"",ziel:"dienst"}];
+    }
+  }
+  // ---- 2. SIE_S4 (ohne PIN: öffentliche S4 Mo–Fr 6–9 Uhr)
+  else if(s4Fenster){
+    art="SIE_S4";
+    let lab=sieInfo?"Ihre S4 · gleich los":"S4 → Innenstadt · ab Aubing", kl="";
+    if(st){lab=`S4 gestört · ${st.grund}`;kl="rot";}else if(alarm){lab=alarm.t;kl=alarm.l==="rot"?"rot":"wa";}
+    if(passend){const m=mz(depT(passend));
+      fokus={lab,kl,ziel:"s4",titel:m===0?"S4 fährt **jetzt**":`Nächste S4 in **${m} min**`,
+        sub:st?stSub():[fmtT(planT(passend)),passend.platform?"Gl. "+passend.platform:"",(+passend.delayInMinutes||0)>0?`+${Math.round(passend.delayInMinutes)} min`:"",alarm?alarm.s:"keine Störung"].filter(Boolean).join(" · ")};}
+    else fokus={lab,kl,ziel:"s4",titel:deps.frisch?(zuege.length?"Die nächsten S4 fallen aus":"Keine S4 in Sicht"):deps.ok||deps.fehler?"Abfahrten gerade nicht abrufbar":"Lade Abfahrten …",sub:st?stSub():alarm?.s||""};
+    kacheln=zuege.slice(0,3).map(d=>s4Kachel(d));
+    if(busListe&&busListe.length)bus=busListe;
+  }
+  // ---- 3. HO_FRAGE: Fr 18:00 bis Mo 06:00, mit PIN, nächste Woche nicht vollständig gewählt
+  else if(sieInfo&&q.hoGeladen&&((wd===5&&min>=18*60)||wd===6||wd===0||(wd===1&&min<6*60))
+    &&(()=>{const mo=wd===1?heute:dnPlus(dnMontag(heute),7);wahl=hoWoche(mo,"Homeoffice nächste Woche",jetzt,qs.ho,qs.cal);return wahl.offen>0;})()){
+    art="HO_FRAGE";
+    const frei=wahl.tage.filter(t=>!t.fest).length;
+    fokus={lab:"Nächste Woche planen",kl:"lila",ziel:"dienst",titel:"Wo arbeitet sie **nächste Woche?**",
+      sub:wahl.offen>=frei?"Noch nichts gewählt · einmal antippen pro Tag":`Noch ${wahl.offen} ${wahl.offen===1?"Tag":"Tage"} offen · ohne Auswahl gilt Büro`};
+    wahl.tipp="Ohne Auswahl gilt Büro (S4 morgens groß) · jederzeit änderbar unter „Dienst“ · nur mit PIN";
+  }
+  else wahl=null;
+  // Kacheln für Abend und Tag
+  const duMorgen=dl.find(s=>s.d===morgen)||null;
+  const kDuMorgen=()=>{
+    if(!mitPriv)return pinKachel;
+    if(duMorgen){const w=wegZeiten(duMorgen,q.weg);return {o:"Du morgen",w:duMorgen.e.von,u:`${dienstArt(duMorgen)} bis ${duMorgen.e.bis} · los ${fmtT(w.los)}`,ziel:"dienst"};}
+    const es=(q.priv.eintraege||[]).filter(e=>e&&e.d===morgen);
+    return {o:"Du morgen",w:es.some(e=>e.gesperrt||dnAend(e))?"offen":"frei",u:es.some(e=>e.gesperrt)?"gesperrt – siehe Dienstplan":es.some(dnAend)?"geändert – siehe Dienstplan":"dienstfrei",ziel:"dienst",kl:"fr"};
+  };
+  const kSieMorgen=()=>sieInfo?{o:"Sie morgen",w:SIE_TXT[sieM.k],u:sieM.k==="B"?"S4 ab 6 Uhr":sieM.k==="U"?"laut Kalender":sieM.k==="FT"?sieM.txt:sieM.k==="H"?"zu Hause":"",ziel:"dienst",kl:sieM.k==="H"?"ho":sieM.k==="B"?"":"fr"}:null;
+  const kWxMorgen=()=>q.wx&&q.wx.morgen?{o:"Wetter morgen",w:`${q.wx.morgen.max}° / ${q.wx.morgen.min}°`,u:q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken",ziel:"wetter"}:null;
+  const kino=Array.isArray(q.kino)?q.kino:[], evs=Array.isArray(q.events)?q.events:[];
+  const kTipp=()=>{const k=kino[0];if(k)return {o:"Tipp heute · Merkliste",w:fmtT(k.t),u:rein(k.titel),ziel:"freizeit"};
+    const e=evs[0];if(e)return {o:e.hit?"Heute · Merkliste":"Tipp heute",w:e.t?fmtT(e.t):"heute",u:rein(e.titel),ziel:"freizeit"};
+    return {o:"Tipp",w:"Freizeit",u:"Kino und Events",ziel:"freizeit"};};
+  const kS4=()=>({o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?"Störung":alarm?alarm.t:passend?"keine Störung":"keine Abfahrt in Sicht",wkl:st?"rot":"",ziel:"s4"});
+  const termin=naechsterTermin(jetzt,qs.cal);
+  const kTermin=()=>{
+    if(termin)return {o:termin.heute?"Nächster Termin":"Morgen",w:termin.u,u:rein(termin.titel),ziel:"dienst"};
+    if(naechster){const tg=naechster.d===heute?"":naechster.d===morgen?"morgen ":WT_KURZ[wTag(naechster.d)]+" ";return {o:"Dein nächster Dienst",w:tg+naechster.e.von,u:`${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};}
+    return null;};
+  // ---- 4. ABEND (ab 17 Uhr): Merkliste-Kino heute, nächstes Merkliste-Event, sonst „Morgen“
+  if(!fokus&&min>=17*60){
+    art="ABEND";
+    const k=kino[0], ev=q.evNext;
+    if(k){const mehr=kino.filter(x=>x!==k&&x.titel===k.titel).slice(0,2).map(x=>fmtT(x.t));
+      fokus={lab:"Heute Abend · Merkliste",kl:"lila",ziel:"freizeit",titel:`**${rein(k.titel)}** um ${fmtT(k.t)}`,sub:[rein(k.kino),mehr.length?"auch "+mehr.join(", "):""].filter(Boolean).join(" · ")};}
+    else if(ev){fokus={lab:"Merkliste · nächstes Event",kl:"lila",ziel:"freizeit",titel:`**${rein(ev.titel)}**`,sub:[ev.start===heute?"heute":ev.start===morgen?"morgen":tagKurz(ev.start),rein(ev.ort)].filter(Boolean).join(" · ")};}
+    else{
+      const du=duMorgen?`du **${dienstArt(duMorgen)} ${duMorgen.e.von}**`:mitPriv?"du **frei**":"";
+      const sie=sieInfo&&sieM.k!=="WE"&&sieM.k!=="FT"?`sie **${SIE_TXT[sieM.k]}**`:"";
+      const beideFrei=mitPriv&&!duMorgen&&sieInfo&&sieM.k!=="B"&&sieM.k!=="H";
+      const wx=q.wx?.morgen?`${q.wx.morgen.max}° / ${q.wx.morgen.min}°${q.wx.morgen.pp>=30?` · Regen ${q.wx.morgen.pp} %`:" · trocken"}`:"";
+      fokus={lab:`Morgen · ${WT_LANG[wTag(morgen)]}`,kl:"mu",ziel:mitPriv?"dienst":"wetter",
+        titel:beideFrei?"Morgen habt ihr **beide frei**":du||sie?`Morgen: ${[du,sie].filter(Boolean).join(" · ")}`:wx?`Morgen **${q.wx.morgen.max}° / ${q.wx.morgen.min}°**`:"Morgen",
+        sub:[wx&&(du||sie||beideFrei)?"Wetter "+wx:wx&&!du&&!sie?(q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken"):"",duMorgen?`losfahren ca. ${fmtT(wegZeiten(duMorgen,q.weg).los)}`:""].filter(Boolean).join(" · ")};
+    }
+    kacheln=[kDuMorgen(),kSieMorgen(),kWxMorgen(),k?null:kTipp()].filter(Boolean).slice(0,3);
+  }
+  // ---- 5. TAG: Wetter-Satz, nächster Termin, Tipp, S4 klein
+  if(!fokus){
+    art="TAG";
+    const s=q.wx&&q.wx.satz, kl=x=>x?x.charAt(0).toLowerCase()+x.slice(1):x;
+    const plan=sieInfo&&wd>=1&&wd<=5?"Wochenplan: "+[0,1,2,3,4].map(i=>{const d=dnPlus(dnMontag(heute),i),t=sieTag(d,qs);return WT_KURZ[wTag(d)]+" "+({B:"Büro",H:"HO",F:"frei",U:"Urlaub",FT:"Feiertag"}[t.k]||"");}).join(" · "):"";
+    fokus={lab:[WT_LANG[wd],feiertag(heute)||"",zeileTxt()].filter(Boolean).join(" · "),kl:"",ziel:"wetter",
+      titel:s?`Heute **${kl(s.t)}**`:`**${WT_LANG[wd]}**, ${new Date(jetzt).toLocaleDateString("de-DE",{day:"numeric",month:"long",timeZone:"Europe/Berlin"})}`,
+      sub:[s&&s.s&&s.s!=="trocken"?s.s:"",q.wx&&q.wx.heute?`heute ${q.wx.heute.max}° / ${q.wx.heute.min}°`:"",q.glatt?"Glätte möglich":"",plan].filter(Boolean).join(" · ")};
+    // ohne PIN ersetzt die PIN-Kachel den Tipp
+    const tipp=kTipp(), l=[kTermin(),pinKachel,tipp,kS4()].filter(Boolean);if(l.length>3)l.splice(l.indexOf(tipp),1);
+    kacheln=l;
+  }
+  // ---- Situationszeile: „du frei · sie Büro“
+  function zeileTxt(){
+    if(!mitPriv)return "";
+    const heuteD=dl.filter(s=>s.d===heute), es=(q.priv.eintraege||[]).filter(e=>e&&e.d===heute);
+    const du=lauf?`du ${dienstArt(lauf)} bis ${lauf.e.bis}`:heuteD.length?`du ${dienstArt(heuteD[0])} ${heuteD[0].e.von}–${heuteD[0].e.bis}`
+      :es.some(e=>e.gesperrt||dnAend(e))?"du: siehe Dienstplan":"du frei";
+    if(du==="du frei"&&["WE","FT","U","F"].includes(sieH.k))return "ihr habt beide frei";
+    return [du,{B:"sie Büro",H:"sie Homeoffice",F:"sie frei",U:"sie Urlaub",FT:"Feiertag",WE:"Wochenende"}[sieH.k]].filter(Boolean).join(" · ");
+  }
+  const zeile=zeileTxt();
+
+  /* ---- Zeitleiste: ab jetzt bis Tagesende, abends (oder wenn wenig ansteht) dazu der erste Eintrag von morgen ---- */
+  const E=[], add=(t,u,b,o={})=>E.push({t:Math.max(t,jetzt),u,b,...o});   // nichts vor „Jetzt“
+  add(jetzt,fmtT(jetzt),duLos&&wz?(jetzt<wz.los?`Jetzt · losfahren in ${dauerKurz(mz(wz.los))}`:"Jetzt · losfahren!"):"Jetzt",
+    {kl:"jetzt"+(duLos?" hl":""),ziel:duLos?"dienst":null,s:duLos&&wz?`Auto ${wz.live?"":"ca. "}${wz.min} min${wz.live?(wz.stau?` · +${wz.stau} min Stau`:" · frei"):""}${glatt}`:""});
+  // Ihre S4 (nur mit PIN): vor 6 Uhr Vorschau, im Fenster die nächste Fahrt, bei Störung die einzelnen Fahrten und der Bus
+  if(sieInfo&&sieH.k==="B"&&min<hmMin(SIE_BIS)){
+    const ab6=berlinMs(heute,SIE_AB);
+    if(st&&min>=hmMin(SIE_AB)-30){
+      add(jetzt+1,fmtT(zuege[0]?planT(zuege[0]):jetzt),"für sie · **Störung**",{s4:true,kl:"st",s:[rein(st.grund),st.text].filter(Boolean).join(" · "),ziel:"s4"});
+      for(const d of zuege.slice(0,3)){const sp=Math.round(+d.delayInMinutes||0);
+        if(d.cancelled)add(planT(d),fmtT(planT(d)),`S4 ${rein(d.destination)}`,{kl:"aus",s:"fällt aus",ziel:"s4"});
+        else add(depT(d),fmtT(planT(d)),`S4 ${rein(endetVorher(d)?kurzEnde(d):d.destination)}${sp>0?` · ^^+${sp} → ${fmtT(depT(d))}^^`:""}`,{s:`in ${mz(depT(d))} min${d.db?" · Quelle DB":""}${endetVorher(d)?" · nicht bis Marienplatz":""}`,ziel:"s4"});}
+      for(const b of busListe||[])add(b.t,fmtT(b.t),`Alternative: Bus ${b.linie} → ${rein(b.ziel)}`,{s:`ab ${b.halt} · in ${mz(b.t)} min${b.weitere.length?" · danach "+b.weitere.map(fmtT).join(", "):""}`,ziel:"s4"});
+    }else if(min>=hmMin(SIE_AB)){
+      if(passend){const rest=zuege.filter(d=>d!==passend&&depT(d)>depT(passend)).slice(0,2).map(d=>fmtT(planT(d))+((+d.delayInMinutes||0)>0?` (+${Math.round(d.delayInMinutes)})`:""));
+        add(depT(passend),fmtT(depT(passend)),`für sie · in ${mz(depT(passend))} min`,{s4:true,kl:"hl",s:[rest.length?"nächste "+rest.join(" · "):"",alarm?alarm.t:"keine Störung"].filter(Boolean).join(" · "),ziel:"s4"});}
+    }else{
+      const ab=zuege.filter(d=>depT(d)>=ab6&&!d.cancelled).slice(0,3).map(d=>fmtT(depT(d)));
+      add(ab6,SIE_AB,"für sie ab 6 Uhr",{s4:true,s:[...ab,alarm?alarm.t:ab.length?"keine Störung":""].filter(Boolean).join(" · "),ziel:"s4"});
+    }
+  }
+  // dein Dienst: Losfahren, Beginn (bzw. läuft), Feierabend
+  for(const s of dl){
+    if(s.b<=jetzt||s.a>=endeHeute)continue;
+    const w=wegZeiten(s,q.weg);
+    if(s.a>jetzt){
+      if(w.los<endeHeute&&w.los>jetzt-15*60e3)add(Math.max(w.los,jetzt+1),fmtT(w.los),"Losfahren",{s:`Ankunft ${fmtT(w.ankunft)} · Auto ${w.live?"":"ca. "}${w.min} min`,kl:jetzt>=w.los?"rot":"",ziel:"dienst"});
+      add(s.a,s.e.von,`Dein Dienst ${s.e.von}–${s.e.bis}`,{s:[dienstArt(s),rein(s.e.bem)].filter(Boolean).join(" · "),ziel:"dienst"});
+    }else add(jetzt+2,"läuft",`Dein Dienst bis ${s.e.bis}`,{s:dienstArt(s),ziel:"dienst"});
+    if(s.b<endeHeute)add(s.b,s.e.bis,"Feierabend",{s:`Heimweg ca. ${w.min} min · zurück gegen ${fmtT(w.heim)}`,ziel:"dienst"});
+  }
+  // ihr Status heute
+  if(sieInfo){
+    if(sieH.k==="B"&&min<hmMin(SIE_ZURUECK))add(berlinMs(heute,SIE_ZURUECK),SIE_ZURUECK,"Sie kommt von der Arbeit",{s:"ca.",ziel:"dienst"});
+    else if(sieH.k==="H")add(jetzt+3,"heute","Sie im Homeoffice",{ziel:"dienst"});
+    else if(sieH.k==="U")add(jetzt+3,"heute","Sie hat Urlaub",{s:"laut Kalender",ziel:"dienst"});
+    else if(sieH.k==="F")add(jetzt+3,"heute","Sie hat frei",{ziel:"dienst"});
+  }
+  // Termine (alle; Urlaub der Partnerin steht schon als Status da)
+  const spaeter=[];
+  for(const t of Array.isArray(qs.cal?.termine)?qs.cal.termine:[]){
+    if(!t||typeof t.d!=="string")continue;
+    const bis=typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d;if(bis<heute||t.d>morgen)continue;
+    if(sieInfo&&/urlaub/i.test(String(t.titel||""))&&terminWer(t.farbe)==="zwei")continue;
+    if(t.ganztag||(t.d<heute&&bis>heute)){
+      if(t.d<=heute)add(jetzt+4,"heute",rein(t.titel)||"Termin",{s:"ganztägig",ziel:"dienst"});
+      else spaeter.push({t:berlinMs(morgen,"00:00"),b:rein(t.titel)||"Termin",s:"ganztägig"});
+      continue;}
+    if(!/^\d\d:\d\d$/.test(t.von||""))continue;
+    const a=berlinMs(t.d,t.von), b=/^\d\d:\d\d$/.test(t.bis||"")&&t.bis!=="24:00"?berlinMs(bis,t.bis):a;
+    if(t.d===morgen){spaeter.push({t:a,b:rein(t.titel)||"Termin",s:t.von});continue;}
+    if(Math.max(a,b)<jetzt)continue;
+    add(Math.max(a,jetzt+5),a<jetzt?"läuft":t.von,rein(t.titel)||"Termin",{s:t.bis&&bis===t.d?"bis "+t.bis:"",ziel:"dienst"});
+  }
+  if(q.regen&&q.regen.t>=jetzt&&q.regen.t<endeHeute)add(q.regen.t,fmtT(q.regen.t),`☂ ${q.regen.schnee?"Schnee":"Regen"} beginnt`,{s:q.regen.p+" %",ziel:"wetter"});
+  if(Array.isArray(q.sonne)){const [auf,unter]=q.sonne;
+    if(auf>jetzt&&auf<endeHeute)add(auf,fmtT(auf),"Sonnenaufgang",{s:"ab jetzt Tagfarben",ziel:"wetter"});
+    if(unter>jetzt&&unter<endeHeute)add(unter,fmtT(unter),"Sonnenuntergang",{s:"ab jetzt Nachtfarben",ziel:"wetter"});}
+  for(const k of kino.slice(0,2))add(k.t,fmtT(k.t),rein(k.titel),{tag:"Merkliste",s:rein(k.kino),ziel:"freizeit"});
+  for(const e of evs.slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?fmtT(e.t):"heute",rein(e.titel),{tag:e.hit?"Merkliste":"",s:rein(e.ort),ziel:"freizeit"});
+  // Heizungs-Absenkung (nur mit PIN-Daten sichtbar)
+  if(mitPriv&&q.abs){
+    if(q.abs.aktiv&&q.abs.aktiv.bis>jetzt)add(jetzt+2,"läuft",`Heizung 18° bis ${fmtT(q.abs.aktiv.bis)}`,{s:"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
+    const n=q.abs.naechste;if(n&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`Heizung 18° bis ${fmtT(n.bis)}`,{s:"beide außer Haus",ziel:"steuern"});
+  }
+  // Morgen
+  if(min>=17*60||E.length<4){
+    const wtM=WT_KURZ[wTag(morgen)];
+    const duT=duMorgen?`${dienstArt(duMorgen)} ${duMorgen.e.von} · losfahren ${fmtT(wegZeiten(duMorgen,q.weg).los)}`:"";
+    const sieT=sieInfo&&["B","H","U","F"].includes(sieM.k)?`Sie: ${SIE_TXT[sieM.k]}${sieM.k==="B"?" · S4 ab 6 Uhr":""}`:"";
+    if(sieT&&duT)add(berlinMs(morgen,"00:00"),wtM,sieT,{s:"Du: "+duT,ziel:"dienst"});
+    else if(duT)add(berlinMs(morgen,"00:00"),wtM,`Dein ${duT.split(" · ")[0]}`,{s:duT.split(" · ")[1],ziel:"dienst"});
+    else if(sieT)add(berlinMs(morgen,"00:00"),wtM,sieT,{s:mitPriv?"du frei":"",ziel:"dienst"});
+    else if(mitPriv&&sieInfo&&!duMorgen&&["WE","FT","U","F"].includes(sieM.k))add(berlinMs(morgen,"00:00"),wtM,"Ihr habt beide frei",{s:sieM.k==="FT"?sieM.txt:"",ziel:"dienst"});
+    else{const m=spaeter.sort((a,b)=>a.t-b.t)[0]||(Array.isArray(q.sonneMorgen)?{t:q.sonneMorgen[0],b:"Sonnenaufgang "+fmtT(q.sonneMorgen[0]),s:"Tagfarben",ziel:"wetter"}:null);
+      if(m)add(berlinMs(morgen,"00:00"),wtM,m.b,{s:m.s,ziel:m.ziel||"dienst"});}
+  }
+  const zeitleiste=E.sort((a,b)=>a.t-b.t).slice(0,12);
+  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile};
+}
+// nächster Termin heute (noch nicht vorbei) oder der erste von morgen: {u, titel, heute}
+function naechsterTermin(jetzt,cal){
+  const heute=bTag(jetzt), morgen=dnPlus(heute,1), l=[];
+  for(const t of Array.isArray(cal?.termine)?cal.termine:[]){
+    if(!t||typeof t.d!=="string"||t.ganztag||!/^\d\d:\d\d$/.test(t.von||""))continue;
+    if(t.d!==heute&&t.d!==morgen)continue;
+    const a=berlinMs(t.d,t.von);if(a<jetzt-5*60e3)continue;
+    l.push({t:a,u:t.d===heute?t.von:WT_KURZ[wTag(t.d)]+" "+t.von,titel:t.titel||"Termin",heute:t.d===heute});
+  }
+  return l.sort((a,b)=>a.t-b.t)[0]||null;
+}
+// Woche der Homeoffice-Auswahl: Tage Mo–Fr mit Stand (fest = Urlaub/Feiertag, vorbei = schon gewesen), offene Tage, Hinweis
+function hoWoche(mo,titel,jetzt,ho,cal){
+  const heute=bTag(jetzt);
+  const tage=[0,1,2,3,4].map(i=>{const d=dnPlus(mo,i);return {...sieTag(d,{cal,ho}),d,vorbei:d<heute};});
+  const offen=tage.filter(t=>!t.fest&&!t.wahl&&!t.vorbei), waehlbar=tage.filter(t=>!t.fest&&!t.vorbei);
+  const info=[waehlbar.length?(offen.length?(offen.length===waehlbar.length&&offen.length>1?`${offen.length} Tage offen`:`${offen.map(t=>WT_KURZ[wTag(t.d)]).join(", ")} noch offen (gilt Büro)`):"alle Tage gewählt"):"",
+    ...tage.filter(t=>t.k==="U").map(t=>`${WT_KURZ[wTag(t.d)]} Urlaub laut Kalender`)].filter(Boolean).join(" · ");
+  return {montag:mo,titel,info,tage,offen:offen.length};
+}
+
+/* ---------- Stand der Seite für die Lage sammeln ---------- */
+function regenBeginn(jetzt){
+  if(!wxRoh)return null;const {c,h,iNow}=wxRoh, ende=berlinMs(dnPlus(bTag(jetzt),1),"00:00");
+  if((c.precipitation||0)>0||regenAb(h,iNow)>=REGEN_AB)return null;   // regnet gerade: kein Beginn
+  for(let i=iNow+1;i<iNow+24&&h.time[i];i++){
+    const t=berlinMs(h.time[i].slice(0,10),h.time[i].slice(11,16));if(t>=ende)break;if(t<jetzt)continue;
+    if(regenAb(h,i)>=REGEN_AB)return {t,p:regenAb(h,i),schnee:[i+1,i].some(k=>/^(7[1-7]|8[56])$/.test(String(h.weather_code?.[k])))};
+  }
+  return null;
+}
+// Merkliste-Treffer im Kino heute (noch nicht begonnen bzw. höchstens 10 min her)
+function kinoHeute(jetzt){
+  const re=kwRe();if(!re)return [];
+  const heute=bTag(jetzt), out=[];
+  for(const c of Object.values(cinemaCache)){
+    const mv=new Map(c.movies.map(m=>[String(m.id),m]));
+    for(const s of c.showtimes){const t=Date.parse(s.showtime);if(!(t>jetzt-10*60e3)||bTag(t)!==heute)continue;
+      const m=mv.get(String(s.movie?.id));if(m&&re.test(m.title))out.push({t,titel:m.title,kino:c.name});}
+  }
+  return out.sort((a,b)=>a.t-b.t);
+}
+// Events, die heute beginnen (Merkliste zuerst); Uhrzeit aus dem Freitext „20:00 Uhr“
+function eventsHeute(jetzt){
+  const heute=bTag(jetzt), re=kwRe();
+  const zeit=w=>{const m=/(\d{1,2})[:.](\d{2})/.exec(w||"");return m&&+m[1]<24&&+m[2]<60?berlinMs(heute,m[1].padStart(2,"0")+":"+m[2]):null;};
+  return events.filter(e=>!e.cancelled&&e.start===heute).map(e=>({t:zeit(e.when),titel:e.title,ort:e.location||"",hit:!!(re&&re.test(e.title))}))
+    .filter(e=>!e.t||e.t>jetzt-30*60e3).sort((a,b)=>(b.hit-a.hit)||((a.t||0)-(b.t||0)));
+}
+// nächstes Event der Merkliste (in den nächsten 14 Tagen)
+function eventNaechstes(jetzt){
+  const re=kwRe();if(!re)return null;
+  const heute=bTag(jetzt), bis=dnPlus(heute,14);
+  const e=events.filter(e=>!e.cancelled&&e.start&&(e.end||e.start)>=heute&&e.start<=bis&&re.test(e.title)).sort((a,b)=>a.start<b.start?-1:1)[0];
+  return e?{titel:e.title,start:e.start<heute?heute:e.start,ort:e.location||""}:null;
+}
+function lageDaten(jetzt=Date.now()){
+  const privat=!besuch, zuege=depsFrisch()?stadtZuege():[], alarm=depAlarm();
+  const sonneM=(store.get("sonne",{})||{})[dnPlus(bTag(jetzt),1)]||(typeof sonneLokal==="function"?sonneLokal(dnPlus(bTag(jetzt),1)):null);
+  const dy=wxDaily, i0=dy?.time?dy.time.indexOf(bTag(jetzt)):-1;
+  return {besuch,priv:privat?privData:null,cal:privat?calData:null,ho:privat&&privData&&hoGeladen?hoSicht():null,hoGeladen:privat&&!!privData&&hoGeladen,
+    pin:privat&&!privData&&!!privDa,
+    weg:{info:wegInfo,key:wegShift?wegShift.e.d+"|"+wegShift.e.von:"",min:+store.get("wegMin",0)||0},
+    zuege,deps:{frisch:depsFrisch(),ok:depsOk,fehler:depsFehler},alarm,stoerung:s4Stoerung(zuege,msgs,alarm),bus:busAktuell(jetzt),
+    wx:wxRoh?{satz:wxSatz(),morgen:wxState?.morgen||null,heute:i0>=0?{max:Math.round(dy.temperature_2m_max[i0]),min:Math.round(dy.temperature_2m_min[i0])}:null}:null,
+    regen:regenBeginn(jetzt),sonne:typeof sonneHeute==="function"?sonneHeute():null,sonneMorgen:Array.isArray(sonneM)?sonneM:null,
+    kino:kinoHeute(jetzt),events:eventsHeute(jetzt),evNext:eventNaechstes(jetzt),
+    abs:privat?absenkAnzeige():null,glatt:glaette(wxRoh,jetzt)};
+}
+
+/* ---------- Übersicht zeichnen: Fokus, Kacheln, Zeitleiste (Mitte) und „Zuhause“ (rechte Spalte) ----------
+   uebersichtZeigen() rechnet die Lage einmal und zeichnet alles – alle 10 s (Uhr) und nach neuen Daten. */
+const lageJetzt=()=>lageBerechnen(Date.now(),lageDaten());
+function busZeileHTML(b,jetzt){
+  return `<a class="bus-z" href="#s4"><b>Bus statt S4</b>${b.map(x=>`<span><span class="line l-bus">${esc(x.linie)}</span> → ${esc(rein(x.ziel))} in ${Math.max(0,Math.round((x.t-jetzt)/60000))} min <small>ab ${esc(x.halt)}</small></span>`).join("")}</a>`;
+}
+function fokusZeigen(L){
+  const f=$("#fokus"), k=$("#fokus-kacheln");if(!f||!k)return;
+  L=L||lageJetzt();
+  const fo=L.fokus;
+  let h=`<a class="fokus-a" href="#${esc(fo.ziel||"start")}"><div class="lab ${fo.kl||""}">${fett(fo.lab)}</div><h1>${fett(fo.titel)}</h1>${fo.sub?`<div class="sub">${fett(fo.sub)}</div>`:""}</a>`;
+  if(L.wahl&&L.art==="HO_FRAGE")h+=hoWahlHTML(L.wahl);
+  if(L.bus&&L.bus.length)h+=busZeileHTML(L.bus,Date.now());
+  f.dataset.art=L.art;
+  if(f._html!==h){f.innerHTML=h;f._html=h;}
+  const kh=L.kacheln.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small>${esc(x.o)}</small><b class="${x.wkl||""}">${esc(x.w)}</b><small>${esc(x.u||"")}</small></a>`).join("");
+  if(k._html!==kh){k.innerHTML=kh;k._html=kh;}
+  const z=$("#lage-t");if(z){z.hidden=!L.zeile;if(z.textContent!==L.zeile)z.textContent=L.zeile;}
+}
+function zeitleisteZeigen(L){
+  const el=$("#zeitleiste");if(!el)return;
+  L=L||lageJetzt();
+  const h=L.zeitleiste.map(x=>{
+    const inner=`<span class="u">${esc(x.u)}</span><b>${x.s4?'<span class="s4b">S4</span>':""}${fett(x.b)}${x.tag?`<span class="zl-tag">${esc(x.tag)}</span>`:""}</b>${x.s?`<small>${fett(x.s)}</small>`:""}`;
+    return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}">${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("");
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
+}
+// PIN-Kachel: auf der Dienst-Seite gleich ins PIN-Feld
+binde(document,"click",e=>{if(e.target.closest("a[data-pin]"))setTimeout(()=>$("#pin-input")?.focus(),80);});
+
+/* ---------- Homeoffice-Wochenauswahl (Partnerin): Büro · Homeoffice · frei je Tag Mo–Fr ----------
+   Geräteübergreifend im geschützten Speicher (daten/: GET/PUT /eigen/privat), im Browser mit der Dienst-PIN verschlüsselt
+   (wie die Dienste; der Speicher sieht nur die Hülle). Zugang wie bei der Abrufpause (Zugangsschlüssel aus der PIN).
+   Inhalt: {v:1, wochen:{"JJJJ-MM-TT"(Montag):{"1":"B"|"H"|"F",…,"5":…}}, geaendert:<ms>}. Gleichzeitiges Ändern auf zwei Geräten:
+   Der Speicher nimmt nur den zuletzt gelesenen Stand an (409) – dann neu lesen und die eigenen Änderungen erneut anwenden.
+   Getippt wird sofort angezeigt und gebündelt gespeichert (1,5 s), damit mehrere Tipper ein Schreibvorgang sind. */
+var hoDaten=null, hoStand=null, hoGeladen=false, hoFrisch=0, hoFehler="", hoHinweis="", hoStatus="", hoAenderung={}, hoTimer=null,
+  hoLaeuft=false, hoSpeichert=false, hoNeu=false, encMerk=null;
+const HO_WOCHEN=10;   // so viele Wochen werden höchstens aufgehoben (ab der Vorwoche)
+// Klartext prüfen: nur Montage als Schlüssel, Tage "1"–"5", Werte B/H/F – alles andere fällt weg
+function hoSauber(x){
+  const w={};
+  if(x&&typeof x==="object"&&x.wochen&&typeof x.wochen==="object")for(const [mo,t] of Object.entries(x.wochen)){
+    if(!/^\d{4}-\d\d-\d\d$/.test(mo)||dnMontag(mo)!==mo||!t||typeof t!=="object")continue;
+    const o={};for(const k of ["1","2","3","4","5"])if(t[k]==="B"||t[k]==="H"||t[k]==="F")o[k]=t[k];
+    if(Object.keys(o).length)w[mo]=o;}
+  return {v:1,wochen:w,geaendert:Number.isFinite(x?.geaendert)?x.geaendert:0};
+}
+// Änderungen {"JJJJ-MM-TT": B|H|F|null} anwenden (rein); kuerzen: alte Wochen weglassen
+function hoAnwenden(daten,diff,jetzt,kuerzen=true){
+  const w={};for(const [mo,t] of Object.entries(daten?.wochen||{}))w[mo]={...t};
+  for(const [d,v] of Object.entries(diff||{})){
+    if(!/^\d{4}-\d\d-\d\d$/.test(d))continue;const wd=wTag(d);if(wd<1||wd>5)continue;
+    const mo=dnMontag(d);
+    if(v==="B"||v==="H"||v==="F")(w[mo]??={})[String(wd)]=v;else if(w[mo]){delete w[mo][String(wd)];if(!Object.keys(w[mo]).length)delete w[mo];}
+  }
+  if(kuerzen){const ab=dnPlus(dnMontag(bTag(jetzt)),-7);
+    for(const mo of Object.keys(w).sort())if(mo<ab)delete w[mo];
+    const l=Object.keys(w).sort();for(const mo of l.slice(0,Math.max(0,l.length-HO_WOCHEN)))delete w[mo];}
+  return {v:1,wochen:w,geaendert:jetzt};
+}
+const hoWert=d=>Object.hasOwn(hoAenderung,d)?hoAenderung[d]:hoWahlAm(d,hoDaten);
+function hoSicht(){return Object.keys(hoAenderung).length?hoAnwenden(hoDaten,hoAenderung,Date.now(),false):hoDaten;}
+// Gegenstück zu decryptPriv (wie fetch_privat.encrypt): Klartext auf ein Vielfaches von 1024 Byte mit Leerzeichen auffüllen,
+// Salz 16 und IV 12 Byte zufällig, PBKDF2-SHA256 600 000 Runden, AES-256-GCM. Der Schlüssel wird je PIN und Salz gemerkt
+// (die Ableitung dauert), der IV ist bei jedem Verschlüsseln neu.
+async function encryptPriv(obj,pin,pad=1024){
+  const c=crypto.subtle, te=new TextEncoder(), raw=te.encode(JSON.stringify(obj)), n=Math.max(pad,Math.ceil(raw.length/pad)*pad);
+  const p=new Uint8Array(n).fill(32);p.set(raw);
+  if(!encMerk||encMerk.pin!==pin){
+    const salt=crypto.getRandomValues(new Uint8Array(16)), base=await c.importKey("raw",te.encode(pin),"PBKDF2",false,["deriveKey"]);
+    encMerk={pin,salt,key:await c.deriveKey({name:"PBKDF2",salt,iterations:600000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt"])};
+  }
+  const iv=crypto.getRandomValues(new Uint8Array(12)), ct=new Uint8Array(await c.encrypt({name:"AES-GCM",iv},encMerk.key,p));
+  const b64e=u=>{let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s);};
+  return {v:1,kdf:"PBKDF2-SHA256",iter:600000,salt:b64e(encMerk.salt),iv:b64e(iv),ct:b64e(ct)};
+}
+// GET (ohne body) bzw. PUT {daten, vorher} auf /eigen/privat; Fehler tragen .status (0 keine Verbindung)
+async function eigenRuf(body){
+  const pin=store.get(PIN_KEY,null), url=await datenAdresse();
+  if(!pin||!url){const e=new Error("Speicher nicht erreichbar");e.status=0;throw e;}
+  let r;try{r=await fetchT(`${url}/eigen/privat`,{method:body?"PUT":"GET",cache:"no-store",
+    headers:{"X-Castle-Key":await zugangKey(pin,"privat","privat"),"X-Castle-Geraet":GERAET,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined});}
+  catch(e){e.status=0;throw e;}
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;e.data=d;throw e;}
+  zugangMerken("privat");
+  if(!d||typeof d!=="object"||!(d.stand===null||Number.isSafeInteger(d.stand))){const e=new Error("unerwartete Antwort");e.status=0;throw e;}
+  return d;
+}
+const hueGut=x=>x&&typeof x==="object"&&typeof x.salt==="string"&&typeof x.iv==="string"&&typeof x.ct==="string"&&Number.isFinite(x.iter);
+// Auswahl holen und entschlüsseln. altPin: die PIN vor einem Wechsel – passt nur sie, wird mit der neuen neu verschlüsselt.
+async function hoLaden(altPin){
+  const pin=store.get(PIN_KEY,null);
+  if(!privData||!pin||falschGemerkt("privat")||hoLaeuft||abgemeldet)return;
+  hoLaeuft=true;
+  try{
+    const d=await eigenRuf();
+    let klar=null;
+    if(d.daten){
+      if(!hueGut(d.daten))throw Object.assign(new Error("unerwartete Antwort"),{status:0});
+      try{klar=await decryptPriv(d.daten,pin);}catch{}
+      if(!klar&&altPin){try{klar=await decryptPriv(d.daten,altPin);hoNeu=true;}catch{}}
+      hoHinweis=klar?"":"Die gespeicherte Auswahl passt nicht zur PIN (PIN geändert?) – bitte neu wählen.";
+    }else hoHinweis="";
+    hoDaten=hoSauber(klar);hoStand=d.stand;hoGeladen=true;hoFrisch=Date.now();hoFehler="";
+    store.set("ablage:eigen",d.daten?{stand:d.stand,daten:d.daten}:null);
+    if(hoNeu)hoPlanen(100);   // mit der neuen PIN neu verschlüsseln
+  }catch(e){
+    if(e.status===401){hoLaeuft=false;pinUngueltig();return;}
+    hoFehler=e.status===429?"Speicher gesperrt (zu viele Fehlversuche) – später erneut":e.status===404?"Noch keine Dienste im Speicher":"Homeoffice-Auswahl gerade nicht abrufbar";
+    if(!hoGeladen){const alt=store.get("ablage:eigen",null);   // Netzaussetzer: der zuletzt geholte Stand vom Gerät
+      if(alt&&hueGut(alt.daten)){try{hoDaten=hoSauber(await decryptPriv(alt.daten,pin));hoStand=Number.isSafeInteger(alt.stand)?alt.stand:null;hoGeladen=true;}catch{}}}
+  }finally{hoLaeuft=false;}
+  hoAnzeigen();absenkPruefen();
+}
+function hoPlanen(ms=1500){clearTimeout(hoTimer);hoTimer=setTimeout(hoSpeichern,ms);}
+async function hoSpeichern(n=0){
+  clearTimeout(hoTimer);hoTimer=null;
+  const pin=store.get(PIN_KEY,null);
+  if(besuch||!privData||!pin||!hoGeladen||abgemeldet)return;
+  const diff={...hoAenderung};
+  if(!Object.keys(diff).length&&!hoNeu)return;
+  if(hoSpeichert||hoLaeuft){hoPlanen();return;}   // läuft schon: danach erneut
+  hoSpeichert=true;hoStatus="speichert …";hoAnzeigen();
+  let nochmal=false;
+  try{
+    const neu=hoAnwenden(hoDaten,diff,Date.now()), daten=await encryptPriv(neu,pin);
+    const d=await eigenRuf({daten,vorher:hoStand});
+    hoDaten=neu;hoStand=d.stand;hoNeu=false;hoHinweis="";hoFehler="";
+    for(const [k,v] of Object.entries(diff))if(hoAenderung[k]===v)delete hoAenderung[k];   // inzwischen erneut getippt: bleibt offen
+    store.set("ablage:eigen",{stand:d.stand,daten});
+    hoStatus="gespeichert "+fmtT(Date.now());
+    absenkPruefen();
+  }catch(e){
+    hoStatus="";
+    if(e.status===409&&n<3)nochmal=true;   // auf einem anderen Gerät geändert: neu lesen, eigene Änderungen erneut anwenden
+    else if(e.status===401){hoSpeichert=false;pinUngueltig();toast("PIN passt nicht mehr – bitte neu eingeben");return;}
+    else{hoFehler="Nicht gespeichert: "+(e.status===429?"zu oft oder gesperrt – neuer Versuch in 5 min":errTxt(e)+" – neuer Versuch läuft");hoPlanen(e.status===429?5*60000:60000);}
+  }finally{hoSpeichert=false;}
+  if(nochmal){await hoLaden();return hoSpeichern(n+1);}
+  if(Object.keys(hoAenderung).length&&!hoTimer)hoPlanen();
+  hoAnzeigen();
+}
+// Tipp auf Büro/Homeoffice/frei: sofort zeigen, gebündelt speichern; nochmal auf die gewählte Angabe = wieder offen
+function hoTippen(d,k){
+  if(besuch||!privData||!hoGeladen||!/^\d{4}-\d\d-\d\d$/.test(d)||!HO_ART[k]||d<berlinDay())return;
+  const wd=wTag(d);if(wd<1||wd>5)return;
+  hoAenderung[d]=hoWert(d)===k?null:k;
+  if((hoWahlAm(d,hoDaten)||null)===hoAenderung[d])delete hoAenderung[d];   // wieder wie gespeichert
+  hoStatus="";hoPlanen();hoAnzeigen();
+}
+binde(document,"click",e=>{const b=e.target.closest("button[data-ho]");if(!b||b.disabled)return;const [d,k]=b.dataset.ho.split("|");hoTippen(d,k);});
+function hoWahlHTML(w){
+  const kn=(t,k)=>`<button type="button" class="${{B:"bu",H:"ho",F:"fr"}[k]}${t.wahl&&t.k===k?" an":""}${!t.wahl&&k==="B"?" vg":""}" data-ho="${t.d}|${k}" aria-pressed="${!!(t.wahl&&t.k===k)}" aria-label="${esc(tagKurz(t.d)+": "+HO_ART[k])}"${t.vorbei?" disabled":""}><span class="l">${HO_ART[k]}</span><span class="kz">${k==="H"?"HO":HO_ART[k]}</span></button>`;
+  return `<div class="wahl" data-mo="${esc(w.montag)}"><div class="k"><b>${esc(w.titel)}</b><span>${esc(w.info)}</span></div><div class="wt">${w.tage.map(t=>{
+    if(t.fest)return `<div class="ur"><small>${esc(tagKurz(t.d))}</small><div class="opt"><span class="fx${t.k==="U"?" fr":""}">${esc(t.k==="U"?"Urlaub":t.k==="FT"?"Feiertag":t.txt)}</span><span class="qu">${esc(t.k==="U"?"aus Kalender":t.k==="FT"?t.txt:"")}</span></div></div>`;
+    return `<div class="${!t.wahl&&!t.vorbei?"u":""}${t.vorbei?" vorbei":""}"><small>${esc(tagKurz(t.d))}</small><div class="opt">${["B","H","F"].map(k=>kn(t,k)).join("")}</div></div>`;
+  }).join("")}</div>${w.tipp?`<div class="tipp">${esc(w.tipp)}</div>`:""}</div>`;
+}
+// Seite „Dienst“: diese und nächste Woche (nur mit PIN, nicht im Besuchsmodus)
+function hoSeiteZeigen(){
+  const el=$("#ho-wahl");if(!el)return;
+  if(besuch||!privData){el.hidden=true;if(el._html!==""){el.innerHTML="";el._html="";}return;}
+  el.hidden=false;
+  const jetzt=Date.now(), m0=dnMontag(berlinDay()), ho=hoSicht();
+  const st=hoFehler?`<span class="ho-st err">${esc(hoFehler)}</span>`:hoStatus?`<span class="ho-st">${esc(hoStatus)}</span>`
+    :ho?.geaendert?`<span class="ho-st">geändert ${esc(fmtD(ho.geaendert))} ${esc(fmtT(ho.geaendert))}</span>`:"";
+  let h=`<div class="kopf"><h3>Homeoffice · sie<small>Mo–Fr · ohne Auswahl gilt Büro</small></h3>${st}</div>`;
+  if(!hoGeladen)h+=`<div class="empty">${esc(hoFehler||"Lade Auswahl …")}</div>`;
+  else h+=hoWahlHTML(hoWoche(m0,"Diese Woche",jetzt,ho,calData))+hoWahlHTML({...hoWoche(dnPlus(m0,7),"Nächste Woche",jetzt,ho,calData),tipp:"Urlaub kommt aus dem gemeinsamen Kalender (grün, „Urlaub“ im Titel) · Feiertage sind vorbelegt"});
+  if(hoHinweis)h+=`<div class="ab-fehler">${esc(hoHinweis)}</div>`;
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
+}
+function hoAnzeigen(){hoSeiteZeigen();if(uebBereit)uebersichtZeigen();if(seite==="dienst")dienstZeigen();}
+
+/* ---------- Heizung: Absenkung auf 18 °C, wenn beide außer Haus sind ----------
+   An Tagen, an denen sie Büro hat UND du Dienst hast: Beginn = später von (09:00, deine Losfahrzeit), Ende = früher von
+   (16:00, Dienstende + Fahrzeit) minus 30 min Vorheizen; nur ab 90 min. Gerechnet wird hier (nur hier liegen Dienste, Kalender
+   und Auswahl im Klartext) aus den PIN-Daten (privData, auch im Besuchsmodus); der Heizungsdienst bekommt NUR die Zeitfenster
+   (POST /plan) und führt sie selbst aus. Gesendet wird nur mit frischen Daten vom Speicher und nur bei Änderung. */
+const AB_BEGINN="09:00", AB_ENDE="16:00", AB_VORHEIZ=30, AB_DAUER=90, AB_TAGE=7, AB_LANG=10*3600e3;
+function absenkFenster(jetzt,q){
+  q=q||{};
+  const heute=bTag(jetzt), dl=dienstListe(q.priv), wm=+q.wegMin>0&&+q.wegMin<240?Math.round(+q.wegMin):WEG_SCHAETZ, roh=[];
+  for(let i=0;i<AB_TAGE;i++){
+    const d=dnPlus(heute,i);if(sieTag(d,q).k!=="B")continue;
+    for(const s of dl.filter(s=>s.d===d)){
+      const von=Math.max(berlinMs(d,AB_BEGINN),s.a-(WEG_VORLAUF+wm)*60e3), bis=Math.min(berlinMs(d,AB_ENDE),s.b+wm*60e3)-AB_VORHEIZ*60e3;
+      if(bis-von>=AB_DAUER*60e3)roh.push({von,bis:Math.min(bis,von+AB_LANG)});
+    }
+  }
+  roh.sort((a,b)=>a.von-b.von);
+  const r=[];for(const f of roh){const l=r[r.length-1];if(l&&f.von<=l.bis)l.bis=Math.min(Math.max(l.bis,f.bis),l.von+AB_LANG);else r.push({...f});}
+  return r.filter(f=>f.bis>jetzt).slice(0,14);
+}
+// Was gesendet wird: kommende Fenster; ein schon laufendes nur, wenn der Dienst es gerade führt (bzw. als nächstes hatte) –
+// sonst wurde es mit „Wir sind da“ beendet (auch auf einem anderen Gerät) und darf nicht wieder anlaufen. Ein laufendes
+// Fenster geht mit dem Beginn an den Dienst, mit dem er es führt. weg: auf diesem Gerät beendete Fenster.
+function absenkSendeplan(jetzt,fenster,srv,weg){
+  const ueber=(a,f)=>a&&Number.isFinite(a.von)&&Number.isFinite(a.bis)&&a.von<f.bis&&f.von<a.bis;
+  const out=[];
+  for(const f of fenster||[]){
+    if((weg||[]).some(w=>ueber(w,f)))continue;
+    if(f.von>jetzt){out.push({von:f.von,bis:f.bis});continue;}
+    const a=ueber(srv?.absenkung,f)?srv.absenkung:ueber(srv?.naechste,f)?srv.naechste:null;
+    // mit dem Beginn, den der Dienst kennt; wird es dadurch kürzer als erlaubt, endet es lieber jetzt
+    if(a&&f.bis-a.von>=AB_DAUER*60e3)out.push({von:a.von,bis:Math.min(f.bis,a.von+AB_LANG)});
+  }
+  return out;
+}
+var privFrisch=0, calFrisch=0, abGesendet=null, abTimer=null, abLaeuft=false, abInfo="", abAbgleich=0;
+const abWegListe=()=>(store.get("abWeg",[])||[]).filter(w=>w&&Number.isFinite(w.von)&&Number.isFinite(w.bis)&&w.bis>Date.now());
+function absenkPruefen(){clearTimeout(abTimer);abTimer=setTimeout(absenkSenden,3000);}
+// Nur mit frischen Daten vom Speicher (nicht aus dem Gerätespeicher): Dienste, Termine, Homeoffice-Auswahl; dazu ein frischer
+// Stand des Heizungsdienstes (er sagt, welches Fenster gerade läuft)
+function absenkBereit(){
+  return !abgemeldet&&!!heatUrl&&!!store.get(HEAT_KEY,"")&&!!privData&&!!privFrisch&&!!calData&&!!calFrisch&&hoGeladen&&!!hoFrisch
+    &&!!heatData&&Date.now()-Date.parse(heatData.stand)<10*60000;
+}
+async function absenkSenden(){
+  if(abLaeuft||!absenkBereit())return;
+  const jetzt=Date.now();
+  const fenster=absenkSendeplan(jetzt,absenkFenster(jetzt,{priv:privData,cal:calData,ho:hoDaten,wegMin:+store.get("wegMin",0)||0}),
+    {absenkung:heatData.absenkung,naechste:heatData.naechste},abWegListe());
+  const alt=abGesendet||store.get("abPlan",null), altF=alt&&Array.isArray(alt.f)?alt.f.filter(f=>f&&f.bis>jetzt):null;
+  // Kennt der Dienst ein anderes nächstes Fenster (z. B. ein anderes Gerät hat beim Abmelden den Plan gelöscht), wird neu
+  // gesendet – höchstens alle 30 min, damit zwei Geräte mit verschiedenem Stand sich nicht ständig abwechseln
+  const n=fenster.find(f=>f.von>jetzt)||null, sn=heatData.naechste||null;
+  const anders=(n?n.von+"-"+n.bis:"")!==(sn&&Number.isFinite(sn.von)?sn.von+"-"+sn.bis:"");
+  // unverändert (vorbeigegangene Fenster zählen nicht – die vergisst der Dienst selbst): nichts senden, höchstens alle 12 h zur Sicherheit
+  const gleich=altF&&JSON.stringify(altF)===JSON.stringify(fenster)&&jetzt-alt.t<12*3600e3;
+  if(gleich&&(!anders||jetzt-abAbgleich<30*60000))return;
+  if(gleich)abAbgleich=jetzt;
+  abLaeuft=true;
+  try{
+    const d=await heatCall("/plan",{v:1,fenster});
+    abGesendet={f:fenster,t:Date.now()};store.set("abPlan",abGesendet);abInfo="";
+    if(heatData&&d&&typeof d==="object"&&Array.isArray(d.fenster)){
+      const ok=x=>x&&Number.isFinite(x.von)&&Number.isFinite(x.bis)?{von:x.von,bis:x.bis}:null, n=d.fenster.find(f=>f&&f.von>Date.now());
+      heatData.absenkung=ok(d.aktiv);heatData.naechste=ok(n);}
+  }catch(e){
+    abInfo="Absenkplan nicht übertragen ("+errTxt(e)+")";
+    if(e.status===401)heatFail(e);else{clearTimeout(abTimer);abTimer=setTimeout(absenkSenden,5*60000);}
+  }finally{abLaeuft=false;}
+  absenkBand();if(uebBereit)uebersichtZeigen();
+}
+// laufende/nächste Absenkung laut Heizungsdienst (nur mit Heizungs-Passwort)
+function absenkAnzeige(){
+  if(!heatData||!store.get(HEAT_KEY,""))return null;
+  const ok=x=>x&&Number.isFinite(x.von)&&Number.isFinite(x.bis)&&x.bis>Date.now()?{von:x.von,bis:x.bis}:null;
+  const a={aktiv:ok(heatData.absenkung),naechste:ok(heatData.naechste)};
+  return a.aktiv||a.naechste?a:null;
+}
+// „Wir sind da“: laufendes Fenster sofort beenden (der Dienst stellt die vorige Einstellung wieder her); auf diesem Gerät merken,
+// damit es nicht wieder mitgesendet wird
+async function absenkEnde(){
+  const a=heatData?.absenkung, b=$("#ab-da");if(b)b.disabled=true;
+  try{await heatCall("/plan/ende",{});
+    if(a&&Number.isFinite(a.von)&&Number.isFinite(a.bis)){const l=abWegListe();l.push({von:a.von,bis:a.bis});store.set("abWeg",l.slice(-10));}
+    if(heatData)heatData.absenkung=null;
+    toast("Absenkung beendet – die Heizung stellt die vorige Einstellung wieder her");}
+  catch(e){toast("Nicht beendet: "+errTxt(e));if(e.status===401)heatFail(e);}
+  absenkBand();if(uebBereit)uebersichtZeigen();loadHeat();
+}
+// Abmelden: Plan im Heizungsdienst löschen (ein laufendes Fenster endet sofort) – noch mit dem Passwort, bevor es entfernt wird
+function absenkLeeren(){
+  const pass=store.get(HEAT_KEY,"");if(!heatUrl||!pass)return;
+  try{fetch(heatUrl+"/plan",{method:"POST",keepalive:true,cache:"no-store",headers:{"X-Castle-Pass":pass,"X-Castle-Geraet":GERAET,"Content-Type":"application/json"},
+    body:JSON.stringify({v:1,fenster:[]})}).catch(()=>{});}catch{}
+}
+// Band über der Heizung (Seite „Steuern“): laufende Absenkung mit „Wir sind da“, sonst die nächste
+function absenkBand(){
+  const el=$("#ab-band");if(!el)return;
+  const a=!besuch?absenkAnzeige():null;
+  let h="";
+  if(a?.aktiv)h=`<div class="abb an"><span><b>Abgesenkt auf 18° bis ${esc(fmtT(a.aktiv.bis))}</b><small>ihr seid beide außer Haus · danach die vorige Einstellung${a.naechste?` · nächste ${esc(tagKurz(bTag(a.naechste.von)))} ${esc(fmtT(a.naechste.von))}`:""}</small></span><button type="button" class="btn" id="ab-da">Wir sind da</button></div>`;
+  else if(a?.naechste)h=`<div class="abb"><span><b>Nächste Absenkung ${esc(bTag(a.naechste.von)===berlinDay()?"heute":tagKurz(bTag(a.naechste.von)))} ${esc(fmtT(a.naechste.von))}–${esc(fmtT(a.naechste.bis))}</b><small>alle Räume 18°, solange ihr beide außer Haus seid</small></span></div>`;
+  if(h&&abInfo)h+=`<div class="ab-fehler">${esc(abInfo)}</div>`;
+  el.hidden=!h;if(el._html!==h){el.innerHTML=h;el._html=h;}
+}
+binde(document,"click",e=>{if(e.target.closest("#ab-da"))absenkEnde();});
+
+/* ---------- Bus statt S4 (nur bei Störung): 57 ab Haltestelle Richtung Laimer Platz, 162 ab Haltestelle
+   (nicht Richtung Haltestelle) – MVG-Abfahrten, nur abgerufen, solange die S4 gestört ist (höchstens jede Minute) ---------- */
+const BUS_HALTE=[{id:"de:09162:0000",linie:"57",halt:"Haltestelle",ziel:z=>/Laimer Platz/i.test(z)},
+  {id:"de:09162:0000",linie:"162",halt:"Haltestelle",ziel:z=>!/Haltestelle/i.test(z)}];
+var busAlt=null, busHol=0;
+function busPruefen(){
+  const st=s4Stoerung(depsFrisch()?stadtZuege():[],msgs,depAlarm());
+  if(!st){if(busAlt){busAlt=null;busZeigen();}return;}
+  busLaden();
+}
+async function busLaden(){
+  const night=isNight()&&Date.now()>wakeUntil;
+  if(document.hidden||night||Date.now()-busHol<60000)return;
+  busHol=Date.now();
+  const l=await Promise.all(BUS_HALTE.map(async h=>{
+    try{const roh=await getJSON(`${MVG}/departures?globalId=${h.id}&limit=20&transportTypes=BUS`);if(!Array.isArray(roh))throw new Error("unerwartete Antwort");
+      const ab=roh.filter(d=>d&&String(d.label)===h.linie&&!d.cancelled&&h.ziel(String(d.destination??""))&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime))
+        .map(d=>({t:d.realtimeDepartureTime||d.plannedDepartureTime,ziel:String(d.destination??""),sp:Math.max(0,Math.round(+d.delayInMinutes||0))})).sort((a,b)=>a.t-b.t).slice(0,4);
+      return {linie:h.linie,halt:h.halt,ab};}
+    catch{return {linie:h.linie,halt:h.halt,ab:null};}}));
+  busAlt={t:Date.now(),l};busZeigen();
+}
+// höchstens 10 min alter Stand, abgefahrene Busse weg
+const busAktuell=jetzt=>busAlt&&jetzt-busAlt.t<10*60000?busAlt.l.map(x=>({...x,ab:x.ab?x.ab.filter(d=>d.t>jetzt-30000):null})):null;
+function busZeigen(){
+  const el=$("#bus-alt"), b=busAktuell(Date.now());
+  if(el){
+    const h=b?`<h3>Alternative: Bus <small>solange die S4 gestört ist</small></h3>`+b.map(x=>{const n=x.ab&&x.ab[0], m=n?Math.max(0,Math.round((n.t-Date.now())/60000)):null;
+      return `<div class="dep"><span><span class="line l-bus">${esc(x.linie)}</span></span><span class="dest">${esc(n?n.ziel:x.ab?"keine Abfahrt in Sicht":"gerade nicht abrufbar")}<small>ab ${esc(x.halt)}${x.ab&&x.ab.length>1?" · danach "+x.ab.slice(1,3).map(d=>fmtT(d.t)).join(", "):""}</small></span><span class="min${n&&n.sp>=3?" late":""}">${n?`${m===0?"jetzt":m+'<span class="mu"> min</span>'}<small>${fmtT(n.t)}${n.sp?` · +${n.sp}`:""}</small>`:"–"}</span></div>`;}).join(""):"";
+    el.hidden=!h;if(el._html!==h){el.innerHTML=h;el._html=h;}
+  }
+  if(uebBereit)uebersichtZeigen();
+}
+
+/* ---------- Unwetterwarnung (DWD über Bright Sky) und Glätte-Hinweis: Band oben auf jeder Seite ----------
+   minor (gelb) wird nicht gezeigt, moderate orange, severe/extreme rot. Glätte: um 1 °C oder kälter und Niederschlag erwartet. */
+const DWD_URL="https://api.brightsky.dev/alerts?lat=48.15&lon=11.41", DWD_STUFE={moderate:2,severe:3,extreme:4};
+var dwd=null, dwdOk=0, dwdTick=0;
+// Glätte in den nächsten 12 Stunden: Temperatur ≤ 1 °C und Niederschlag (Menge oder Wahrscheinlichkeit ab REGEN_AB) zur selben Stunde
+function glaette(wx,jetzt){
+  if(!wx||!wx.h||!Array.isArray(wx.h.time))return null;
+  const {c,h,iNow}=wx;
+  if(c&&Number.isFinite(c.temperature_2m)&&c.temperature_2m<=1&&(c.precipitation||0)>0)return {t:jetzt,temp:Math.round(c.temperature_2m)};
+  for(let i=iNow;i<iNow+12&&h.time[i];i++){
+    const t=+h.temperature_2m?.[i], nass=(+h.precipitation?.[i+1]||0)>0||regenAb(h,i)>=REGEN_AB;
+    if(Number.isFinite(t)&&t<=1&&nass){const ms=berlinMs(h.time[i].slice(0,10),h.time[i].slice(11,16));if(ms+3600e3<jetzt)continue;return {t:Math.max(ms,jetzt),temp:Math.round(t)};}
+  }
+  return null;
+}
+function warnungBerechnen(jetzt,alerts,wx){
+  const a=(Array.isArray(alerts)?alerts:[]).filter(x=>x&&DWD_STUFE[x.severity]&&(x.expires==null||Date.parse(x.expires)>jetzt)&&!(Date.parse(x.onset)>jetzt+12*3600e3))
+    .map(x=>({stufe:DWD_STUFE[x.severity],titel:rein(x.headline_de||(x.event_de?"Amtliche Warnung vor "+x.event_de:"Amtliche Unwetterwarnung")),
+      text:rein(x.description_de||""),von:Date.parse(x.onset)||null,bis:Date.parse(x.expires)||null}))
+    .sort((x,y)=>y.stufe-x.stufe||(x.von||0)-(y.von||0));
+  const glatt=glaette(wx,jetzt);
+  return {stufe:a.length?(a[0].stufe>=3?"rot":"orange"):glatt?"glatt":null,alerts:a.slice(0,2),glatt};
+}
+const dwdAktuell=()=>dwd&&Date.now()-dwdOk<3*3600e3?dwd:[];
+function warnungZeigen(){
+  const el=$("#warnung");if(!el)return;
+  const jetzt=Date.now(), w=warnungBerechnen(jetzt,dwdAktuell(),wxRoh);
+  const wann=a=>[a.von&&a.von>jetzt?"ab "+(bTag(a.von)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(a.von))]+" ")+fmtT(a.von):"",a.bis?"bis "+(bTag(a.bis)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(a.bis))]+" ")+fmtT(a.bis):""].filter(Boolean).join(" ");
+  const kurz=t=>t.length>160?t.slice(0,159).replace(/\s+\S*$/,"")+" …":t;
+  const z=w.alerts.map(a=>`<span><b>${esc(a.titel)}</b><small>${esc([wann(a),kurz(a.text)].filter(Boolean).join(" · "))}</small></span>`);
+  if(w.glatt)z.push(`<span><b>Glätte möglich${w.glatt.t>jetzt+5*60e3?" ab "+esc(fmtT(w.glatt.t)):""}</b><small>um ${esc(String(w.glatt.temp))}° und Niederschlag – Wege, Brücken und Bahnsteige vorsichtig</small></span>`);
+  const h=z.length?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";
+  el.className="warnung"+(w.stufe?" "+w.stufe:"");el.hidden=!h;
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
+}
+async function loadDwd(){
+  try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();}
+  catch(e){console.warn("Warnungen:",e&&e.message);}
+  warnungZeigen();
+}
+setTimeout(loadDwd,5000);
+setInterval(()=>{dwdTick++;const night=isNight()&&Date.now()>wakeUntil;if(!document.hidden&&(!night||dwdTick%3===0))loadDwd();else warnungZeigen();},10*60000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-dwdOk>10*60000)loadDwd();});
+// „Zuhause“ kompakt (rechte Spalte): Räume, Licht, Futter, Klo, Notizen – antippen führt zur Seite „Steuern“
+function zuhauseZeigen(){
+  const box=$("#zuhause"), l=$("#zuhause-l");if(!box||!l)return;
+  const t=[], heizPw=!!store.get(HEAT_KEY,""), lichtPw=!!store.get(LICHT_KEY,"");
+  if(heatData?.raeume?.length&&heizPw){
+    for(const r of heatData.raeume.slice(0,6))
+      t.push(`<span class="${(r.leistung||0)>0?"w":""}${r.fenster?" f":""}" title="${esc(r.name)}${r.fenster?" · Fenster offen":""}">${esc(r.name)}<b>${f1(r.ist)}°</b></span>`);
+  }else if(heatUrl&&!heizPw)t.push(`<span class="breit">Heizung<b>Passwort unter „Steuern“</b></span>`);
+  if(lichtData&&lichtPw){const an=lichtData.bereiche.filter(b=>b.an&&!LICHT_AUSBLENDEN.includes(b.name.trim().toLowerCase()));
+    t.push(`<span>Licht<b>${an.length===1?esc(an[0].name):an.length?an.length+" an":"aus"}</b></span>`);}
+  if(petData&&lichtPw)for(const a of ["futter","klo"]){const x=petData[a];
+    t.push(`<span class="${!x||Date.now()-x>PET_DUE[a]*3600e3?"n":""}">${a==="futter"?"Futter":"Klo"}<b>${esc(petAgo(x))}</b></span>`);}
+  if(nzAktiv()){const n=nzGueltig().length;t.push(`<span class="${n?"n":""}">Notiz<b>${n?n+" offen":"–"}</b></span>`);}
+  // laufende Absenkung (beide außer Haus) – privat, nicht im Besuchsmodus
+  const ab=!besuch&&privData?absenkAnzeige():null;
+  if(ab?.aktiv)t.unshift(`<span class="ab breit">Heizung abgesenkt<b>18° bis ${esc(fmtT(ab.aktiv.bis))}</b></span>`);
+  box.hidden=!t.length;
+  const h=t.join("");if(l._html!==h){l.innerHTML=h;l._html=h;}
+}
+function uebersichtZeigen(){
+  let L=null;try{L=lageJetzt();}catch(e){console.warn("Lage:",e&&e.message);}
+  if(L)for(const f of [fokusZeigen,zeitleisteZeigen])try{f(L);}catch(e){console.warn("Übersicht:",e&&e.message);}
+  try{zuhauseZeigen();}catch(e){console.warn("Übersicht:",e&&e.message);}
+}
+// Seite „Aubing“, rechts: nächste Schulferien (data/ferien.json) und Feiertage in Bayern
+function ferienZeigen(){
+  const el=$("#af-termine");if(!el)return;
+  const heute=berlinDay(), kurz=d=>d.slice(8,10)+"."+d.slice(5,7)+".", tage=d=>Math.round((Date.parse(d+"T12:00:00Z")-Date.parse(heute+"T12:00:00Z"))/864e5);
+  const tag=d=>new Date(d+"T12:00:00Z").toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"UTC"});
+  const fe=ferien.filter(f=>f.bis>=heute).sort((a,b)=>a.von<b.von?-1:1)[0];
+  let h=`<h3>Schulferien Bayern</h3>`;
+  if(fe){const n=tage(fe.von);h+=`<div class="ft-gross">${esc(kurz(fe.von))}–${esc(kurz(fe.bis))}</div><div class="muted">${esc(fe.name||"Ferien")} · ${n<=0?"laufen gerade":n===1?"ab morgen":`in ${n} Tagen`}</div>`;}
+  else h+=`<div class="empty">Keine kommenden Ferien bekannt.</div>`;
+  const ft=[];for(let i=0,d=heute;i<400&&ft.length<4;i++,d=dnPlus(d,1)){const n=feiertag(d);if(n)ft.push([d,n]);}
+  h+=`<h3 class="abst">Feiertage</h3>`+ft.map(([d,n])=>`<div class="li"><b>${esc(tag(d))}</b><small>${esc(n)}${tage(d)<=31?` · in ${tage(d)} ${tage(d)===1?"Tag":"Tagen"}`:""}</small></div>`).join("");
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
+}
+
+/* ---------- Seiten (Symbolleiste, Hash-Router) ----------
+   #start (Übersicht) · #dienst · #s4 · #freizeit · #aubing · #wetter · #steuern; alte Adressen #live → #s4, #kino/#events → #freizeit.
+   Nur diese Werte gelten (Unbekanntes → Übersicht). Nach 2 min ohne Bedienung geht es zurück zur Übersicht. */
+const SEITEN=["start","dienst","s4","freizeit","aubing","wetter","steuern"], SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit"};
+function zeige(p){if(!SEITEN.includes(p))p="start";if(location.hash!=="#"+p)location.hash=p;else route();}
+function route(){
+  const h=location.hash.slice(1), p=SEITEN.includes(h)?h:Object.hasOwn(SEITE_ALT,h)?SEITE_ALT[h]:"start";   // nur eigene Einträge (nicht „constructor“ o. Ä.)
+  if(h&&h!==p)history.replaceState(null,"","#"+p);
+  const vorher=seite;seite=p;document.documentElement.dataset.seite=p;
+  document.querySelectorAll("section[data-seite]").forEach(x=>x.hidden=x.dataset.seite!==p);
+  document.querySelectorAll("#nav a[data-p]").forEach(a=>a.setAttribute("aria-current",a.dataset.p===p?"page":"false"));
+  if(vorher==="dienst"&&p!=="dienst")dienstZu();
+  if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste`).forEach(x=>{x.scrollTop=0;});}
+  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),aubing:()=>{aubingAuf();ferienZeigen();},wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();}}[p];
+  try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
+  if(h==="events")$("#ev-box")?.scrollIntoView({block:"start"});
+}
+addEventListener("hashchange",route);
+// Wand: nach 2 min ohne Bedienung zurück zur Übersicht (nicht während einer Eingabe, offener Notiz o. Ä. – siehe inBedienung)
+setInterval(()=>{if(seite!=="start"&&!inBedienung())zeige("start");},15000);
+
+besuchKnopf();
+uebBereit=true;route();if(seite!=="start")uebersichtZeigen();
