@@ -127,7 +127,34 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl .e b{font-weight:600}
 .zl .e small{display:block;color:var(--mu);font-size:.8rem}
 .zl .e.rot b{color:var(--ba)}
-.zl-tag{font:600 .68rem var(--f);padding:1px 7px;border-radius:999px;background:var(--tag-bg);color:var(--tag-ink);margin-left:6px;vertical-align:1px}
+.zl-tag{font:600 .68rem var(--f);font-style:normal;padding:1px 7px;border-radius:999px;background:var(--tag-bg);color:var(--tag-ink);margin-left:6px;vertical-align:1px}
+/* Unten in der Mitte: Zeitleiste (nur heute) und daneben die Tageskarten morgen/übermorgen – auf der Wand rechts untereinander,
+   iPad hochkant darunter nebeneinander, am Handy darunter untereinander. Kopf der Karte → Wetter, Rest → Dienst. */
+.unten{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;border-top:1px solid var(--rand)}
+.unten>.zl{border-top:0}
+.unten:has(>.tage2[hidden]){grid-template-columns:minmax(0,1fr)!important}
+.tage2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start;min-width:0}
+.tk{--tk-f:var(--rand);display:flex;flex-direction:column;min-width:0;background:var(--k);border-radius:14px;box-shadow:inset 3px 0 0 var(--tk-f);container-type:inline-size}
+.tk.work{--tk-f:var(--gelb)} .tk.free{--tk-f:var(--lila)} .tk.closed{--tk-f:var(--mu)} .tk.aend{--tk-f:var(--ba)}
+.tk>a{color:inherit;text-decoration:none;min-width:0}
+.tk-k{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;padding:8px 12px 6px 15px}
+.tk-t{min-width:0;font-size:.88rem;color:var(--mu2)} .tk-t b{color:var(--ink);font-weight:700}
+.tk-ft{display:inline-block;font:600 .68rem var(--f);padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--lila) 20%,transparent);color:var(--lila);margin-left:6px;vertical-align:1px}
+.tk-wx{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:.9rem}
+.tk-wx svg{width:26px;height:26px;flex:none;margin:-3px 0}
+.tk-wx b{font-weight:600} .tk-wx small{color:var(--mu);font-size:.82rem}
+.tk-wx u{text-decoration:none;color:var(--ac);font:600 .78rem var(--f);margin-left:3px}
+.tk-b{display:block;flex:1;padding:1px 12px 9px 15px}
+.tk-z{display:grid;grid-template-columns:2.8rem minmax(0,1fr);gap:8px;align-items:baseline;padding:2px 0;font-size:.88rem;line-height:1.3}
+.tk-z>i{font:600 .72rem var(--f);font-style:normal;color:var(--mu);white-space:nowrap}
+.tk-z>span{min-width:0;overflow-wrap:anywhere}
+.tk-z small{color:var(--mu);font-size:.76rem}
+.tk-z.du>span{font-weight:600} .tk-z.du.free>span{color:var(--lila)} .tk-z.du.closed>span{color:var(--mu2)} .tk-z.du.aend>span{color:var(--ba)}
+.tk-z.sie.ho>span{color:var(--ok)} .tk-z.sie.fr>span{color:var(--lila)} .tk-z.sie.we>span{color:var(--mu2)}
+.tk-z.mehr>span{color:var(--mu);font-size:.78rem}
+.tk-z.ab>span{color:var(--ac)}
+.tk-z.mk .zl-tag{margin-left:5px}
+@container (max-width:230px){.tk-z{grid-template-columns:2.3rem minmax(0,1fr);gap:6px;font-size:.8rem}.tk-k{padding-left:13px}.tk-b{padding-left:13px}}
 .rechts{display:flex;flex-direction:column;gap:16px;min-width:0;background:var(--rechts);border-left:1px solid var(--nav-rand);
   padding:calc(22px + var(--sy,0px)) calc(20px - var(--sx,0px)) 20px calc(20px + var(--sx,0px))}
 .rechts h3{font:700 .7rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 6px}
@@ -150,12 +177,57 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .std b{display:block;color:var(--ink);font-size:.88rem}
 .std u{display:block;text-decoration:none;color:var(--ac);font-size:.65rem;min-height:.9em}
 .wx-alt{font-weight:600;font-size:.9em;color:var(--wa);letter-spacing:0;text-transform:none;white-space:nowrap}
-.zh{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.zh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}   /* Licht, Notiz (ohne Heizungs-Passwort dazu der Hinweis, breit) */
 .zh span{display:block;min-width:0;background:var(--k2);border-radius:10px;padding:5px 8px;font-size:.7rem;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zh b{display:block;color:var(--ink);font-size:1rem;font-weight:500;overflow:hidden;text-overflow:ellipsis}
-.zh .w b{color:var(--wa)} .zh .f b{color:var(--ba)} .zh .n b{color:var(--gelb)}
+.zh .n b{color:var(--gelb)}
 .zh span.breit{grid-column:1/-1}
-.hinweis{margin-top:auto;font-size:.8rem;color:var(--mu)}
+.zuhause a.zh{color:inherit;text-decoration:none}
+/* Futter und Klo auf der Übersicht: große Kacheln mit Napf und Katzenklo; antippen stellt zurück (wie auf „Steuern“) */
+.zh-pet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:6px}
+.pk{position:relative;display:flex;align-items:center;gap:9px;min-width:0;min-height:62px;padding:7px 10px;border:0;border-radius:12px;background:var(--k2);
+  color:var(--mu);font:500 .74rem/1.2 var(--f);text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.pk>svg{width:40px;height:40px;flex:none}
+.pk>span{min-width:0}
+.pk b{display:block;margin-top:1px;color:var(--ink);font-size:1.02rem;font-weight:600}
+.pk.due{box-shadow:inset 0 0 0 2px var(--wa)} .pk.due b{color:var(--wa)}
+.pk.alt{box-shadow:inset 0 0 0 2px var(--ba)} .pk.alt b{color:var(--ba)}
+.pk.pop{animation:petpop .55s cubic-bezier(.3,1.6,.5,1)} .pk.pop svg{animation:petwig .6s ease}
+.pk.frisch{animation:pkfrisch 2.2s ease-out} .pk.frisch svg{animation:petwig .6s ease} .pk.frisch b{color:var(--ok)}
+@keyframes pkfrisch{0%{transform:scale(.94);background:color-mix(in srgb,var(--ok) 40%,var(--k2));box-shadow:inset 0 0 0 2px var(--ok)}
+  15%{transform:scale(1.04)}30%{transform:scale(1)}65%{background:color-mix(in srgb,var(--ok) 22%,var(--k2));box-shadow:inset 0 0 0 2px var(--ok)}
+  100%{background:var(--k2);box-shadow:inset 0 0 0 2px transparent}}
+/* Räume auf der Übersicht: ruhige Liste, je Zeile Name · Ist · Feuchte · − Soll + (Tippflächen 40 px). Darunter klein der Hinweis
+   wie auf „Steuern“ (Absenkung, Fenster, lüften) bzw. die eigene Eingabe. Schmale Spalte (iPad hochkant): Feuchte unter der Temperatur. */
+.zuhause{container-type:inline-size}
+.zuhause h3{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.zh-ab{font:600 .72rem var(--f);letter-spacing:0;text-transform:none;color:var(--ac);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.zh-r{display:grid;margin-bottom:6px;border-radius:12px;background:var(--k2);overflow:hidden}
+.zr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:40px}
+.zr+.zr{box-shadow:inset 0 1px 0 var(--rechts)}
+.zr-a{display:grid;grid-template-columns:minmax(0,1fr) 2.6rem 2.55rem;column-gap:6px;align-items:baseline;align-content:center;min-height:40px;padding:3px 4px 3px 10px;color:inherit;text-decoration:none}
+.zr-n{min-width:0;font-size:.84rem;color:var(--mu2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zr-i{font-size:.98rem;font-weight:600;text-align:right;white-space:nowrap}
+.zr-h{display:inline-flex;align-items:baseline;justify-content:flex-end;gap:2px;font-size:.72rem;color:var(--mu);white-space:nowrap}
+.zr-h svg{width:7px;height:9px;flex:none;opacity:.7;align-self:center}
+.zr-st{grid-column:1/-1;margin-top:-1px;font:600 .64rem/1.2 var(--f);letter-spacing:.02em;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zr-st.ab{color:var(--ac)} .zr-st.fe{color:#6aa8ff} .zr-st.fr{color:var(--mu)} .zr-st.lu{color:var(--gelb)} .zr-st.neu{color:var(--ac)} .zr-st.ok{color:var(--ok)}
+.zr.heizt .zr-i{color:var(--wa)}
+.zr.feucht .zr-h{color:var(--gelb);font-weight:600}
+.zr.aus .zr-i,.zr.aus .zr-n{color:var(--mu)}
+.zr-c{display:flex;align-items:center}
+.zr-c button{width:40px;height:40px;padding:0;border:0;background:none;color:var(--mu2);font:500 1.15rem/1 var(--f);cursor:pointer;touch-action:manipulation;border-radius:10px}
+.zr-c button:active{background:var(--k3);color:var(--ink)}
+.zr-s{min-width:2.6rem;text-align:center;font-size:.88rem;font-weight:600;color:var(--ink);white-space:nowrap}
+.zr.aus .zr-s{color:var(--mu);font-weight:500}
+.zr-c.nur{padding-right:12px}
+.zr.neu .zr-s{color:var(--ac)} .zr.busy{opacity:.6} .zr.ok .zr-s{color:var(--ok)}
+.zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@container (max-width:280px){
+  .zr-a{grid-template-columns:minmax(0,1fr) auto;padding-right:2px}
+  .zr-n{grid-column:1;grid-row:1} .zr-i{grid-column:2;grid-row:1}
+  .zr-st{grid-column:1;grid-row:2} .zr-h{grid-column:2;grid-row:2;line-height:1.1}
+}
 /* Lage: Situationszeile, Kachel-Arten, Blöcke in der Zeitleiste, Bus statt S4 */
 .lage-t{flex:1 1 100%;color:var(--mu2);font-size:.9rem;text-decoration:none}
 .lab.lila{color:var(--lila)}
@@ -208,7 +280,6 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .abb{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--ac) 12%,var(--k2));box-shadow:inset 3px 0 0 var(--ac)}
 .abb>span{flex:1 1 200px;min-width:0} .abb b{display:block} .abb small{display:block;color:var(--mu2);font-size:.8rem}
 .room .badge.ab{background:var(--ac);color:var(--sel-ink)}
-.zh .ab b{color:var(--ac)}
 /* Unwetter (DWD) und Glätte: Band oben – orange = markant, rot = Unwetter */
 .warnung a{display:grid;gap:8px;color:inherit;text-decoration:none}
 .warnung a>span{display:block}
@@ -847,7 +918,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .zl{flex:1;overflow:auto;overscroll-behavior:contain}
   /* läuft die Zeitleiste über (app.js setzt .mehr, solange unten noch etwas kommt), blendet sie unten weich aus, statt den
      letzten Eintrag mitten in der Zeile abzuschneiden – ganz nach unten geblättert ist alles klar zu sehen */
-  .zl.mehr{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent)}
+  .zl.mehr,.tage2.mehr{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent)}
+  /* Zeitleiste links (ca. 58 %), rechts die beiden Tageskarten untereinander; beide blättern bei Bedarf im eigenen Kasten */
+  .unten{flex:1;min-height:0;grid-template-columns:minmax(0,58fr) minmax(0,42fr);grid-template-rows:minmax(0,1fr);gap:0 18px}
+  .tage2{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(min-content,1fr);padding:12px 0 2px;min-height:0;overflow:auto;overscroll-behavior:contain}
+  .tage2.kurz{grid-auto-rows:auto}
+  .tk-t{font-size:.95rem} .tk-z{font-size:.93rem;padding:3px 0} .tk-z>i{font-size:.76rem}
   .rechts{overflow:auto}
   .s-wetter{overflow:auto;grid-template-rows:auto!important}
   .haupt>.s-wetter>.box{overflow:visible}
@@ -921,6 +997,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .nz-s-ab{margin-left:auto}
   .nz-n-k{gap:8px;letter-spacing:.14em;white-space:nowrap}.nz-n-k::before,.nz-n-k::after{width:22px;flex:none}
   .toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+  .tage2{grid-template-columns:minmax(0,1fr)}
   /* Homeoffice-Auswahl: je Tag eine Zeile, Knöpfe nebeneinander (HO statt Homeoffice) */
   .wahl{padding:12px}
   .wt{grid-template-columns:minmax(0,1fr);gap:6px}
@@ -985,12 +1062,15 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <div class="warnung" id="warnung" role="alert" hidden></div>
     <div id="nz" hidden></div>
 
-    <!-- ÜBERSICHT: Mitte = Fokus, Kacheln, Zeitleiste · rechts = Uhr, Lage, Hinweise, Wetter, Zuhause -->
+    <!-- ÜBERSICHT: Mitte = Fokus, Kacheln, Zeitleiste (heute) mit Tageskarten (morgen, übermorgen) · rechts = Uhr, Lage, Hinweise, Wetter, Zuhause -->
     <section class="seite s-start" data-seite="start" aria-label="Übersicht">
       <div class="mitte">
         <div id="fokus"><div class="lab mu">Katzingers Castle</div><h1>Lade …</h1><div class="sub"></div></div>
         <div class="kacheln" id="fokus-kacheln"></div>
-        <div class="zl" id="zeitleiste" aria-label="Zeitleiste des Tages"></div>
+        <div class="unten">
+          <div class="zl" id="zeitleiste" aria-label="Zeitleiste des Tages"></div>
+          <div class="tage2" id="tageskarten" aria-label="Morgen und übermorgen" hidden></div>
+        </div>
       </div>
       <aside class="rechts" aria-label="Uhr, Wetter und Zuhause">
         <div>
@@ -1010,8 +1090,17 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
         </div>
         <a class="wxk" id="wx-kurz" href="#wetter" aria-label="Wetter Aubing – antippen für Stunden und 7 Tage"><h3>Wetter Aubing</h3><div class="empty">Lade Wetter…</div></a>
-        <a class="zuhause" id="zuhause" href="#steuern" aria-label="Zuhause – antippen zum Steuern" hidden><h3>Zuhause</h3><div class="zh" id="zuhause-l"></div></a>
-        <div class="hinweis">Alles antippbar · nach 2 min ohne Bedienung zurück zur Übersicht</div>
+        <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span></h3>
+          <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Steuern“, mit Rückgängig); die Bilder kommen von dort (app.js) -->
+          <div class="zh-pet" id="zuhause-pet" hidden>
+            <button type="button" class="pk" data-art="futter" aria-label="Futter – antippen: jetzt gefüttert"><span>Futter<b>–</b></span></button>
+            <button type="button" class="pk" data-art="klo" aria-label="Katzenklo – antippen: jetzt gereinigt"><span>Klo<b>–</b></span></button>
+          </div>
+          <!-- Räume: je Zeile Name · Ist · Feuchte · − Soll + (regeln wie auf „Steuern“, app.js raeumeHTML/heatTipp) -->
+          <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
+          <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
+          <a class="zh" id="zuhause-l" href="#steuern" aria-label="Licht und Notizen – antippen zum Steuern" hidden></a>
+        </div>
       </aside>
     </section>
 
