@@ -1218,7 +1218,8 @@ async function loadWx(){
 function wxSatz(){
   if(!wxRoh)return null;
   const {c,h,iNow}=wxRoh, schnee=k=>/^(7[1-7]|8[56])$/.test(String(k)), nass=i=>regenAb(h,i)>=REGEN_AB;
-  const jetztNass=(c.precipitation||0)>0||nass(iNow), wort=schnee(c.weather_code)?"Schnee":"Regen";
+  // Schnee oder Regen: aktueller Code oder Code der laufenden Stunde (Wert am Stundenende, wie regenHinweis und „Stündlich“)
+  const jetztNass=(c.precipitation||0)>0||nass(iNow), wort=schnee(c.weather_code)||schnee(h.weather_code?.[iNow+1])?"Schnee":"Regen";
   for(let i=iNow+1;i<=iNow+12&&h.time[i];i++){
     if(nass(i)===jetztNass)continue;
     const u=+h.time[i].slice(11,13)+" Uhr";
