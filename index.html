@@ -104,13 +104,17 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #fokus .sub{color:var(--mu)}
 .kacheln{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .kacheln:empty{display:none}
-.kachel{display:block;min-width:0;background:var(--k2);border-radius:16px;padding:12px 14px;color:var(--ink);text-decoration:none}
+.kachel{display:block;min-width:0;background:var(--k2);border-radius:16px;padding:12px 14px;color:var(--ink);text-decoration:none;container-type:inline-size}
 .kachel.hl{background:var(--hl);box-shadow:inset 0 0 0 1px var(--hl-rand)}
 .kachel b{display:block;font:300 2rem/1.15 var(--f)}
-.kachel small{display:block;color:var(--mu);font-size:.78rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kachel small:first-child{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.kachel b.late{color:var(--wa)} .kachel.aus b{color:var(--ba);font-size:1.3rem;line-height:1.75;text-decoration:line-through}
-.kachel.kurz small:last-child{color:var(--ba)}
+/* Zeilen brechen um statt abgeschnitten zu werden (schmale Kacheln auf dem iPad hochkant und am Handy): oben höchstens 2, unten 3 */
+.kachel small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--mu);font-size:.78rem;overflow-wrap:break-word;hyphens:auto}
+.kachel small:first-child{-webkit-line-clamp:2}
+.kachel small .wa{color:var(--wa)}
+/* lange Werte („Homeoffice“, „morgen hh:mm“): kleiner, nach Breite der Kachel (ohne Unterstützung für cqi: feste Größe) */
+.kachel b.lang{font-size:1.45rem;font-size:clamp(1rem,17cqi,1.45rem);line-height:1.6;overflow-wrap:break-word;hyphens:auto}
+.kachel b.late{color:var(--wa)} .kachel.aus b{color:var(--ba);text-decoration:line-through}
+.kachel.kurz small:last-child,.kachel.aus small:last-child{color:var(--ba)}
 /* Zeitleiste des Tages: Uhrzeit links, Linie mit Punkten, Eintrag rechts – jeder Eintrag führt zur passenden Seite */
 .zl{position:relative;padding:10px 0 0 84px;border-top:1px solid var(--rand);min-height:0}
 .zl::before{content:"";position:absolute;left:68px;top:14px;bottom:0;width:2px;background:linear-gradient(var(--zl),var(--zl2) 70%)}
@@ -151,7 +155,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zh span.breit{grid-column:1/-1}
 .hinweis{margin-top:auto;font-size:.8rem;color:var(--mu)}
 /* Lage: Situationszeile, Kachel-Arten, Blöcke in der Zeitleiste, Bus statt S4 */
-.lage-t{flex:1 1 100%;color:var(--mu2);font-size:.9rem}
+.lage-t{flex:1 1 100%;color:var(--mu2);font-size:.9rem;text-decoration:none}
 .lab.lila{color:var(--lila)}
 #fokus .sub .wa,.zl .wa{color:var(--wa)}
 .kachel.hl.wa{background:color-mix(in srgb,var(--wa) 12%,var(--k2));box-shadow:inset 0 0 0 1px var(--wa)}
@@ -363,6 +367,8 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 :root[data-theme="tag"] .s4-c-sp{--c:#ff9a6a} :root[data-theme="tag"] .s4-c-og{--c:#ffb070}
 @container (max-width:420px){.s4-k{gap:8px}.s4-kz{padding:10px 11px}.s4-kz b{font-size:1.7rem}.s4-split-t{flex-direction:column}
   .s4-r{grid-template-columns:22px minmax(0,1fr) 54px minmax(28px,max-content)}.s4-anz{margin-left:0}}
+/* sehr schmal (kleine Handys): Zusätze der Legende in eigener Zeile, Ursachen dürfen drei Zeilen haben */
+@container (max-width:340px){.s4-vt .l small{display:block;margin:2px 0 0;white-space:normal}.s4-r span{-webkit-line-clamp:3}}
 
 /* ---------- Dienste (Seite „Dienst“): nach Wochen, je Tag eine Zeile mit farbiger Kante ---------- */
 .dn-sperre p{color:var(--mu);margin:2px 0 10px}
@@ -466,7 +472,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .cal-it i{width:8px;height:8px;border-radius:50%;background:var(--mu);align-self:center}
 .cal-it .tm{font-size:.84rem;color:var(--mu);white-space:nowrap}
 .cal-it .ts{display:none}
-.cal-it .ti{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.cal-it .ti{min-width:0;overflow-wrap:break-word;font-weight:600}   /* lange Titel brechen um (nicht abschneiden) */
 .cal-it.duty .ti{color:var(--mu);font-weight:400}
 .cal-it.past{opacity:.45}
 .cal-it.ft i{background:var(--ba)} .cal-it.sf i{background:var(--ok)}
@@ -843,7 +849,16 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .seite{grid-template-columns:minmax(0,1fr)}
   .s-start{grid-template-columns:minmax(0,1fr) 300px;min-height:100vh;min-height:100dvh}
   .uhr{font-size:3.4rem}
+  /* Homeoffice-Frage im Fokus: die Mitte ist hier zu schmal für fünf Spalten – je Tag eine Zeile (wie am Handy) */
+  .s-start .wahl{padding:12px}
+  .s-start .wt{grid-template-columns:minmax(0,1fr);gap:6px}
+  .s-start .wt>div{display:grid;grid-template-columns:4.7rem minmax(0,1fr);gap:8px;align-items:center;padding:6px 8px}
+  .s-start .wt>div>small{margin:0;white-space:normal}
+  .s-start .wt .opt{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .s-start .wt>div.ur .opt{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 }
+/* … unter 820 px (z. B. iPad mini hochkant) ist die Mitte dafür zu schmal: „HO“ statt „Homeoffice“ (wie am Handy) */
+@media (max-width:819px){.s-start .wt .l{display:none}.s-start .wt .kz{display:inline}}
 /* ======================================================================
    Handy (unter 700 px): Leiste unten fest, alles untereinander, Tippflächen mindestens 40 px
    ====================================================================== */
@@ -865,7 +880,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   #fokus h1{font-size:2rem}
   .kacheln{gap:8px}
   .kachel{padding:10px 10px}
-  .kachel b{font-size:1.6rem}
+  .kachel b{font-size:1.6rem} .kachel b.lang{font-size:1.2rem;font-size:clamp(1rem,17cqi,1.2rem);line-height:1.53}
   .uhr{font-size:3rem}
   .box{padding:12px 12px;border-radius:16px}
   .pill{min-height:40px}
@@ -908,7 +923,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .wt .l{display:none} .wt .kz{display:inline}
   .bus-z{font-size:.84rem}
 }
-@media (max-width:380px){.kachel small{font-size:.7rem}.kachel b{font-size:1.4rem}.zl{padding-left:70px}.zl::before{left:56px}.zl .e .u{left:-70px;width:46px}.zl .e:is(.hl,.st) .u{left:-60px}}
+@media (max-width:380px){.kachel small{font-size:.7rem}.kachel b{font-size:1.4rem}.kachel b.lang{font-size:1.1rem;font-size:clamp(.95rem,17cqi,1.1rem);line-height:1.46}.zl{padding-left:70px}.zl::before{left:56px}.zl .e .u{left:-70px;width:46px}.zl .e:is(.hl,.st) .u{left:-60px}}
 </style>
 </head>
 <body>
@@ -974,14 +989,14 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <div class="uhr" id="clock">--:--</div>
           <div class="datum" id="cdate"></div>
           <div class="lage" id="lage">
-            <span class="lage-t" id="lage-t" hidden></span>
+            <a class="lage-t" id="lage-t" href="#dienst" hidden></a>
             <button type="button" class="pill duty lock" id="pill-duty" hidden><i></i>Privat</button>
             <button type="button" class="pill dd" id="duty-days" aria-label="Dienst heute – antippen für die Dienstseite" hidden><i></i><span class="pt"></span></button>
           </div>
         </div>
         <div class="status" id="status">
           <span class="nz-zettel" id="nz-zettel" role="status" hidden></span>
-          <span class="pill" id="pill-rain" hidden><i></i></span>
+          <a class="pill" id="pill-rain" href="#wetter" hidden><i></i></a>
           <button type="button" class="pill" id="pill-fenster" hidden><i></i></button>
           <a class="pill" id="pill-watch" href="#freizeit" hidden><i></i></a>
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
