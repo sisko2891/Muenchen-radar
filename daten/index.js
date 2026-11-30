@@ -3,6 +3,8 @@
 // einen Zugangsschlüssel, den der Browser aus Dienst-PIN bzw. Kalender-Passwort berechnet (PBKDF2). Fehlversuche werden
 // begrenzt – eine PIN lässt sich damit nicht mehr in Ruhe offline durchprobieren.
 // Dienste und Termine bleiben zusätzlich Ende-zu-Ende verschlüsselt: Dieser Dienst kann sie nicht lesen.
+// Die Seite selbst schreibt nur zweierlei, beides mit dem Zugangsschlüssel der Dienst-PIN: die Pause des Dienstabrufs und
+// ihre eigenen Daten (/eigen/privat, Homeoffice-Wochenauswahl – im Browser mit der PIN verschlüsselt).
 // Secret: UPLOAD_HASH (SHA-256 des Schlüssels, mit dem nur der Datenabgleich in GitHub Actions schreiben darf).
 //
 // Außerdem Zeitgeber für den Datenabgleich: GitHub startet seine geplanten Läufe unzuverlässig (teils stundenlang gar
@@ -13,6 +15,8 @@ const ORIGINS = ["https://sisko2891.github.io"];
 const NAMEN = ["privat", "kalender", "kater", "verlauf"];   // erlaubte Ablagen
 const MAX_BYTES = 400_000;                                  // Obergrenze je Ablage
 const SLOT = /^[a-z]{1,8}$/;                                // Namen der Zugänge je Ablage (z. B. "k" = Kalender-Passwort)
+const EIGEN_MAX = 8192;                                     // Obergrenze für den Körper von PUT /eigen/privat (Byte)
+const EIGEN_JE_STUNDE = 120;                                // höchstens so viele Schreibvorgänge je Stunde (Seite in Schleife)
 
 // Körper einer Anfrage lesen, aber nie mehr als max Byte (sonst null): schützt den Speicher vor riesigen Körpern
 async function kurzLesen(req, max) {
@@ -33,12 +37,12 @@ async function kurzLesen(req, max) {
 }
 
 function cors(req) {
-  const o = req.headers.get("Origin") || "", pause = new URL(req.url).pathname.startsWith("/pause/");
+  const o = req.headers.get("Origin") || "", schreibt = /^\/(pause|eigen)\//.test(new URL(req.url).pathname);
   return {
     "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
-    // die Seite liest nur; geschrieben wird vom Datenabgleich (kein Browser) – einzige Ausnahme: Pause des Dienstabrufs
-    "Access-Control-Allow-Methods": pause ? "GET, PUT, OPTIONS" : "GET, OPTIONS",
-    "Access-Control-Allow-Headers": pause ? "X-Castle-Key, X-Castle-Geraet, Content-Type" : "X-Castle-Key, X-Castle-Geraet",
+    // die Seite liest nur; geschrieben wird vom Datenabgleich (kein Browser) – Ausnahmen: Pause des Dienstabrufs, eigene Daten
+    "Access-Control-Allow-Methods": schreibt ? "GET, PUT, OPTIONS" : "GET, OPTIONS",
+    "Access-Control-Allow-Headers": schreibt ? "X-Castle-Key, X-Castle-Geraet, Content-Type" : "X-Castle-Key, X-Castle-Geraet",
     "Access-Control-Max-Age": "600",
     "Vary": "Origin",
   };
@@ -151,17 +155,19 @@ export default {
       return json(req, 200, s4DbMerk.v);
     }
     if (pfad.startsWith("/s4")) return json(req, 404, { error: "unbekannt" });   // die inneren Wege (/s4/…) sind von außen nicht erreichbar
-    // Pause setzen: angekündigt zu großer Körper wird schon hier abgewiesen (der Speicher-Dienst liest ohnehin höchstens 500 Byte)
-    if (pfad.startsWith("/pause/") && req.method === "PUT") {
+    // Pause bzw. eigene Daten setzen: angekündigt zu großer Körper wird schon hier abgewiesen (der Speicher-Dienst liest
+    // ohnehin höchstens 500 bzw. EIGEN_MAX Byte)
+    const grenze = req.method !== "PUT" ? 0 : pfad.startsWith("/pause/") ? 500 : pfad.startsWith("/eigen/") ? EIGEN_MAX : 0;
+    if (grenze) {
       const roh = req.headers.get("Content-Length");
-      if (roh !== null && roh !== "" && !(Number(roh) >= 0 && Number(roh) <= 500)) return json(req, 413, { error: "zu groß" });
+      if (roh !== null && roh !== "" && !(Number(roh) >= 0 && Number(roh) <= grenze)) return json(req, 413, { error: "zu groß" });
     }
     // Anfragen ganz ohne (oder mit unsinnigem) Schlüssel und unbekannte Wege sofort abweisen – sie wecken den Speicher-Dienst
     // gar nicht erst (dort wird dasselbe noch einmal geprüft)
     const ck = req.headers.get("X-Castle-Key"), uk = req.headers.get("X-Upload-Key");
     if (!ck && !uk) return json(req, 401, { error: "Zugang fehlt" });
     if (!uk && !istHex64(ck.toLowerCase())) return json(req, 401, { error: "Zugang fehlt" });
-    if (!/^\/(blob|zugang|stand|pause)\/[a-z]{1,12}$/.test(pfad)) return json(req, 404, { error: "unbekannt" });
+    if (!/^\/(blob|zugang|stand|pause|eigen)\/[a-z]{1,12}$/.test(pfad)) return json(req, 404, { error: "unbekannt" });
     return env.DATEN.get(env.DATEN.idFromName("daten")).fetch(req);
   },
   // Zeitgeber (Zeitplan in wrangler.toml): startet den Datenabgleich bei GitHub. Der Ablauf entscheidet selbst, ob Arbeit
@@ -207,6 +213,19 @@ const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, 
 const sha256 = async data => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
 const istHex64 = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
 function hexBytes(s) { const u = new Uint8Array(32); for (let i = 0; i < 32; i++) u[i] = parseInt(s.substr(i * 2, 2), 16); return u; }
+// Länge eines Base64-Texts in Byte (Standard-Alphabet mit Auffüllung, wie btoa bzw. b64encode), -1 wenn es keiner ist
+const b64Laenge = s => (typeof s === "string" && s.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(s) ? s.length / 4 * 3 - s.match(/=*$/)[0].length : -1);
+// Hülle der eigenen Daten wie bei den Diensten (fetch_privat.encrypt): genau diese Felder, Salz 16 Byte, IV 12 Byte,
+// Chiffrat mindestens Prüfsumme (16 Byte) + 1. Runden nach unten begrenzt (schwache Verschlüsselung) und nach oben (jedes
+// Gerät müsste sie beim Lesen rechnen). Ergebnis: saubere Kopie oder null.
+function umschlag(u) {
+  if (!u || typeof u !== "object" || Array.isArray(u)) return null;
+  const felder = ["v", "kdf", "iter", "salt", "iv", "ct"];
+  if (Object.keys(u).length !== felder.length || !felder.every(k => Object.hasOwn(u, k))) return null;
+  if (u.v !== 1 || u.kdf !== "PBKDF2-SHA256" || !Number.isInteger(u.iter) || u.iter < 600_000 || u.iter > 2_000_000) return null;
+  if (b64Laenge(u.salt) !== 16 || b64Laenge(u.iv) !== 12 || b64Laenge(u.ct) < 17) return null;
+  return { v: 1, kdf: u.kdf, iter: u.iter, salt: u.salt, iv: u.iv, ct: u.ct };
+}
 
 // ---------- Fehlversuche begrenzen (in allen Diensten gleich) ----------
 const MAX_FAILS_IP = 5, FAIL_WINDOW = 15 * 60e3;               // 5 Fehlversuche je Anschluss in 15 min
@@ -340,6 +359,9 @@ export class DatenState {
     const ip = anschluss(req.headers.get("CF-Connecting-IP") || "?");
     if (teile.length === 2 && art === "pause" && name === "privat") {
       try { return await this.pause(req, ip); } catch { return json(req, 500, { error: "Fehler" }); }
+    }
+    if (teile.length === 2 && art === "eigen" && name === "privat") {
+      try { return await this.eigen(req, ip); } catch { return json(req, 500, { error: "Fehler" }); }
     }
     if (teile.length !== 2 || !["blob", "zugang", "stand"].includes(art) || !NAMEN.includes(name)) return json(req, 404, { error: "unbekannt" });
     try {
@@ -845,6 +867,45 @@ export class DatenState {
       const p = { seit: now, bis: ende };
       await this.s.put("pause:privat", p);
       return json(req, 200, { pause: p });
+    });
+  }
+
+  // ---------- Eigene Daten der Seite (Homeoffice-Wochenauswahl) ----------
+  // Lesen und Schreiben nur mit dem Zugangsschlüssel der Dienste (aus der Dienst-PIN), Bremse wie bei Pause und Diensten.
+  // Der Inhalt ist im Browser mit der PIN verschlüsselt: Hier wird nur die Form der Hülle geprüft, lesen kann ihn dieser
+  // Dienst nicht. Eigener Speicherschlüssel – der Datenabgleich ersetzt b:privat und berührt ihn nie.
+  // stand: Zeitpunkt der letzten Änderung (ms, streng steigend). Geschrieben wird nur auf den zuletzt gelesenen Stand
+  // (vorher, null = es gab noch nichts), sonst 409 mit dem aktuellen: Zwei Geräte überschreiben sich nicht still.
+  async eigen(req, ip) {
+    if (req.method !== "GET" && req.method !== "PUT") return json(req, 405, { error: "nicht erlaubt" });
+    const key = (req.headers.get("X-Castle-Key") || "").toLowerCase();
+    if (!istHex64(key)) return json(req, 401, { error: "Zugang fehlt" });        // kein Rateversuch, wird nicht gezählt
+    // höchstens EIGEN_MAX Byte lesen – unabhängig davon, ob die Längenangabe beim Weiterreichen erhalten bleibt
+    const text = req.method === "PUT" ? await kurzLesen(req, EIGEN_MAX) : "";
+    if (text === null) return json(req, 413, { error: "zu groß" });
+    return this.bremse.nacheinander(async () => {
+      const b = await this.s.get("b:privat"), frei = this.freiName("privat", b);
+      const r = await this.bremse.laden(), ger = geraet(req), bis = this.bremse.gesperrt(r, ip, ger, frei);
+      if (bis) return json(req, 429, { error: "gesperrt", bis });
+      if (!b) return json(req, 404, { error: "leer" });
+      if (!(await this.passt(b, key))) return json(req, 401, { error: "Zugang falsch", rest: await this.bremse.fehlversuch(r, ip, await zugangMarke("privat\n" + key)) });
+      if (frei !== "-") await this.bremse.treffer(r, ip, ger, frei);
+      const alt = await this.s.get("eigen:privat"), stand = alt && Number.isFinite(alt.stand) ? alt.stand : null;
+      if (req.method === "GET") return json(req, 200, { stand, daten: stand === null ? null : alt.daten });
+      let body; try { body = JSON.parse(text); } catch { return json(req, 400, { error: "kein JSON" }); }
+      // genau { daten, vorher } – alles andere wird abgelehnt
+      if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 2
+        || !Object.hasOwn(body, "daten") || !Object.hasOwn(body, "vorher")) return json(req, 400, { error: "unbekannt" });
+      const daten = umschlag(body.daten), vorher = body.vorher;
+      if (!daten) return json(req, 400, { error: "Inhalt ungültig" });
+      if (vorher !== null && !(Number.isSafeInteger(vorher) && vorher >= 0)) return json(req, 400, { error: "Stand ungültig" });
+      if (vorher !== stand) return json(req, 409, { stand });
+      // eine Seite, die in einer Schleife speichert, darf den Speicher nicht mit Schreibvorgängen fluten
+      const now = Date.now(), w = (Array.isArray(alt?.w) ? alt.w : []).filter(x => Number.isFinite(x) && x <= now && now - x < 3600e3);
+      if (w.length >= EIGEN_JE_STUNDE) return json(req, 429, { error: "zu oft", bis: Math.min(...w) + 3600e3 });
+      const neu = Math.max(now, (stand ?? 0) + 1);
+      await this.s.put("eigen:privat", { daten, stand: neu, w: [...w, now] });
+      return json(req, 200, { stand: neu });
     });
   }
 
