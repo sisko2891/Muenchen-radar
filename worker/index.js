@@ -789,10 +789,11 @@ export class TadoState {
   //   auch wenn das Fenster offen bleibt. Die Öffnung gilt deshalb weiter, solange der Raum nicht wieder wärmer wird
   //   (höchstens 3 Stunden). Meldet tado während dieser Zeit oder binnen 30 Minuten nach seiner letzten Meldung erneut,
   //   zählt das zur selben Öffnung (der Beginn bleibt stehen).
-  // - Feuchte: Beginn ab 65 %, Ende erst unter 62 % (sonst flackert die Anzeige an der Grenze).
+  // - Feuchte: Beginn ab 65 %, Ende erst unter 63 % (sonst flackert die Anzeige an der Grenze) – nach dem gerundeten Wert, also
+  //   genau die Schwellen, nach denen die Seite „lüften“ zeigt (eine Regel; js/app.js LUEFT_AB/LUEFT_BIS).
   // Ergänzt die Räume um fensterOffen, fensterSeit, feuchtSeit; liefert true, wenn sich die Merker geändert haben.
   merken(z, raeume, states, now) {
-    const FEUCHT_AB = 65, FEUCHT_ENDE = 62, ERNEUT = 30 * 60e3, NACHLAUF = 3 * 3600e3, LUECKE = 30 * 60e3;
+    const FEUCHT_AB = 65, FEUCHT_ENDE = 63, ERNEUT = 30 * 60e3, NACHLAUF = 3 * 3600e3, LUECKE = 30 * 60e3;
     const merk = z.merk || {}, vorher = JSON.stringify(merk);
     const luecke = now - (z.mt || 0) > LUECKE;      // lange kein Abruf: was dazwischen war, ist nicht belegt
     const ids = new Set(raeume.map(r => String(r.id)));
@@ -814,9 +815,10 @@ export class TadoState {
         else if (luecke || now - m.fl > ERNEUT) { delete m.f; delete m.fl; delete m.fm; }
         else m.fz = 1;                                 // beendet – Beginn noch bis 30 min nach der letzten Meldung merken
       }
-      if (r.feuchte == null || r.feuchte < FEUCHT_ENDE) delete m.h;
-      else if (luecke) { if (r.feuchte >= FEUCHT_AB) m.h = now; else delete m.h; }
-      else if (r.feuchte >= FEUCHT_AB && !m.h) m.h = now;
+      const fe = r.feuchte == null ? null : Math.round(r.feuchte);   // wie auf der Seite angezeigt (ganze Prozent)
+      if (fe == null || !(fe >= FEUCHT_ENDE)) delete m.h;
+      else if (luecke) { if (fe >= FEUCHT_AB) m.h = now; else delete m.h; }
+      else if (fe >= FEUCHT_AB && !m.h) m.h = now;
       r.fensterOffen = !!m.f && !m.fz; r.fensterSeit = r.fensterOffen ? m.f : null; r.feuchtSeit = m.h || null;
       if (Object.keys(m).length) merk[r.id] = m; else delete merk[r.id];
     }

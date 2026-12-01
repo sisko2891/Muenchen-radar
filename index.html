@@ -314,12 +314,15 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .warnung.glatt{background:color-mix(in srgb,var(--ac) 12%,var(--k));box-shadow:inset 3px 0 0 var(--ac);color:var(--ink)}
 .warnung:is(.orange,.glatt) small{color:var(--mu2)}
 /* Lüftungsband (Übersicht, über dem Fokus in der Mitte): Aufbau wie das Unwetterband – orange ab 65 %, rot ab 70 % Luftfeuchte;
-   antippen → „Steuern“. Eine Zeile: Räume und Werte, daneben klein der Hinweis (bricht am Handy darunter um). */
+   antippen → „Steuern“. Eine Zeile: Räume und Werte, daneben klein der Hinweis (bricht am Handy darunter um). Titel und Hinweis auf
+   derselben Grundlinie: <b> richtet seinen Text an der Grundlinie aus, der Tropfen steht mittig daneben und zählt dafür nicht mit.
+   Wird es an der Wand unten zu eng für Zeitleiste und Tageskarten (app.js lueftKnapp), steht nur der Titel da (.knapp, einzeilig). */
 .mitte>.lueft{margin:0}
 .lueft a{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
-.lueft a>b{display:inline-flex;align-items:center;gap:8px}
+.lueft a>b{display:inline-flex;align-items:baseline;gap:8px}
 .lueft a>b svg{width:16px;height:16px;flex:none;align-self:center}
 .lueft small{display:inline}
+.lueft.knapp small{display:none}
 /* Luftfeuchte der Räume (Übersicht „Zuhause“ und Raumkarten auf „Steuern“), nach dem angezeigten (gerundeten) Wert: unter 60 % grüner
    Schimmer wie die passende S4-Kachel, ab 60 % orange wie die verspätete, ab 70 % rot wie die ausgefallene; die Zahl in der Signalfarbe.
    Ohne Feuchtewert neutral. Orange etwas schwächer gemischt als bei der S4 (10 %), damit die Zahl auch in den Tagfarben ≥ 4,5:1 hat. */
@@ -1015,6 +1018,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .rechts{border-left:0;border-top:1px solid var(--nav-rand);padding:16px 12px}
   #nz{padding:12px 12px 0}
   .warnung{margin:12px 12px 0}
+  .mitte>.lueft{margin:0 -12px}   /* gleiche Kanten wie das Unwetterband darüber (#warnung, 12 px vom Rand) */
   #fokus h1{font-size:2rem}
   .kacheln{gap:8px}
   .kachel{padding:10px 10px}

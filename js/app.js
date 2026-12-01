@@ -661,7 +661,8 @@ async function heatConnect(){
   }catch(e){heatFail(e);}
 }
 /* Hinweise aus den Heizungsdaten. Der Heizungsdienst merkt sich je Raum, seit wann tado ein offenes Fenster meldet
-   (bzw. der Raum danach weiter auskühlt) und seit wann die Luftfeuchte über 65 % liegt (feuchtSeit, bis unter 62 %).
+   (bzw. der Raum danach weiter auskühlt) und seit wann die Luftfeuchte über 65 % liegt (feuchtSeit, bis unter 63 %, beides nach
+   dem gerundeten Wert wie hier).
    Luftfeuchte (nach dem angezeigten, gerundeten Wert): unter FEUCHT_WA grün, ab FEUCHT_WA orange, ab FEUCHT_BA rot (Raumzeilen und
    Raumkarten). „Lüften“ (Hinweis am Raum und Lüftungsband) ab LUEFT_AB, weg erst unter LUEFT_BIS (gegen Flackern an der Grenze) –
    nicht, solange im Raum ein Fenster offen ist (Fenster-Pause, „Fenster offen“, „Fenster offen?“): dort wird schon gelüftet. */
@@ -736,12 +737,13 @@ function renderHeat(){
 const feuchteWert=r=>{const v=r?.feuchte;if(v==null||v===""||typeof v==="boolean")return null;const n=+v;return Number.isFinite(n)&&n>=0&&n<=100?Math.round(n):null;};
 // Stufe für die Farbe: "ok" (unter 60 %), "wa" (ab 60 %), "ba" (ab 70 %), "" ohne Wert
 const feuchteStufe=r=>{const f=feuchteWert(r);return f==null?"":f>=FEUCHT_BA?"ba":f>=FEUCHT_WA?"wa":"ok";};
-// zu feucht mit Hysterese: an ab LUEFT_AB, aus erst unter LUEFT_BIS. Nach dem Neuladen gilt der Merker des Heizungsdienstes
-// (feuchtSeit: seit dem Überschreiten von 65 %) als „war schon an“.
+// zu feucht mit Hysterese: an ab LUEFT_AB, aus erst unter LUEFT_BIS – allein nach diesen Schwellen der Seite (eine Regel). Der Merker
+// des Heizungsdienstes (feuchtSeit, gleiche Schwellen) zählt nur, wenn ein Raum in dieser Sitzung zum ersten Mal mit einem Wert
+// dazwischen kommt (nach dem Neuladen): dann als „war schon an“. Danach bleibt der eigene Zustand (auch „war aus“) stehen.
 const lueftAn={};
 function raumLueftet(r){
   const f=feuchteWert(r), k=String(r?.id);
-  if(f==null||f<LUEFT_BIS)delete lueftAn[k];else if(f>=LUEFT_AB||r.feuchtSeit)lueftAn[k]=true;
+  if(f==null||f<LUEFT_BIS)lueftAn[k]=false;else if(f>=LUEFT_AB)lueftAn[k]=true;else if(!(k in lueftAn))lueftAn[k]=!!r.feuchtSeit;
   return !!lueftAn[k];
 }
 const fensterAuf=r=>!!(r.fenster||r.fensterOffen||raumPause(r));
@@ -2094,7 +2096,7 @@ function nzZeigen(){
     nb.innerHTML=band?`<div class="nz-n-k"><i class="nz-led"></i>Notiz von <span class="nz-wer ${nzWk(band.von)}">${esc(band.von)}</span> · ${esc(fmtT(band.t))}</div><div class="nz-n-t">${esc(nzTypo(band.text))}</div>`:"";}
   const h=document.querySelector(".nt-hint");if(h)h.textContent=band?"Antippen, um die Notiz zu lesen":"Antippen für 2 Minuten volle Ansicht";
   if(offen("nz-pop"))nzPopZeigen();
-  if(uebBereit)rechtsEng();   // Zettel/Band kam oder ging: passt die rechte Spalte noch?
+  if(uebBereit){rechtsEng();zlRand();}   // Zettel/Band kam oder ging: passt die rechte Spalte noch, wie viel Platz bleibt unten?
 }
 // Aktion an den Lichtdienst; die Anzeige ändert sich sofort und wird bei einem Fehler zurückgesetzt
 async function nzAktion(aktion,id,vorher){
@@ -2223,14 +2225,28 @@ binde("#wlan-pw","click",e=>e.stopPropagation());
    Funktion und gleicher Schutz wie die Kachel auf „Steuern“ (wlanZeigen: Zugangsdaten nur mit Licht-Passwort, erst beim Antippen
    geholt) – der Knopf steht nur da, wenn im Lichtdienst ein Gäste-WLAN hinterlegt ist (petData.wlan).
    Besuch im Kalender: Termin mit „Besuch“ im Titel (Wortteil, Groß/Klein egal: „Besuch Oma“, „Besuch von …“, „Besuchswochenende“,
-   „Familienbesuch“) – nicht „Besuchsdienst“ (ein Dienst außer Haus, kein Besuch zu Hause). Zeitraum: ganztägig (oder ohne
-   Uhrzeit) alle Tage des Termins; mit Uhrzeit ab 2 h vor Beginn bis zum Ende des letzten Tages. Ohne Kalender-Passwort gibt es
-   keine Termine, dann nur im Besuchsmodus. Der Knopf verrät nichts vom Termin (kein Titel, keine Zeit). */
-const BESUCH_RE=/besuch(?!s?dienst)/i, BESUCH_VOR=2*3600e3;
+   „Familienbesuch“, „Oma besucht uns“) – gemeint ist Besuch zu Hause. Nicht, wenn man selbst irgendwohin geht: „Besuchsdienst“,
+   „Besuchszeit“, Orte und Anlässe davor („Arztbesuch“, „Kundenbesuch“, „Kinobesuch“, „Krankenhausbesuch“ … BESUCH_WEG),
+   „Besuch bei/beim …“ (außer „bei uns“) und „… besuchen“ (außer „kommt/kommen … besuchen“). Jedes Vorkommen zählt für sich.
+   Zeitraum: ganztägig (oder ohne Uhrzeit) alle Tage des Termins; mit Uhrzeit ab 2 h vor Beginn bis zum Ende des letzten Tages.
+   Ohne Kalender-Passwort gibt es keine Termine, dann nur im Besuchsmodus. Der Knopf verrät nichts vom Termin (kein Titel, keine Zeit). */
+const BESUCH_RE=/besuch/i, BESUCH_VOR=2*3600e3,
+  BESUCH_WEG=/(?:arzt|ärzte|kunden|kino|museums?|kranken(?:haus)?|klinik|praxis|messe|markt|konzert|theater|opern?|zoo|park|bad|thermen?|sauna|schul|kita|restaurant|stadion|friseur|frisör|firmen|betriebs|amts|behörden|kirchen|gottesdienst|friedhofs?|grab|ausstellungs|stadt|städte|wiesn|gegen)-?besuch|besuchs?-?(?:dienst|zeit)|^besuchen$/i;
+// Titel meint Besuch zu Hause (siehe oben): mindestens ein Wort mit „besuch“, das nicht für einen Weg nach draußen steht
+function besuchTitel(s){
+  s=String(s||"");if(!BESUCH_RE.test(s))return false;
+  for(const m of s.matchAll(/[\p{L}-]*besuch\p{L}*/giu)){
+    const w=m[0], rest=s.slice(m.index+w.length);
+    if(BESUCH_WEG.test(w)&&!(/^besuchen$/i.test(w)&&/\bkomm(?:t|en)\b/i.test(s)))continue;
+    if(/^besuch$/i.test(w)&&/^\s+beim?\b(?!\s+uns\b)/i.test(rest))continue;
+    return true;
+  }
+  return false;
+}
 function besuchImKalender(jetzt,cal){
   const tag=/^\d{4}-\d\d-\d\d$/;
   for(const t of Array.isArray(cal?.termine)?cal.termine:[]){
-    if(!t||typeof t.d!=="string"||!tag.test(t.d)||!BESUCH_RE.test(String(t.titel||"")))continue;
+    if(!t||typeof t.d!=="string"||!tag.test(t.d)||!besuchTitel(t.titel))continue;
     const zeit=!t.ganztag&&/^\d\d:\d\d$/.test(t.von||"");
     let bis=typeof t.bis_d==="string"&&tag.test(t.bis_d)&&t.bis_d>=t.d?t.bis_d:t.d;
     if(zeit&&bis>t.d&&t.bis==="00:00")bis=dnPlus(bis,-1);   // endet um 0 Uhr: letzter Tag ist der Vortag
@@ -2812,10 +2828,21 @@ function tageskartenZeigen(L){
   if(el._html!==h){el.innerHTML=h;el._html=h;}
   zlRand();
 }
+// Wand: Bleiben unter Fokus und Kacheln weniger als 150 px für Zeitleiste und Tageskarten (z. B. Unwetterband, Notiz und
+// Homeoffice-Frage zugleich), zeigt das Lüftungsband nur seinen Titel (.knapp, einzeilig – der Hinweis entfällt). Erst ohne „knapp“
+// messen, im selben Durchlauf entscheiden (ohne Flackern). Am Handy blättert die Seite: dort ist unten immer genug Platz.
+function lueftKnapp(){
+  const el=$("#lueft"), u=document.querySelector(".mitte .unten"), KNAPP=150;if(!el||!u)return;
+  if(el.hidden){if(el.classList.contains("knapp"))el.classList.remove("knapp");return;}
+  const mi=u.parentElement;if(!mi.clientHeight)return;   // andere Seite sichtbar: nichts ändern
+  const wand=getComputedStyle(mi).overflowY==="hidden";   // nur an der Wand hat die Mitte eine feste Höhe (index.html)
+  el.classList.remove("knapp");if(wand&&u.clientHeight<KNAPP)el.classList.add("knapp");
+}
 // Wand (iPad quer): Zeitleiste und Tageskarten blättern im eigenen Kasten. Läuft einer über, wird er unten weich ausgeblendet
 // (.mehr, index.html), solange darunter noch etwas kommt – nicht mitten in einer Zeile abgeschnitten. Am Handy blättert die
 // Seite (kein eigener Bildlauf): dort bleibt die Klasse weg.
-function zlRand(){
+function zlRand(e){
+  if(e?.type!=="scroll")lueftKnapp();   // ändert die Höhe unten – vor dem Messen; beim Blättern nicht nötig
   for(const el of [$("#zeitleiste"),$("#tageskarten")]){if(!el)continue;
     const mehr=/auto|scroll/.test(getComputedStyle(el).overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>2;
     if(el.classList.contains("mehr")!==mehr)el.classList.toggle("mehr",mehr);}
@@ -3155,7 +3182,7 @@ function warnungZeigen(){
   const h=z.length?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";
   el.className="warnung"+(w.stufe?" "+w.stufe:"");el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
-  if(uebBereit)rechtsEng();   // das Band nimmt der rechten Spalte Höhe
+  if(uebBereit){rechtsEng();zlRand();}   // das Band nimmt der rechten Spalte und unten in der Mitte Höhe
 }
 async function loadDwd(){
   try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();}
@@ -3243,11 +3270,14 @@ function lueftZeigen(){
   const el=$("#lueft");if(!el)return;
   const l=lueftListe(), n=l.map(x=>x.name), rot=l.some(x=>x.f>=FEUCHT_BA);
   const wer=n.length<2?n.join(""):n.slice(0,-1).join(", ")+" und "+n[n.length-1];
-  const h=l.length?`<a class="warn-a" href="#steuern"><b>${ZH_TROPFEN}${esc(`${wer} lüften · ${l.length===1?l[0].f+" % Luftfeuchte":l.map(x=>x.f+" %").join(" / ")}`)}</b><small>Fenster 5–10 min weit öffnen · antippen für Steuern</small></a>`:"";
-  const kl="warnung lueft"+(h?rot?" rot":" orange":"");
+  // Zahl und „%“ untrennbar (geschütztes Leerzeichen): am Handy bricht die Zeile nie zwischen „72“ und „%“ um
+  const h=l.length?`<a class="warn-a" href="#steuern"><b>${ZH_TROPFEN}${esc(`${wer} lüften · ${l.length===1?l[0].f+"\u00a0% Luftfeuchte":l.map(x=>x.f+"\u00a0%").join(" / ")}`)}</b><small>Fenster 5–10 min weit öffnen · antippen für Steuern</small></a>`:"";
+  const kl="warnung lueft"+(h?(rot?" rot":" orange")+(el.classList.contains("knapp")?" knapp":""):"");   // „knapp“ setzt lueftKnapp
   if(el.className!==kl)el.className=kl;
+  const neu=el._html!==h||el.hidden!==!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
-  if(el.hidden!==!h){el.hidden=!h;if(uebBereit)zlRand();}
+  if(el.hidden!==!h)el.hidden=!h;
+  if(neu&&uebBereit)zlRand();   // Band kam, ging oder wurde länger: Platz unten neu prüfen
 }
 // Sicherheitsnetz Wand: Die rechte Spalte soll ohne Blättern passen. Erst ohne „eng“ messen, nur wenn sie dann überläuft, „eng“
 // setzen (beides im selben Durchlauf, also ohne Flackern). Unsichtbar (andere Seite): nichts ändern.
