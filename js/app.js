@@ -53,12 +53,13 @@ binde("#sp-ab","click",()=>{
 function abgemeldetZeigen(){
   if(abgemeldet)return;abgemeldet=true;
   try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);}catch{}
+  // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN – vor dem Neuzeichnen
+  // (renderDuty zeichnet die Übersicht neu; mit noch vorhandenen Daten stünden die Räume sonst wieder da)
+  try{heatData=null;lichtData=null;petData=null;nzListe=[];wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();}catch{}
   try{privData=null;calData=null;renderDuty();renderCal();}catch{}   // Dienste und Termine aus der Seite nehmen
   for(const id of ["dn-inhalt","dn-konto","dn-abruf"]){const el=document.getElementById(id);if(el){el.innerHTML="";el._html="";}}   // auch die Übersicht
-  // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN
-  try{heatData=null;lichtData=null;petData=null;nzListe=[];wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();}catch{}
   for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss",
-    "fokus","fokus-kacheln","zeitleiste","zuhause-l","ho-wahl","ab-band","lage-t"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
+    "fokus","fokus-kacheln","zeitleiste","tageskarten","zuhause-l","zuhause-r","zuhause-f","zuhause-ab","zuhause-pet","ho-wahl","ab-band","lage-t"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
   for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";
   document.querySelectorAll("img[src^='data:'],img[src^='blob:']").forEach(i=>i.removeAttribute("src"));   // Bild des Hausherrn
   const m=document.createElement("div");m.className="abgemeldet";m.textContent="Dieses Gerät ist abgemeldet – die Seite lädt gleich neu.";
@@ -712,10 +713,7 @@ function renderHeat(){
   $("#heat-rooms").innerHTML=heatData.raeume.map(r=>{
     const pend=heatPending[r.id];const soll=pend!=null?pend.t:r.soll;
     const heating=(r.leistung||0)>0;
-    // länger als FEUCHT_MIN über 65 % Luftfeuchte: Kachel gelb, Hinweis „lüften“ (nicht, wenn das Fenster ohnehin offen ist)
-    const feucht=!!r.feuchtSeit&&Date.now()-r.feuchtSeit>=FEUCHT_MIN*60000&&!r.fensterOffen;
-    // Fenster-Pause des Heizungsdienstes: Heizung kurz aus, danach die vorige Einstellung
-    const pause=r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()?{bis:r.pause.bis,danach:Number.isFinite(r.pause.danach)?r.pause.danach:null}:null;
+    const feucht=raumFeucht(r), pause=raumPause(r);
     return `<div class="room ${heating?"heating":""} ${r.an||pend?"":"off"} ${pend?.busy?"busy":""} ${feucht?"feucht":""}" data-z="${esc(r.id)}" title="${esc(r.name)}${heating?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · seit ${dauerTxt(Date.now()-r.feuchtSeit)} über 65 % Luftfeuchte`:""}">
       <span class="nm">${esc(r.name)}</span><span class="tp">${f1(r.ist)}°</span>
       <span class="sub">${r.feuchte!=null?Math.round(r.feuchte)+" % Feuchte":""}</span>
@@ -726,23 +724,33 @@ function renderHeat(){
       ${heating?`<span class="bar" style="width:${Math.min(100,Math.max(8,r.leistung))}%"></span>`:""}</div>`;
   }).join("");
   $("#heat-rooms").querySelectorAll(".room").forEach(el=>{
-    const id=+el.dataset.z, r=heatData.raeume.find(x=>x.id===id);
-    el.querySelectorAll("button").forEach(b=>b.onclick=()=>{
-      const a=b.dataset.a;
-      clearTimeout(heatPending[id]?.timer);
-      if(a==="off"||a==="auto"){const p=heatPending[id]={t:a==="off"?null:r.soll,busy:true};renderHeat();return heatAct("/"+a,{zone:id},id,p);}
-      const ps=r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()?(Number.isFinite(r.pause.soll)?r.pause.soll:Number.isFinite(r.pause.danach)?r.pause.danach:null):null;   // Einstellung von vor der Fenster-Pause
-      const cur=heatPending[id]?.t??r.soll??ps??(r.ist!=null?Math.round(r.ist*2)/2:20);
-      const t=Math.min(25,Math.max(5,cur+(a==="plus"?.5:-.5)));
-      const p=heatPending[id]={t};
-      p.timer=setTimeout(()=>{if(heatPending[id]!==p)return;p.busy=true;renderHeat();heatAct("/set",{zone:id,temp:t},id,p);},1200);
-      renderHeat();
-    });
+    const id=+el.dataset.z;
+    el.querySelectorAll("button").forEach(b=>b.onclick=()=>heatTipp(id,b.dataset.a));
   });
 }
+// länger als FEUCHT_MIN über 65 % Luftfeuchte: gelb, Hinweis „lüften“ (nicht, wenn das Fenster ohnehin offen ist)
+const raumFeucht=r=>!!r.feuchtSeit&&Date.now()-r.feuchtSeit>=FEUCHT_MIN*60000&&!r.fensterOffen;
+// Fenster-Pause des Heizungsdienstes: Heizung kurz aus, danach die vorige Einstellung
+const raumPause=r=>r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()?{bis:r.pause.bis,danach:Number.isFinite(r.pause.danach)?r.pause.danach:null}:null;
+// Ein Tipp auf −/+ (bzw. „Aus“/„Zeitplan“) eines Raums – auf „Steuern“ und in „Zuhause“ auf der Übersicht derselbe Weg:
+// −/+ in 0,5er-Schritten (5–25 °C) gebündelt – erst 1,2 s nach dem letzten Tipp geht EIN /set an den Heizungsdienst; „Aus“ und
+// „Zeitplan“ sofort. Jeder Eingriff an der Wand gibt den Raum aus einer laufenden Absenkung frei (Heizungsdienst).
+function heatTipp(id,a){
+  const r=heatData?.raeume?.find(x=>x.id===id);if(!r||!store.get(HEAT_KEY,""))return;
+  clearTimeout(heatPending[id]?.timer);
+  if(a==="off"||a==="auto"){const p=heatPending[id]={t:a==="off"?null:r.soll,busy:true};renderHeat();return heatAct("/"+a,{zone:id},id,p);}
+  if(a!=="plus"&&a!=="minus")return;
+  const ps=r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()?(Number.isFinite(r.pause.soll)?r.pause.soll:Number.isFinite(r.pause.danach)?r.pause.danach:null):null;   // Einstellung von vor der Fenster-Pause
+  const cur=heatPending[id]?.t??r.soll??ps??(r.ist!=null?Math.round(r.ist*2)/2:20);
+  const t=Math.min(25,Math.max(5,cur+(a==="plus"?.5:-.5)));
+  const p=heatPending[id]={t};
+  p.timer=setTimeout(()=>{if(heatPending[id]!==p)return;p.busy=true;renderHeat();heatAct("/set",{zone:id,temp:t},id,p);},1200);
+  renderHeat();
+}
+let heatGesetzt={};   // Raum → Zeitpunkt, zu dem der Heizungsdienst eine Eingabe bestätigt hat (Übersicht: kurz „gesetzt“)
 async function heatAct(path,body,zone,p){
   heatSeq++;
-  try{const d=heatGut(await heatCall(path,body));if(!p||heatPending[zone]===p){heatData=d;heatMsg("");}}catch(e){heatFail(e);}
+  try{const d=heatGut(await heatCall(path,body));if(!p||heatPending[zone]===p){heatData=d;heatMsg("");if(zone!=null)heatGesetzt[zone]=Date.now();}}catch(e){heatFail(e);}
   heatSeq++;
   if(zone!=null&&(!p||heatPending[zone]===p))delete heatPending[zone];   // nur die eigene Eingabe abräumen, nicht eine neuere
   renderHeat();
@@ -1977,16 +1985,22 @@ function toast(text,undo){
   $("#toast-undo").hidden=!undo;$("#toast-undo").onclick=async()=>{$("#toast").hidden=true;try{await undo();}catch(e){toast("Rückgängig nicht gespeichert: "+errTxt(e));}};
   toastTimer=setTimeout(()=>{$("#toast").hidden=true;},10000);
 }
-const petBusy={};   // ein zweiter Tipp innerhalb von 3 s würde den Wert für „Rückgängig“ überschreiben
-document.querySelectorAll(".petb").forEach(b=>b.onclick=async()=>{
+// Ein Tipp auf Futter/Klo – auf „Steuern“ (.petb) und auf der Übersicht (.pk) derselbe Weg: Eintrag im Lichtdienst, Hinweis mit
+// „Rückgängig“; die Kachel der Übersicht blinkt danach kurz grün („jetzt“)
+const petBusy={};   // ein zweiter Tipp innerhalb von 3 s würde den Wert für „Rückgängig“ überschreiben (gilt für beide Knöpfe je Art)
+async function petTipp(b){
   const art=b.dataset.art;if(petBusy[art])return;petBusy[art]=true;setTimeout(()=>{petBusy[art]=false;},3000);
-  b.classList.remove("pop");void b.offsetWidth;b.classList.add("pop");petBurst(b,art);
+  b.classList.remove("pop","frisch");void b.offsetWidth;b.classList.add("pop");petBurst(b,art);
   if(navigator.vibrate)navigator.vibrate(20);
   petGen++;
   try{petData=await lichtCall("/kater",{art});petGen++;renderPet();
+    if(b.classList.contains("pk")){b.classList.remove("pop");void b.offsetWidth;b.classList.add("frisch");clearTimeout(b._frisch);b._frisch=setTimeout(()=>b.classList.remove("frisch"),2200);}
     toast(`${art==="futter"?"Gefüttert":"Klo gereinigt"} um ${fmtT(Date.now())}`,async()=>{petGen++;try{petData=await lichtCall("/kater",{art,zurueck:true});}finally{petGen++;}renderPet();});}
   catch(e){petGen++;toast("Nicht gespeichert: "+errTxt(e));}
-});
+}
+// Übersicht: Napf und Katzenklo sind dieselben Bilder wie auf „Steuern“
+document.querySelectorAll(".pk").forEach(b=>{const s=document.querySelector(`.petb[data-art="${b.dataset.art}"] svg`);if(s&&!b.querySelector("svg"))b.prepend(s.cloneNode(true));});
+document.querySelectorAll(".petb,.pk").forEach(b=>b.onclick=()=>petTipp(b));
 setTimeout(loadPet,1200);setInterval(()=>{if(!document.hidden){renderPet();nzZeigen();}},30000);let petTick=0;setInterval(()=>{if(document.hidden)return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(!night||petTick++%3===0)loadPet();},2*60000);   // alle 2 min (nachts alle 6 min): Futter, Klo und Notizen
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadPet();});
 
@@ -2062,6 +2076,7 @@ function nzZeigen(){
     nb.innerHTML=band?`<div class="nz-n-k"><i class="nz-led"></i>Notiz von <span class="nz-wer ${nzWk(band.von)}">${esc(band.von)}</span> · ${esc(fmtT(band.t))}</div><div class="nz-n-t">${esc(nzTypo(band.text))}</div>`:"";}
   const h=document.querySelector(".nt-hint");if(h)h.textContent=band?"Antippen, um die Notiz zu lesen":"Antippen für 2 Minuten volle Ansicht";
   if(offen("nz-pop"))nzPopZeigen();
+  if(uebBereit)rechtsEng();   // Zettel/Band kam oder ging: passt die rechte Spalte noch?
 }
 // Aktion an den Lichtdienst; die Anzeige ändert sich sofort und wird bei einem Fehler zurückgesetzt
 async function nzAktion(aktion,id,vorher){
@@ -2324,8 +2339,9 @@ function s4Stoerung(zuege,meld,alarm){
 /* ---------- lageBerechnen: was ist jetzt wichtig? ----------
    daten (siehe lageDaten): besuch, priv (Dienste), cal (Termine), ho (Homeoffice-Auswahl), hoGeladen, pin (PIN fehlt),
    weg {info,key,min}, zuege (S4 Richtung Innenstadt), deps {frisch,ok,fehler}, alarm (depAlarm), stoerung (s4Stoerung),
-   bus (busAktuell), wx {satz,heute,morgen}, regen {t,p,schnee}, sonne [auf,unter], sonneMorgen, kino [{t,titel,kino}],
-   events [{t,titel,ort,hit}], evNext {titel,start,ort}, abs {aktiv,naechste}, glatt {t,temp}. */
+   bus (busAktuell), wx {satz,heute,morgen}, regen {t,p,schnee}, sonne [auf,unter], kino [{t,titel,kino}] (nur Merkliste),
+   events [{t,titel,ort,hit}], evNext {titel,start,ort}, abs {aktiv,naechste}, glatt {t,temp};
+   für die Tageskarten (morgen, übermorgen): wxTage {Tag: {code,max,min,pp}}, merk {Tag: [{art,t,titel,ort}]}, absPlan [{von,bis}]. */
 function lageBerechnen(jetzt,q){
   q=q||{};
   const heute=bTag(jetzt), morgen=dnPlus(heute,1), min=bMin(jetzt), wd=wTag(heute), endeHeute=berlinMs(morgen,"00:00");
@@ -2476,7 +2492,7 @@ function lageBerechnen(jetzt,q){
   }
   const zeile=zeileTxt();
 
-  /* ---- Zeitleiste: ab jetzt bis Tagesende, abends (oder wenn wenig ansteht) dazu der erste Eintrag von morgen ---- */
+  /* ---- Zeitleiste: nur heute, ab jetzt bis Tagesende (morgen und übermorgen stehen in den Tageskarten daneben) ---- */
   // Die Zeitspalte zeigt den Zeitpunkt, nach dem sortiert wird (bei Verspätung die tatsächliche Abfahrt, die Planzeit steht
   // dann im Text); was gerade gilt, steht direkt nach „Jetzt“ als „läuft“ bzw. „heute“ (auch der Kopf einer Störung – die
   // Zeiten der Fahrten stehen in den Zeilen darunter) – so läuft die Leiste von oben nach unten vorwärts. Jeder Eintrag führt
@@ -2518,20 +2534,15 @@ function lageBerechnen(jetzt,q){
     else if(sieH.k==="U")add(jetzt+3,"heute","Sie hat Urlaub",{s:"laut Kalender",ziel:"dienst"});
     else if(sieH.k==="F")add(jetzt+3,"heute","Sie hat frei",{ziel:"dienst"});
   }
-  // Termine (alle; Urlaub der Partnerin steht schon als Status da)
-  const spaeter=[];
+  // Termine von heute (alle; Urlaub der Partnerin steht schon als Status da)
   for(const t of Array.isArray(qs.cal?.termine)?qs.cal.termine:[]){
     if(!t||typeof t.d!=="string")continue;
-    const bis=typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d;if(bis<heute||t.d>morgen)continue;
+    const bis=typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d;if(bis<heute||t.d>heute)continue;
     if(sieInfo&&/urlaub/i.test(String(t.titel||""))&&terminWer(t.farbe)==="zwei")continue;
-    if(t.ganztag||(t.d<heute&&bis>heute)){
-      if(t.d<=heute)add(jetzt+4,"heute",rein(t.titel)||"Termin",{s:"ganztägig",ziel:"dienst"});
-      else spaeter.push({t:berlinMs(morgen,"00:00"),b:rein(t.titel)||"Termin",s:"ganztägig"});
-      continue;}
+    if(t.ganztag||(t.d<heute&&bis>heute)){add(jetzt+4,"heute",rein(t.titel)||"Termin",{s:"ganztägig",ziel:"dienst"});continue;}
     if(!/^\d\d:\d\d$/.test(t.von||""))continue;
     // „24:00“ (endet um Mitternacht, so liefert es fetch_kalender): Ende ist 0 Uhr des Folgetags
     const a=berlinMs(t.d,t.von), b=/^\d\d:\d\d$/.test(t.bis||"")?(t.bis==="24:00"?berlinMs(dnPlus(bis,1),"00:00"):berlinMs(bis,t.bis)):a;
-    if(t.d===morgen){spaeter.push({t:a,b:rein(t.titel)||"Termin",s:t.von});continue;}
     if(Math.max(a,b)<jetzt)continue;
     add(Math.max(a,jetzt+5),a<jetzt?"läuft":t.von,rein(t.titel)||"Termin",{s:t.bis&&bis===t.d?"bis "+t.bis:"",ziel:"dienst"});
   }
@@ -2544,26 +2555,61 @@ function lageBerechnen(jetzt,q){
   const kinoG=[];
   for(const k of kino){const g=kinoG.find(x=>x.titel===k.titel&&x.kino===k.kino);if(g)g.mehr.push(fmtT(k.t));else kinoG.push({...k,mehr:[]});}
   for(const k of kinoG.slice(0,2))add(k.t,k.t>=jetzt?fmtT(k.t):"läuft",rein(k.titel),{tag:"Merkliste",s:[rein(k.kino),k.mehr.length?"auch "+k.mehr.slice(0,2).join(", "):""].filter(Boolean).join(" · "),ziel:"freizeit"});
-  for(const e of evs.slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:e.hit?"Merkliste":"",s:rein(e.ort),ziel:"freizeit"});
+  // Events nur als Treffer der eigenen Merkliste – allgemeine Vorschläge stehen unter „Freizeit“
+  for(const e of evs.filter(e=>e&&e.hit).slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:"Merkliste",s:rein(e.ort),ziel:"freizeit"});
   // Heizungs-Absenkung (nur mit PIN-Daten sichtbar)
   if(mitPriv&&q.abs){
     if(q.abs.aktiv&&q.abs.aktiv.bis>jetzt)add(jetzt+2,"läuft",`Heizung 18° bis ${fmtT(q.abs.aktiv.bis)}`,{s:"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
     const n=q.abs.naechste;if(n&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`Heizung 18° bis ${fmtT(n.bis)}`,{s:"beide außer Haus",ziel:"steuern"});
   }
-  // Morgen
-  if(min>=17*60||E.length<4){
-    const wtM=WT_KURZ[wTag(morgen)];
-    const duT=duMorgen?`${dienstArt(duMorgen)} ${duMorgen.e.von} · losfahren ${fmtT(wegZeiten(duMorgen,q.weg).los)}`:"";
-    const sieT=sieInfo&&["B","H","U","F"].includes(sieM.k)?`Sie: ${SIE_TXT[sieM.k]}${sieM.k==="B"?" · S4 ab h Uhr":""}`:"";
-    if(sieT&&duT)add(berlinMs(morgen,"00:00"),wtM,sieT,{s:"Du: "+duT,ziel:"dienst"});
-    else if(duT)add(berlinMs(morgen,"00:00"),wtM,`Dein ${duT.split(" · ")[0]}`,{s:duT.split(" · ")[1],ziel:"dienst"});
-    else if(sieT)add(berlinMs(morgen,"00:00"),wtM,sieT,{s:mitPriv?(duMorgenOffen?"du: siehe Dienstplan":"du frei"):"",ziel:"dienst"});
-    else if(mitPriv&&sieInfo&&!duMorgen&&!duMorgenOffen&&["WE","FT","U","F"].includes(sieM.k))add(berlinMs(morgen,"00:00"),wtM,"Ihr habt beide frei",{s:sieM.k==="FT"?sieM.txt:"",ziel:"dienst"});
-    else{const m=spaeter.sort((a,b)=>a.t-b.t)[0]||(Array.isArray(q.sonneMorgen)?{t:q.sonneMorgen[0],b:"Sonnenaufgang "+fmtT(q.sonneMorgen[0]),s:"Tagfarben",ziel:"wetter"}:null);
-      if(m)add(berlinMs(morgen,"00:00"),wtM,m.b,{s:m.s,ziel:m.ziel||"dienst"});}
-  }
   const zeitleiste=E.sort((a,b)=>a.t-b.t).slice(0,12);
-  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile};
+  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile,tage:tageskarten(jetzt,q,mitPriv,qs)};
+}
+/* ---------- Tageskarten (Übersicht, neben der Zeitleiste): morgen und übermorgen ----------
+   Für alle: Wochentag und Datum, Feiertag, Wetter (q.wxTage: Symbol, Höchst/Tiefst, Regen ab 30 %), Treffer der eigenen Merkliste
+   (q.merk: Kino/Events des Tages). Nur mit PIN und nie im Besuchsmodus (mitPriv): dein Dienst mit Losfahrzeit bzw. frei/gesperrt,
+   ihr Tag (sieTag), Termine (höchstens 3, dazu „+N weitere“) und die geplante Absenkung (q.absPlan, siehe absenkFenster). */
+const TK_TERMINE=3;
+function tageskarten(jetzt,q,mitPriv,qs){
+  q=q||{};
+  const heute=bTag(jetzt), dl=mitPriv?dienstListe(q.priv):[];
+  const gemessen=+q.weg?.min>0&&+q.weg.min<240;
+  return [1,2].map(i=>{
+    const d=dnPlus(heute,i), k={d,name:i===1?"Morgen":"Übermorgen",tag:`${WT_KURZ[wTag(d)]} ${+d.slice(8,10)}.${+d.slice(5,7)}.`,ft:feiertag(d)||"",
+      privat:mitPriv,wx:null,du:null,sie:null,termine:[],mehr:0,merk:[],abs:[]};
+    const w=q.wxTage&&typeof q.wxTage==="object"?q.wxTage[d]:null;
+    if(w&&Number.isFinite(+w.max)&&Number.isFinite(+w.min))k.wx={code:+w.code,max:Math.round(+w.max),min:Math.round(+w.min),pp:Math.max(0,Math.round(+w.pp||0))};
+    // Merkliste: je Film und Kino ein Eintrag (die erste Vorstellung, weitere als „auch …“), dazu Events
+    const mg=[];
+    for(const x of Array.isArray(q.merk?.[d])?q.merk[d]:[]){if(!x||typeof x.titel!=="string")continue;
+      const g=x.art==="kino"&&mg.find(y=>y.art==="kino"&&y.titel===x.titel&&y.ort===x.ort);if(g){g.mehr.push(fmtT(x.t));continue;}
+      mg.push({art:x.art==="kino"?"kino":"event",t:Number.isFinite(x.t)?x.t:null,titel:rein(x.titel),ort:rein(x.ort),mehr:[]});}
+    k.merk=mg.slice(0,2).map(x=>({u:x.t?fmtT(x.t):"",titel:x.titel,s:[x.ort,x.mehr.length?"auch "+x.mehr.slice(0,2).join(", "):""].filter(Boolean).join(" · ")}));
+    if(!mitPriv)return k;
+    // du: Dienst „hh:mm–hh:mm Früh“ mit Losfahrzeit, sonst gesperrt (mit Bemerkung), geändert oder frei
+    const ds=dl.filter(s=>s.d===d), es=(Array.isArray(q.priv.eintraege)?q.priv.eintraege:[]).filter(e=>e&&e.d===d);let nv=null;
+    if(ds.length){const s=ds[0], wz=wegZeiten(s,q.weg);
+      k.du={k:"work",txt:`${s.e.von}–${s.e.bis} ${dienstArt(s).replace(/dienst$/,"")}`,s:`los ${wz.live||gemessen?"":"ca. "}${fmtT(wz.los)}`+(ds.length>1?` · ${ds.length-1} weiterer`:""),bem:rein(s.e.bem)};}
+    else if(es.some(e=>e.gesperrt))k.du={k:"closed",txt:"gesperrt",s:rein(es.find(e=>e.gesperrt).bem)};
+    else if(es.some(dnAend))k.du={k:"aend",txt:"geändert",s:"siehe Dienstplan"};
+    // Nachtdienst vom Vortag, der erst an diesem Tag endet (über Mitternacht): kein „frei“
+    else if((nv=dl.find(s=>s.d<d&&s.b>berlinMs(d,"00:00"))))
+      k.du={k:"work",txt:`bis ${nv.e.bis} ${dienstArt(nv).replace(/dienst$/,"")}`,s:`seit ${WT_KURZ[wTag(nv.d)]} ${nv.e.von}`};
+    else k.du={k:"free",txt:"frei",s:""};
+    const st=sieTag(d,qs);k.sie={k:st.k,txt:SIE_TXT[st.k],s:st.k==="B"?"S4 ab h Uhr":st.k==="U"?"laut Kalender":""};
+    // Termine des Tages: ganztägige und weiterlaufende zuerst, dann nach Uhrzeit; ihr Urlaub steht schon bei „sie“
+    const T=[];
+    for(const t of Array.isArray(qs.cal?.termine)?qs.cal.termine:[]){
+      if(!t||typeof t.d!=="string")continue;
+      const bis=typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d;if(t.d>d||bis<d)continue;
+      if(/urlaub/i.test(String(t.titel||""))&&terminWer(t.farbe)==="zwei")continue;
+      const zeit=!t.ganztag&&t.d===d&&/^\d\d:\d\d$/.test(t.von||"");
+      if(!zeit&&!t.ganztag&&!(t.d<d))continue;   // ohne Uhrzeit und nicht ganztägig: wie in der Zeitleiste nicht anzeigen
+      T.push({u:zeit?t.von:t.ganztag?"ganzt.":"läuft",titel:rein(t.titel)||"Termin",o:zeit?hmMin(t.von):-1});}
+    T.sort((a,b)=>a.o-b.o);
+    k.termine=T.slice(0,TK_TERMINE).map(({u,titel})=>({u,titel}));k.mehr=Math.max(0,T.length-TK_TERMINE);
+    k.abs=(Array.isArray(q.absPlan)?q.absPlan:[]).filter(f=>f&&Number.isFinite(f.von)&&Number.isFinite(f.bis)&&bTag(f.von)===d).map(f=>({von:f.von,bis:f.bis}));
+    return k;});
 }
 // nächster Termin heute (noch nicht vorbei) oder der erste von morgen: {u, titel, heute}
 function naechsterTermin(jetzt,cal){
@@ -2621,16 +2667,37 @@ function eventNaechstes(jetzt){
   const e=events.filter(e=>!e.cancelled&&e.start&&(e.end||e.start)>=heute&&e.start<=bis&&re.test(e.title)).sort((a,b)=>a.start<b.start?-1:1)[0];
   return e?{titel:e.title,start:e.start<heute?heute:e.start,ort:e.location||""}:null;
 }
+// Merkliste-Treffer für die Tageskarten (morgen, übermorgen): Kino-Vorstellungen und Events, die an dem Tag beginnen
+// → {"JJJJ-MM-TT": [{art, t, titel, ort}]}
+function merkTage(jetzt){
+  const re=kwRe();if(!re)return {};
+  const heute=bTag(jetzt), tage=[dnPlus(heute,1),dnPlus(heute,2)], out={};
+  for(const c of Object.values(cinemaCache)){
+    if(!c||!Array.isArray(c.movies)||!Array.isArray(c.showtimes))continue;
+    const mv=new Map(c.movies.map(m=>[String(m.id),m]));
+    for(const s of c.showtimes){const t=Date.parse(s?.showtime);if(!Number.isFinite(t)||!tage.includes(bTag(t)))continue;
+      const m=mv.get(String(s.movie?.id));if(m&&typeof m.title==="string"&&re.test(m.title))(out[bTag(t)]??=[]).push({art:"kino",t,titel:m.title,ort:c.name||""});}
+  }
+  const zeit=(d,w)=>{const m=/(\d{1,2})[:.](\d{2})/.exec(w||"");return m&&+m[1]<24&&+m[2]<60?berlinMs(d,m[1].padStart(2,"0")+":"+m[2]):null;};
+  for(const e of events)if(!e.cancelled&&tage.includes(e.start)&&re.test(e.title))(out[e.start]??=[]).push({art:"event",t:zeit(e.start,e.when),titel:e.title,ort:e.location||""});
+  for(const l of Object.values(out))l.sort((a,b)=>(a.t??0)-(b.t??0));
+  return out;
+}
 function lageDaten(jetzt=Date.now()){
   const privat=!besuch, zuege=depsFrisch()?stadtZuege():[], alarm=depAlarm();
-  const sonneM=(store.get("sonne",{})||{})[dnPlus(bTag(jetzt),1)]||(typeof sonneLokal==="function"?sonneLokal(dnPlus(bTag(jetzt),1)):null);
   const dy=wxDaily, i0=dy?.time?dy.time.indexOf(bTag(jetzt)):-1;
+  // Tageskarten: Wetter von morgen und übermorgen; geplante Absenkung nur mit Heizungs-Passwort und vollständigen PIN-Daten
+  const wxTage={};
+  if(wxRoh&&Array.isArray(dy?.time))for(const n of [1,2]){const d=dnPlus(bTag(jetzt),n), i=dy.time.indexOf(d);
+    if(i>=0)wxTage[d]={code:dy.weather_code?.[i],max:dy.temperature_2m_max?.[i],min:dy.temperature_2m_min?.[i],pp:dy.precipitation_probability_max?.[i]||0};}
+  const absPlan=privat&&privData&&calData&&hoGeladen&&heatUrl&&store.get(HEAT_KEY,"")?absenkFenster(jetzt,{priv:privData,cal:calData,ho:hoSicht(),wegMin:+store.get("wegMin",0)||0}):null;
   return {besuch,priv:privat?privData:null,cal:privat?calData:null,ho:privat&&privData&&hoGeladen?hoSicht():null,hoGeladen:privat&&!!privData&&hoGeladen,
+    wxTage,merk:merkTage(jetzt),absPlan,
     pin:privat&&!privData&&!!privDa,
     weg:{info:wegInfo,key:wegShift?wegShift.e.d+"|"+wegShift.e.von:"",min:+store.get("wegMin",0)||0},
     zuege,deps:{frisch:depsFrisch(),ok:depsOk,fehler:depsFehler},alarm,stoerung:s4Stoerung(zuege,msgs,alarm),bus:busAktuell(jetzt),
     wx:wxRoh?{satz:wxSatz(),morgen:wxState?.morgen||null,heute:i0>=0?{max:Math.round(dy.temperature_2m_max[i0]),min:Math.round(dy.temperature_2m_min[i0])}:null}:null,
-    regen:regenBeginn(jetzt),sonne:typeof sonneHeute==="function"?sonneHeute():null,sonneMorgen:Array.isArray(sonneM)?sonneM:null,
+    regen:regenBeginn(jetzt),sonne:typeof sonneHeute==="function"?sonneHeute():null,
     kino:kinoHeute(jetzt),events:eventsHeute(jetzt),evNext:eventNaechstes(jetzt),
     abs:privat?absenkAnzeige():null,glatt:glaette(wxRoh,jetzt)};
 }
@@ -2666,15 +2733,41 @@ function zeitleisteZeigen(L){
   if(el._html!==h){el.innerHTML=h;el._html=h;}
   zlRand();
 }
-// Wand (iPad quer): Die Zeitleiste blättert im eigenen Kasten. Läuft sie über, wird sie unten weich ausgeblendet (.mehr, index.html),
-// solange darunter noch etwas kommt – nicht mitten in einer Zeile abgeschnitten. Am Handy blättert die Seite (kein eigener Bildlauf):
-// dort bleibt die Klasse weg.
-function zlRand(){
-  const el=$("#zeitleiste");if(!el)return;
-  const mehr=/auto|scroll/.test(getComputedStyle(el).overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>2;
-  if(el.classList.contains("mehr")!==mehr)el.classList.toggle("mehr",mehr);
+// Tageskarten neben der Zeitleiste: Kopf (Tag, Feiertag, Wetter) führt zum Wetter, der Rest zur Seite „Dienst“ (ohne Privates:
+// Merkliste → „Freizeit“). Zeilen: links Kürzel bzw. Uhrzeit, rechts der Text.
+const TK_SIE={B:"bu",H:"ho",F:"fr",U:"fr",FT:"fr",WE:"we"};
+function tageskartenZeigen(L){
+  const el=$("#tageskarten");if(!el)return;
+  L=L||lageJetzt();
+  const zeile=(l,t,kl="",s="")=>`<span class="tk-z ${kl}"><i>${esc(l)}</i><span>${t}${s?` <small>${esc(s)}</small>`:""}</span></span>`;
+  const h=(L.tage||[]).map(k=>{
+    const wx=k.wx?`<span class="tk-wx">${ico(k.wx.code,1,WMO[k.wx.code]||"Wetter")}<b>${k.wx.max}°</b><small>/ ${k.wx.min}°</small>${k.wx.pp>=30?`<u>${k.wx.pp} %</u>`:""}</span>`:"";
+    const kopf=`<a class="tk-k" href="#wetter"><span class="tk-t"><b>${esc(k.name)}</b> · ${esc(k.tag)}${k.ft?`<span class="tk-ft">${esc(k.ft)}</span>`:""}</span>${wx}</a>`;
+    const z=[];
+    if(k.du)z.push(zeile("du",esc(k.du.txt),"du "+k.du.k,[k.du.s,k.du.bem].filter(Boolean).join(" · ")));
+    if(k.sie)z.push(zeile("sie",esc(k.sie.txt),"sie "+(TK_SIE[k.sie.k]||""),k.sie.s));
+    for(const t of k.termine)z.push(zeile(t.u,esc(t.titel),"te"));
+    if(k.mehr)z.push(zeile("",`+${k.mehr} weitere`,"mehr"));
+    for(const m of k.merk)z.push(zeile(m.u,`${esc(m.titel)}<em class="zl-tag">Merkliste</em>`,"mk",m.s));
+    for(const a of k.abs)z.push(zeile("18°",`Heizung ${esc(fmtT(a.von))}–${esc(fmtT(a.bis))}`,"ab","beide außer Haus"));
+    const ziel=k.privat?"dienst":k.merk.length?"freizeit":"wetter";
+    return `<div class="tk${k.du?" "+k.du.k:""}" data-d="${esc(k.d)}">${kopf}${z.length?`<a class="tk-b" href="#${ziel}">${z.join("")}</a>`:""}</div>`;
+  }).join("");
+  el.hidden=!h;
+  // ohne Privates (Besuch, ohne PIN) stehen nur Wetter und Merkliste darin: dann nicht auf die ganze Höhe strecken
+  const kurz=!(L.tage||[]).some(k=>k.privat);if(el.classList.contains("kurz")!==kurz)el.classList.toggle("kurz",kurz);
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
+  zlRand();
 }
-binde("#zeitleiste","scroll",zlRand,{passive:true});addEventListener("resize",zlRand);
+// Wand (iPad quer): Zeitleiste und Tageskarten blättern im eigenen Kasten. Läuft einer über, wird er unten weich ausgeblendet
+// (.mehr, index.html), solange darunter noch etwas kommt – nicht mitten in einer Zeile abgeschnitten. Am Handy blättert die
+// Seite (kein eigener Bildlauf): dort bleibt die Klasse weg.
+function zlRand(){
+  for(const el of [$("#zeitleiste"),$("#tageskarten")]){if(!el)continue;
+    const mehr=/auto|scroll/.test(getComputedStyle(el).overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>2;
+    if(el.classList.contains("mehr")!==mehr)el.classList.toggle("mehr",mehr);}
+}
+binde("#zeitleiste","scroll",zlRand,{passive:true});binde("#tageskarten","scroll",zlRand,{passive:true});addEventListener("resize",zlRand);
 document.fonts?.ready?.then(zlRand).catch(()=>{});
 // PIN-Kachel: auf der Dienst-Seite gleich ins PIN-Feld
 binde(document,"click",e=>{if(e.target.closest("a[data-pin]"))setTimeout(()=>$("#pin-input")?.focus(),80);});
@@ -3009,6 +3102,7 @@ function warnungZeigen(){
   const h=z.length?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";
   el.className="warnung"+(w.stufe?" "+w.stufe:"");el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
+  if(uebBereit)rechtsEng();   // das Band nimmt der rechten Spalte Höhe
 }
 async function loadDwd(){
   try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();}
@@ -3018,29 +3112,79 @@ async function loadDwd(){
 setTimeout(loadDwd,5000);
 setInterval(()=>{dwdTick++;const night=isNight()&&Date.now()>wakeUntil;if(!document.hidden&&(!night||dwdTick%3===0))loadDwd();else warnungZeigen();},10*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-dwdOk>10*60000)loadDwd();});
-// „Zuhause“ kompakt (rechte Spalte): Räume, Licht, Futter, Klo, Notizen – antippen führt zur Seite „Steuern“
+/* „Zuhause“ (rechte Spalte der Übersicht):
+   - Futter und Klo als große Kacheln: antippen stellt direkt zurück (petTipp, wie auf „Steuern“, mit „Rückgängig“);
+     orange ab PET_DUE, rot ab PET_GRR Stunden
+   - je Raum eine Zeile „Name · Ist · Feuchte · − Soll +“: −/+ über heatTipp (derselbe Weg wie auf „Steuern“: gebündelt, ein
+     /set, gleiche Fehler- und Sperrbehandlung); ohne Heizungs-Passwort nur die Anzeige. Antippen von Name/Werten → „Steuern“.
+     Darunter klein, was auf „Steuern“ als Hinweis steht (Absenkung, Fenster-Pause, Fenster offen, lüften) bzw. die Rückmeldung.
+   - Licht und Notizen klein in der Kopfzeile, antippen → „Steuern“
+   Passt die rechte Spalte der Wand nicht ohne Blättern, rückt sie enger zusammen (rechtsEng, Klasse „eng“ in index.html). */
+function petVor(t){const a=petAgo(t);return !t?"noch nie":a==="jetzt"?"jetzt":"vor "+a;}
+const ZH_RAEUME=6, ZH_OK_MS=5000;   // höchstens 6 Räume · „gesetzt“ steht 5 s
+const ZH_TROPFEN='<svg viewBox="0 0 10 13" aria-hidden="true"><path d="M5 .6C3.6 2.8.8 6 .8 8.5a4.2 4.2 0 0 0 8.4 0C9.2 6 6.4 2.8 5 .6Z" fill="currentColor"/></svg>';
+let zhTimer=null;
+binde("#zuhause-r","click",e=>{const b=e.target.closest("button[data-a]"), z=b?.closest(".zr");if(z)heatTipp(+z.dataset.z,b.dataset.a);});
+function raeumeHTML(heizPw){
+  const jetzt=Date.now();let bald=Infinity;
+  const h=(Array.isArray(heatData?.raeume)?heatData.raeume:[]).slice(0,ZH_RAEUME).map(r=>{
+    const pend=heatPending[r.id], soll=pend?pend.t:r.soll, heizt=(r.leistung||0)>0, feucht=raumFeucht(r), pause=raumPause(r);
+    const ok=!pend&&jetzt-(heatGesetzt[r.id]||0)<ZH_OK_MS;if(ok)bald=Math.min(bald,heatGesetzt[r.id]+ZH_OK_MS-jetzt);
+    const sv=soll!=null?f1(soll)+"°":"aus";
+    // Hinweis unter dem Namen: zuerst die eigene Eingabe, sonst wie die Hinweise auf „Steuern“
+    const [st,stk]=pend?[`stellt auf ${sv} …`,"neu"]:ok?["✓ gesetzt","ok"]:r.ab&&!besuch?["Absenkung 18°","ab"]:pause?[`Fenster · bis ${fmtT(pause.bis)}`,"fe"]
+      :r.fenster?["Fenster offen","fe"]:r.fensterOffen?["Fenster offen?","fr"]:feucht?["lüften","lu"]:["",""];
+    const fe=r.feuchte!=null&&Number.isFinite(+r.feuchte)?Math.round(+r.feuchte)+" %":"";
+    const kl=["zr",heizt?"heizt":"",feucht?"feucht":"",r.an||pend?"":"aus",pend?"neu":"",pend?.busy?"busy":"",ok?"ok":""].filter(Boolean).join(" ");
+    const tit=`${r.name}${heizt?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · seit ${dauerTxt(jetzt-r.feuchtSeit)} über 65 % Luftfeuchte`:""}`;
+    const ctl=heizPw?`<span class="zr-c"><button type="button" data-a="minus" aria-label="${esc(r.name)} kälter">−</button><b class="zr-s">${esc(sv)}</b><button type="button" data-a="plus" aria-label="${esc(r.name)} wärmer">+</button></span>`
+      :`<span class="zr-c nur"><b class="zr-s">${esc(sv)}</b></span>`;
+    return `<div class="${kl}" data-z="${esc(r.id)}" title="${esc(tit)}"><a class="zr-a" href="#steuern" aria-label="${esc(`${r.name}: ${f1(r.ist)} Grad${fe?", Luftfeuchte "+fe:""}${st?", "+st:""} – antippen für Steuern`)}">`
+      +`<span class="zr-n">${esc(r.name)}</span><span class="zr-i">${f1(r.ist)}°</span><span class="zr-h">${fe?ZH_TROPFEN+esc(fe):""}</span>${st?`<small class="zr-st ${stk}">${esc(st)}</small>`:""}</a>${ctl}</div>`;
+  }).join("");
+  // „gesetzt“ nach 5 s wieder ausblenden
+  clearTimeout(zhTimer);if(bald<Infinity)zhTimer=setTimeout(()=>{if(uebBereit)zuhauseZeigen();},bald+50);
+  return h;
+}
 function zuhauseZeigen(){
-  const box=$("#zuhause"), l=$("#zuhause-l");if(!box||!l)return;
+  const box=$("#zuhause"), l=$("#zuhause-l"), rz=$("#zuhause-r");if(!box||!l||!rz)return;
   const t=[], heizPw=!!store.get(HEAT_KEY,""), lichtPw=!!store.get(LICHT_KEY,"");
-  if(heatData?.raeume?.length&&heizPw){
-    for(const r of heatData.raeume.slice(0,6))
-      t.push(`<span class="${(r.leistung||0)>0?"w":""}${r.fenster?" f":""}" title="${esc(r.name)}${r.fenster?" · Fenster offen":""}">${esc(r.name)}<b>${f1(r.ist)}°</b></span>`);
-  }else if(heatUrl&&!heizPw)t.push(`<span class="breit">Heizung<b>Passwort unter „Steuern“</b></span>`);
+  const pz=$("#zuhause-pet"), petOk=!!(pz&&lichtUrl&&lichtPw&&petData);
+  if(pz){pz.hidden=!petOk;
+    if(petOk)for(const b of pz.querySelectorAll(".pk")){
+      const a=b.dataset.art, x=petData[a], alt=x?Date.now()-x:Infinity, v=b.querySelector("b"), txt=petVor(x);
+      if(v&&v.textContent!==txt)v.textContent=txt;
+      b.classList.toggle("due",!x||(alt>PET_DUE[a]*3600e3&&alt<=PET_GRR*3600e3));b.classList.toggle("alt",!!x&&alt>PET_GRR*3600e3);
+      const was=a==="futter"?"Futter":"Katzenklo", lab=`${was}: ${txt} – antippen: jetzt ${a==="futter"?"gefüttert":"gereinigt"}`;
+      if(b.getAttribute("aria-label")!==lab)b.setAttribute("aria-label",lab);
+      b.title=(a==="futter"?"Zuletzt gefüttert":"Klo zuletzt gereinigt")+(x?": "+new Date(x).toLocaleString("de-DE",{timeZone:"Europe/Berlin",weekday:"short",hour:"2-digit",minute:"2-digit"}):": noch nie");}}
+  // Räume (Zeilen mit −/+); ohne Heizungsdaten und ohne Passwort der Hinweis darauf
+  const rh=raeumeHTML(heizPw), hp=$("#zuhause-h"), ohnePw=!rh&&!!heatUrl&&!heizPw;
+  rz.hidden=!rh;if(rz._html!==rh){rz.innerHTML=rh;rz._html=rh;}
+  if(hp)hp.hidden=!ohnePw;
+  // Störung der Heizung (wie auf „Steuern“ im Hinweis über den Räumen): kurz, antippen → „Steuern“
+  const hm=$("#heat-msg"), hf=$("#zuhause-f"), fehler=heizPw&&hm&&!hm.hidden?hm.textContent.replace(/\s+/g," ").trim():"";
+  if(hf){hf.hidden=!fehler;if(hf.textContent!==fehler)hf.textContent=fehler;}
   if(lichtData&&lichtPw){const an=lichtData.bereiche.filter(b=>b.an&&!LICHT_AUSBLENDEN.includes(b.name.trim().toLowerCase()));
-    // Anzahl statt Raumname (ein Name passt nicht in das schmale Feld); die Namen stehen im title
-    t.push(`<span${an.length?` title="${esc(an.map(b=>b.name).join(", "))}"`:""}>Licht<b>${an.length?an.length+" an":"aus"}</b></span>`);}
-  if(petData&&lichtPw)for(const a of ["futter","klo"]){const x=petData[a];
-    t.push(`<span class="${!x||Date.now()-x>PET_DUE[a]*3600e3?"n":""}">${a==="futter"?"Futter":"Klo"}<b>${esc(petAgo(x))}</b></span>`);}
-  if(nzAktiv()){const n=nzGueltig().length;t.push(`<span class="${n?"n":""}">Notiz<b>${n?n+" offen":"–"}</b></span>`);}
-  // laufende Absenkung (beide außer Haus) – privat, nicht im Besuchsmodus
-  const ab=!besuch&&privData?absenkAnzeige():null;
-  if(ab?.aktiv)t.unshift(`<span class="ab breit">Heizung abgesenkt<b>18° bis ${esc(fmtT(ab.aktiv.bis))}</b></span>`);
-  box.hidden=!t.length;
+    // Anzahl statt Raumname (ein Name passt nicht in das kleine Feld); die Namen stehen im title
+    t.push(`<span${an.length?` title="${esc(an.map(b=>b.name).join(", "))}"`:""}>Licht <b>${an.length?an.length+" an":"aus"}</b></span>`);}
+  if(nzAktiv()){const n=nzGueltig().length;t.push(`<span class="${n?"n":""}">Notiz <b>${n?n+" offen":"–"}</b></span>`);}
+  // laufende Absenkung (beide außer Haus) – privat, nicht im Besuchsmodus – klein neben der Überschrift
+  const ab=!besuch&&privData?absenkAnzeige():null, abEl=$("#zuhause-ab"), abT=ab?.aktiv?`abgesenkt 18° bis ${fmtT(ab.aktiv.bis)}`:"";
+  if(abEl){abEl.hidden=!abT;if(abEl.textContent!==abT)abEl.textContent=abT;}
+  box.hidden=!t.length&&!petOk&&!rh&&!fehler&&!ohnePw;l.hidden=!t.length;
   const h=t.join("");if(l._html!==h){l.innerHTML=h;l._html=h;}
+  rechtsEng();
+}
+// Sicherheitsnetz Wand: Die rechte Spalte soll ohne Blättern passen. Erst ohne „eng“ messen, nur wenn sie dann überläuft, „eng“
+// setzen (beides im selben Durchlauf, also ohne Flackern). Unsichtbar (andere Seite): nichts ändern.
+function rechtsEng(){
+  const re=$(".rechts");if(!re||!re.clientHeight)return;
+  re.classList.remove("eng");if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
 }
 function uebersichtZeigen(){
   let L=null;try{L=lageJetzt();}catch(e){console.warn("Lage:",e&&e.message);}
-  if(L)for(const f of [fokusZeigen,zeitleisteZeigen])try{f(L);}catch(e){console.warn("Übersicht:",e&&e.message);}
+  if(L)for(const f of [fokusZeigen,zeitleisteZeigen,tageskartenZeigen])try{f(L);}catch(e){console.warn("Übersicht:",e&&e.message);}
   try{zuhauseZeigen();}catch(e){console.warn("Übersicht:",e&&e.message);}
 }
 // Seite „Aubing“, rechts: nächste Schulferien (data/ferien.json) und Feiertage in Bayern
@@ -3071,7 +3215,7 @@ function route(){
   if(vorher==="dienst"&&p!=="dienst")dienstZu();
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
   if(p!==vorher){try{abmeldenZurueck();besuchKnopf();}catch{}}
-  if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste`).forEach(x=>{x.scrollTop=0;});}
+  if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
   const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),aubing:()=>{aubingAuf();ferienZeigen();},wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="events")$("#ev-box")?.scrollIntoView({block:"start"});
