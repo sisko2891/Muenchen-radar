@@ -161,6 +161,15 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
   padding:calc(22px + var(--sy,0px)) calc(20px - var(--sx,0px)) 20px calc(20px + var(--sx,0px))}
 .rechts h3{font:700 .7rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 6px}
 .uhr{font:200 4rem/1 var(--f);letter-spacing:-.02em}
+/* Gäste-WLAN neben der Uhr (bei Besuch laut Kalender oder im Besuchsmodus): dezent, von Weitem zu sehen, kostet keine Höhe
+   (Symbol über der Aufschrift, 52 px hoch – die Uhrzeile ist auf der Wand 64 px hoch), Tippfläche ≥ 44 px; öffnet denselben
+   QR-Code wie „Gäste-WLAN“ auf „Steuern“ */
+.uhr-z{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.gast-wlan{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none;min-width:64px;min-height:44px;height:52px;padding:4px 10px;
+  border-radius:14px;cursor:pointer;touch-action:manipulation;border:1px solid color-mix(in srgb,var(--ac) 40%,var(--rand));background:color-mix(in srgb,var(--ac) 9%,var(--k2));
+  color:var(--ink);font:600 .68rem/1.1 var(--f);white-space:nowrap}
+.gast-wlan svg{width:22px;height:22px;flex:none;color:var(--ac)}
+.gast-wlan:active{transform:scale(.97)}
 .datum{margin-top:4px;color:var(--mu);font-size:.9rem}
 .lage{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .lage:not(:has(> :not([hidden]))){display:none}
@@ -209,18 +218,17 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zuhause{container-type:inline-size}
 .zuhause h3{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
 .zh-ab{font:600 .72rem var(--f);letter-spacing:0;text-transform:none;color:var(--ac);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.zh-r{display:grid;margin-bottom:6px;border-radius:12px;background:var(--k2);overflow:hidden}
-.zr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:40px}
-.zr+.zr{box-shadow:inset 0 1px 0 var(--rechts)}
+.zh-r{display:grid;gap:2px;margin-bottom:6px}
+.zr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:40px;border-radius:10px;background:var(--k2)}
 .zr-a{display:grid;grid-template-columns:minmax(0,1fr) 2.6rem 2.55rem;column-gap:6px;align-items:baseline;align-content:center;min-height:40px;padding:3px 4px 3px 10px;color:inherit;text-decoration:none}
 .zr-n{min-width:0;font-size:.84rem;color:var(--mu2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zr-i{font-size:.98rem;font-weight:600;text-align:right;white-space:nowrap}
 .zr-h{display:inline-flex;align-items:baseline;justify-content:flex-end;gap:2px;font-size:.72rem;color:var(--mu);white-space:nowrap}
 .zr-h svg{width:7px;height:9px;flex:none;opacity:.7;align-self:center}
 .zr-st{grid-column:1/-1;margin-top:-1px;font:600 .64rem/1.2 var(--f);letter-spacing:.02em;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.zr-st.ab{color:var(--ac)} .zr-st.fe{color:#6aa8ff} .zr-st.fr{color:var(--mu)} .zr-st.lu{color:var(--gelb)} .zr-st.neu{color:var(--ac)} .zr-st.ok{color:var(--ok)}
+.zr-st.ab{color:var(--ac)} .zr-st.fe{color:#6aa8ff} .zr-st.fr{color:var(--mu)} .zr-st.lu{color:var(--wa)} .zr-st.neu{color:var(--ac)} .zr-st.ok{color:var(--ok)}
+.zr.fe-ba .zr-st.lu{color:var(--ba)}
 .zr.heizt .zr-i{color:var(--wa)}
-.zr.feucht .zr-h{color:var(--gelb);font-weight:600}
 .zr.aus .zr-i,.zr.aus .zr-n{color:var(--mu)}
 .zr-c{display:flex;align-items:center}
 .zr-c button{width:40px;height:40px;padding:0;border:0;background:none;color:var(--mu2);font:500 1.15rem/1 var(--f);cursor:pointer;touch-action:manipulation;border-radius:10px}
@@ -234,6 +242,8 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
    oder Notizband, Notizzettel, 6 Räume), rückt sie enger zusammen. Uhr und Wetter bleiben gleich groß, Tippflächen ≥ 40 px. */
 .rechts.eng{gap:4px;padding-top:calc(14px + var(--sy,0px));padding-bottom:8px}
 .rechts.eng :is(.zh-pet,.zh-r,.zh-f){margin-bottom:4px}
+.rechts.eng .zh-r{gap:0;border-radius:12px;overflow:hidden} .rechts.eng .zr{border-radius:0}   /* Räume wieder in einem Kasten */
+.rechts.eng .wx-chips{margin-top:5px} .rechts.eng .std{margin-top:4px}
 .rechts.eng h3{margin-bottom:4px}
 .rechts.eng .lage{margin-top:4px}
 .rechts.eng .zh-k{margin-top:-4px;padding-top:4px}   /* Tippfläche nicht über den (jetzt nahen) Wetter-Block */
@@ -303,6 +313,38 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .warnung.orange{background:color-mix(in srgb,var(--wa) 14%,var(--k));box-shadow:inset 3px 0 0 var(--wa);color:var(--wa)}
 .warnung.glatt{background:color-mix(in srgb,var(--ac) 12%,var(--k));box-shadow:inset 3px 0 0 var(--ac);color:var(--ink)}
 .warnung:is(.orange,.glatt) small{color:var(--mu2)}
+/* Lüftungsband (Übersicht, über dem Fokus in der Mitte): Aufbau wie das Unwetterband – orange ab 65 %, rot ab 70 % Luftfeuchte;
+   antippen → „Steuern“. Eine Zeile: Räume und Werte, daneben klein der Hinweis (bricht am Handy darunter um). Titel und Hinweis auf
+   derselben Grundlinie: <b> richtet seinen Text an der Grundlinie aus, der Tropfen steht mittig daneben und zählt dafür nicht mit.
+   Wird es an der Wand unten zu eng für Zeitleiste und Tageskarten (app.js lueftKnapp), steht nur der Titel da (.knapp, einzeilig). */
+.mitte>.lueft{margin:0}
+.lueft a{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
+.lueft a>b{display:inline-flex;align-items:baseline;gap:8px}
+.lueft a>b svg{width:16px;height:16px;flex:none;align-self:center}
+.lueft small{display:inline}
+.lueft.knapp small{display:none}
+/* Luftfeuchte der Räume (Übersicht „Zuhause“ und Raumkarten auf „Steuern“), nach dem angezeigten (gerundeten) Wert: unter 60 % grüner
+   Schimmer wie die passende S4-Kachel, ab 60 % orange wie die verspätete, ab 70 % rot wie die ausgefallene; die Zahl in der Signalfarbe.
+   Ohne Feuchtewert neutral. Orange etwas schwächer gemischt als bei der S4 (10 %), damit die Zahl auch in den Tagfarben ≥ 4,5:1 hat. */
+.zr.fe-ok,.room.fe-ok{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}
+.zr.fe-wa,.room.fe-wa{background:color-mix(in srgb,var(--wa) 10%,var(--k2));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wa) 70%,transparent)}
+.zr.fe-ba,.room.fe-ba{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 60%,transparent)}
+.zr.fe-ok .zr-h,.room.fe-ok .sub{color:var(--ok)} .zr.fe-wa .zr-h,.room.fe-wa .sub{color:var(--wa)} .zr.fe-ba .zr-h,.room.fe-ba .sub{color:var(--ba)}
+.zr:is(.fe-wa,.fe-ba) .zr-h,.room:is(.fe-wa,.fe-ba) .sub{font-weight:600}
+.zr-h svg{color:inherit}
+/* in den getönten Räumen: helleres Grau und aufgehellte Hinweisfarben, damit aller Text auch in den Tagfarben ≥ 4,5:1 hat */
+.zr:is(.fe-ok,.fe-wa,.fe-ba).aus :is(.zr-i,.zr-n,.zr-s),.zr:is(.fe-ok,.fe-wa,.fe-ba) .zr-st.fr,.room:is(.fe-ok,.fe-wa,.fe-ba) .nm{color:var(--mu2)}
+.zr:is(.fe-ok,.fe-wa,.fe-ba) :is(.zr-st.ab,.zr-st.neu),.zr:is(.fe-ok,.fe-wa,.fe-ba).neu .zr-s{color:color-mix(in srgb,var(--ac) 65%,var(--ink))}
+.zr:is(.fe-ok,.fe-wa,.fe-ba) .zr-st.fe{color:color-mix(in srgb,#6aa8ff 60%,var(--ink))}
+/* du · sie als Symbol statt Wort (Sprite #i-du/#i-sie; Vorleseprogramme lesen „du“/„sie“) */
+svg.wer{display:inline-block;width:1.35em;height:1.35em;vertical-align:-.36em;flex:none}
+.lage-t svg.wer{width:1.25em;height:1.25em;vertical-align:-.3em;margin-right:1px}   /* so groß, dass die Zeile nicht höher wird */
+.lage-t .tr{margin:0 .1em;color:var(--mu)}
+.kachel small svg.wer{width:1.55em;height:1.55em;vertical-align:-.5em}
+.zl .e b svg.wer{width:1.3em;height:1.3em;vertical-align:-.3em;margin-right:2px}
+.tk-z>i svg.wer{width:21px;height:21px;vertical-align:-6px}
+.dn-sie svg.wer{width:1.55em;height:1.55em;vertical-align:-.45em}
+#ho-wahl .kopf h3 svg.wer{width:1.9em;height:1.9em;vertical-align:-.62em;margin-left:3px}
 
 /* ---------- Hinweise (Pillen) ---------- */
 .pill{display:inline-flex;align-items:center;gap:6px;min-height:34px;max-width:100%;min-width:0;padding:4px 11px;border-radius:999px;border:1px solid transparent;
@@ -695,8 +737,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .room .sub{font-size:.78rem;color:var(--mu)}
 .room .badge{justify-self:start;margin-top:3px;font:700 .64rem var(--f);text-transform:uppercase;letter-spacing:.05em;color:#fff;background:#1f6fc0;border-radius:6px;padding:2px 7px}
 .room .badge .nw{white-space:nowrap}
-.room .badge.frage{background:#5f7189} .room .badge.lueften{background:var(--gelb);color:#2f2200}
-.room.feucht{box-shadow:inset 0 0 0 1.5px var(--gelb)} .room.feucht .sub{color:var(--gelb);font-weight:600}
+.room .badge.frage{background:#5f7189} .room .badge.lueften{background:var(--wa);color:#2a1500} .room.fe-ba .badge.lueften{background:var(--ba);color:#1b0508}
 .room.busy{opacity:.6}
 .room .bar{position:absolute;left:0;bottom:0;height:3px;border-radius:0 3px 3px 0;background:linear-gradient(90deg,#ff9a3c,#ff5a36)}
 .room .ctl{display:flex;gap:4px;align-items:center}
@@ -977,6 +1018,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .rechts{border-left:0;border-top:1px solid var(--nav-rand);padding:16px 12px}
   #nz{padding:12px 12px 0}
   .warnung{margin:12px 12px 0}
+  .mitte>.lueft{margin:0 -12px}   /* gleiche Kanten wie das Unwetterband darüber (#warnung, 12 px vom Rand) */
   #fokus h1{font-size:2rem}
   .kacheln{gap:8px}
   .kachel{padding:10px 10px}
@@ -1048,6 +1090,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <path id="p-cloud" d="M19 47a10 10 0 0 1-.9-19.96A14.5 14.5 0 0 1 45.6 29.2 9 9 0 1 1 46 47Z"/>
     <g id="p-sun"><g stroke="#FFC23A" stroke-width="3.2" stroke-linecap="round"><path d="M32 6v6M32 52v6M6 32h6M52 32h6M13.6 13.6l4.2 4.2M46.2 46.2l4.2 4.2M13.6 50.4l4.2-4.2M46.2 17.8l4.2-4.2"/></g><circle cx="32" cy="32" r="12.5" fill="url(#g-sun)"/></g>
     <path id="p-moon" d="M40 10a19 19 0 1 0 15 30A16 16 0 0 1 40 10Z" fill="url(#g-moon)"/>
+    <!-- Rand der runden Symbole du · sie · Futter · Klo (je eine eigene ID) -->
+    <clipPath id="cl-du"><circle cx="24" cy="24" r="24"/></clipPath><clipPath id="cl-sie"><circle cx="24" cy="24" r="24"/></clipPath><clipPath id="cl-futter"><circle cx="24" cy="24" r="24"/></clipPath><clipPath id="cl-klo"><circle cx="24" cy="24" r="24"/></clipPath>
   </defs>
   <symbol id="i-sun" viewBox="0 0 64 64"><use href="#p-sun"/></symbol>
   <symbol id="i-moon" viewBox="0 0 64 64"><g transform="translate(-4 2)"><use href="#p-moon"/></g></symbol>
@@ -1060,6 +1104,11 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <symbol id="i-sleet" viewBox="0 0 64 64"><g transform="translate(0 -7)"><use href="#p-cloud" fill="url(#g-cd)"/></g><g stroke="#5DB4FF" stroke-width="3.2" stroke-linecap="round"><path d="M23 46l-3 8M41 46l-3 8"/></g><g stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"><path d="M31 47v8M27.5 49l7 4M27.5 53l7-4"/></g></symbol>
   <symbol id="i-snow" viewBox="0 0 64 64"><g transform="translate(0 -7)"><use href="#p-cloud" fill="url(#g-cd)"/></g><g stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"><path d="M22 46v7M19 47.7l6 3.6M19 51.3l6-3.6M40 46v7M37 47.7l6 3.6M37 51.3l6-3.6M31 53v7M28 54.7l6 3.6M28 58.3l6-3.6"/></g></symbol>
   <symbol id="i-thunder" viewBox="0 0 64 64"><g transform="translate(0 -7)"><use href="#p-cloud" fill="url(#g-cd)"/></g><path d="M33 39l-8 12h6l-3 10 10-14h-6l3-8Z" fill="url(#g-bolt)"/></symbol>
+  <!-- du · sie · Futter · Klo: runde Plaketten, dezent getönt (Familie „Avatar“); Größe per CSS, Einbindung <svg><use href="#i-du"/></svg> -->
+  <symbol id="i-du" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="#1b2d50"/><g clip-path="url(#cl-du)"><path d="M6.5 49c0-9.6 7.4-15.8 17.5-15.8S41.5 39.4 41.5 49z" fill="#6ea8ff"/><path d="M19.6 33.5c1.4-.2 2.9-.3 4.4-.3s3 .1 4.4.3L24 38.4z" fill="#a9c8ff"/><path d="M20.3 26.5h7.4v6.3c-1 1.3-2.3 2-3.7 2s-2.7-.7-3.7-2z" fill="#a9c8ff"/><ellipse cx="24" cy="20.2" rx="7.9" ry="8.9" fill="#dce9ff"/><path d="M15.7 21c-.8-7.3 2.7-11.9 8.5-11.9 5.9 0 9 4.6 8.1 11.9-.5-2.5-1.5-4.3-3.1-5.3-2.8.7-7.4.5-10.1-.6-1.8 1.2-3 3.2-3.4 5.9z" fill="#2b4d8c"/></g></symbol>
+  <symbol id="i-sie" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="#16382c"/><g clip-path="url(#cl-sie)"><path d="M13.4 21.2C13.4 13.4 17.7 8.5 24 8.5s10.6 4.9 10.6 12.7c0 6.1 1.2 10.8 3.3 13.9-3.9 1.7-9 2.5-13.9 2.5s-10-.8-13.9-2.5c2.1-3.1 3.3-7.8 3.3-13.9z" fill="#23724f"/><path d="M8.5 49c0-9 6.7-14.4 15.5-14.4S39.5 40 39.5 49z" fill="#5fd39a"/><path d="M19.3 34.9c1.5-.2 3.1-.3 4.7-.3s3.2.1 4.7.3c-1 2.5-2.7 3.8-4.7 3.8s-3.7-1.3-4.7-3.8z" fill="#a3e6c4"/><path d="M20.7 26.5h6.6v7c-.9 1.2-2 1.8-3.3 1.8s-2.4-.6-3.3-1.8z" fill="#a3e6c4"/><ellipse cx="24" cy="20.6" rx="7.3" ry="8.5" fill="#d8f8e7"/><path d="M16.5 20.2c.2-5.6 3.3-9.2 8-9.2 4.3 0 7 2.9 7.2 8.1-3.1-.8-6-2.7-7.9-5.4-1.4 3.1-4.1 5.6-7.3 6.5z" fill="#23724f"/></g></symbol>
+  <symbol id="i-futter" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="#3b2a1f"/><g clip-path="url(#cl-futter)"><g transform="translate(5.3 4.6) scale(.78)"><path d="M10 9.2c0-1.6 1.8-2.4 3-1.4l7 5.5c2.6-.7 5.4-.7 8 0l7-5.5c1.2-1 3-.2 3 1.4V22c0 8.4-6.3 14-14 14s-14-5.6-14-14z" fill="#ffe6d1"/><path d="M13.2 12.6l4.3 3.3c-1.9.9-3.4 2.3-4.3 4z" fill="#ffcfa6"/><path d="M34.8 12.6l-4.3 3.3c1.9.9 3.4 2.3 4.3 4z" fill="#ffcfa6"/><ellipse cx="18.6" cy="23.6" rx="1.7" ry="2.2" fill="#3b2a1f"/><ellipse cx="29.4" cy="23.6" rx="1.7" ry="2.2" fill="#3b2a1f"/><path d="M22.5 27.2h3c.4 0 .6.5.3.8l-1.5 1.4a.4.4 0 0 1-.6 0l-1.5-1.4c-.3-.3-.1-.8.3-.8z" fill="#e2813a"/></g><path d="M10.6 31.5h26.8c.8 0 1.3.7 1.1 1.4l-2.3 9.3a4 4 0 0 1-3.9 3H15.7a4 4 0 0 1-3.9-3l-2.3-9.3c-.2-.7.3-1.4 1.1-1.4z" fill="#ffb070"/><rect x="8.2" y="29.8" width="31.6" height="3.8" rx="1.9" fill="#ffcfa6"/><path d="M19.8 39.3c1.5-1.7 4.3-1.8 6-.3l1.7-1.3c.3-.2.6 0 .6.3v2.6c0 .3-.3.5-.6.3l-1.7-1.3c-1.7 1.5-4.5 1.4-6-.3z" fill="#a8581f"/></g></symbol>
+  <symbol id="i-klo" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="#15353a"/><g clip-path="url(#cl-klo)"><g transform="translate(3.2 4.6) scale(.78)"><path d="M10 9.2c0-1.6 1.8-2.4 3-1.4l7 5.5c2.6-.7 5.4-.7 8 0l7-5.5c1.2-1 3-.2 3 1.4V22c0 8.4-6.3 14-14 14s-14-5.6-14-14z" fill="#d6f6f3"/><path d="M13.2 12.6l4.3 3.3c-1.9.9-3.4 2.3-4.3 4z" fill="#a2e6e0"/><path d="M34.8 12.6l-4.3 3.3c1.9.9 3.4 2.3 4.3 4z" fill="#a2e6e0"/><ellipse cx="18.6" cy="23.6" rx="1.7" ry="2.2" fill="#15353a"/><ellipse cx="29.4" cy="23.6" rx="1.7" ry="2.2" fill="#15353a"/><path d="M22.5 27.2h3c.4 0 .6.5.3.8l-1.5 1.4a.4.4 0 0 1-.6 0l-1.5-1.4c-.3-.3-.1-.8.3-.8z" fill="#2aa39a"/></g><rect x="7.5" y="31.5" width="33" height="15" rx="4" fill="#5ad1c8"/><rect x="5.6" y="29.6" width="36.8" height="4.6" rx="2.3" fill="#a2e6e0"/><g fill="#1f756e"><circle cx="14" cy="38.6" r="1"/><circle cx="20" cy="40.4" r="1"/><circle cx="26.5" cy="38.4" r="1"/><circle cx="33" cy="40.2" r="1"/></g><path d="M39.2 8c.36 2.23 1.01 2.88 3.6 3.6c-2.59 .72-3.24 1.37-3.6 3.6c-.36-2.23-1.01-2.88-3.6-3.6c2.59-.72 3.24-1.37 3.6-3.6z" fill="#d6f6f3"/><path d="M42.6 17.5c.19 1.18 .53 1.52 1.9 1.9c-1.37 .38-1.71 .72-1.9 1.9c-.19-1.18-.53-1.52-1.9-1.9c1.37-.38 1.71-.72 1.9-1.9z" fill="#d6f6f3"/></g></symbol>
 </svg>
 <div class="app">
   <!-- Symbolleiste: Wappen und die sieben Seiten (am Handy unten fest) -->
@@ -1081,6 +1130,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <!-- ÜBERSICHT: Mitte = Fokus, Kacheln, Zeitleiste (heute) mit Tageskarten (morgen, übermorgen) · rechts = Uhr, Lage, Hinweise, Wetter, Zuhause -->
     <section class="seite s-start" data-seite="start" aria-label="Übersicht">
       <div class="mitte">
+        <!-- Lüftungsband: ein Raum ab 65 % Luftfeuchte (weg erst unter 63 %), ab 70 % rot; Aufbau wie das Unwetterband. Steht über dem
+             Fokus der Mitte: dort blättert die Zeitleiste – die rechte Spalte (ohne Blättern) verliert keine Höhe -->
+        <div class="warnung lueft" id="lueft" role="status" hidden></div>
         <div id="fokus"><div class="lab mu">Katzingers Castle</div><h1>Lade …</h1><div class="sub"></div></div>
         <div class="kacheln" id="fokus-kacheln"></div>
         <div class="unten">
@@ -1090,7 +1142,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </div>
       <aside class="rechts" aria-label="Uhr, Wetter und Zuhause">
         <div>
-          <div class="uhr" id="clock">--:--</div>
+          <!-- neben der Uhr: Gäste-WLAN, solange Besuch im Kalender steht oder der Besuchsmodus an ist (app.js gastWlanZeigen) -->
+          <div class="uhr-z"><div class="uhr" id="clock">--:--</div>
+            <button type="button" class="gast-wlan" id="gast-wlan" hidden aria-label="Gäste-WLAN: QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN</span></button></div>
           <div class="datum" id="cdate"></div>
           <div class="lage" id="lage">
             <a class="lage-t" id="lage-t" href="#dienst" hidden></a>
@@ -1275,7 +1329,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         <section class="box" aria-label="Haus">
           <h3>Haus</h3>
           <div class="haus" id="haus">
-            <span class="pet" id="pet" hidden><button type="button" class="hk petb" data-art="futter" aria-label="Gefüttert"><svg viewBox="0 0 64 64" aria-hidden="true"><g><path d="M17 30 15 12l11 8z" fill="#4a5568"/><path d="M47 30 49 12 38 20z" fill="#4a5568"/><path d="M18.5 26 17.5 16l6 4.5z" fill="#f2a1b3"/><path d="M45.5 26 46.5 16l-6 4.5z" fill="#f2a1b3"/><path d="M12 36c0-11 9-17 20-17s20 6 20 17z" fill="#4a5568"/><path d="M32 19c-2.2 0-3.6 4-4.2 9-2.6 1.2-4.8 4-5.4 8h19.2c-.6-4-2.8-6.8-5.4-8-.6-5-2-9-4.2-9z" fill="#fff"/><ellipse cx="24.5" cy="28.5" rx="3" ry="3.4" fill="#cfe3a8"/><ellipse cx="39.5" cy="28.5" rx="3" ry="3.4" fill="#cfe3a8"/><ellipse cx="24.8" cy="28.8" rx="1.1" ry="2.4" fill="#1d2633"/><ellipse cx="39.8" cy="28.8" rx="1.1" ry="2.4" fill="#1d2633"/><path d="M30.2 32.5h3.6L32 34.6z" fill="#f08aa0"/></g><path d="M4 38h56c-2 12-13 20-28 20S6 50 4 38z" fill="#e8622c"/><rect x="3" y="35.5" width="58" height="5" rx="2.5" fill="#ff9a5a"/><path d="M14 46c3 3 8 5 14 5.5" stroke="#ffc6a6" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg><span>Futter<small>–</small></span></button><button type="button" class="hk petb" data-art="klo" aria-label="Katzenklo gereinigt"><svg viewBox="0 0 64 64" aria-hidden="true"><g><path d="M17 30 15 12l11 8z" fill="#4a5568"/><path d="M47 30 49 12 38 20z" fill="#4a5568"/><path d="M18.5 26 17.5 16l6 4.5z" fill="#f2a1b3"/><path d="M45.5 26 46.5 16l-6 4.5z" fill="#f2a1b3"/><path d="M12 36c0-11 9-17 20-17s20 6 20 17z" fill="#4a5568"/><path d="M32 19c-2.2 0-3.6 4-4.2 9-2.6 1.2-4.8 4-5.4 8h19.2c-.6-4-2.8-6.8-5.4-8-.6-5-2-9-4.2-9z" fill="#fff"/><ellipse cx="24.5" cy="28.5" rx="3" ry="3.4" fill="#cfe3a8"/><ellipse cx="39.5" cy="28.5" rx="3" ry="3.4" fill="#cfe3a8"/><ellipse cx="24.8" cy="28.8" rx="1.1" ry="2.4" fill="#1d2633"/><ellipse cx="39.8" cy="28.8" rx="1.1" ry="2.4" fill="#1d2633"/><path d="M30.2 32.5h3.6L32 34.6z" fill="#f08aa0"/></g><path d="M5 38h54l-4 20H9z" fill="#8fa3bd"/><rect x="3" y="35.5" width="58" height="5" rx="2.5" fill="#b9c8da"/><path d="M9 48h46" stroke="#a5b6cb" stroke-width="2" stroke-linecap="round"/><g fill="#ffc23d"><path d="M55 4l1.6 4.2 4.2 1.6-4.2 1.6L55 15.6l-1.6-4.2-4.2-1.6 4.2-1.6z"/><path d="M8 6l1.1 2.9 2.9 1.1-2.9 1.1L8 14l-1.1-2.9L4 10l2.9-1.1z"/></g></svg><span>Klo<small>–</small></span></button></span>
+            <span class="pet" id="pet" hidden><button type="button" class="hk petb" data-art="futter" aria-label="Gefüttert"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#i-futter"/></svg><span>Futter<small>–</small></span></button><button type="button" class="hk petb" data-art="klo" aria-label="Katzenklo gereinigt"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#i-klo"/></svg><span>Klo<small>–</small></span></button></span>
             <button type="button" class="hk nz-neu" id="nz-neu" aria-label="Notiz schreiben" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/></svg><span>Notiz<b>schreiben</b></span></button>
             <button type="button" class="hk pill-wlan" id="pill-wlan" hidden aria-label="WLAN-Zugang für Gäste als QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN<b>QR-Code</b></span></button>
             <button type="button" class="hk" id="sp-besuch" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.5-6 9-6c1.6 0 3 .5 4.2 1.2M21 12s-3.5 6-9 6c-1.6 0-3-.5-4.2-1.2"/><path d="M4 20 20 4"/></svg><span><b>Besuch</b><small>Privates ausblenden</small></span></button>
