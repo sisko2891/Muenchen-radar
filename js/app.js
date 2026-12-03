@@ -827,7 +827,7 @@ function renderHeat(){
     return `<div class="room ${heating?"heating":""} ${r.an||pend?"":"off"} ${pend?.busy?"busy":""} ${feucht?"feucht":""} ${fs?"fe-"+fs:""}" data-z="${esc(r.id)}" title="${esc(r.name)}${heating?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · ${feuchtTitel(r)}`:""}">
       <span class="nm">${esc(r.name)}</span><span class="tp">${f1(r.ist)}°</span>
       <span class="sub">${fw!=null?fw+" % Feuchte":""}</span>
-      ${r.ab?'<span class="badge ab" title="Ihr seid beide außer Haus: 18 °C, danach die vorige Einstellung">Absenkung 18°</span>':pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
+      ${r.ab?`<span class="badge ab" title="${besuch?"Absenkung":"Ihr seid beide außer Haus"}: 18 °C, danach die vorige Einstellung">Absenkung 18°</span>`:pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
         :r.fenster?'<span class="badge">Fenster offen</span>':r.fensterOffen?'<span class="badge frage">Fenster offen?</span>':feucht?'<span class="badge lueften">lüften</span>':""}
       <div class="rc"><div class="ctl tmp"><button class="rb" data-a="minus" aria-label="${esc(r.name)} kälter">−</button><span class="sv">${soll!=null?f1(soll)+"°":"aus"}</span><button class="rb" data-a="plus" aria-label="${esc(r.name)} wärmer">+</button></div>
       <div class="ctl">${r.an?'<button class="rb sm" data-a="off">Aus</button>':""}${r.manuell?'<button class="rb sm" data-a="auto">Zeitplan</button>':""}</div></div>
@@ -2742,8 +2742,8 @@ function lageBerechnen(jetzt,q){
   for(const e of evs.filter(e=>e&&e.hit).slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:"Merkliste",s:rein(e.ort),ziel:"freizeit"});
   // Heizungs-Absenkung (mit PIN-Daten; im Besuchsmodus der zuletzt gesendete Plan – er läuft beim Heizungsdienst weiter)
   if((mitPriv||q.besuch)&&q.abs){
-    if(q.abs.aktiv&&q.abs.aktiv.bis>jetzt)add(jetzt+2,"läuft",`Heizung 18° bis ${fmtT(q.abs.aktiv.bis)}`,{s:"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
-    const n=q.abs.naechste;if(n&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`Heizung 18° bis ${fmtT(n.bis)}`,{s:"beide außer Haus",ziel:"steuern"});
+    if(q.abs.aktiv&&q.abs.aktiv.bis>jetzt)add(jetzt+2,"läuft",`Heizung 18° bis ${fmtT(q.abs.aktiv.bis)}`,{s:besuch?"„Wir sind da“ unter Steuern":"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
+    const n=q.abs.naechste;if(n&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`Heizung 18° bis ${fmtT(n.bis)}`,{s:besuch?"":"beide außer Haus",ziel:"steuern"});
   }
   const zeitleiste=E.sort((a,b)=>a.t-b.t).slice(0,12);
   return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile,zeileT,tage:tageskarten(jetzt,q,mitPriv,qs)};
@@ -2941,10 +2941,13 @@ function tageskartenZeigen(L){
     const z=[];
     if(k.du)z.push(zeile("du",esc(k.du.txt),"du "+k.du.k,[k.du.s,k.du.bem].filter(Boolean).join(" · ")));
     if(k.sie)z.push(zeile("sie",esc(k.sie.txt),"sie "+(TK_SIE[k.sie.k]||""),k.sie.s));
-    for(const t of k.termine)z.push(zeile(t.u,esc(t.titel),"te"));
+    // Termine und Merkliste gemeinsam nach Uhrzeit; ganztägige/laufende Termine zuerst, Merkliste ohne Uhrzeit zuletzt
+    const uz=(u,ohne)=>/^\d\d:\d\d$/.test(u||"")?hmMin(u):ohne;
+    const tm=[...k.termine.map(t=>({o:uz(t.u,-1),h:zeile(t.u,esc(t.titel),"te")})),
+      ...k.merk.map(m=>({o:uz(m.u,1e4),h:zeile(m.u,`${esc(m.titel)}<em class="zl-tag">Merkliste</em>`,"mk",m.s)}))].sort((a,b)=>a.o-b.o);
+    for(const x of tm)z.push(x.h);
     if(k.mehr)z.push(zeile("",`+${k.mehr} weitere`,"mehr"));
-    for(const m of k.merk)z.push(zeile(m.u,`${esc(m.titel)}<em class="zl-tag">Merkliste</em>`,"mk",m.s));
-    for(const a of k.abs)z.push(zeile("18°",`Heizung ${esc(fmtT(a.von))}–${esc(fmtT(a.bis))}`,"ab","beide außer Haus"));
+    for(const a of k.abs)z.push(zeile("18°",`Heizung ${esc(fmtT(a.von))}–${esc(fmtT(a.bis))}`,"ab",besuch?"":"beide außer Haus"));
     const ziel=k.privat||k.termine.length?"dienst":k.merk.length?"freizeit":k.abs.length?"steuern":"wetter";
     return `<div class="tk${k.du?" "+k.du.k:""}" data-d="${esc(k.d)}">${kopf}${z.length?`<a class="tk-b" href="#${ziel}">${z.join("")}</a>`:""}</div>`;
   }).join("");
@@ -3243,8 +3246,8 @@ function absenkBand(){
   // hinter dem Bis-Strich ein Wortverbinder (U+2060), damit auch „09:00–15:00“ zusammenbleibt
   const nb=s=>String(s).replace(/ /g,"\u00a0").replace(/–/g,"–\u2060");
   let h="";
-  if(a?.aktiv)h=`<div class="abb an"><span><b>Abgesenkt auf 18° bis ${esc(fmtT(a.aktiv.bis))}</b><small>ihr seid beide außer Haus · danach die vorige Einstellung${a.naechste?` · nächste ${esc(nb(tagKurz(bTag(a.naechste.von))+" "+fmtT(a.naechste.von)))}`:""}</small></span><button type="button" class="btn" id="ab-da">Wir sind da</button></div>`;
-  else if(a?.naechste)h=`<div class="abb"><span><b>Nächste Absenkung ${esc(nb((bTag(a.naechste.von)===berlinDay()?"heute":tagKurz(bTag(a.naechste.von)))+" "+fmtT(a.naechste.von)+"–"+fmtT(a.naechste.bis)))}</b><small>alle Räume 18°, solange ihr beide außer Haus seid</small></span></div>`;
+  if(a?.aktiv)h=`<div class="abb an"><span><b>Abgesenkt auf 18° bis ${esc(fmtT(a.aktiv.bis))}</b><small>${besuch?"":"ihr seid beide außer Haus · "}danach die vorige Einstellung${a.naechste?` · nächste ${esc(nb(tagKurz(bTag(a.naechste.von))+" "+fmtT(a.naechste.von)))}`:""}</small></span><button type="button" class="btn" id="ab-da">Wir sind da</button></div>`;
+  else if(a?.naechste)h=`<div class="abb"><span><b>Nächste Absenkung ${esc(nb((bTag(a.naechste.von)===berlinDay()?"heute":tagKurz(bTag(a.naechste.von)))+" "+fmtT(a.naechste.von)+"–"+fmtT(a.naechste.bis)))}</b><small>${besuch?"alle Räume 18°":"alle Räume 18°, solange ihr beide außer Haus seid"}</small></span></div>`;
   if(h&&abInfo)h+=`<div class="ab-fehler">${esc(abInfo)}</div>`;
   el.hidden=!h;if(el._html!==h){el.innerHTML=h;el._html=h;}
 }
