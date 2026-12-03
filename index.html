@@ -135,7 +135,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .unten:has(>.tage2[hidden]){grid-template-columns:minmax(0,1fr)!important}
 .tage2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start;min-width:0}
 .tk{--tk-f:var(--rand);display:flex;flex-direction:column;min-width:0;background:var(--k);border-radius:14px;box-shadow:inset 3px 0 0 var(--tk-f);container-type:inline-size}
-.tk.work{--tk-f:var(--gelb)} .tk.free{--tk-f:var(--lila)} .tk.closed{--tk-f:var(--mu)} .tk.aend{--tk-f:var(--ba)}
+.tk.work{--tk-f:var(--gelb)} .tk.free,.tk.krank{--tk-f:var(--lila)} .tk.closed{--tk-f:var(--mu)} .tk.aend{--tk-f:var(--ba)}
 .tk>a{color:inherit;text-decoration:none;min-width:0}
 /* Kopf als Tippfläche mindestens 44 px hoch; steht nur der Kopf in der Karte (Besuch, ohne PIN), füllt er die ganze Karte (52 px) */
 .tk-k{display:flex;align-items:center;align-content:center;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;min-height:44px;padding:8px 12px 6px 15px}
@@ -151,7 +151,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .tk-z>i{font:600 .72rem var(--f);font-style:normal;color:var(--mu);white-space:nowrap}
 .tk-z>span{min-width:0;overflow-wrap:anywhere}
 .tk-z small{color:var(--mu);font-size:.76rem}
-.tk-z.du>span{font-weight:600} .tk-z.du.free>span{color:var(--lila)} .tk-z.du.closed>span{color:var(--mu2)} .tk-z.du.aend>span{color:var(--ba)}
+.tk-z.du>span{font-weight:600} .tk-z.du.free>span,.tk-z.du.krank>span{color:var(--lila)} .tk-z.du.closed>span{color:var(--mu2)} .tk-z.du.aend>span{color:var(--ba)}
 .tk-z.sie.ho>span{color:var(--ok)} .tk-z.sie.fr>span{color:var(--lila)} .tk-z.sie.we>span{color:var(--mu2)}
 .tk-z.mehr>span{color:var(--mu);font-size:.78rem}
 .tk-z.ab>span{color:var(--ac)}
@@ -275,7 +275,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .line.l-bus{background:#00586a}
 #bus-alt{margin-bottom:10px;padding-bottom:4px;border-bottom:1px solid var(--rand)}
 #bus-alt h3 small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
-/* Homeoffice-Auswahl der Partnerin (Fokus Fr h Uhr bis Mo h Uhr und Seite „Dienst“): je Tag Büro · Homeoffice · frei */
+/* Homeoffice-Auswahl der Partnerin (Fokus Fr h Uhr bis Mo h Uhr und Seite „Dienst“): je Tag Büro · Homeoffice · frei · krank */
 .wahl{margin-top:12px;background:linear-gradient(160deg,#2a2150,var(--k2) 70%);border-radius:18px;padding:14px 16px;box-shadow:inset 0 0 0 1px #6a58c7}
 :root[data-theme="tag"] .wahl{background:linear-gradient(160deg,#41395f,var(--k2) 70%)}
 .wahl .k{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
@@ -287,7 +287,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .wt .opt button,.wt .opt .fx{display:grid;place-items:center;width:100%;min-height:40px;padding:0 4px;border:0;border-radius:8px;background:rgba(255,255,255,.08);
   color:var(--ink);font:600 .8rem var(--f);cursor:pointer;touch-action:manipulation}
 .wt .opt button.an{background:var(--sel);color:var(--sel-ink);font-weight:800}
-.wt .opt button.ho.an{background:var(--ok);color:#0d1320} .wt .opt button.fr.an,.wt .opt .fx.fr{background:var(--lila);color:#0d1320}
+.wt .opt button.ho.an{background:var(--ok);color:#0d1320} .wt .opt button.fr.an,.wt .opt button.kr.an,.wt .opt .fx.fr{background:var(--lila);color:#0d1320}
 .wt .opt button.vg{box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}   /* Vorgabe ohne Auswahl: Büro */
 .wt .opt button:disabled{cursor:default}
 .wt .opt .fx{cursor:default}
@@ -301,7 +301,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #ho-wahl .kopf h3 small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
 #ho-wahl .wahl{margin-top:10px}
 .ho-st{font-size:.78rem;color:var(--mu)} .ho-st.err{color:var(--ba);font-weight:700}
-.dn-sie{font-size:.74rem;color:var(--mu)} .dn-sie.s-H{color:var(--ok)} .dn-sie.s-U,.dn-sie.s-F{color:var(--lila)}
+.dn-sie{font-size:.74rem;color:var(--mu)} .dn-sie.s-H{color:var(--ok)} .dn-sie.s-U,.dn-sie.s-F,.dn-sie.s-K{color:var(--lila)}
 /* Absenkung auf 18 °C (Seite „Steuern“) */
 .abb{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--ac) 12%,var(--k2));box-shadow:inset 3px 0 0 var(--ac)}
 .abb>span{flex:1 1 200px;min-width:0} .abb b{display:block} .abb small{display:block;color:var(--mu2);font-size:.8rem}
@@ -358,8 +358,8 @@ select.pill{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right
   background-image:linear-gradient(45deg,transparent 50%,var(--mu) 50%),linear-gradient(135deg,var(--mu) 50%,transparent 50%);
   background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px;background-repeat:no-repeat}
 input.pill[type=date]{color:var(--ink);flex:0 0 auto}
-/* Dienst heute (Situationszeile): Punkt gelb = Dienst, lila = frei, grau = gesperrt, blau = Änd; antippen = Seite „Dienst“ */
-.pill.dd.work i{background:var(--gelb)} .pill.dd.free i{background:var(--lila)} .pill.dd.closed i{background:var(--mu)} .pill.dd.sonder i{background:var(--ac)}
+/* Dienst heute (Situationszeile): Punkt gelb = Dienst, lila = frei/krank, grau = gesperrt, blau = Änd; antippen = Seite „Dienst“ */
+.pill.dd.work i{background:var(--gelb)} .pill.dd.free i,.pill.dd.krank i{background:var(--lila)} .pill.dd.closed i{background:var(--mu)} .pill.dd.sonder i{background:var(--ac)}
 .pill.dd.weg-ok{border-color:var(--ok)} .pill.dd.weg-warn{border-color:var(--wa)} .pill.dd.weg-bad{border-color:var(--ba);color:var(--ba)}
 .pill.dd.aend::after{content:"";position:absolute;top:-3px;right:-2px;width:11px;height:11px;border-radius:50%;background:var(--ba);border:2px solid var(--rechts)}
 #duty-days.pausiert .pt::before{content:"⏸\FE0E";margin-right:6px;color:var(--gelb);font-weight:800}
@@ -508,9 +508,9 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .dn-w h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:10px 2px 7px;white-space:nowrap}
 .dn-w h3 small{margin:0;font-size:.72rem}
 .dn-tag{--dn-f:var(--rand);display:grid;grid-template-columns:50px minmax(0,1fr);gap:10px;align-items:start;padding:7px 10px 7px 11px;margin-bottom:4px;border-radius:10px;border-left:4px solid var(--dn-f);background:var(--k2)}
-.dn-tag.work{--dn-f:var(--gelb)} .dn-tag.free{--dn-f:var(--lila)} .dn-tag.closed{--dn-f:var(--mu)} .dn-tag.sonder{--dn-f:var(--ac)} .dn-tag.aend{--dn-f:var(--ba)}
+.dn-tag.work{--dn-f:var(--gelb)} .dn-tag.free,.dn-tag.krank{--dn-f:var(--lila)} .dn-tag.closed{--dn-f:var(--mu)} .dn-tag.sonder{--dn-f:var(--ac)} .dn-tag.aend{--dn-f:var(--ba)}
 .dn-tag.sonder .dn-g em{color:var(--ac)}
-.dn-tag.free,.dn-tag.none{background:none}
+.dn-tag.free,.dn-tag.none,.dn-tag.krank{background:none}
 .dn-tag.heute{background:var(--nav-an);box-shadow:inset 0 0 0 1.5px var(--ac)}
 .dn-d{display:grid;line-height:1.15;padding-top:1px}
 .dn-d b{font:800 .95rem var(--f)}
@@ -531,6 +531,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .dn-g em{flex:none;font:700 .66rem var(--f);font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:var(--mu2);background:var(--k3);border-radius:6px;padding:1px 6px}
 .dn-g b{font:700 .95rem var(--f);overflow-wrap:anywhere;min-width:0}
 .dn-tag.aend .dn-g b,.dn-tag.aend .dn-g em{color:var(--ba)}
+.dn-g.dn-kr em{color:#0d1320;background:var(--lila)}   /* krank (Kürzel „K“): lila wie frei, aber als Abzeichen beschriftet */
 .dn-ae{font:600 .76rem var(--f);color:var(--ba);overflow-wrap:anywhere}
 .dn-fuss{padding:10px 0 0;margin-top:8px;border-top:1px solid var(--rand);font-size:.84rem;color:var(--mu)}
 .dn-weg{font:600 .84rem var(--f);color:var(--ac);background:var(--k2);border:0;border-radius:999px;min-height:40px;padding:0 14px;cursor:pointer}
@@ -608,6 +609,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 /* gesperrter Tag / „Änd“ aus dem Dienstplan: Kennzeichen wie in der Dienstliste („GESPERRT Schulung“), geändert rot */
 .cal-it.dn .ti em{font:700 .66rem var(--f);font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:var(--mu2);background:var(--k3);border-radius:6px;padding:1px 6px;margin-right:4px;vertical-align:1px}
 .cal-it.dn.neu .ti,.cal-it.dn.neu .ti em{color:var(--ba)}
+.cal-it.dn.kr .ti em{color:#0d1320;background:var(--lila)}
 .cal-it.past{opacity:.45}
 .cal-it.ft i{background:var(--ba)} .cal-it.sf i{background:var(--ok)}
 .cal-it.ft .ti,.cal-day.feiertag .cal-dl,.cal-day.feiertag .cal-dl b{color:var(--ba)}
@@ -803,6 +805,17 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .wlan-z{font:600 .85rem var(--f);color:#1f4fd1;background:#eef2f8;border:0;border-radius:999px;min-height:40px;padding:0 14px;cursor:pointer}
 .wlan-pw{font:700 1.15rem var(--f-mono);letter-spacing:.04em;word-break:break-all}
 .wlan small{color:#5b6778;font-size:.8rem}
+/* Besuch beenden: PIN-Feld über der Seite (app.js besuchEndeAuf / besuchBeenden) */
+.be{position:fixed;inset:0;z-index:57;display:grid;place-items:center;padding:20px;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.be-in{display:grid;gap:12px;width:min(100%,400px);background:var(--k2);color:var(--ink);border-radius:20px;padding:20px 20px 16px;box-shadow:0 20px 60px rgba(0,0,0,.5),inset 0 0 0 1px var(--rand);animation:grrIn .3s cubic-bezier(.3,1.4,.5,1)}
+.be-t{font:800 1.3rem/1.15 var(--f)}
+.be-h{margin:0;color:var(--mu2);font-size:.88rem;line-height:1.35}
+.be-in input{min-height:46px;font-size:1.05rem;background:var(--k);width:100%}
+.be-err{min-height:1.2em;font-size:.86rem;font-weight:600;color:var(--ba);line-height:1.35}
+.be-kn{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.be-kn button{min-height:44px}
+.be-nein{font:600 .88rem var(--f);padding:0 16px;border-radius:10px;border:1px solid var(--rand);background:none;color:var(--ink);cursor:pointer}
+.pill.besuch-chip{border-color:color-mix(in srgb,var(--lila) 50%,transparent)} .pill.besuch-chip i{background:var(--lila)}
 .grr{position:fixed;inset:0;z-index:58;display:grid;place-items:center;padding:20px;background:rgba(8,12,22,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);cursor:pointer}
 .grr-in{display:grid;justify-items:center;gap:6px;text-align:center;animation:grrIn .5s cubic-bezier(.3,1.5,.5,1)}
 .grr svg{width:min(52vh,440px,80vw);height:auto;animation:grrShake 2.4s ease-in-out infinite;filter:drop-shadow(0 20px 40px rgba(0,0,0,.45))}
@@ -995,11 +1008,18 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .s-start .wt{grid-template-columns:minmax(0,1fr);gap:6px}
   .s-start .wt>div{display:grid;grid-template-columns:4.7rem minmax(0,1fr);gap:8px;align-items:center;padding:6px 8px}
   .s-start .wt>div>small{margin:0;white-space:normal}
-  .s-start .wt .opt{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .s-start .wt .opt{grid-template-columns:repeat(4,minmax(0,1fr))}
   .s-start .wt>div.ur .opt{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 }
-/* … unter 820 px (z. B. iPad mini hochkant) ist die Mitte dafür zu schmal: „HO“ statt „Homeoffice“ (wie am Handy) */
-@media (max-width:819px){.s-start .wt .l{display:none}.s-start .wt .kz{display:inline}}
+/* Homeoffice-Frage im Fokus an der Wand (ab 1000 px): „frei“ und „krank“ nebeneinander unter Büro und Homeoffice – so bleibt die
+   Frage so hoch wie mit drei Knöpfen und unten genug Platz für Zeitleiste und Tageskarten (auf „Dienst“ stehen alle vier untereinander) */
+@media (min-width:1000px){.s-start .wt{gap:6px}.s-start .wt>div{padding:8px 6px}.s-start .wt .opt{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .s-start .wt .opt button.bu,.s-start .wt .opt button.ho,.s-start .wt>div.ur .opt>*{grid-column:1/-1}}
+/* … vier Knöpfe je Tag (Büro · Homeoffice · frei · krank): von 820 bis 919 px (iPad hochkant) zwei mal zwei, damit „Homeoffice“
+   ausgeschrieben passt; unter 820 px (z. B. iPad mini hochkant) wieder nebeneinander mit „HO“ (wie am Handy) und schmalerer Tagesspalte */
+@media (min-width:820px) and (max-width:919px){.s-start .wt .opt{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:819px){.s-start .wt .l{display:none}.s-start .wt .kz{display:inline}
+  .s-start .wt>div{grid-template-columns:3.2rem minmax(0,1fr)}.s-start .wt .opt button{padding:0 2px}}
 /* ======================================================================
    Handy (unter 700 px): Leiste unten fest, alles untereinander, Tippflächen mindestens 40 px
    ====================================================================== */
@@ -1061,11 +1081,13 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .wt{grid-template-columns:minmax(0,1fr);gap:6px}
   .wt>div{display:grid;grid-template-columns:4.7rem minmax(0,1fr);gap:8px;align-items:center;padding:6px 8px}
   .wt>div>small{margin:0;white-space:normal}
-  .wt .opt{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .wt .opt{grid-template-columns:repeat(4,minmax(0,1fr))}
   .wt>div.ur .opt{grid-template-columns:minmax(0,1fr) auto;align-items:center}
   .wt .l{display:none} .wt .kz{display:inline}
   .bus-z{font-size:.84rem}
 }
+/* schmale Handys: vier Knöpfe je Tag (Büro · HO · frei · krank) – schmalere Tagesspalte, damit jeder Knopf breit genug bleibt */
+@media (max-width:380px){.wt>div,.s-start .wt>div{grid-template-columns:3.2rem minmax(0,1fr);gap:6px;padding:6px}.wt .opt{gap:3px}.wt .opt button{padding:0 2px;font-size:.76rem}}
 @media (max-width:380px){.kachel small{font-size:.7rem}.kachel b{font-size:1.4rem}.kachel b.lang{font-size:1.1rem;font-size:clamp(.95rem,17cqi,1.1rem);line-height:1.46}.zl{padding-left:70px}.zl::before{left:56px}.zl .e .u{left:-70px;width:46px}.zl .e:is(.hl,.st) .u{left:-60px}}
 </style>
 </head>
@@ -1078,6 +1100,13 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <div class="wlan-h">Kamera des Handys auf den Code halten und „Mit Netzwerk verbinden“ antippen.</div>
   <button type="button" class="wlan-z" id="wlan-zeig">Passwort anzeigen</button><div class="wlan-pw" id="wlan-pw" hidden></div>
   <small>Irgendwo antippen zum Schließen</small></div></div>
+<div class="be" id="besuch-ende" role="dialog" aria-modal="true" aria-labelledby="be-t" hidden><form class="be-in" id="be-form" autocomplete="off">
+  <div class="be-t" id="be-t">Besuch beenden</div>
+  <p class="be-h">Mit der Dienst-PIN kommen Dienste, Homeoffice und Urlaub zurück.</p>
+  <input type="password" id="be-pin" name="be-pin" placeholder="Dienst-PIN" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Dienst-PIN" aria-describedby="be-err">
+  <span class="be-err" id="be-err" role="status" aria-live="polite"></span>
+  <div class="be-kn"><button type="button" class="be-nein" id="be-nein">Abbrechen</button><button type="submit" class="btn" id="be-ok">Beenden</button></div>
+</form></div>
 <div class="toast" id="toast" hidden><span id="toast-t"></span><button type="button" id="toast-undo">Rückgängig</button></div>
 <div id="night" hidden aria-hidden="true"><div class="nt"><div class="nt-clock" id="nt-clock"></div><div class="nt-date" id="nt-date"></div><div class="nz-nacht" id="nz-nacht" hidden></div><div class="nt-rows" id="nt-rows"></div><div class="nt-hint">Antippen für 2 Minuten volle Ansicht</div></div></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1150,6 +1179,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <a class="lage-t" id="lage-t" href="#dienst" hidden></a>
             <button type="button" class="pill duty lock" id="pill-duty" hidden><i></i>Privat</button>
             <button type="button" class="pill dd" id="duty-days" aria-label="Dienst heute – antippen für die Dienstseite" hidden><i></i><span class="pt"></span></button>
+            <!-- Besuchsmodus an: dezenter Hinweis, antippen → PIN-Feld zum Beenden (app.js besuchEndeAuf) -->
+            <button type="button" class="pill besuch-chip" id="pill-besuch" aria-label="Besuchsmodus an – antippen zum Beenden mit der Dienst-PIN" hidden><i></i><span class="pt">Besuch · beenden</span></button>
           </div>
         </div>
         <div class="status" id="status">
