@@ -654,16 +654,18 @@ def mit_ort(payload, ort):
 
 
 def ort_bisher(verlauf, vorhanden, pin):
-    """Das zuletzt abgelegte Feld „ort“: aus dem internen Verlauf, sonst aus der bisherigen Ablage."""
-    if isinstance(verlauf.get("letzte"), dict):
-        return verlauf["letzte"].get("ort")
+    """Das zuletzt abgelegte Feld „ort“: aus der bisherigen Ablage, wenn sie mit dieser PIN lesbar ist – sie ist nie älter
+    als der interne Verlauf (der wird erst nach ihr geschrieben, und das kann scheitern); sonst (PIN geändert, noch nichts
+    abgelegt) aus dem internen Verlauf."""
     if vorhanden:
         try:
             alt = decrypt(vorhanden, pin)
-            return alt.get("ort") if isinstance(alt, dict) else None
+            if isinstance(alt, dict):
+                return alt.get("ort")
         except Exception:  # noqa: BLE001
-            return None
-    return None
+            pass
+    letzte = verlauf.get("letzte")
+    return letzte.get("ort") if isinstance(letzte, dict) else None
 
 
 def ort_nachziehen(pin, verlauf, vorhanden):
@@ -810,7 +812,12 @@ def abgleich(pin):
                     if daten.schwach(pin):
                         letzte["pinSchwach"] = True
                     # Haltestellen: wie gemerkt, oder die aus ORT_HALTE, wenn es seitdem geändert wurde
-                    daten.schreiben("privat", encrypt(mit_ort(letzte, ort_feld(letzte.get("ort"))), pin), {"p": pin})
+                    neu = mit_ort(letzte, ort_feld(letzte.get("ort")))
+                    daten.schreiben("privat", encrypt(neu, pin), {"p": pin})
+                    # den abgelegten Stand auch merken (pause_lauf schreibt den Verlauf nicht immer), sonst fiele ein
+                    # späterer Lauf ohne ORT_HALTE auf die alten Haltestellen zurück
+                    verlauf = {**verlauf, "letzte": neu}
+                    verlauf_schreiben(verlauf)
             else:   # Haltestellen geändert: auch in der Pause gleich ablegen (Dienste bleiben, wie sie sind)
                 verlauf = ort_nachziehen(pin, verlauf, vorhanden_p)
         except Exception:  # noqa: BLE001 – still: das Protokoll bleibt mit und ohne Pause gleich

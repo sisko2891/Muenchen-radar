@@ -3146,6 +3146,7 @@ var busAlt=null, busHol=0;
 function busPruefen(){
   const halte=busHalte(), st=halte.length?s4Stoerung(depsFrisch()?stadtZuege():[],msgs,depAlarm()):null;
   if(!st){if(busAlt){busAlt=null;busZeigen();}else busKasten();return;}
+  busKasten();   // Zeile „nicht eingerichtet“ gleich aktualisieren: busLaden kehrt nachts, im Hintergrund und binnen 60 s ohne Anzeige zurück
   busLaden(halte);
 }
 async function busLaden(halte){
