@@ -84,14 +84,16 @@ addEventListener("storage",e=>{
 function abmeldenZurueck(){abmeldenBis=0;const b=$("#sp-ab");if(!b)return;b.classList.remove("sicher");const t=b.querySelector("b");if(t)t.textContent="Gerät abmelden";}
 /* Besuchsmodus: Einschalten mit einem Tipp (Seite „Steuern“, „Besuch – Privates ausblenden“), Beenden nur mit der Dienst-PIN
    (Knopf „Besuch · beenden“ oben rechts auf der Übersicht bzw. derselbe Knopf auf „Steuern“ → PIN-Feld).
-   Einschalten: Eine noch nicht gespeicherte Homeoffice-Auswahl wird zuerst gespeichert (höchstens BESUCH_WARTE), sonst verworfen.
+   Einschalten: Eine noch nicht gespeicherte Homeoffice-Auswahl wird zuerst gespeichert (Versuche starten höchstens BESUCH_WARTE
+   lang; ein schon gesendetes Speichern wird bis BESUCH_HART abgewartet), sonst verworfen.
    Danach verschwinden vom Gerät die Dienst-PIN, die daraus abgeleiteten Zugangsschlüssel und die nur mit ihr lesbaren Ablagen
    (Dienste, Homeoffice-Auswahl), aus der Seite die entschlüsselten Dienste, Abrufpause, Homeoffice-Auswahl und alle Anzeigen davon.
    Kalender-, Heizungs-, Licht- und Arbeitsweg-Passwort bleiben. Ohne PIN lädt nichts Privates nach, auch kein Takt; die Homeoffice-
    Auswahl ruht, neue Absenkpläne ebenso (der zuletzt gesendete Plan läuft beim Heizungsdienst weiter und bleibt sichtbar).
    Beenden: PIN wie bei der normalen Eingabe über den geschützten Speicher prüfen (Zugangsschlüssel → /blob/privat → entschlüsseln);
-   erst danach PIN speichern, Besuch aus, Daten neu laden. Falsch, gesperrt (429) oder ohne Verbindung: Meldung, Besuch bleibt an. */
-const BESUCH_WARTE=8000;
+   erst danach PIN speichern, Besuch aus, Daten neu laden. Falsch, gesperrt (429), ohne Verbindung oder noch keine Dienste im
+   Speicher (404 – ohne sie prüft der Speicher keinen Schlüssel, auch nicht bei Pause oder Homeoffice): Meldung, Besuch bleibt an. */
+const BESUCH_WARTE=8000, BESUCH_HART=30000;   // HART: ein gesendetes Speichern endet spätestens nach fetchT (20 s) samt Verschlüsseln
 let besuchWechsel=false, besuchPruefe=false;
 function besuchKnopf(){
   const b=$("#sp-besuch");
@@ -123,32 +125,27 @@ function besuchZeichnen(){
 async function besuchSetzen(an){
   if(!an){if(!besuch)return;besuch=false;store.set("besuch",false);besuchZeichnen();return;}
   if(besuch||besuchWechsel)return;
-  besuchWechsel=true;besuchKnopf();let verworfen=false;
+  besuchWechsel=true;besuchKnopf();let verworfen=false, laeuft=false;
   try{
     const offenHO=()=>Object.keys(hoAenderung).length>0||hoNeu;
     if(offenHO()||hoSpeichert){
-      const bis=Date.now()+BESUCH_WARTE;let n=0;
-      while((offenHO()||hoSpeichert||hoLaeuft)&&Date.now()<bis){
-        if(!hoSpeichert&&!hoLaeuft&&offenHO()){if(n++>=2)break;hoSpeichern();}
+      // neue Versuche nur bis BESUCH_WARTE; ein schon gesendetes Speichern (langsames WLAN) bis zu seinem Ende abwarten –
+      // sonst hieße es „verworfen“, obwohl der Speicher die Auswahl noch annimmt
+      const t0=Date.now(), bis=t0+BESUCH_WARTE, hart=t0+BESUCH_HART;let n=0;
+      while((offenHO()||hoSpeichert||hoLaeuft)&&(Date.now()<bis||hoSpeichert&&Date.now()<hart)){
+        if(!hoSpeichert&&!hoLaeuft&&offenHO()){if(n++>=2||Date.now()>=bis)break;hoSpeichern();}
         await new Promise(r=>setTimeout(r,200));
       }
-      verworfen=Object.keys(hoAenderung).length>0;
+      laeuft=hoSpeichert;verworfen=!laeuft&&Object.keys(hoAenderung).length>0;
     }
   }catch{}
   besuch=true;store.set("besuch",true);besuchRaeumen();besuchWechsel=false;besuchZeichnen();
-  toast(verworfen?"Besuchsmodus an – die Homeoffice-Auswahl ließ sich nicht speichern und wurde verworfen":"Besuchsmodus an – Privates ist ausgeblendet");
-}
-// PIN prüfen, wenn noch keine Dienste abgelegt sind: die Abrufpause ist mit demselben Zugangsschlüssel geschützt
-async function pinPruefen(pin){
-  const url=await datenAdresse();if(!url){const e=new Error("Speicher nicht erreichbar");e.status=0;throw e;}
-  let r;try{r=await fetchT(`${url}/pause/privat`,{cache:"no-store",headers:{"X-Castle-Key":await zugangKey(pin,"privat","privat"),"X-Castle-Geraet":GERAET}});}catch(e){e.status=0;throw e;}
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok){if(r.status===401)delete zugangNeu.privat;const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;e.data=d;throw e;}
+  toast(laeuft?"Besuchsmodus an – die Homeoffice-Auswahl wird noch gespeichert, bitte nach dem Besuch prüfen"
+    :verworfen?"Besuchsmodus an – die Homeoffice-Auswahl ließ sich nicht speichern und wurde verworfen":"Besuchsmodus an – Privates ist ausgeblendet");
 }
 async function besuchBeenden(pin){
-  let d=null;
-  try{d=await datenHolen("privat",pin);}catch(e){if(e.status!==404)throw e;await pinPruefen(pin);}
-  let klar=null;if(d){try{klar=await decryptPriv(d.inhalt,pin);}catch{}}
+  const d=await datenHolen("privat",pin);   // 404 (noch keine Dienste im Speicher): ohne sie lässt sich die PIN nirgends prüfen
+  let klar=null;try{klar=await decryptPriv(d.inhalt,pin);}catch{}
   if(!besuch)return;   // inzwischen anders beendet (weiterer Tab)
   besuch=false;store.set("besuch",false);
   store.set(PIN_KEY,pin);zugangMerken("privat");store.set("falsch:privat",0);
@@ -169,6 +166,7 @@ binde("#be-form","submit",async e=>{
     for(const k of BESUCH_ZUGANG)delete zugangNeu[k];
     setzT("#be-err",x.status===401?`PIN falsch${x.data?.rest!=null?` – noch ${x.data.rest} ${x.data.rest===1?"Versuch":"Versuche"}`:""}. Der Besuchsmodus bleibt an.`
       :x.status===429?`Zu viele Fehlversuche – gesperrt bis ${x.data?.bis?fmtT(x.data.bis):"später"}. Der Besuchsmodus bleibt an.`
+      :x.status===404?"Im Speicher liegen noch keine Dienste – die PIN lässt sich erst nach dem nächsten Abgleich prüfen. Der Besuchsmodus bleibt an."
       :"Keine Verbindung zum Speicher – die PIN lässt sich gerade nicht prüfen. Der Besuchsmodus bleibt an.");
     i?.focus();}
   finally{besuchPruefe=false;if(ok)ok.disabled=false;}
@@ -221,11 +219,16 @@ async function zugangKey(geheim,name,id){
   if(zugangNeu[id]?.f===fp)return zugangNeu[id].k;
   const base=await crypto.subtle.importKey("raw",te.encode(geheim),"PBKDF2",false,["deriveBits"]);
   const k=hexOf(await crypto.subtle.deriveBits({name:"PBKDF2",salt:te.encode("katzingers-castle/zugang/v1/"+name),iterations:600000,hash:"SHA-256"},base,256));
-  zugangNeu[id]={f:fp,k};return k;   // noch unbestätigt: nur im Speicher der Seite, nicht auf dem Gerät
+  if(!besuchOhne(id))zugangNeu[id]={f:fp,k};return k;   // noch unbestätigt: nur im Speicher der Seite, nicht auf dem Gerät
 }
 // erst wenn der Speicher den Schlüssel angenommen hat, wird er auf dem Gerät gemerkt – von einer falschen Eingabe bleibt nichts zurück
 const zugangNeu={};
-function zugangMerken(id){if(besuch&&BESUCH_ZUGANG.includes(id))return;const n=zugangNeu[id];if(!n)return;delete zugangNeu[id];const neu=store.get("zugang",{})||{};neu[id]=n;store.set("zugang",neu);}   // frisch lesen: gleichzeitige Berechnungen überschreiben sich nicht
+// Besuchsmodus: Schlüssel aus der PIN weder merken noch im Speicher der Seite lassen – auch nicht aus einer Berechnung oder einem
+// Abruf, der vor dem Einschalten begann (Fingerabdruck f erlaubte sonst, PIN-Kandidaten ohne Speicher durchzuprobieren).
+// Ausnahme: die Prüfung „Besuch beenden“ (besuchPruefe) – ihr Schlüssel „privat“ wird nach dem Beenden gemerkt.
+const besuchOhne=id=>besuch&&BESUCH_ZUGANG.includes(id)&&!(besuchPruefe&&id==="privat");
+function zugangMerken(id){if(besuchOhne(id)){delete zugangNeu[id];return;}if(besuch&&BESUCH_ZUGANG.includes(id))return;
+  const n=zugangNeu[id];if(!n)return;delete zugangNeu[id];const neu=store.get("zugang",{})||{};neu[id]=n;store.set("zugang",neu);}   // frisch lesen: gleichzeitige Berechnungen überschreiben sich nicht
 // liefert {inhalt,t}; Fehler tragen .status: 401 Schlüssel falsch, 404 nichts abgelegt, 429 gesperrt, 0 keine Verbindung
 async function datenHolen(name,geheim,id=name){
   const url=await datenAdresse();
@@ -275,9 +278,10 @@ const krankAm=(priv,d)=>(Array.isArray(priv?.eintraege)?priv.eintraege:[]).some(
 const dnKurz=(t,n)=>t.length>n?t.slice(0,n-1).trimEnd()+"…":t;
 const dnAend=e=>!e.von&&!e.gesperrt&&/^änd/i.test((e.name||"").trim());
 function dayInfo(d){
-  const es=(dienstDaten()?.eintraege||[]).filter(e=>e.d===d), kr=es.filter(dnKrank), zeit=kr.length?[]:es.filter(e=>e.von), zu=es.filter(e=>e.gesperrt);
+  // „K“ geht allem vor: an dem Tag zählen weder Dienst noch gesperrt noch „Änd“ (auch keine geänderte Bemerkung, kein roter Punkt)
+  const es=(dienstDaten()?.eintraege||[]).filter(e=>e.d===d), kr=es.filter(dnKrank), zeit=kr.length?[]:es.filter(e=>e.von), zu=kr.length?[]:es.filter(e=>e.gesperrt);
   const g=zu.find(e=>e.bem||e.bemSeit)||zu[0]||null;
-  const aend=es.filter(dnAend);
+  const aend=kr.length?[]:es.filter(dnAend);
   return {es,zeit,zu,aend,kr,art:kr.length?"krank":zeit.length?"work":zu.length?"closed":aend.length?"sonder":es.length?"free":"none",bem:(g?.bem||"").trim(),alt:(g?.bemAlt||"").trim(),seit:+g?.bemSeit||0,
     krBem:[...new Set(kr.map(e=>(e.bem||"").trim()).filter(Boolean))].join(" · ")};
 }
@@ -290,8 +294,8 @@ function dayText(d){
   for(const e of i.aend)t.push(dnName(e)+((e.bem||"").trim()?" · "+dnKurz(e.bem.trim(),28):""));
   return t.length?t.join(" · "):([...new Set(i.es.map(dnName).filter(Boolean))].join(" · ")||"frei");
 }
-// jüngste Änderung an der Bemerkung eines kommenden gesperrten oder „Änd“-Tages (0 = keine)
-function dienstNeu(){const h=berlinDay();return Math.max(0,...(dienstDaten()?.eintraege||[]).filter(e=>(e.gesperrt||dnAend(e))&&e.d>=h).map(e=>+e.bemSeit||0));}
+// jüngste Änderung an der Bemerkung eines kommenden gesperrten oder „Änd“-Tages (0 = keine; Tage mit „K“ zählen nicht)
+function dienstNeu(){const h=berlinDay();return Math.max(0,...dnGilt(dienstDaten()?.eintraege).filter(e=>(e.gesperrt||dnAend(e))&&e.d>=h).map(e=>+e.bemSeit||0));}
 // ohne (sichtbare) Dienste: auch im ausgeblendeten Feld und in der Stand-Zeile nichts Privates stehen lassen
 function dienstFeldLeeren(kn){
   kn.classList.remove("pausiert","aend","work","free","closed","sonder","krank");kn.dataset.today="";
@@ -1166,7 +1170,9 @@ async function loadWeg(){
   if(!wegUrl){try{wegUrl=(await getJSON("data/weg.json")).url||null;}catch{wegUrl=null;}
     if(wegUrl&&privData)renderDuty();}
   const pass=store.get(WEG_KEY,"");
-  if(!wegUrl||!pass||!dienstDaten()){wegInfo=null;wegShow();return;}
+  // ohne Dienste (auch: Besuchsmodus, der während einer Abfrage eingeschaltet wurde) nichts von Dienst und Losfahrzeit stehen lassen
+  const ohne=()=>{wegInfo=null;wegShift=null;wegArrive=null;wegFehler=null;if(besuch)wegStatus="";wegShow();};
+  if(!wegUrl||!pass||!dienstDaten())return ohne();
   const ns=nextShift();
   if(!ns){wegInfo=null;setWegStatus("🚗 Fahrzeit: kein Dienst mit Uhrzeit in Sicht");wegShow();return;}
   const arrive=new Date(ns.start.getTime()-WEG_VORLAUF*60e3), ab=new Date(arrive.getTime()-WEG_FENSTER*60e3);
@@ -1177,13 +1183,14 @@ async function loadWeg(){
     if(!wegCheckOk){
       if(Date.now()-wegCheckAt<10*60e3)return;
       wegCheckAt=Date.now();
-      try{await wegAbfrage(arrive,pass);wegCheckOk=true;}catch(e){setWegStatus("🚗 Fahrzeit-Fehler: "+errTxt(e));return;}
+      try{await wegAbfrage(arrive,pass);if(!dienstDaten())return ohne();wegCheckOk=true;}catch(e){if(!dienstDaten())return ohne();setWegStatus("🚗 Fahrzeit-Fehler: "+errTxt(e));return;}
     }
     setWegStatus(`🚗 Fahrzeit ab ${wegTag(ab)} (Dienst ${wegTag(ns.start)})`);
     return;
   }
-  try{wegInfo=await wegAbfrage(arrive,pass);wegShift=ns;wegArrive=arrive;wegFehler=null;wegCheckOk=true;setWegStatus(`🚗 Fahrzeit aktiv bis ${wegTag(arrive)}`);}
-  catch(e){wegInfo=null;wegFehler="🚗 Fahrzeit-Fehler – Details in der Liste";setWegStatus("🚗 Fahrzeit-Fehler: "+errTxt(e));}
+  let info;
+  try{info=await wegAbfrage(arrive,pass);if(!dienstDaten())return ohne();wegInfo=info;wegShift=ns;wegArrive=arrive;wegFehler=null;wegCheckOk=true;setWegStatus(`🚗 Fahrzeit aktiv bis ${wegTag(arrive)}`);}
+  catch(e){if(!dienstDaten())return ohne();wegInfo=null;wegFehler="🚗 Fahrzeit-Fehler – Details in der Liste";setWegStatus("🚗 Fahrzeit-Fehler: "+errTxt(e));}
   wegShow();
 }
 binde("#weg-form","submit",async e=>{
@@ -2375,7 +2382,7 @@ async function katerTry(){
   katerBusy=true;katerAt=Date.now();
   try{
     for(const [pw,id,da] of [[store.get(CAL_KEY,null),"kater:k",calData],[store.get(PIN_KEY,null),"kater:p",privData]]){
-      if(!pw||!da)continue;
+      if(!pw||!da||besuch&&BESUCH_ZUGANG.includes(id))continue;   // Besuch, während der Abruf mit dem Kalender-Passwort lief: nicht mit der PIN weiter
       try{const d=await datenHolen("kater",pw,id);if(d.inhalt?.img){katerLeer=false;store.set("ablage:kater",d.inhalt.img);katerBild(d.inhalt.img);break;}}
       catch(e){if(e.status===404){katerLeer=true;break;}if(e.status===0||e.status===429)break;}   // keine Verbindung oder gesperrt: später erneut, nichts weiter probieren
     }
