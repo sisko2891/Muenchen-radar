@@ -104,6 +104,8 @@ jobs:
           DIENSTPLAN_USER: ${{ secrets.DIENSTPLAN_USER }}
           DIENSTPLAN_PASS: ${{ secrets.DIENSTPLAN_PASS }}
           DIENSTE_PIN: ${{ secrets.DIENSTE_PIN }}
+          # Haltestellen der Bus-Alternative (optional): nur verschlüsselt mit den Diensten, nie im Projekt oder Protokoll
+          ORT_HALTE: ${{ secrets.ORT_HALTE }}
           DATEN_UPLOAD_KEY: ${{ steps.schluessel.outputs.upload }}
           DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
           # nur ein manueller Start holt sofort; Push und Zeitplan halten den Mindestabstand ein (2,5 Stunden)
