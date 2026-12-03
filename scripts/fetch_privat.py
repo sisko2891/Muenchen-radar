@@ -579,6 +579,118 @@ def encrypt(obj, pin, pad=PAD_TO):
     return {"v": 1, "kdf": "PBKDF2-SHA256", "iter": ITER, "salt": b(salt), "iv": b(iv), "ct": b(ct)}
 
 
+# ---- Haltestellen der Bus-Alternative (Secret ORT_HALTE) ----
+# Sie stehen bewusst nicht im öffentlichen Projekt: Die Seite bekommt sie verschlüsselt mit den Diensten (Feld „ort“,
+# nur mit PIN lesbar). Fehlt das Secret, bleibt der zuletzt abgelegte Stand; "[]" entfernt ihn. Ins Protokoll gelangt
+# davon nichts – weder Werte noch, ob es gesetzt, gültig oder geändert ist.
+ORT_MAX = 4
+_ORT_ID = re.compile(r"de:[0-9]{5}:[0-9]{1,6}")
+_ORT_LINIE = re.compile(r"[A-Za-z0-9]{1,6}")
+_ORT_STEUER = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _ort_text(v, n):
+    """Kurzer Text (Name der Haltestelle, Teil des Fahrtziels): getrimmt, 1–n Zeichen, ohne Steuerzeichen; sonst None."""
+    if not isinstance(v, str):
+        return None
+    v = v.strip()
+    return v if v and len(v) <= n and not _ORT_STEUER.search(v) else None
+
+
+def _ort_liste(liste):
+    """Geprüfte Einträge [{id, linie, halt, nur?, nicht?}] oder None, wenn die Liste als Ganzes unbrauchbar ist
+    (keine Liste, mehr als ORT_MAX Einträge, oder kein einziger gültiger in einer nicht leeren Liste). Einzelne
+    ungültige Einträge fallen weg. Die Seite prüft genauso (js/app.js, busHalte)."""
+    if not isinstance(liste, list) or len(liste) > ORT_MAX:
+        return None
+    out = []
+    for h in liste:
+        if not isinstance(h, dict):
+            continue
+        hid, linie = h.get("id"), h.get("linie")
+        if isinstance(linie, int) and not isinstance(linie, bool) and 0 <= linie < 10 ** 6:
+            linie = str(linie)   # „linie": 57 ohne Anführungszeichen
+        halt = _ort_text(h.get("halt"), 40)
+        nur = "" if h.get("nur") is None else _ort_text(h.get("nur"), 40)
+        nicht = "" if h.get("nicht") is None else _ort_text(h.get("nicht"), 40)
+        if not (isinstance(hid, str) and _ORT_ID.fullmatch(hid) and isinstance(linie, str) and _ORT_LINIE.fullmatch(linie)
+                and halt and nur is not None and nicht is not None):
+            continue
+        e = {"id": hid, "linie": linie, "halt": halt}
+        if nur:
+            e["nur"] = nur
+        if nicht:
+            e["nicht"] = nicht
+        out.append(e)
+    return out if out or not liste else None
+
+
+def ort_halte(roh):
+    """Inhalt von ORT_HALTE → None (nicht gesetzt oder unbrauchbar: der bisherige Stand bleibt), [] (entfernen) oder
+    die geprüften Einträge."""
+    if roh is None or not str(roh).strip() or len(str(roh)) > 8192:
+        return None
+    try:
+        return _ort_liste(json.loads(roh))
+    except Exception:  # noqa: BLE001 – kein JSON (oder zu tief verschachtelt): wie nicht gesetzt, still
+        return None
+
+
+def ort_feld(bisher):
+    """Feld „ort“ der Ablage: aus ORT_HALTE; ist es nicht (brauchbar) gesetzt, das bisherige (erneut geprüft).
+    None heißt: kein Feld."""
+    neu = ort_halte(os.environ.get("ORT_HALTE"))
+    if neu is None:
+        neu = _ort_liste(bisher.get("halte")) if isinstance(bisher, dict) else None
+    return {"halte": neu} if neu else None
+
+
+def mit_ort(payload, ort):
+    """Ablage mit dem Feld „ort“ (oder ohne, wenn ort None ist)."""
+    p = {k: v for k, v in payload.items() if k != "ort"}
+    if ort:
+        p["ort"] = ort
+    return p
+
+
+def ort_bisher(verlauf, vorhanden, pin):
+    """Das zuletzt abgelegte Feld „ort“: aus der bisherigen Ablage, wenn sie mit dieser PIN lesbar ist – sie ist nie älter
+    als der interne Verlauf (der wird erst nach ihr geschrieben, und das kann scheitern); sonst (PIN geändert, noch nichts
+    abgelegt) aus dem internen Verlauf."""
+    if vorhanden:
+        try:
+            alt = decrypt(vorhanden, pin)
+            if isinstance(alt, dict):
+                return alt.get("ort")
+        except Exception:  # noqa: BLE001
+            pass
+    letzte = verlauf.get("letzte")
+    return letzte.get("ort") if isinstance(letzte, dict) else None
+
+
+def ort_nachziehen(pin, verlauf, vorhanden):
+    """Zwischen zwei Abrufen (Mindestabstand, Pause nach einem Fehler, Abrufpause): Weicht ORT_HALTE von der Ablage ab,
+    wird sie gleich mit den neuen Haltestellen neu geschrieben – ohne Anmeldung beim Portal, Dienste und ihr Stand bleiben
+    unverändert. Nur wenn die Ablage mit dieser PIN lesbar ist; still und ohne Fehler nach außen (das Protokoll sieht aus
+    wie ohne Änderung). Rückgabe: der (ggf. ergänzte) Verlauf."""
+    if not vorhanden or ort_halte(os.environ.get("ORT_HALTE")) is None:
+        return verlauf
+    try:
+        klar = decrypt(vorhanden, pin)
+        if not isinstance(klar, dict) or not isinstance(klar.get("eintraege"), list):
+            return verlauf
+        neu = ort_feld(klar.get("ort"))
+        if neu == klar.get("ort"):
+            return verlauf
+        klar = mit_ort(klar, neu)
+        daten.schreiben("privat", encrypt(klar, pin), {"p": pin})
+        verlauf = {**verlauf, "letzte": klar}   # ein späterer PIN-Wechsel in der Pause legt diesen Stand ab
+        verlauf_schreiben(verlauf)
+    except Exception:  # noqa: BLE001 – still: bleibt es beim alten Stand, versucht es der nächste Lauf erneut
+        pass
+    return verlauf
+
+
 MIN_ABSTAND_H = 2.5  # das Portal bei jedem planmäßigen Datenabgleich abfragen (tagsüber etwa alle 3 Stunden)
 FEHLER_PAUSE_H = 6   # nach einem gescheiterten Abruf (z. B. Anmeldung abgelehnt) so lange nicht erneut versuchen
 DRUCK_FEHL_MAX = 3   # so oft in Folge darf die Druckansicht unlesbar sein, bevor der Lauf als gescheitert gemeldet wird
@@ -693,12 +805,21 @@ def abgleich(pin):
     if daten.pause("privat"):
         try:   # PIN während der Pause geändert: Ablage mit der neuen PIN neu ablegen (letzter Stand aus dem internen
             # Verlauf), sonst ließen sich weder die Dienste lesen noch die Pause beenden
-            if daten.lesen("privat", pin)[0] is None and not daten.stand("privat").get("leer"):
+            vorhanden_p = daten.lesen("privat", pin)[0]
+            if vorhanden_p is None and not daten.stand("privat").get("leer"):
                 if isinstance(verlauf.get("letzte"), dict):   # ohne gemerkten Stand nichts umstellen: dann bleibt
                     letzte = {k: v for k, v in verlauf["letzte"].items() if k != "pinSchwach"}   # wenigstens die alte PIN
                     if daten.schwach(pin):
                         letzte["pinSchwach"] = True
-                    daten.schreiben("privat", encrypt(letzte, pin), {"p": pin})
+                    # Haltestellen: wie gemerkt, oder die aus ORT_HALTE, wenn es seitdem geändert wurde
+                    neu = mit_ort(letzte, ort_feld(letzte.get("ort")))
+                    daten.schreiben("privat", encrypt(neu, pin), {"p": pin})
+                    # den abgelegten Stand auch merken (pause_lauf schreibt den Verlauf nicht immer), sonst fiele ein
+                    # späterer Lauf ohne ORT_HALTE auf die alten Haltestellen zurück
+                    verlauf = {**verlauf, "letzte": neu}
+                    verlauf_schreiben(verlauf)
+            else:   # Haltestellen geändert: auch in der Pause gleich ablegen (Dienste bleiben, wie sie sind)
+                verlauf = ort_nachziehen(pin, verlauf, vorhanden_p)
         except Exception:  # noqa: BLE001 – still: das Protokoll bleibt mit und ohne Pause gleich
             pass
         pause_lauf(verlauf, pin)
@@ -710,9 +831,11 @@ def abgleich(pin):
         # Fortsetzen sofort abgerufen.
         rot = isinstance(verlauf.get("ausgang"), dict) and bool(verlauf["ausgang"].get("exit"))
         if jetzt() - max(verlauf.get("fehler_t") or 0, verlauf.get("pause_fehler_t") or 0) < FEHLER_PAUSE_H * 3600:
+            ort_nachziehen(pin, verlauf, vorhanden)   # geänderte Haltestellen warten nicht auf den nächsten Abruf
             print(f"Letzter Abruf ist gescheitert – nächster Versuch frühestens {FEHLER_PAUSE_H} h danach (oder manuell starten)")
             return
         if vorhanden and jetzt() - max(verlauf.get("t") or 0, (verlauf.get("pause_t") or 0) if rot else 0) < MIN_ABSTAND_H * 3600:
+            ort_nachziehen(pin, verlauf, vorhanden)
             daten.bild_pflegen("p", pin)
             ruhig_melden()
             return
@@ -764,6 +887,11 @@ def echter_lauf(pin, verlauf, vorhanden, mit):
         payload["bemStand"] = zeit(druck_t)
     if isinstance(konto, dict):   # mit eigenem Stand: ist das Konto einmal nicht lesbar, zeigt die Seite das Alter an
         payload["konto"] = konto
+    # Haltestellen der Bus-Alternative: aus ORT_HALTE, sonst wie zuletzt abgelegt (still, siehe ort_halte)
+    try:
+        payload = mit_ort(payload, ort_feld(ort_bisher(verlauf, vorhanden, pin)))
+    except Exception:  # noqa: BLE001
+        pass
     # Wie viele Tage der Plan vorausreicht. Hält die Störung so lange an, dass keine alten Tage mehr zum Übernehmen
     # da sind, bliebe sie sonst unbemerkt: Reicht der Plan klar kürzer als nach dem letzten störungsfreien Abruf,
     # zählt das ebenfalls als Lücke.
