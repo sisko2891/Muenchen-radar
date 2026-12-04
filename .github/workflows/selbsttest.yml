@@ -1,7 +1,7 @@
 name: Wöchentlicher Selbsttest
 
 # Prüft einmal pro Woche von außen, ob Seite, Datenabgleich, Zeitgeber, S4-Zähler und alle Dienste (Speicher, Heizung,
-# Licht, Arbeitsweg) laufen, und legt das Ergebnis in data/selbsttest.json ab (öffentlich, nur neutrale Texte). Die Seite
+# Licht, Arbeitsweg, Saugroboter) laufen, und legt das Ergebnis in data/selbsttest.json ab (öffentlich, nur neutrale Texte). Die Seite
 # zeigt bei einem Fehler – oder wenn der letzte Test älter als 9 Tage ist – einen Hinweis an der Wand. Veröffentlicht wird
 # die Datei mit dem nächsten regulären Datenabgleich.
 # Angestoßen montags vom Zeitgeber bei Cloudflare (Dienst daten/); GitHubs eigener Zeitplan ist nur die Reserve – der
@@ -39,7 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEIZUNG_PASS: ${{ secrets.HEIZUNG_PASS }}
-          LICHT_PASS: ${{ secrets.LICHT_PASS }}
+          LICHT_PASS: ${{ secrets.LICHT_PASS }}   # auch für den Saugroboter
           WEG_PASS: ${{ secrets.WEG_PASS }}
           SELBSTTEST_ANLASS: ${{ (github.event_name == 'schedule' || inputs.anlass == 'zeitplan') && 'zeitplan' || 'hand' }}
         run: python3 scripts/selbsttest.py
