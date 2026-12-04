@@ -60,7 +60,7 @@ binde("#sp-ab","click",()=>{
 // erreichbar ist – offline stünde sonst eine Fehlerseite an der Wand. Gilt auch für weitere offene Tabs dieses Browsers.
 function abgemeldetZeigen(){
   if(abgemeldet)return;abgemeldet=true;
-  try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);}catch{}
+  try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);namenRaeumen();}catch{}
   // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN – vor dem Neuzeichnen
   // (renderDuty zeichnet die Übersicht neu; mit noch vorhandenen Daten stünden die Räume sonst wieder da)
   try{heatData=null;lichtData=null;petData=null;nzListe=[];wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();}catch{}
@@ -109,6 +109,7 @@ function besuchRaeumen(){
   for(const i of BESUCH_ZUGANG)delete zugangNeu[i];
   privData=null;privHolen.t=0;privFrisch=0;dnPause=undefined;dnWahl=null;dnFehler="";
   hoGen++;hoDaten=null;hoGeladen=false;hoStand=null;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;hoFrisch=0;hoNeu=false;hoHinweis="";hoStatus="";hoFehler="";encMerk=null;
+  namenRaeumen();   // Vornamen: aus Seite, Feldern und Zustand
   wegInfo=null;wegShift=null;wegArrive=null;wegFehler=null;wegStatus="";
   for(const id of ["dn-inhalt","dn-konto","dn-abruf","dn-fuss","dn-stand","ho-wahl","nt-rows","fokus","fokus-kacheln","zeitleiste","tageskarten","lage-t"]){
     const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}
@@ -127,7 +128,7 @@ async function besuchSetzen(an){
   if(besuch||besuchWechsel)return;
   besuchWechsel=true;besuchKnopf();let verworfen=false, laeuft=false;
   try{
-    const offenHO=()=>Object.keys(hoAenderung).length>0||hoNeu;
+    const offenHO=()=>Object.keys(hoAenderung).length>0||hoNeu||namenOffen;   // auch eingegebene Namen
     if(offenHO()||hoSpeichert){
       // neue Versuche nur bis BESUCH_WARTE; ein schon gesendetes Speichern (langsames WLAN) bis zu seinem Ende abwarten –
       // sonst hieße es „verworfen“, obwohl der Speicher die Auswahl noch annimmt
@@ -136,7 +137,7 @@ async function besuchSetzen(an){
         if(!hoSpeichert&&!hoLaeuft&&offenHO()){if(n++>=2||Date.now()>=bis)break;hoSpeichern();}
         await new Promise(r=>setTimeout(r,200));
       }
-      laeuft=hoSpeichert;verworfen=!laeuft&&Object.keys(hoAenderung).length>0;
+      laeuft=hoSpeichert;verworfen=!laeuft&&(Object.keys(hoAenderung).length>0||namenOffen);
     }
   }catch{}
   besuch=true;store.set("besuch",true);besuchRaeumen();besuchWechsel=false;besuchZeichnen();
@@ -366,7 +367,7 @@ function dnTagHTML(d,today,night){
     z.push(`<span class="dn-frei">${esc(i.es.length?([...new Set(i.es.map(dnName).filter(Boolean))].join(" · ")||"frei"):"kein Eintrag")}</span>`);
     for(const b of new Set(i.es.map(e=>(e.bem||"").trim()).filter(Boolean)))z.push(`<span class="dn-b">${esc(b)}</span>`);
   }
-  if(sieT)z.push(`<span class="dn-sie s-${sieT.k}">${werSym("sie")} ${esc(SIE_TXT[sieT.k])}</span>`);
+  if(sieT)z.push(`<span class="dn-sie s-${sieT.k}">${werMit("sie",namenSicht())} ${esc(SIE_TXT[sieT.k])}</span>`);
   return `<div class="dn-tag ${i.art}${d===today?" heute":""}${dt.getUTCDay()%6===0?" we":""}${(i.zu.length&&i.seit)||i.aend.some(e=>+e.bemSeit)?" aend":""}${ft?" ft":""}" data-d="${esc(d)}"><span class="dn-d"><b>${esc(d===today?"Heute":wd)}</b><small>${esc(d===today?wd+" ":"")}${dnTM(d)}</small>${fe?`<small class="dn-fe" title="${esc(fe)}">Ferien</small>`:""}</span><span class="dn-m">${z.join("")}</span></div>`;
 }
 function dienstZeigen(){
@@ -411,7 +412,7 @@ async function pauseRuf(body){
 // die die eigene Adresse sperren könnten), Dienste aus der Seite nehmen, PIN-Feld zeigen
 function pinUngueltig(){
   privData=null;store.set("ablage:privat",null);store.set("falsch:privat",Date.now());dnPause=undefined;dnWahl=null;dnFehler="";
-  hoDaten=null;hoGeladen=false;hoStand=null;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;store.set("ablage:eigen",null);
+  hoDaten=null;hoGeladen=false;hoStand=null;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;store.set("ablage:eigen",null);namenRaeumen();
   dienstZu();renderDuty();if(typeof renderCal==="function"&&calData)renderCal();if(uebBereit)uebersichtZeigen();nightRefresh();   // überall
 }
 async function pauseLaden(){
@@ -2026,7 +2027,7 @@ async function pageText(){const r=await fetchT(location.pathname,{cache:"no-cach
 const inBedienung=()=>Date.now()-lastTouch<120000||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||"")
   ||Object.keys(heatPending).length>0||Object.keys(lichtBusy).length>0||offen("toast")||offen("wlan")
   ||offen("nz-schreib")||offen("nz-pop")||offen("besuch-ende")||!!dnWahl?.busy||besuchWechsel   // (ein offener Notiz-Entwurf ginge sonst verloren)
-  ||Object.keys(hoAenderung||{}).length>0||!!hoSpeichert;   // Homeoffice-Auswahl noch nicht gespeichert
+  ||Object.keys(hoAenderung||{}).length>0||!!hoSpeichert||namenOffen;   // Homeoffice-Auswahl bzw. Namen noch nicht gespeichert
 async function checkVersion(){
   try{const sig=sigOf(await pageText());
     if(pageSig===null)pageSig=sig;else if(sig!==pageSig)pageNeu=true;
@@ -2455,7 +2456,38 @@ const fett=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\^\^(.+?)\^\
 // Situationszeile, Kacheln „morgen“, Zeitleiste, Diensttage); in Fokus-Sätzen und Großbuchstaben-Kickern bleibt das Wort.
 // Vorleseprogramme lesen „du“ bzw. „sie“ (aria-label), mit der Maus steht es als Hinweis daneben (title). Dahinter ein
 // Leerzeichen: so bleibt auch der reine Text der Zeile lesbar („du frei · sie Büro“).
-function werSym(w){return w==="du"||w==="sie"?`<svg class="wer" role="img" aria-label="${w}"><title>${w}</title><use href="#i-${w}"/></svg>`:"";}
+// Mit Vornamen (siehe unten): Symbol + Name an denselben Stellen (werMit), in Fokus-Sätzen und Kickern der Name statt des Worts
+// („Wo arbeitet Kim nächste Woche?“, „MONTAG · ALEX KRANK · KIM BÜRO“); Sätze über beide („ihr habt beide frei“) bleiben.
+// Bewusst unverändert: „bis du fortsetzt“ (Abrufpause) – spricht, wer gerade tippt, an, nicht die Person im Dienstplan.
+// n: der Vorname (falls eingerichtet) – dann heißt das Symbol so (aria-label und title, ungekürzt)
+function werSym(w,n){if(w!=="du"&&w!=="sie")return "";const t=n?esc(n):w;return `<svg class="wer" role="img" aria-label="${t}"><title>${t}</title><use href="#i-${w}"/></svg>`;}
+/* ---------- Vornamen statt „du“/„sie“ (Seite „Dienst“, Bereich „Namen“) ----------
+   Privat: verschlüsselt mit der Dienst-PIN zusammen mit der Homeoffice-Auswahl (/eigen/privat, Feld namen:{du,sie}), nur mit
+   PIN-Daten und nie im Besuchsmodus sichtbar (namenSicht). Ohne Namen bleibt alles wie bisher (Symbol, „du“/„sie“).
+   Je Name 1–20 Zeichen nach NFC: Buchstaben, Leerzeichen, Bindestrich, Apostroph; angezeigt höchstens NAME_ZEIGEN Zeichen
+   (sonst mit „…“ gekürzt, der volle Name steht im title). Namen werden nur maskiert eingesetzt (esc/fett), nie als Muster. */
+const NAME_MAX=20, NAME_ZEIGEN=12;
+// → {wert: Name oder null (leer), fehler: "" oder Grund}
+function namePruefen(roh){
+  const s=String(roh??"").normalize("NFC").replace(/\s+/gu," ").trim();
+  if(!s)return {wert:null,fehler:""};
+  if([...s].length>NAME_MAX)return {wert:null,fehler:`höchstens ${NAME_MAX} Zeichen`};
+  if(!/^[\p{L} '’-]+$/u.test(s)||!/\p{L}/u.test(s))return {wert:null,fehler:"nur Buchstaben, Leerzeichen, Bindestrich und Apostroph"};
+  return {wert:s,fehler:""};
+}
+// gespeicherte Namen prüfen: {du, sie} (je Name oder null) bzw. null, wenn keiner gilt
+function namenSauber(x){
+  if(!x||typeof x!=="object")return null;
+  const du=typeof x.du==="string"?namePruefen(x.du).wert:null, sie=typeof x.sie==="string"?namePruefen(x.sie).wert:null;
+  return du||sie?{du,sie}:null;
+}
+const nameKurz=n=>{const z=[...String(n||"")];return z.length>NAME_ZEIGEN?z.slice(0,NAME_ZEIGEN-1).join("").replace(/[\s'’-]+$/u,"")+"…":z.join("");};
+// Symbol und (falls eingerichtet) Name dahinter; gekürzt mit vollem Namen im title. Vorgelesen wird der Name einmal (am Symbol).
+function werMit(w,namen){
+  const n=namen&&(w==="du"||w==="sie")?namen[w]:null;if(!n)return werSym(w);
+  const k=nameKurz(n);
+  return werSym(w,n)+`<span class="wn"${k!==n?` title="${esc(n)}"`:""} aria-hidden="true">${esc(k)}</span>`;
+}
 
 /* ---------- Partnerin („sie“): Arbeitstage ----------
    Mo–Fr, S4 ab Aubing h–h Uhr, zurück gegen h Uhr. Kein Arbeitstag: Wochenende, Feiertag (Bayern), Urlaub laut Kalender
@@ -2525,6 +2557,8 @@ function lageBerechnen(jetzt,q){
   q=q||{};
   const heute=bTag(jetzt), morgen=dnPlus(heute,1), min=bMin(jetzt), wd=wTag(heute), endeHeute=berlinMs(morgen,"00:00");
   const mitPriv=!q.besuch&&!!q.priv, sieInfo=mitPriv;   // „sie“ nur mit PIN und nie im Besuchsmodus
+  // Vornamen (q.namen, nur mit PIN und nie im Besuchsmodus): in Sätzen gekürzt statt „du“/„sie“; ohne Namen alles wie bisher
+  const namen=mitPriv?namenSauber(q.namen):null, nDu=namen?.du?nameKurz(namen.du):"", nSie=namen?.sie?nameKurz(namen.sie):"";
   // Besuchsmodus: Termine bleiben, nur Urlaub (von beiden) nicht – Arbeitsstatus; keine Homeoffice-Auswahl
   const qs={cal:q.besuch?ohneUrlaub(q.cal):q.cal,ho:q.besuch?null:q.ho};
   const krankH=mitPriv&&krankAm(q.priv,heute), krankM=mitPriv&&krankAm(q.priv,morgen);   // du krank (Kürzel „K“)
@@ -2569,9 +2603,9 @@ function lageBerechnen(jetzt,q){
       art="BEIDE";
       const sm=passend?mz(depT(passend)):null;
       fokus={lab:st?`Ihr müsst beide los · S4 gestört`:"Ihr müsst beide los",kl:st?"rot":"wa",ziel:"dienst",
-        titel:`Du ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · sie ${sm==null?"– S4 unklar":sm===0?"**jetzt**":`in **${sm} min**`}`,
-        sub:[auto+glatt,passend?`ihre S4 ${fmtT(depT(passend))}${passend.platform?" Gl. "+passend.platform:""}`:"",st?stSub():""].filter(Boolean).join(" · ")};
-      kacheln=[{o:"Dein Auto",w:vorbei?"jetzt":lm+"′",u:`losfahren ${fmtT(wz.los)}`,kl:"hl",ziel:"dienst"},
+        titel:`${nDu||"Du"} ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · ${nSie||"sie"} ${sm==null?"– S4 unklar":sm===0?"**jetzt**":`in **${sm} min**`}`,
+        sub:[auto+glatt,passend?`${nSie?"S4 für "+nSie:"ihre S4"} ${fmtT(depT(passend))}${passend.platform?" Gl. "+passend.platform:""}`:"",st?stSub():""].filter(Boolean).join(" · ")};
+      kacheln=[{o:nDu?nDu+" · Auto":"Dein Auto",...(nDu?{wer:"du",ow:"· Auto"}:{}),w:vorbei?"jetzt":lm+"′",u:`losfahren ${fmtT(wz.los)}`,kl:"hl",ziel:"dienst"},
         ...zuege.slice(0,2).map(d=>s4Kachel(d))];
       if(busListe&&busListe.length)bus=busListe;
     }else{
@@ -2587,7 +2621,7 @@ function lageBerechnen(jetzt,q){
   // ---- 2. SIE_S4 (ohne PIN: öffentliche S4 Mo–Fr h–h Uhr)
   else if(s4Fenster){
     art="SIE_S4";
-    let lab=sieInfo?"Ihre S4 · gleich los":"S4 → Innenstadt · ab Aubing", kl="";
+    let lab=sieInfo?(nSie?`S4 für ${nSie} · gleich los`:"Ihre S4 · gleich los"):"S4 → Innenstadt · ab Aubing", kl="";
     if(st){lab=`S4 gestört · ${st.grund}`;kl="rot";}else if(alarm){lab=alarm.t;kl=alarm.l==="rot"?"rot":"wa";}
     if(passend){const m=mz(depT(passend));
       fokus={lab,kl,ziel:"s4",titel:m===0?"S4 fährt **jetzt**":`Nächste S4 in **${m} min**`,
@@ -2601,7 +2635,7 @@ function lageBerechnen(jetzt,q){
     &&(()=>{const mo=wd===1?heute:dnPlus(dnMontag(heute),7);wahl=hoWoche(mo,"Homeoffice nächste Woche",jetzt,qs.ho,qs.cal);return wahl.offen>0;})()){
     art="HO_FRAGE";
     const frei=wahl.tage.filter(t=>!t.fest).length;
-    fokus={lab:"Nächste Woche planen",kl:"lila",ziel:"dienst",titel:"Wo arbeitet sie **nächste Woche?**",
+    fokus={lab:"Nächste Woche planen",kl:"lila",ziel:"dienst",titel:`Wo arbeitet ${nSie||"sie"} **nächste Woche?**`,
       sub:wahl.offen>=frei?"Noch nichts gewählt · einmal antippen pro Tag":`Noch ${wahl.offen} ${wahl.offen===1?"Tag":"Tage"} offen · ohne Auswahl gilt Büro`};
     wahl.tipp="Ohne Auswahl gilt Büro (S4 morgens groß) · jederzeit änderbar unter „Dienst“ · nur mit PIN";
   }
@@ -2613,12 +2647,12 @@ function lageBerechnen(jetzt,q){
   const kDuMorgen=()=>{
     if(!mitPriv)return pinKachel;
     // das Wichtigste zuerst (in schmalen Kacheln bricht die Zeile um): wann du losfährst
-    if(duMorgen){const w=wegZeiten(duMorgen,q.weg);return {o:"Du morgen",wer:"du",ow:"morgen",w:duMorgen.e.von,u:`los ${fmtT(w.los)} · ${dienstArt(duMorgen)} bis ${duMorgen.e.bis}`,ziel:"dienst"};}
-    if(krankM)return {o:"Du morgen",wer:"du",ow:"morgen",w:"krank",u:"laut Dienstplan",ziel:"dienst",kl:"fr"};
+    if(duMorgen){const w=wegZeiten(duMorgen,q.weg);return {o:nDu?nDu+" morgen":"Du morgen",wer:"du",ow:"morgen",w:duMorgen.e.von,u:`los ${fmtT(w.los)} · ${dienstArt(duMorgen)} bis ${duMorgen.e.bis}`,ziel:"dienst"};}
+    if(krankM)return {o:nDu?nDu+" morgen":"Du morgen",wer:"du",ow:"morgen",w:"krank",u:"laut Dienstplan",ziel:"dienst",kl:"fr"};
     const es=(q.priv.eintraege||[]).filter(e=>e&&e.d===morgen);
-    return {o:"Du morgen",wer:"du",ow:"morgen",w:es.some(e=>e.gesperrt||dnAend(e))?"offen":"frei",u:es.some(e=>e.gesperrt)?"gesperrt – siehe Dienstplan":es.some(dnAend)?"geändert – siehe Dienstplan":"dienstfrei",ziel:"dienst",kl:"fr"};
+    return {o:nDu?nDu+" morgen":"Du morgen",wer:"du",ow:"morgen",w:es.some(e=>e.gesperrt||dnAend(e))?"offen":"frei",u:es.some(e=>e.gesperrt)?"gesperrt – siehe Dienstplan":es.some(dnAend)?"geändert – siehe Dienstplan":"dienstfrei",ziel:"dienst",kl:"fr"};
   };
-  const kSieMorgen=()=>sieInfo?{o:"Sie morgen",wer:"sie",ow:"morgen",w:SIE_TXT[sieM.k],u:sieM.k==="B"?"S4 ab h Uhr":sieM.k==="U"?"laut Kalender":sieM.k==="FT"?sieM.txt:sieM.k==="H"||sieM.k==="K"?"zu Hause":"",ziel:"dienst",kl:sieM.k==="H"?"ho":sieM.k==="B"?"":"fr"}:null;
+  const kSieMorgen=()=>sieInfo?{o:nSie?nSie+" morgen":"Sie morgen",wer:"sie",ow:"morgen",w:SIE_TXT[sieM.k],u:sieM.k==="B"?"S4 ab h Uhr":sieM.k==="U"?"laut Kalender":sieM.k==="FT"?sieM.txt:sieM.k==="H"||sieM.k==="K"?"zu Hause":"",ziel:"dienst",kl:sieM.k==="H"?"ho":sieM.k==="B"?"":"fr"}:null;
   const kWxMorgen=()=>q.wx&&q.wx.morgen?{o:"Wetter morgen",w:`${q.wx.morgen.max}° / ${q.wx.morgen.min}°`,u:q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken",ziel:"wetter"}:null;
   const kino=Array.isArray(q.kino)?q.kino:[], evs=Array.isArray(q.events)?q.events:[];
   const kTipp=()=>{const k=kino[0];if(k)return {o:"Tipp heute · Merkliste",w:fmtT(k.t),u:rein(k.titel),ziel:"freizeit"};
@@ -2629,7 +2663,7 @@ function lageBerechnen(jetzt,q){
   const termin=naechsterTermin(jetzt,qs.cal);
   const kTermin=()=>{
     if(termin)return {o:termin.heute?"Nächster Termin":"Morgen",w:termin.u,u:rein(termin.titel),ziel:"dienst"};
-    if(naechster){const tg=naechster.d===heute?"":naechster.d===morgen?"morgen ":WT_KURZ[wTag(naechster.d)]+" ";return {o:"Dein nächster Dienst",w:tg+naechster.e.von,u:`${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};}
+    if(naechster){const tg=naechster.d===heute?"":naechster.d===morgen?"morgen ":WT_KURZ[wTag(naechster.d)]+" ";return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:tg+naechster.e.von,u:`${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};}
     return null;};
   // ---- 4. ABEND (ab 17 Uhr): Merkliste-Kino heute, nächstes Merkliste-Event, sonst „Morgen“
   if(!fokus&&min>=17*60){
@@ -2639,8 +2673,9 @@ function lageBerechnen(jetzt,q){
       fokus={lab:"Heute Abend · Merkliste",kl:"lila",ziel:"freizeit",titel:`**${rein(k.titel)}** um ${fmtT(k.t)}`,sub:[rein(k.kino),mehr.length?"auch "+mehr.join(", "):""].filter(Boolean).join(" · ")};}
     else if(ev){fokus={lab:"Merkliste · nächstes Event",kl:"lila",ziel:"freizeit",titel:`**${rein(ev.titel)}**`,sub:[ev.start===heute?"heute":ev.start===morgen?"morgen":tagKurz(ev.start),rein(ev.ort)].filter(Boolean).join(" · ")};}
     else{
-      const du=duMorgen?`du **${dienstArt(duMorgen)} ${duMorgen.e.von}**`:krankM?"du **krank**":duMorgenOffen?"du **offen** (siehe Dienstplan)":mitPriv?"du **frei**":"";
-      const sie=sieInfo&&sieM.k!=="WE"&&sieM.k!=="FT"?`sie **${SIE_TXT[sieM.k]}**`:"";
+      const wd_=nDu||"du", ws_=nSie||"sie";
+      const du=duMorgen?`${wd_} **${dienstArt(duMorgen)} ${duMorgen.e.von}**`:krankM?`${wd_} **krank**`:duMorgenOffen?`${wd_} **offen** (siehe Dienstplan)`:mitPriv?`${wd_} **frei**`:"";
+      const sie=sieInfo&&sieM.k!=="WE"&&sieM.k!=="FT"?`${ws_} **${SIE_TXT[sieM.k]}**`:"";
       const beideFrei=mitPriv&&!duMorgen&&!krankM&&!duMorgenOffen&&sieInfo&&sieM.k!=="B"&&sieM.k!=="H"&&sieM.k!=="K";
       const wx=q.wx?.morgen?`${q.wx.morgen.max}° / ${q.wx.morgen.min}°${q.wx.morgen.pp>=30?` · Regen ${q.wx.morgen.pp} %`:" · trocken"}`:"";
       fokus={lab:`Morgen · ${WT_LANG[wTag(morgen)]}`,kl:"mu",ziel:mitPriv?"dienst":"wetter",
@@ -2673,8 +2708,9 @@ function lageBerechnen(jetzt,q){
     const sie={B:"Büro",H:"Homeoffice",F:"frei",K:"krank",U:"Urlaub"}[sieH.k];
     return [{wer:"du",t:du},sie?{wer:"sie",t:sie}:{t:{FT:"Feiertag",WE:"Wochenende"}[sieH.k]}].filter(x=>x.t);
   }
-  function zeileTxt(){return zeileTeile().map(x=>x.wer?`${x.wer}${x.t==="siehe Dienstplan"?":":""} ${x.t}`:x.t).join(" · ");}
-  const zeile=zeileTxt(), zeileT=zeileTeile();
+  // mit Namen: „Alex krank · Kim Büro“ (lang: ungekürzt, fürs Vorlesen)
+  function zeileTxt(lang){return zeileTeile().map(x=>x.wer?`${(lang?namen?.[x.wer]:x.wer==="du"?nDu:nSie)||x.wer}${x.t==="siehe Dienstplan"?":":""} ${x.t}`:x.t).join(" · ");}
+  const zeile=zeileTxt(), zeileT=zeileTeile(), zeileLang=namen?zeileTxt(true):zeile;
 
   /* ---- Zeitleiste: nur heute, ab jetzt bis Tagesende (morgen und übermorgen stehen in den Tageskarten daneben) ---- */
   // Die Zeitspalte zeigt den Zeitpunkt, nach dem sortiert wird (bei Verspätung die tatsächliche Abfahrt, die Planzeit steht
@@ -2688,17 +2724,17 @@ function lageBerechnen(jetzt,q){
   if(sieInfo&&sieH.k==="B"&&min<hmMin(SIE_BIS)){
     const abS4=berlinMs(heute,SIE_AB);
     if(st&&min>=hmMin(SIE_AB)-30){
-      add(jetzt+1,"läuft","für sie · **Störung**",{s4:true,wer:"sie",bw:"**Störung**",kl:"st",s:[rein(st.grund),st.text].filter(Boolean).join(" · "),ziel:"s4"});
+      add(jetzt+1,"läuft",`für ${nSie||"sie"} · **Störung**`,{s4:true,wer:"sie",...(nSie?{vor:"für",bw:"· **Störung**"}:{bw:"**Störung**"}),kl:"st",s:[rein(st.grund),st.text].filter(Boolean).join(" · "),ziel:"s4"});
       for(const d of zuege.slice(0,3)){const sp=Math.round(+d.delayInMinutes||0);
         if(d.cancelled)add(planT(d),fmtT(planT(d)),`S4 ${rein(d.destination)}`,{kl:"aus",s:"fällt aus",ziel:"s4"});
         else add(depT(d),fmtT(depT(d)),`S4 ${rein(endetVorher(d)?kurzEnde(d):d.destination)}${sp>0?` · ^^+${sp} (plan ${fmtT(planT(d))})^^`:""}`,{s:`in ${mz(depT(d))} min${d.db?" · Quelle DB":""}${endetVorher(d)?" · nicht bis Marienplatz":""}`,ziel:"s4"});}
       for(const b of busListe||[])add(b.t,fmtT(b.t),`Alternative: Bus ${b.linie} → ${rein(b.ziel)}`,{s:`ab ${b.halt} · in ${mz(b.t)} min${b.weitere.length?" · danach "+b.weitere.map(fmtT).join(", "):""}`,ziel:"s4"});
     }else if(min>=hmMin(SIE_AB)){
       if(passend){const rest=zuege.filter(d=>d!==passend&&depT(d)>depT(passend)).slice(0,2).map(d=>fmtT(planT(d))+((+d.delayInMinutes||0)>0?` ^^(+${Math.round(d.delayInMinutes)})^^`:""));
-        add(depT(passend),fmtT(depT(passend)),`für sie · in ${mz(depT(passend))} min`,{s4:true,wer:"sie",bw:`in ${mz(depT(passend))} min`,kl:"hl",s:[pSp>0?`^^+${pSp} min (plan ${fmtT(planT(passend))})^^`:"",rest.length?"nächste "+rest.join(" · "):"",alarm?rein(alarm.t):"keine Störung"].filter(Boolean).join(" · "),ziel:"s4"});}
+        add(depT(passend),fmtT(depT(passend)),`für ${nSie||"sie"} · in ${mz(depT(passend))} min`,{s4:true,wer:"sie",...(nSie?{vor:"für",bw:`· in ${mz(depT(passend))} min`}:{bw:`in ${mz(depT(passend))} min`}),kl:"hl",s:[pSp>0?`^^+${pSp} min (plan ${fmtT(planT(passend))})^^`:"",rest.length?"nächste "+rest.join(" · "):"",alarm?rein(alarm.t):"keine Störung"].filter(Boolean).join(" · "),ziel:"s4"});}
     }else{
       const ab=zuege.filter(d=>depT(d)>=abS4&&!d.cancelled).slice(0,3).map(d=>fmtT(depT(d)));
-      add(abS4,SIE_AB,"für sie ab h Uhr",{s4:true,wer:"sie",bw:"ab h Uhr",s:[...ab,alarm?alarm.t:ab.length?"keine Störung":""].filter(Boolean).join(" · "),ziel:"s4"});
+      add(abS4,SIE_AB,`für ${nSie||"sie"} ab h Uhr`,{s4:true,wer:"sie",...(nSie?{vor:"für"}:{}),bw:"ab h Uhr",s:[...ab,alarm?alarm.t:ab.length?"keine Störung":""].filter(Boolean).join(" · "),ziel:"s4"});
     }
   }
   // dein Dienst: Losfahren, Beginn (bzw. läuft), Feierabend
@@ -2707,19 +2743,19 @@ function lageBerechnen(jetzt,q){
     const w=wegZeiten(s,q.weg);
     if(s.a>jetzt){
       if(w.los<endeHeute&&w.los>jetzt-15*60e3)add(Math.max(w.los,jetzt+1),fmtT(w.los),"Losfahren",{s:`Ankunft ${fmtT(w.ankunft)} · Auto ${w.live?"":"ca. "}${w.min} min`,kl:jetzt>=w.los?"rot":"",ziel:"dienst"});
-      add(s.a,s.e.von,`Dein Dienst ${s.e.von}–${s.e.bis}`,{s:[dienstArt(s),rein(s.e.bem)].filter(Boolean).join(" · "),ziel:"dienst"});
-    }else add(jetzt+2,"läuft",`Dein Dienst bis ${s.e.bis}`,{s:dienstArt(s),ziel:"dienst"});
+      add(s.a,s.e.von,nDu?`${nDu} Dienst ${s.e.von}–${s.e.bis}`:`Dein Dienst ${s.e.von}–${s.e.bis}`,{...(nDu?{wer:"du",bw:`Dienst ${s.e.von}–${s.e.bis}`}:{}),s:[dienstArt(s),rein(s.e.bem)].filter(Boolean).join(" · "),ziel:"dienst"});
+    }else add(jetzt+2,"läuft",nDu?`${nDu} Dienst bis ${s.e.bis}`:`Dein Dienst bis ${s.e.bis}`,{...(nDu?{wer:"du",bw:`Dienst bis ${s.e.bis}`}:{}),s:dienstArt(s),ziel:"dienst"});
     if(s.b<endeHeute)add(s.b,s.e.bis,"Feierabend",{s:`Heimweg ca. ${w.min} min · zurück gegen ${fmtT(w.heim)}`,ziel:"dienst"});
   }
   // du krank (heute, Kürzel „K“): als Tageseintrag – kein Losfahren
-  if(krankH&&!lauf)add(jetzt+3,"heute","Du bist krank",{wer:"du",bw:"krank",s:"laut Dienstplan",ziel:"dienst"});
+  if(krankH&&!lauf)add(jetzt+3,"heute",nDu?nDu+" krank":"Du bist krank",{wer:"du",bw:"krank",s:"laut Dienstplan",ziel:"dienst"});
   // ihr Status heute
   if(sieInfo){
-    if(sieH.k==="B"&&min<hmMin(SIE_ZURUECK))add(berlinMs(heute,SIE_ZURUECK),SIE_ZURUECK,"Sie kommt von der Arbeit",{wer:"sie",bw:"kommt von der Arbeit",s:"ungefähr",ziel:"dienst"});
-    else if(sieH.k==="H")add(jetzt+3,"heute","Sie im Homeoffice",{wer:"sie",bw:"im Homeoffice",ziel:"dienst"});
-    else if(sieH.k==="U")add(jetzt+3,"heute","Sie hat Urlaub",{wer:"sie",bw:"hat Urlaub",s:"laut Kalender",ziel:"dienst"});
-    else if(sieH.k==="F")add(jetzt+3,"heute","Sie hat frei",{wer:"sie",bw:"hat frei",ziel:"dienst"});
-    else if(sieH.k==="K")add(jetzt+3,"heute","Sie ist krank",{wer:"sie",bw:"krank",ziel:"dienst"});
+    if(sieH.k==="B"&&min<hmMin(SIE_ZURUECK))add(berlinMs(heute,SIE_ZURUECK),SIE_ZURUECK,`${nSie||"Sie"} kommt von der Arbeit`,{wer:"sie",bw:"kommt von der Arbeit",s:"ungefähr",ziel:"dienst"});
+    else if(sieH.k==="H")add(jetzt+3,"heute",`${nSie||"Sie"} im Homeoffice`,{wer:"sie",bw:"im Homeoffice",ziel:"dienst"});
+    else if(sieH.k==="U")add(jetzt+3,"heute",`${nSie||"Sie"} hat Urlaub`,{wer:"sie",bw:"hat Urlaub",s:"laut Kalender",ziel:"dienst"});
+    else if(sieH.k==="F")add(jetzt+3,"heute",`${nSie||"Sie"} hat frei`,{wer:"sie",bw:"hat frei",ziel:"dienst"});
+    else if(sieH.k==="K")add(jetzt+3,"heute",`${nSie||"Sie"} ist krank`,{wer:"sie",bw:"krank",ziel:"dienst"});
   }
   // Termine von heute (alle; Urlaub der Partnerin steht schon als Status da)
   for(const t of Array.isArray(qs.cal?.termine)?qs.cal.termine:[]){
@@ -2747,7 +2783,7 @@ function lageBerechnen(jetzt,q){
     const n=q.abs.naechste;if(n&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`Heizung 18° bis ${fmtT(n.bis)}`,{s:besuch?"":"beide außer Haus",ziel:"steuern"});
   }
   const zeitleiste=E.sort((a,b)=>a.t-b.t).slice(0,12);
-  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile,zeileT,tage:tageskarten(jetzt,q,mitPriv,qs)};
+  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile,zeileT,zeileLang,namen,tage:tageskarten(jetzt,q,mitPriv,qs)};
 }
 /* ---------- Tageskarten (Übersicht, neben der Zeitleiste): morgen und übermorgen ----------
    Für alle: Wochentag und Datum, Feiertag, Wetter (q.wxTage: Symbol, Höchst/Tiefst, Regen ab 30 %), Treffer der eigenen Merkliste
@@ -2882,7 +2918,7 @@ function lageDaten(jetzt=Date.now()){
   const heizPw=!!heatUrl&&!!store.get(HEAT_KEY,"");
   const absPlan=privat&&privData&&calData&&hoGeladen&&heizPw?absenkFenster(jetzt,{priv:privData,cal:calData,ho:hoSicht(),wegMin:+store.get("wegMin",0)||0})
     :besuch&&heizPw?absenkGesendet(jetzt):null;
-  return {besuch,priv:privat?privData:null,cal:calData,ho:privat&&privData&&hoGeladen?hoSicht():null,hoGeladen:privat&&!!privData&&hoGeladen,
+  return {besuch,priv:privat?privData:null,cal:calData,namen:namenSicht(),ho:privat&&privData&&hoGeladen?hoSicht():null,hoGeladen:privat&&!!privData&&hoGeladen,
     wxTage,merk:merkTage(jetzt),absPlan,
     pin:privat&&!privData&&!!privDa,
     weg:{info:wegInfo,key:wegShift?wegShift.e.d+"|"+wegShift.e.von:"",min:+store.get("wegMin",0)||0},
@@ -2903,7 +2939,9 @@ function fokusZeigen(L){
   const f=$("#fokus"), k=$("#fokus-kacheln");if(!f||!k)return;
   L=L||lageJetzt();
   const fo=L.fokus;
-  let h=`<a class="fokus-a" href="#${esc(fo.ziel||"start")}"><div class="lab ${fo.kl||""}">${fett(fo.lab)}</div><h1>${fett(fo.titel)}</h1>${fo.sub?`<div class="sub">${fett(fo.sub)}</div>`:""}</a>`;
+  // gekürzter Vorname im Fokus: der volle steht im title
+  const lang=L.namen?["du","sie"].map(w=>L.namen[w]).filter(n=>n&&nameKurz(n)!==n&&[fo.lab,fo.titel,fo.sub].some(t=>String(t||"").includes(nameKurz(n)))):[];
+  let h=`<a class="fokus-a" href="#${esc(fo.ziel||"start")}"${lang.length?` title="${esc(lang.join(" · "))}"`:""}><div class="lab ${fo.kl||""}">${fett(fo.lab)}</div><h1>${fett(fo.titel)}</h1>${fo.sub?`<div class="sub">${fett(fo.sub)}</div>`:""}</a>`;
   if(L.wahl&&L.art==="HO_FRAGE")h+=hoWahlHTML(L.wahl);
   if(L.bus&&L.bus.length)h+=busZeileHTML(L.bus,Date.now());
   f.dataset.art=L.art;
@@ -2912,19 +2950,19 @@ function fokusZeigen(L){
   const oben=t=>esc(t).replace(/ · (\S+)/g,' <span class="kz">· $1</span>');
   // Unterzeile mit Auszeichnung (^^…^^ orange, z. B. „+2 min“); fremde Texte darin sind mit rein() bereinigt
   // „Du morgen“/„Sie morgen“: Symbol + „morgen“ (x.wer, x.ow)
-  const kh=L.kacheln.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small>${x.wer&&x.ow?werSym(x.wer)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("");
+  const kh=L.kacheln.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("");
   if(k._html!==kh){k.innerHTML=kh;k._html=kh;}
   // Situationszeile: „[du] frei · [sie] Büro“ (Symbole statt der Wörter); ganz als Text im aria-label
   const z=$("#lage-t");if(z){z.hidden=!L.zeile;
-    const zh=(L.zeileT||[]).map(x=>(x.wer?werSym(x.wer)+" ":"")+esc(x.t)).join(' <span class="tr">·</span> ');
+    const zh=(L.zeileT||[]).map(x=>(x.wer?werMit(x.wer,L.namen)+" ":"")+esc(x.t)).join(' <span class="tr">·</span> ');
     if(z._html!==zh){z.innerHTML=zh;z._html=zh;}
-    if(L.zeile){if(z.getAttribute("aria-label")!==L.zeile+" – antippen für Dienst")z.setAttribute("aria-label",L.zeile+" – antippen für Dienst");}else z.removeAttribute("aria-label");}
+    if(L.zeile){const al=(L.zeileLang||L.zeile)+" – antippen für Dienst";if(z.getAttribute("aria-label")!==al)z.setAttribute("aria-label",al);}else z.removeAttribute("aria-label");}
 }
 function zeitleisteZeigen(L){
   const el=$("#zeitleiste");if(!el)return;
   L=L||lageJetzt();
   const h=L.zeitleiste.map(x=>{
-    const inner=`<span class="u">${esc(x.u)}</span><b>${x.s4?'<span class="s4b">S4</span>':""}${x.wer&&x.bw!=null?werSym(x.wer)+" "+fett(x.bw):fett(x.b)}${x.tag?`<span class="zl-tag">${esc(x.tag)}</span>`:""}</b>${x.s?`<small>${fett(x.s)}</small>`:""}`;
+    const inner=`<span class="u">${esc(x.u)}</span><b>${x.s4?'<span class="s4b">S4</span>':""}${x.wer&&x.bw!=null?(x.vor?esc(x.vor)+" ":"")+werMit(x.wer,L.namen)+" "+fett(x.bw):fett(x.b)}${x.tag?`<span class="zl-tag">${esc(x.tag)}</span>`:""}</b>${x.s?`<small>${fett(x.s)}</small>`:""}`;
     return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}">${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("");
   if(el._html!==h){el.innerHTML=h;el._html=h;}
   zlRand();
@@ -2935,7 +2973,9 @@ const TK_SIE={B:"bu",H:"ho",F:"fr",K:"fr",U:"fr",FT:"fr",WE:"we"};
 function tageskartenZeigen(L){
   const el=$("#tageskarten");if(!el)return;
   L=L||lageJetzt();
-  const zeile=(l,t,kl="",s="")=>`<span class="tk-z ${kl}"><i>${l==="du"||l==="sie"?werSym(l):esc(l)}</i><span>${t}${s?` <small>${esc(s)}</small>`:""}</span></span>`;
+  // du/sie: links das Symbol (mit dem Namen als Bezeichnung), der Name (falls eingerichtet) vorn im Text
+  const nm=L.namen, zeile=(l,t,kl="",s="")=>{const w=l==="du"||l==="sie", n=w&&nm?.[l]?nameKurz(nm[l]):"";
+    return `<span class="tk-z ${kl}"><i>${w?werSym(l,nm?.[l]):esc(l)}</i><span>${n?`<span class="wn"${n!==nm[l]?` title="${esc(nm[l])}"`:""} aria-hidden="true">${esc(n)}</span> `:""}${t}${s?` <small>${esc(s)}</small>`:""}</span></span>`;};
   const h=(L.tage||[]).map(k=>{
     const wx=k.wx?`<span class="tk-wx">${ico(k.wx.code,1,WMO[k.wx.code]||"Wetter")}<b>${k.wx.max}°</b><small>/ ${k.wx.min}°</small>${k.wx.pp>=30?`<u>${k.wx.pp} %</u>`:""}</span>`:"";
     const kopf=`<a class="tk-k" href="#wetter"><span class="tk-t"><b>${esc(k.name)}</b> · ${esc(k.tag)}${k.ft?`<span class="tk-ft">${esc(k.ft)}</span>`:""}</span>${wx}</a>`;
@@ -2992,6 +3032,18 @@ binde(document,"click",e=>{if(e.target.closest("a[data-pin]"))setTimeout(()=>$("
 // hoGen zählt erfolgreiche Speichervorgänge: Ein Lesen, das davor begonnen hat, bringt einen älteren Stand und wird nicht übernommen
 var hoGen=0, hoDaten=null, hoStand=null, hoGeladen=false, hoFrisch=0, hoFehler="", hoHinweis="", hoStatus="", hoAenderung={}, hoTimer=null,
   hoLaeuft=false, hoSpeichert=false, hoNeu=false, encMerk=null;
+// Vornamen (siehe werSym): liegen im selben verschlüsselten Inhalt wie die Auswahl ({…, namen:{du,sie}}; ältere Stände ohne Namen
+// gelten weiter). namenDaten: zuletzt gelesen/gespeichert · namenNeu/namenOffen: eingegeben, noch nicht gespeichert (wie hoAenderung:
+// bei 409 wird neu gelesen und die Eingabe erneut angewandt). Gespeichert wird immer beides zusammen – die Auswahl überschreibt
+// die Namen nicht und umgekehrt.
+var namenDaten=null, namenNeu=null, namenOffen=false, namenStatus="";
+// gezeigt werden Namen nur mit PIN-Daten und geladener Ablage, nie im Besuchsmodus
+function namenSicht(){if(besuch||abgemeldet||!privData||!hoGeladen)return null;return namenOffen?namenNeu:namenDaten;}
+function namenRaeumen(){
+  namenDaten=null;namenNeu=null;namenOffen=false;namenStatus="";
+  for(const id of ["namen-du","namen-sie"]){const i=document.getElementById(id);if(i){i.value="";i.dataset.geaendert="";}}
+  setzT("#namen-err","");setzT("#namen-st","");const b=$("#namen");if(b){b.hidden=true;b.open=false;}
+}
 const HO_WOCHEN=10;   // so viele Wochen werden höchstens aufgehoben (ab der Vorwoche)
 // Klartext prüfen: nur Montage als Schlüssel, Tage "1"–"5", Werte B/H/F/K – alles andere fällt weg
 function hoSauber(x){
@@ -3061,16 +3113,16 @@ async function hoLaden(altPin){
     }
     if(besuch)return;   // inzwischen Besuchsmodus: nichts übernehmen
     // inzwischen gespeichert (Lesen und Speichern liefen gleichzeitig): der gelesene Stand ist älter – den gespeicherten behalten
-    if(gen===hoGen){hoDaten=hoSauber(klar);hoStand=d.stand;hoHinweis=hinweis;store.set("ablage:eigen",d.daten?{stand:d.stand,daten:d.daten}:null);}
+    if(gen===hoGen){hoDaten=hoSauber(klar);namenDaten=namenSauber(klar?.namen);hoStand=d.stand;hoHinweis=hinweis;store.set("ablage:eigen",d.daten?{stand:d.stand,daten:d.daten}:null);}
     hoGeladen=true;hoFrisch=Date.now();hoFehler="";
     if(hoNeu)hoPlanen(100);   // mit der neuen PIN neu verschlüsseln
-    else if(Object.keys(hoAenderung).length&&!hoTimer&&!hoSpeichert)hoPlanen();   // liegengebliebene Auswahl (z. B. Speichern ohne geladenen Stand abgebrochen)
+    else if((Object.keys(hoAenderung).length||namenOffen)&&!hoTimer&&!hoSpeichert)hoPlanen();   // liegengebliebene Auswahl (z. B. Speichern ohne geladenen Stand abgebrochen)
   }catch(e){
     if(besuch)return;
     if(e.status===401){hoLaeuft=false;pinUngueltig();return;}
     hoFehler=e.status===429?"Speicher gesperrt (zu viele Fehlversuche) – später erneut":e.status===404?"Noch keine Dienste im Speicher":"Homeoffice-Auswahl gerade nicht abrufbar";
     if(!hoGeladen){const alt=store.get("ablage:eigen",null);   // Netzaussetzer: der zuletzt geholte Stand vom Gerät
-      if(alt&&hueGut(alt.daten)){try{const k=await decryptPriv(alt.daten,pin);if(besuch)return;hoDaten=hoSauber(k);hoStand=Number.isSafeInteger(alt.stand)?alt.stand:null;hoGeladen=true;}catch{}}}
+      if(alt&&hueGut(alt.daten)){try{const k=await decryptPriv(alt.daten,pin);if(besuch)return;hoDaten=hoSauber(k);namenDaten=namenSauber(k?.namen);hoStand=Number.isSafeInteger(alt.stand)?alt.stand:null;hoGeladen=true;}catch{}}}
   }finally{hoLaeuft=false;}
   hoAnzeigen();absenkPruefen();
 }
@@ -3080,28 +3132,32 @@ async function hoSpeichern(n=0){
   const pin=store.get(PIN_KEY,null);
   // im Besuchsmodus gibt es weder PIN noch Auswahl: Eine offene Auswahl speichert besuchSetzen vor dem Einschalten (oder verwirft sie)
   if(besuch||!privData||!pin||!hoGeladen||abgemeldet)return;
-  const diff={...hoAenderung};
-  if(!Object.keys(diff).length&&!hoNeu)return;
+  const diff={...hoAenderung}, nOffen=namenOffen, nNeu=namenNeu;
+  if(!Object.keys(diff).length&&!hoNeu&&!nOffen)return;
   if(hoSpeichert||hoLaeuft){hoPlanen();return;}   // läuft schon: danach erneut
-  hoSpeichert=true;hoStatus="speichert …";hoAnzeigen();
+  const hoTeil=Object.keys(diff).length>0||hoNeu;
+  hoSpeichert=true;if(hoTeil)hoStatus="speichert …";if(nOffen)namenStatus="speichert …";hoAnzeigen();
   let nochmal=false;
   try{
-    const neu=hoAnwenden(hoDaten,diff,Date.now()), daten=await encryptPriv(neu,pin);
+    // nur Namen geändert: die Auswahl bleibt, wie sie ist (auch ihr „geändert“); die Namen kommen immer mit
+    const neu=Object.keys(diff).length||hoNeu?hoAnwenden(hoDaten,diff,Date.now()):hoSauber(hoDaten), nm=nOffen?namenSauber(nNeu):namenDaten;
+    const daten=await encryptPriv(nm?{...neu,namen:nm}:neu,pin);
     const d=await eigenRuf({daten,vorher:hoStand});
     if(besuch)return;   // gespeichert, aber inzwischen Besuchsmodus: nichts mehr übernehmen
-    hoGen++;hoDaten=neu;hoStand=d.stand;hoNeu=false;hoHinweis="";hoFehler="";
+    hoGen++;hoDaten=neu;namenDaten=nm;hoStand=d.stand;hoNeu=false;hoHinweis="";hoFehler="";
+    if(nOffen){if(namenNeu===nNeu){namenOffen=false;namenNeu=null;}namenStatus=(nm?"gespeichert ":"entfernt ")+fmtT(Date.now());}
     for(const [k,v] of Object.entries(diff))if(hoAenderung[k]===v)delete hoAenderung[k];   // inzwischen erneut getippt: bleibt offen
     store.set("ablage:eigen",{stand:d.stand,daten});
-    hoStatus="gespeichert "+fmtT(Date.now());
+    if(hoTeil)hoStatus="gespeichert "+fmtT(Date.now());
     absenkPruefen();
   }catch(e){
-    hoStatus="";if(besuch)return;
+    if(hoTeil)hoStatus="";if(nOffen)namenStatus="";if(besuch)return;
     if(e.status===409&&n<3)nochmal=true;   // auf einem anderen Gerät geändert: neu lesen, eigene Änderungen erneut anwenden
     else if(e.status===401){hoSpeichert=false;pinUngueltig();toast("PIN passt nicht mehr – bitte neu eingeben");return;}
     else{hoFehler="Nicht gespeichert: "+(e.status===429?"zu oft oder gesperrt – neuer Versuch in 5 min":errTxt(e)+" – neuer Versuch läuft");hoPlanen(e.status===429?5*60000:60000);}
   }finally{hoSpeichert=false;}
   if(nochmal){await hoLaden();return hoSpeichern(n+1);}
-  if(Object.keys(hoAenderung).length&&!hoTimer)hoPlanen();
+  if((Object.keys(hoAenderung).length||namenOffen)&&!hoTimer)hoPlanen();
   hoAnzeigen();
 }
 // Tipp auf Büro/Homeoffice/frei/krank: sofort zeigen, gebündelt speichern; nochmal auf die gewählte Angabe = wieder offen
@@ -3123,19 +3179,45 @@ function hoWahlHTML(w){
 }
 // Seite „Dienst“: diese und nächste Woche (nur mit PIN, nicht im Besuchsmodus)
 function hoSeiteZeigen(){
+  try{namenFormZeigen();}catch{}
   const el=$("#ho-wahl");if(!el)return;
   if(besuch||!privData){el.hidden=true;if(el._html!==""){el.innerHTML="";el._html="";}return;}
   el.hidden=false;
   const jetzt=Date.now(), m0=dnMontag(berlinDay()), ho=hoSicht();
   const st=hoFehler?`<span class="ho-st err">${esc(hoFehler)}</span>`:hoStatus?`<span class="ho-st">${esc(hoStatus)}</span>`
     :ho?.geaendert?`<span class="ho-st">geändert ${esc(fmtD(ho.geaendert))} ${esc(fmtT(ho.geaendert))}</span>`:"";
-  let h=`<div class="kopf"><h3>Homeoffice ${werSym("sie")}<small>Mo–Fr · ohne Auswahl gilt Büro</small></h3>${st}</div>`;
+  let h=`<div class="kopf"><h3>Homeoffice ${werMit("sie",namenSicht())}<small>Mo–Fr · ohne Auswahl gilt Büro</small></h3>${st}</div>`;
   if(!hoGeladen)h+=`<div class="empty">${esc(hoFehler||"Lade Auswahl …")}</div>`;
   else h+=hoWahlHTML(hoWoche(m0,"Diese Woche",jetzt,ho,calData))+hoWahlHTML({...hoWoche(dnPlus(m0,7),"Nächste Woche",jetzt,ho,calData),tipp:"Urlaub kommt aus dem gemeinsamen Kalender (grün, „Urlaub“ im Titel) · Feiertage sind vorbelegt"});
   if(hoHinweis)h+=`<div class="ab-fehler">${esc(hoHinweis)}</div>`;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
 }
 function hoAnzeigen(){hoSeiteZeigen();if(uebBereit)uebersichtZeigen();if(seite==="dienst")dienstZeigen();}
+// Bereich „Namen“ (Seite „Dienst“, index.html #namen): nur mit PIN-Daten, nie im Besuchsmodus. Die Felder werden nur gefüllt,
+// solange niemand darin tippt (data-geaendert); Werte nur über .value, nie als HTML.
+function namenFormZeigen(){
+  const box=$("#namen");if(!box)return;
+  if(besuch||abgemeldet||!privData){if(!box.hidden||namenDaten||namenOffen)namenRaeumen();return;}
+  box.hidden=false;
+  const n=namenSicht(), bereit=hoGeladen&&!besuchWechsel;
+  for(const [id,w] of [["namen-du","du"],["namen-sie","sie"]]){const i=document.getElementById(id);if(!i)continue;
+    i.disabled=!bereit;if(i.dataset.geaendert!=="1"&&document.activeElement!==i){const v=n?.[w]||"";if(i.value!==v)i.value=v;}}
+  for(const b of box.querySelectorAll("button"))b.disabled=!bereit;
+  setzT("#namen-st",!hoGeladen?(hoFehler||"Lade …"):namenOffen&&hoFehler?hoFehler:namenStatus||(n?"eingerichtet":"nicht eingerichtet"));
+  $("#namen-st")?.classList.toggle("err",!!(hoFehler&&(namenOffen||!hoGeladen)));
+}
+function namenUebernehmen(du,sie){
+  if(besuch||besuchWechsel||abgemeldet||!privData||!hoGeladen){setzT("#namen-err","Gerade nicht möglich – bitte gleich noch einmal.");return;}
+  const a=namePruefen(du), b=namePruefen(sie);
+  if(a.fehler||b.fehler){setzT("#namen-err",[a.fehler?"Dein Name: "+a.fehler:"",b.fehler?"Ihr Name: "+b.fehler:""].filter(Boolean).join(" · "));return;}
+  setzT("#namen-err","");
+  for(const id of ["namen-du","namen-sie"]){const i=document.getElementById(id);if(i)i.dataset.geaendert="";}
+  namenNeu=a.wert||b.wert?{du:a.wert,sie:b.wert}:null;namenOffen=true;namenStatus="speichert …";
+  hoPlanen(50);hoAnzeigen();
+}
+binde("#namen-form","submit",e=>{e.preventDefault();namenUebernehmen($("#namen-du")?.value,$("#namen-sie")?.value);});
+binde("#namen-form","input",e=>{if(e.target.matches?.("input"))e.target.dataset.geaendert="1";setzT("#namen-err","");});
+binde("#namen-leer","click",()=>{for(const id of ["namen-du","namen-sie"]){const i=document.getElementById(id);if(i)i.value="";}namenUebernehmen("","");});
 
 /* ---------- Heizung: Absenkung auf 18 °C, wenn beide außer Haus sind ----------
    An Tagen, an denen sie Büro hat UND du Dienst hast: Beginn = später von (hh:mm, deine Losfahrzeit), Ende = früher von
