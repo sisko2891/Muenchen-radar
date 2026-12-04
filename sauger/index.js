@@ -13,15 +13,20 @@ import * as L from "./logik.js";
 
 const ORIGINS = ["https://sisko2891.github.io"];
 const MAX_KOERPER = 4096;   // Obergrenze für den Körper einer Anfrage (Byte)
-// Roborock-Regionen (EU zuerst); die Antwort nennt die zuständige Adresse
-const KANDIDATEN = ["https://euiot.roborock.com", "https://usiot.roborock.com", "https://cniot.roborock.com", "https://ruiot.roborock.com"];
+// Roborock-Regionen (EU zuerst); die Antwort nennt die zuständige Adresse. Nur EU und USA: ein Konto aus Deutschland liegt in der
+// EU-Region – die E-Mail-Adresse geht nicht ohne Not an die Server in China und Russland
+const KANDIDATEN = ["https://euiot.roborock.com", "https://usiot.roborock.com"];
 const WEB_ZEIT = 15e3, MQTT_ZEIT = 10e3;
 // Zwischenspeicher: Status 50 s (in Ruhe – voll geladen in der Station – 5 min, nach einem Befehl 10 s), Verbrauchsteile und
 // letzte Reinigung 30 min, Raumliste 12 h, Raumnamen (Web-API, streng begrenzt) höchstens alle 24 h bzw. 1 h bei neuen Räumen
 const CACHE_MS = 50e3, CACHE_RUHE = 5 * 60e3, CACHE_BEFEHL = 10e3, BEFEHL_PHASE = 2 * 60e3;
 const WARTUNG_MS = 30 * 60e3, LETZTE_MS = 30 * 60e3, RAEUME_MS = 12 * 3600e3, NAMEN_MS = 24 * 3600e3, NAMEN_NEU_MS = 3600e3;
-// Broker lehnt ab (CONNACK 135: nicht angemeldet oder gebremst): 30 min, dann doppelt so lange, höchstens 6 h Pause
-const SPERRE_MIN = 30 * 60e3, SPERRE_MAX = 6 * 3600e3;
+// Broker lehnt ab (CONNACK 135: nicht angemeldet oder gebremst; 137 beschäftigt, 151 Kontingent, 159 Verbindungsrate – die
+// Bremscodes von MQTT 5): 30 min, dann doppelt so lange, höchstens 6 h Pause
+const SPERRE_MIN = 30 * 60e3, SPERRE_MAX = 6 * 3600e3, SPERRE_CODES = [135, 137, 151, 159];
+// Sonstige Fehlschläge (keine Verbindung, andere Ablehnung, Roboter antwortet nicht): Abruf und Automatik warten 1 min, dann
+// doppelt so lange, höchstens 1 h – jede Sitzung ist eine Anmeldung beim Broker (dessen Grenze endet in der Sperre oben)
+const FEHL_MIN = 60e3, FEHL_MAX = 3600e3;
 const ANM_MS = 15 * 60e3, CODE_STUNDE = 3, CODE_TAG = 10, LOGIN_STUNDE = 10, LOGIN_TAG = 20, CODE_VERSUCHE = 5;
 const AUTO_WIEDER = 15 * 60e3, AUTO_HEIM_BIS = 3 * 3600e3;
 // Eine Reinigung, die höchstens so lange vor dem Start der Automatik begann (Uhr des Roboters), gilt als deren eigene
@@ -197,10 +202,20 @@ export class SaugerState extends DurableObject {
     const k = await this.s.get("kontakt");
     if (!k || k.n135 || Date.now() - k.t > 10 * 60e3) await this.s.put("kontakt", { t: Date.now(), n135: 0 });
     if (await this.s.get("sperre")) await this.s.delete("sperre");
-    if (await this.s.get("verloren")) await this.s.delete("verloren");
+    if (await this.s.get("fehlschlag")) await this.s.delete("fehlschlag");
+    // abgelehnt (135) ist mit einer gelungenen Sitzung erledigt; eine abgelaufene Anmeldung (2010) nicht – MQTT geht dann oft
+    // weiter, der Token bleibt aber ungültig (das klärt namenPruefen bzw. eine neue Anmeldung)
+    const v = await this.s.get("verloren");
+    if (v && v.grund !== "abgelaufen") await this.s.delete("verloren");
   }
   async kontaktFehler(e) {
-    if (e.code !== 135) return;
+    // der Roboter hat geantwortet (Befehl abgelehnt) bzw. eigene Prüfung danach (400 … 599): kein Fehlschlag der Verbindung
+    if (e.code === "geraet" || (Number.isInteger(e.code) && e.code >= 400)) return;
+    if (!SPERRE_CODES.includes(e.code)) {
+      const f = (await this.s.get("fehlschlag")) || { n: 0 };
+      await this.s.put("fehlschlag", { n: f.n + 1, bis: Date.now() + Math.min(FEHL_MAX, FEHL_MIN * 2 ** f.n) });
+      return;
+    }
     const k = (await this.s.get("kontakt")) || { t: 0, n135: 0 }, sp = (await this.s.get("sperre")) || { stufe: 0 };
     k.n135 = (k.n135 || 0) + 1;
     await this.s.put("kontakt", k);
@@ -209,6 +224,8 @@ export class SaugerState extends DurableObject {
     if (k.n135 >= 3) await this.s.put("verloren", { t: Date.now(), grund: "abgelehnt" });
   }
   async gesperrt() { const sp = await this.s.get("sperre"); return sp && sp.bis > Date.now() ? sp.bis : 0; }
+  // Abruf und Automatik: gesperrt oder nach einem Fehlschlag noch in der Wartezeit (Befehle von Hand probieren es trotzdem)
+  async wartet() { const f = await this.s.get("fehlschlag"); return (await this.gesperrt()) || (f && f.bis > Date.now() ? f.bis : 0); }
 
   // ---------- Anmeldung (E-Mail → Code → Zugang)
   async zaehlen(art, proStunde, proTag) {
@@ -228,12 +245,12 @@ export class SaugerState extends DurableObject {
     for (const k of liste) {
       let d;
       try { d = await this.web(`${k}/api/v1/getUrlByEmail?${new URLSearchParams({ email, needtwostepauth: "false" })}`, { method: "POST" }); }
-      catch { continue; }
+      catch { continue; }   // Region nicht erreichbar: die nächste
       erreicht = true;
-      if (d.code === 2003) throw err("E-Mail-Adresse ungültig", 400);
-      const x = d.data;
-      if (d.code === 200 && x && (x.country || x.countrycode) && typeof x.url === "string" && this.erlaubt(x.url))
-        return { url: x.url.replace(/\/+$/, ""), country: String(x.country || ""), countrycode: String(x.countrycode || "") };
+      const b = L.regionAntwort(d);   // Fehlercode (z. B. 9002 gebremst): Abbruch, keine weitere Region
+      if (!b) continue;               // Konto nicht in dieser Region
+      if (!this.erlaubt(b.url)) throw err("Roborock-Adresse ungültig", 502);
+      return b;
     }
     if (!erreicht) throw err("Roborock nicht erreichbar", 502);
     throw err("Zu dieser E-Mail gibt es kein Roborock-Konto", 400);
@@ -291,7 +308,12 @@ export class SaugerState extends DurableObject {
     const g = await this.geraetFinden(z);
     // erst nach einer gerade laufenden Sitzung speichern (die schriebe sonst ihren alten Stand oder Zugang darüber)
     await this.inKette(async () => {
-      await this.s.delete(["anm", "stand", "wartung", "raeume", "letzte", "lauf", "autoLauf", "versuch", "sperre", "verloren", "kontakt"]);
+      // Derselbe Roboter („neu anmelden“ nach abgelaufener Anmeldung): Automatik, Plan und ein laufender Lauf bleiben – sonst
+      // schickte das Fensterende ihn nicht mehr heim und die Automatik startete am selben Tag ein zweites Mal. Ein anderer Roboter
+      // bzw. ein neuer Zugang beginnt ohne alte Zeitfenster und mit ausgeschalteter Automatik.
+      const alt = await this.s.get("zugang"), gleich = !!alt && alt.duid === g.zugang.duid;
+      await this.s.delete(["anm", "stand", "sperre", "fehlschlag", "verloren", "kontakt",
+        ...(gleich ? [] : ["wartung", "raeume", "letzte", "lauf", "autoLauf", "versuch", "auto", "plan", "aus", "besuch"])]);
       await this.s.put("zugang", { ...z, ...g.zugang, konto: L.maske(email), seit: Date.now() });
       await this.s.put("namen", { t: Date.now(), n: g.namen });
       this.stand = null;
@@ -327,10 +349,12 @@ export class SaugerState extends DurableObject {
     if (!/^[A-Za-z0-9]{1,64}$/.test(String(w.d.duid)) || typeof w.d.localKey !== "string" || !/^[\x21-\x7e]{8,64}$/.test(w.d.localKey)) throw err("Gerätedaten unvollständig", 502);
     return { zugang: { homeId: id, duid: w.d.duid, localKey: w.d.localKey, model: String(w.p.model).slice(0, 60), pv: "1.0", online: w.d.online !== false }, namen: this.raumNamen(res) };
   }
-  // „Zugang löschen“: wartet, bis eine laufende Sitzung fertig ist – danach schreibt keine mehr etwas zurück
+  // „Zugang löschen“: wartet, bis eine laufende Sitzung fertig ist – danach schreibt keine mehr etwas zurück. Auch die Zeitfenster
+  // („beide außer Haus“), ausgelassene Fenster und Besuchs-Zeitpunkte gehen (nur die Bremse für Code-Anfragen bleibt)
   async abmelden() {
     await this.inKette(async () => {
-      await this.s.delete(["zugang", "anm", "stand", "wartung", "raeume", "letzte", "namen", "lauf", "auto", "autoLauf", "versuch", "sperre", "kontakt", "verloren"]);
+      await this.s.delete(["zugang", "anm", "stand", "wartung", "raeume", "letzte", "namen", "lauf", "auto", "autoLauf", "versuch", "sperre",
+        "fehlschlag", "kontakt", "verloren", "plan", "aus", "besuch"]);
       this.stand = null;
     });
     return { ok: true };
@@ -354,7 +378,8 @@ export class SaugerState extends DurableObject {
     const now = Date.now();
     if (this.stand === undefined || this.stand === null) this.stand = (await this.s.get("stand")) || null;
     const st = this.stand;
-    const frist = !st?.status ? 0 : now - (this.befehlT || 0) < BEFEHL_PHASE ? CACHE_BEFEHL
+    // auch ohne je einen Status (frisch angemeldet, Roboter antwortet nicht): nicht bei jedem Abruf jeder Seite neu anmelden
+    const frist = !st ? 0 : now - (this.befehlT || 0) < BEFEHL_PHASE ? CACHE_BEFEHL
       : !st.ok ? CACHE_MS : this.ruhig(st.status) ? CACHE_RUHE : CACHE_MS;
     if (!st || now - st.t >= frist) {
       if (!this.laeuft) this.laeuft = this.inKette(() => this.abruf()).finally(() => { this.laeuft = null; });
@@ -370,7 +395,7 @@ export class SaugerState extends DurableObject {
     if (!z) return;
     const now = Date.now(), alt = this.stand || {};
     const neu = { ...alt, t: now, ok: false };
-    if (await this.gesperrt()) { this.stand = neu; await this.s.put("stand", neu); return; }
+    if (await this.wartet()) { this.stand = neu; await this.s.put("stand", neu); return; }
     const [wartung, raeume, letzte] = [await this.s.get("wartung"), await this.s.get("raeume"), await this.s.get("letzte")];
     const schreiben = {};
     try {
@@ -380,14 +405,14 @@ export class SaugerState extends DurableObject {
         neu.status = roh; neu.ok = true; neu.kt = now;
         let kaputt = false;
         const wahl = async (m, p) => { if (kaputt) return undefined; try { return await s.rpc(m, p); } catch (e) { if (e.code !== "geraet") kaputt = true; return undefined; } };
-        const art = L.zustandAus(roh).art, warAktiv = alt.status && ["aktiv", "pause", "rueck"].includes(L.zustandAus(alt.status).art);
+        const zn = L.zustandAus(roh), art = zn.art, za = alt.status && L.zustandAus(alt.status), warAktiv = za && (["aktiv", "pause", "rueck"].includes(za.art) || !!za.auftrag);
         if (!wartung || now - wartung.t > WARTUNG_MS) { const c = await wahl("get_consumable"); if (c) schreiben.wartung = { t: now, roh: c }; }
         const karte = Number.isSafeInteger(roh.map_status) ? roh.map_status >> 2 : null;
         if (!raeume || now - raeume.t > RAEUME_MS || raeume.karte !== karte) {
           const m = await wahl("get_room_mapping");
           if (Array.isArray(m)) schreiben.raeume = { t: now, karte, map: L.raumMap(m) };
         }
-        if (!letzte || now - letzte.t > LETZTE_MS || (warAktiv && (art === "station" || art === "steht"))) {
+        if (!letzte || now - letzte.t > LETZTE_MS || (warAktiv && (art === "station" || art === "steht") && !zn.auftrag)) {   // Auftrag fertig
           const l = await this.letzteLesen(wahl);
           if (l) schreiben.letzte = { t: now, ...l };
         }
@@ -421,22 +446,28 @@ export class SaugerState extends DurableObject {
     return l || null;
   }
   // Raumnamen über die Web-API: selten (Grenzen von Roborock), bei unbekannten Räumen höchstens stündlich
+  // Ist die Anmeldung abgelaufen (2010), prüft er den Token stündlich erneut – „neu anmelden“ bleibt bis dahin stehen.
   async namenPruefen(z, raeume) {
-    const n = await this.s.get("namen"), now = Date.now();
+    const n = await this.s.get("namen"), v = await this.s.get("verloren"), now = Date.now();
     const fehlt = (raeume?.map || []).some(x => x[1] && !(n?.n && Object.hasOwn(n.n, x[1])));
-    if (n && now - n.t < NAMEN_MS && !(fehlt && now - n.t > NAMEN_NEU_MS)) return;
+    const namenFaellig = !n || now - n.t >= NAMEN_MS || (fehlt && now - n.t > NAMEN_NEU_MS);
+    const tokenFaellig = v?.grund === "abgelaufen" && now - v.t >= NAMEN_NEU_MS;
+    if (!namenFaellig && !tokenFaellig) return;
     try {
+      await this.homeId(z);   // zuerst: Token noch gültig? (2010 → neu anmelden)
+      if (!(await this.gleicherZugang(z))) return;
+      if (v?.grund === "abgelaufen") await this.s.delete("verloren");
+      if (!namenFaellig) return;
       const res = await this.homeDaten(z, z.homeId);
       const akt = await this.gleicherZugang(z);   // nach dem Warten aufs Netz: Zugang noch derselbe?
       if (!akt) return;
       await this.s.put("namen", { t: now, n: this.raumNamen(res) });
       const d = [...(res.devices || []), ...(res.receivedDevices || [])].find(x => x?.duid === akt.duid);
       if (d && (d.online !== false) !== akt.online) await this.s.put("zugang", { ...akt, online: d.online !== false });
-      await this.homeId(z);   // Token noch gültig? (2010 → neu anmelden)
     } catch (e) {
       if (!(await this.gleicherZugang(z))) return;
       if (e.verloren) await this.s.put("verloren", { t: now, grund: "abgelaufen" });
-      else if (n) await this.s.put("namen", { ...n, t: now - NAMEN_MS + NAMEN_NEU_MS });   // erst in 1 h wieder versuchen
+      if (n && namenFaellig) await this.s.put("namen", { ...n, t: now - NAMEN_MS + NAMEN_NEU_MS });   // erst in 1 h wieder versuchen
     }
   }
   async raumListe() {
@@ -448,11 +479,14 @@ export class SaugerState extends DurableObject {
     const [lauf, letzte, wartung, auto, al, versuch, plan, aus, besuch, verloren, sperre] = await Promise.all(
       ["lauf", "letzte", "wartung", "auto", "autoLauf", "versuch", "plan", "aus", "besuch", "verloren", "sperre"].map(k => this.s.get(k)));
     const cfg = { ...L.AUTO_STANDARD, ...(auto || {}) }, imBesuch = L.besuchAktiv(besuch, now);
-    const unterwegs = ["aktiv", "pause", "rueck"].includes(zz.art);
+    const unterwegs = ["aktiv", "pause", "rueck"].includes(zz.art) || !!zz.auftrag;   // auch ein offener Auftrag in der Station
     const n = imBesuch ? null : L.autoNaechster({ auto: cfg, plan, aus: aus || [], tagGelaufen: al?.tag, nichtVor: L.nichtVorAus(cfg, letzte) }, now);
-    const pn = (plan?.fenster || []).find(f => f.von > now) || null;   // nächstes Fenster, das der Dienst kennt (die Seite vergleicht)
+    // nächstes Fenster, das der Dienst kennt (die Seite vergleicht) – nur bei eingeschalteter Automatik (die Zeiten verraten, wann
+    // ihr weg seid; ausgeschaltet braucht sie niemand)
+    const pn = cfg.an ? (plan?.fenster || []).find(f => f.von > now) || null : null;
     const autoLaeuft = !!(al && !al.zurueck && unterwegs && lauf?.auto);
-    const ruht = !cfg.an ? null : imBesuch ? "Besuch" : versuch && n && versuch.von === n.fenster.von ? versuch.grund : null;
+    const ruht = !cfg.an ? null : imBesuch ? "Besuch" : n && L.planAlt(plan, now) ? "Zeitfenster seit über 13 h nicht erneuert"
+      : versuch && n && versuch.von === n.fenster.von ? versuch.grund : null;
     return {
       eingerichtet: true, stand: st.kt || null, erreichbar: !!st.ok && zz.art !== "aus", online: z.online !== false && zz.art !== "aus",
       verloren: !!verloren, gesperrtBis: sperre && sperre.bis > now ? sperre.bis : null,
@@ -467,7 +501,7 @@ export class SaugerState extends DurableObject {
       raeume: await this.raumListe(),
       wartung: L.wartungAus(wartung?.roh),
       automatik: { an: cfg.an, ab: cfg.ab, raeume: cfg.raeume, nurNachTag: cfg.nurNachTag, geplant: n ? { von: n.von, bis: n.bis } : null, ruht, laeuft: autoLaeuft },
-      planT: plan?.t ?? null, planNaechstes: pn ? { von: pn.von, bis: pn.bis } : null, konto: z.konto || null,
+      planT: cfg.an ? plan?.t ?? null : null, planNaechstes: pn ? { von: pn.von, bis: pn.bis } : null, konto: z.konto || null,
     };
   }
 
@@ -490,8 +524,11 @@ export class SaugerState extends DurableObject {
     // Zugang erst in der Kette lesen und das Ergebnis dort speichern (ein „Zugang löschen“ dazwischen wartet bis danach)
     await this.inKette(async () => {
       const z = await this.zugang();
-      const ergebnis = await this.sitzung(z, async s => this.befehlAusfuehren(s, art, b, { modus, ids, raeume }))
-        .catch(e => { throw e.code === "geraet" || Number.isInteger(e.code) ? e : err("Saugroboter nicht erreichbar", 502); });
+      let ergebnis;
+      try {
+        ergebnis = await this.sitzung(z, async s => this.befehlAusfuehren(s, art, b, { modus, ids, raeume }))
+          .catch(e => { throw e.code === "geraet" || Number.isInteger(e.code) ? e : err("Saugroboter nicht erreichbar", 502); });
+      } finally { if (this.stand) this.stand = { ...this.stand, t: 0 }; }   // gleich neu lesen – auch nach einer Ablehnung
       this.befehlT = Date.now();
       if (!(await this.gleicherZugang(z))) return;
       const al = await this.s.get("autoLauf"), alZu = al && !al.zurueck;
@@ -529,9 +566,10 @@ export class SaugerState extends DurableObject {
         const c = await s.rpc("get_consumable").catch(() => null);
         return c ? { wartung: { t: Date.now(), roh: c } } : { wartungAlt: true };
       }
-      case "quittieren": {
+      case "quittieren": {   // ohne Fehlercode (Zustand 9/12) gibt es nichts zu quittieren – nicht „quittiert“ melden
         const st = (await s.rpc("get_status"))?.[0] || {}, code = st.error_code || st.dock_error_status;
-        if (code) await ja("resolve_error", { error_code: code });
+        if (!code) throw err("Nichts zu quittieren – bitte die Ursache am Gerät beheben", 422);
+        await ja("resolve_error", { error_code: code });
         return {};
       }
     }
@@ -577,7 +615,7 @@ export class SaugerState extends DurableObject {
     for (const von of [lf?.von, al && !al.zurueck ? al.von : null]) if (von != null && !aus.includes(von)) aus.push(von);
     await this.s.put("aus", aus.slice(-20));
     if (lf) await this.s.put("plan", { ...plan, fenster: plan.fenster.filter(f => f !== lf) });
-    const r = await this.taktSicher();
+    const r = await this.taktSicher(true);
     return { ok: true, station: !!r?.heim };   // nur, wenn er jetzt wirklich zur Station geschickt wurde
   }
   async besuchSetzen(ger, an, still = false) {
@@ -591,8 +629,9 @@ export class SaugerState extends DurableObject {
 
   // Zeitgeber (und nach Planänderungen): Rückfahrt nach Fensterende, Start der Automatik
   async takt() { await this.taktSicher(); }
-  async taktSicher() { try { return await this.inKette(() => this.taktLauf()); } catch { console.log("Saugroboter: Automatik gestört"); return null; } }
-  async taktLauf() {
+  // vonHand („Wir sind da“): heim auch in der Wartezeit nach einem Fehlschlag (nur die Sperre des Brokers gilt)
+  async taktSicher(vonHand = false) { try { return await this.inKette(() => this.taktLauf(vonHand)); } catch { console.log("Saugroboter: Automatik gestört"); return null; } }
+  async taktLauf(vonHand = false) {
     const z = await this.s.get("zugang");
     if (!z) return null;
     const now = Date.now();
@@ -604,7 +643,7 @@ export class SaugerState extends DurableObject {
       const w = (plan?.fenster || []).find(f => f.von === al.von && !(aus || []).includes(f.von));
       if (!w || now >= w.bis) {
         if (now > al.bis + AUTO_HEIM_BIS) { await this.s.put("autoLauf", { ...al, zurueck: now }); return null; }
-        if (await this.gesperrt()) return null;
+        if (vonHand ? await this.gesperrt() : await this.wartet()) return null;
         const r = await this.sitzung(z, async s => {
           const st = (await s.rpc("get_status"))?.[0];
           if (!st || typeof st !== "object") throw err("Status unlesbar", 502);
@@ -640,8 +679,9 @@ export class SaugerState extends DurableObject {
     if (!cfg.an || L.besuchAktiv(besuch, now)) return null;
     const n = L.autoNaechster({ auto: cfg, plan, aus: aus || [], tagGelaufen: al?.tag, nichtVor: L.nichtVorAus(cfg, letzteAlt) }, now);
     if (!n || !n.faellig) return null;
+    if (L.planAlt(plan, now)) return null;   // seit über 13 h kein Plan von der Seite: nicht nach alten Zeitfenstern starten
     if (versuch && versuch.von === n.fenster.von && now - versuch.t < AUTO_WIEDER) return null;
-    if (await this.gesperrt()) { await this.s.put("versuch", { von: n.fenster.von, t: now, grund: "nicht erreichbar" }); return null; }
+    if (await this.wartet()) { await this.s.put("versuch", { von: n.fenster.von, t: now, grund: "nicht erreichbar" }); return null; }
     const raeume = await this.raumListe();
     try {
       await this.sitzung(z, async s => {
@@ -659,9 +699,22 @@ export class SaugerState extends DurableObject {
         if (grund) { await this.s.put("versuch", { von: n.fenster.von, t: now, grund }); return; }
         const segs = cfg.raeume.filter(id => raeume.some(r => r.id === id));
         if (cfg.raeume.length && !segs.length) { await this.s.put("versuch", { von: n.fenster.von, t: now, grund: "gewählte Räume unbekannt" }); return; }
-        if (segs.length) await s.rpc("app_segment_clean", [{ segments: segs, repeat: 1 }]); else await s.rpc("app_start");
-        await this.s.put("autoLauf", { tag: L.berlin(now).tag, von: n.fenster.von, bis: n.fenster.bis, t: now });
+        // Lauf VOR dem Startbefehl vormerken (unsicher): Bleibt die Antwort aus (verloren, Verbindung abgerissen), reinigt der
+        // Roboter womöglich trotzdem – Fensterende und „Wir sind da“ schicken ihn dann heim, und heute startet nichts mehr.
+        // Lehnt der Roboter ab, gilt der vorige Stand wieder.
+        const neuLauf = { tag: L.berlin(now).tag, von: n.fenster.von, bis: n.fenster.bis, t: now }, laufAlt = await this.s.get("lauf");
+        await this.s.put("autoLauf", { ...neuLauf, unsicher: true });
         await this.s.put("lauf", { seit: now, raeume: segs.map(i => raeume.find(r => r.id === i).name), ids: segs, auto: true });
+        try {
+          if (segs.length) await s.rpc("app_segment_clean", [{ segments: segs, repeat: 1 }]); else await s.rpc("app_start");
+        } catch (e) {
+          if (e.code === "geraet") {
+            if (al) await this.s.put("autoLauf", al); else await this.s.delete("autoLauf");
+            if (laufAlt) await this.s.put("lauf", laufAlt); else await this.s.delete("lauf");
+          }
+          throw e;
+        }
+        await this.s.put("autoLauf", neuLauf);
         await this.s.delete("versuch");
         if (this.stand) this.stand = { ...this.stand, t: 0 };
       });

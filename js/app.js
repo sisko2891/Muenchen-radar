@@ -54,6 +54,7 @@ binde("#sp-ab","click",()=>{
   if(Date.now()<abmeldenAb)return;   // Doppeltipp oder Prellen: Die Nachfrage muss erst zu lesen sein
   try{absenkLeeren();}catch{}   // Absenkplan im Heizungsdienst löschen, solange das Passwort noch da ist
   try{saPlanLeeren(true);}catch{}   // ebenso beim Saugroboter-Dienst
+  try{if(besuch)saBesuchAus();}catch{}   // Besuch hier beenden (der Dienst merkt ihn je Gerät; sonst ruht die Automatik bis zu 72 h)
   GERAET_GEHEIM.forEach(k=>{try{localStorage.removeItem(k);}catch{}});
   abgemeldetZeigen();
 });
@@ -1085,9 +1086,9 @@ function saGut(d){
   const z=d.zustand, a=d.automatik&&typeof d.automatik==="object"?d.automatik:{}, l=d.lauf&&typeof d.lauf==="object"?d.lauf:null, f=d.fehler&&typeof d.fehler==="object"?d.fehler:null;
   const zeit=x=>x&&Number.isFinite(x.von)&&Number.isFinite(x.bis)?{von:x.von,bis:x.bis}:null;
   return {stand:saFin(d.stand),erreichbar:d.erreichbar!==false,verloren:d.verloren===true,gesperrtBis:saFin(d.gesperrtBis),
-    zustand:{text:saTxt(z.text,40)||"unbekannt",art:SA_ARTEN.includes(z.art)?z.art:"steht",modus:saTxt(z.modus,20),leistung:SA_LEISTUNG.some(x=>x[0]===z.leistung)?z.leistung:null},
+    zustand:{text:saTxt(z.text,40)||"unbekannt",art:SA_ARTEN.includes(z.art)?z.art:"steht",modus:saTxt(z.modus,20),leistung:SA_LEISTUNG.some(x=>x[0]===z.leistung)?z.leistung:null,auftrag:z.auftrag===true},
     akku:Number.isFinite(d.akku)?Math.max(0,Math.min(100,Math.round(d.akku))):null,
-    fehler:f?{text:saTxt(f.text,80)||"Störung",quelle:f.quelle==="station"?"station":"roboter"}:null,
+    fehler:f?{text:saTxt(f.text,80)||"Störung",quelle:f.quelle==="station"?"station":"roboter",code:Number.isSafeInteger(f.code)&&f.code>0?f.code:0}:null,
     hinweise:(Array.isArray(d.hinweise)?d.hinweise:[]).filter(h=>h&&typeof h.text==="string").slice(0,6).map(h=>({text:h.text.slice(0,60),art:h.art==="warn"?"warn":"info"})),
     lauf:l?{seit:saFin(l.seit),raeume:(Array.isArray(l.raeume)?l.raeume:[]).filter(x=>typeof x==="string").slice(0,30).map(x=>x.slice(0,40)),auto:l.auto===true,dauer:saFin(l.dauer),flaeche:saFin(l.flaeche)}:null,
     letzte:d.letzte&&Number.isFinite(d.letzte.ende)?{ende:d.letzte.ende,dauer:saFin(d.letzte.dauer),flaeche:saFin(d.letzte.flaeche)}:null,
@@ -1142,11 +1143,12 @@ function saGr(g){
 // „in der Station“ statt „Saugroboter · in der Station“; Räume „Lounge +1“), zuletzt kürzt die Auslassung „…“. Der volle Text
 // (titel, unterT: „… · zuletzt gestern 10:12“) steht in title und aria-label.
 function saSicht(d,jetzt){
-  const z=d.zustand, f=d.fehler, alt=jetzt-saStand>=15*60e3, da=d.erreichbar&&!alt&&!d.verloren, lauf=da&&["aktiv","rueck","pause"].includes(z.art);
+  const z=d.zustand, f=d.fehler, alt=jetzt-saStand>=15*60e3, da=d.erreichbar&&!alt&&!d.verloren, lauf=da&&(["aktiv","rueck","pause"].includes(z.art)||z.auftrag);
   const akku=d.akku!=null?{h:`<span class="sa-akku${d.akku<20?" tief":""}" style="--p:${(d.akku/100).toFixed(2)}"><i></i>${d.akku}\u00a0%</span>`,t:d.akku+"\u00a0%",w:lauf?2:1}:null;
   const faellig=d.wartung.filter(w=>w.faellig).map(w=>w.name);
   const warn=[...d.hinweise.filter(h=>h.art==="warn").map(h=>h.text),...faellig.map(n=>n+" fällig")];
-  const a=d.automatik, plan=da&&!lauf&&!f&&!besuch&&a.an&&!a.ruht&&a.geplant&&a.geplant.von-jetzt<20*3600e3?a.geplant:null;
+  // geplanter Start nur mit PIN-Daten (wie in der Zeitleiste: die Zeiten verraten, wann ihr weg seid)
+  const a=d.automatik, plan=da&&!lauf&&!f&&!besuch&&!!privData&&a.an&&!a.ruht&&a.geplant&&a.geplant.von-jetzt<20*3600e3?a.geplant:null;
   const T=(t,w=0)=>t?{h:esc(t),t,w}:null;   // Stück der Unterzeile: angezeigt (HTML), voller Text, entbehrlich (w)
   const mehr=x=>[x?.dauer?esc(saDauer(x.dauer)):"",x?.flaeche?esc(saQm(x.flaeche)):""];
   let kl="", titel, titelK="", unter=[], gross=[], klein=[], kn=[];
@@ -1158,11 +1160,11 @@ function saSicht(d,jetzt){
     kl="err";titel=f.text;gross=[f.text];unter=[T(o),akku];klein=[[esc(o)],[akku?.h]];if(z.art==="pause")kn=["station"];}
   else if(lauf){
     const r=d.lauf?.raeume||[], auto=d.lauf?.auto&&z.art!=="rueck"?" (Automatik)":"", seit=d.lauf?.seit?"seit "+fmtT(d.lauf.seit):"";
-    kl=z.art==="pause"?"":"lauf";titel=z.text+auto;titelK=auto?z.text:"";gross=[z.text+auto,akku?.t];
+    kl=z.art==="pause"||z.auftrag?"":"lauf";titel=z.text+auto;titelK=auto?z.text:"";gross=[z.text+auto,akku?.t];
     if(r.length&&z.art!=="rueck")unter.push(r.length>1?{h:`<span class="l">${esc(r.join(", "))}</span><span class="k">${esc(r[0]+" +"+(r.length-1))}</span>`,t:r.join(", "),w:1}:T(r[0],1));
     unter.push(akku,T(seit,3));
     klein=[[r.length?esc(r.join(", ")):d.lauf&&z.art!=="rueck"?"alle Räume":""],[esc(seit)],mehr(d.lauf)];
-    kn=z.art==="aktiv"?["pause","station"]:z.art==="rueck"?["pause"]:["weiter","station"];
+    kn=z.art==="aktiv"?["pause","station"]:z.art==="rueck"?["pause"]:z.art==="station"?["weiter"]:["weiter","station"];
   }else{
     const wann=d.letzte?saWann(d.letzte.ende):"";
     kl=plan?"auto":"";titel=plan?"Automatik "+saWann(plan.von):"Saugroboter · "+z.text;titelK=plan?"":z.text;gross=[z.text,akku?.t];
@@ -1234,7 +1236,7 @@ function saModusBody(){
 }
 const saModusText=b=>b.modus?` (${SA_MODI.find(x=>x[0]===b.modus)[1]}${b.leistung?", "+SA_LEISTUNG.find(x=>x[0]===b.leistung)[1]:""})`:"";
 // Startbar: in der Station oder stehend, ohne Fehler, erreichbar
-const saStartbar=d=>!!d&&d.erreichbar&&!d.verloren&&!d.fehler&&Date.now()-saStand<15*60e3&&["station","steht"].includes(d.zustand.art);
+const saStartbar=d=>!!d&&d.erreichbar&&!d.verloren&&!d.fehler&&Date.now()-saStand<15*60e3&&["station","steht"].includes(d.zustand.art)&&!d.zustand.auftrag;   // offener Auftrag: erst „Weiter“
 // Kasten auf „Steuern“
 function saKasten(){
   const box=$("#sauger"), ein=$("#sa-einr");if(!box)return;
@@ -1251,7 +1253,7 @@ function saKasten(){
     // Hinweise der Station (z. B. „Mopps trocknen“) im Statusblock: am Handy über dem großen Knopf, an der Wand darunter (index.html)
     const hw=s.da&&d.hinweise.length?`<div class="sa-hw">${d.hinweise.map(x=>`<span class="${x.art}">${esc(x.text)}</span>`).join("")}</div>`:"";
     h=`<div class="sa-oben ${s.kl}">${saIco(s.kl==="err")}<div class="sa-z1"><b class="sa-gr">${s.gross}</b>${s.klein?`<small class="sa-gr">${s.klein}</small>`:""}</div>${hw}${s.kn.length?`<div class="sa-kn">${s.kn.map(k=>saKnopf(k,true)).join("")}</div>`:""}</div>`;
-    if(d.fehler&&s.da)h+=`<div class="sa-fe"><span><b>${esc(d.fehler.text)}</b><small>${esc(d.fehler.quelle==="station"?"Fehler an der Station":"Fehler am Roboter")} – beheben, dann quittieren</small></span><button type="button" class="sa-b" data-sa="quittieren"${dis}>Fehler quittieren</button></div>`;
+    if(d.fehler&&s.da)h+=`<div class="sa-fe"><span><b>${esc(d.fehler.text)}</b><small>${esc(d.fehler.quelle==="station"?"Fehler an der Station":"Fehler am Roboter")} – ${d.fehler.code?"beheben, dann quittieren":"am Gerät beheben"}</small></span>${d.fehler.code?`<button type="button" class="sa-b" data-sa="quittieren"${dis}>Fehler quittieren</button>`:""}</div>`;   // ohne Code nichts zu quittieren
     if(d.verloren)h+=`<div class="sa-ms warn">Die Roborock-Anmeldung ist abgelaufen – bitte mit E-Mail und Code neu anmelden. <button type="button" class="sa-b" data-sa="neu">Neu anmelden</button></div>`;}
   if(saMeldung&&!saNicht)h+=`<div class="sa-ms err">${esc(saMeldung)}${d?" – der letzte Stand bleibt stehen":""}</div>`;
   saSetz("sa-oben",h);
@@ -1275,7 +1277,7 @@ function saKasten(){
   // Automatik
   h="";
   if(d){const a=d.automatik;
-    h=`<h4 class="sa-h">Automatik</h4><div class="sa-sw"><span>Saugen, wenn ihr beide außer Haus\u00a0seid<small>dieselben Zeiten wie die Heizungs-Absenkung · höchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter\u00a030\u00a0%</small></span>`
+    h=`<h4 class="sa-h">Automatik</h4><div class="sa-sw"><span>${besuch?"Saugen in den Zeitfenstern der Heizungs-Absenkung":"Saugen, wenn ihr beide außer Haus\u00a0seid"}<small>${besuch?"":"dieselben Zeiten wie die Heizungs-Absenkung · "}höchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter\u00a030\u00a0%</small></span>`
       +`<button type="button" class="sa-tog" role="switch" data-sa="auto-an" aria-checked="${a.an}" aria-label="Automatik"></button></div>`;
     if(a.an){
       h+=`<div class="sa-sw"><span>frühestens</span><select data-sa="auto-ab" aria-label="frühestens">${(SA_ZEITEN.includes(a.ab)?SA_ZEITEN:[a.ab,...SA_ZEITEN]).map(t=>`<option${t===a.ab?" selected":""}>${t}</option>`).join("")}</select></div>`
@@ -1284,9 +1286,9 @@ function saKasten(){
       const g=a.geplant;
       // Hinweis als Gruppen (fett | Erklärung): umbrochen wird zwischen den Gruppen – kein „·“ am Zeilenende (index.html .sa-gr)
       const pl=(kl,b,t)=>`<div class="sa-plan${kl}"><span class="sa-gr">${saGr([[`<b>${b}</b>`],[t]])}</span></div>`;
-      h+=besuch||a.ruht==="Besuch"?pl(" ruht","Ruht im Besuchsmodus","")
-        :a.laeuft?pl("","Läuft gerade","„Wir sind da“ oder das Ende des Zeitfensters schickt ihn zur\u00a0Station")
-        :g&&a.ruht?pl(" ruht",`Start ${esc(saWann(g.von))} wartet`,`${esc(a.ruht)} – neuer Versuch alle 15\u00a0min`)
+      h+=a.laeuft?pl("","Läuft gerade","„Wir sind da“ oder das Ende des Zeitfensters schickt ihn zur\u00a0Station")
+        :besuch||a.ruht==="Besuch"?pl(" ruht","Ruht im Besuchsmodus","")
+        :g&&a.ruht?pl(" ruht",`Start ${esc(saWann(g.von))} wartet`,`${esc(a.ruht)}${/^Zeitfenster/.test(a.ruht)?"":" – neuer Versuch alle 15\u00a0min"}`)
         :g?pl("",`Nächster Start ${esc(saWann(g.von))}`,`Zeitfenster bis\u00a0${esc(fmtT(g.bis))}`)
         :pl(" ruht","Kein Start geplant",esc(!d.planT?"die Zeitfenster kommen von der Wand, sobald Dienste, Homeoffice und Heizung geladen\u00a0sind"
           :"in den nächsten Tagen kein passendes Zeitfenster (ab "+a.ab+", spätestens 20\u00a0Uhr, danach mindestens 1\u00a0h"+(a.nurNachTag&&d.letzte?", frühestens 20\u00a0h nach der letzten\u00a0Reinigung":"")+")"));
@@ -1304,10 +1306,10 @@ function saZeichnen(){
 }
 // Zeitleiste (lila): geplanter Start bzw. laufende Reinigung der Automatik – nie im Besuchsmodus
 function saZl(){
-  if(besuch||!saZeigen()||!saFrisch())return null;
-  const a=saData.automatik;
+  if(besuch||!saZeigen()||!saFrisch()||!saData.erreichbar||saData.verloren)return null;
+  const a=saData.automatik, z=saData.zustand;
   if(a.laeuft)return {laeuft:true};
-  return a.an&&!a.ruht&&a.geplant?{geplant:a.geplant}:null;
+  return a.an&&!a.ruht&&a.geplant&&!saData.fehler&&!["aktiv","rueck","pause"].includes(z.art)&&!z.auftrag?{geplant:a.geplant}:null;
 }
 // Rückfrage (Start, Wartung, Zugang löschen); „Ja“ zählt erst nach 0,4 s (ein Doppeltipp auf ▶ startet nicht)
 function saFragen(titel,text,ja,fn){
@@ -1402,7 +1404,7 @@ binde("#sa-ein","submit",async e=>{
     const mail=($("#sa-mail")?.value||"").trim();
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)||mail.length>254){setzT("#sa-ein-err","Bitte die E-Mail-Adresse des Roborock-Kontos eingeben");return;}
     saEin.busy=true;saEin.email=mail;setzT("#sa-ein-err","Sende …");saEinZeigen();
-    try{await saCall("/login/code",{email:mail});if(saEin){saEin.schritt=2;setzT("#sa-ein-err","");}}
+    try{const r=await saCall("/login/code",{email:mail});if(saEin){saEin.schritt=2;saEin.bis=Date.now()+(Number.isFinite(r?.gueltig)?Math.min(r.gueltig,900):900)*1000;setzT("#sa-ein-err","");}}
     catch(x){setzT("#sa-ein-err",saFehlerText(x));}
     finally{if(saEin)saEin.busy=false;saEinZeigen();}
     if(saEin?.schritt===2)setTimeout(()=>$("#sa-code")?.focus(),60);else $("#sa-mail")?.focus();
@@ -1448,6 +1450,12 @@ function saPlanLeeren(keepalive){
   if(!saUrl||!pass||saNicht)return;
   try{fetch(saUrl+"/plan",{method:"POST",keepalive:!!keepalive,cache:"no-store",headers:{"X-Castle-Pass":pass,"X-Castle-Geraet":GERAET,"Content-Type":"application/json"},
     body:JSON.stringify({v:1,fenster:[]})}).catch(()=>{});}catch{}
+}
+// Beim Abmelden des Geräts: Besuch beim Dienst beenden, solange das Passwort noch da ist (keepalive – die Seite lädt gleich neu)
+function saBesuchAus(){
+  const pass=store.get(LICHT_KEY,"");if(!saUrl||!pass||saNicht)return;
+  try{fetch(saUrl+"/besuch",{method:"POST",keepalive:true,cache:"no-store",headers:{"X-Castle-Pass":pass,"X-Castle-Geraet":GERAET,"Content-Type":"application/json"},
+    body:JSON.stringify({an:false})}).catch(()=>{});}catch{}
 }
 // Besuchsmodus an/aus: die Automatik ruht (der Dienst merkt es sich je Gerät, höchstens 72 h); der Abruf meldet ihn ebenfalls mit
 function saBesuch(an){
@@ -2475,7 +2483,8 @@ const inBedienung=()=>Date.now()-lastTouch<120000||/^(INPUT|SELECT|TEXTAREA)$/.t
   ||Object.keys(heatPending).length>0||Object.keys(lichtBusy).length>0||offen("toast")||offen("wlan")
   ||offen("nz-schreib")||offen("nz-pop")||offen("besuch-ende")||!!dnWahl?.busy||besuchWechsel   // (ein offener Notiz-Entwurf ginge sonst verloren)
   ||Object.keys(hoAenderung||{}).length>0||!!hoSpeichert||namenOffen   // Homeoffice-Auswahl bzw. Namen noch nicht gespeichert
-  ||!!saBusy||offen("sa-frage")||!!saAutoT||!!saEin?.busy;   // Saugroboter: Befehl läuft, Rückfrage offen, Einstellung oder Anmeldung wird gespeichert
+  ||!!saBusy||offen("sa-frage")||!!saAutoT||!!saEin?.busy   // Saugroboter: Befehl läuft, Rückfrage offen, Einstellung oder Anmeldung wird gespeichert
+  ||saEin?.schritt===2&&Date.now()<(saEin.bis||0);   // … oder wartet auf den Code aus der Mail (solange er gilt; Mail lesen dauert)
 async function checkVersion(){
   try{const sig=sigOf(await pageText());
     if(pageSig===null)pageSig=sig;else if(sig!==pageSig)pageNeu=true;

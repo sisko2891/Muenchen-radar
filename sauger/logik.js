@@ -80,7 +80,11 @@ export function zustandAus(st) {
   if (art === "steht" && st.charge_status === 1) { art = "station"; text = "in der Station"; }   // lädt = steht in der Station
   if (ZWISCHEN.has(code) && imAuftrag(st)) art = "aktiv";   // Zwischenschritt eines laufenden Auftrags (Text bleibt)
   if (ganz(st.error_code) > 0) art = "fehler";
-  return { code, text, art, modus, leistung: leistungAus(st), leistungText: LEISTUNG_TEXT[st.fan_power] || null };
+  // Offener Auftrag in der Station oder im Stehen (Zwischenladen, nach Pause → Station): nicht fertig – die Seite bietet „Weiter“
+  // statt eines neuen Starts (app_start begänne eine neue Gesamtreinigung), Lauf und Automatik bleiben (auftrag: true)
+  const auftrag = (art === "station" || art === "steht") && imAuftrag(st);
+  if (auftrag) text = code === 8 && ganz(st.battery) < 100 ? "lädt zwischendurch" : "unterbrochen";
+  return { code, text, art, modus, leistung: leistungAus(st), leistungText: LEISTUNG_TEXT[st.fan_power] || null, ...(auftrag ? { auftrag: true } : {}) };
 }
 // Fehler: Roboter vor Station; Codes ohne Text heißen neutral „Störung (Code n)“. Meldet der Zustand selbst einen Fehler
 // (9 Ladeproblem, 12 Fehler) ohne Fehlercode, gilt er trotzdem als Fehler am Roboter (rot, Band oben)
@@ -166,8 +170,25 @@ export function letzteAus(roh) {
   return { beginn: erst.begin * 1000, ende: ende * 1000, dauer, flaeche: Math.round(flaeche / 1e5) / 10 };
 }
 
+// ---------- Region (getUrlByEmail, Forschung a1): code 200 mit country oder countrycode → diese Region; beide leer → null (nächste
+// Region probieren). Jeder andere Code ist ein Fehler – dann keine weitere Region: die E-Mail geht nicht ohne Not an weitere Server
+export function regionAntwort(d) {
+  const falsch = (t, code) => { throw Object.assign(new Error(t), { code }); };
+  if (d?.code === 2003) falsch("E-Mail-Adresse ungültig", 400);
+  if (d?.code === 9002) falsch("Roborock: zu viele Anfragen – bitte später erneut", 429);
+  if (d?.code !== 200) falsch("Roborock lehnt die Anfrage ab", 502);
+  const x = d.data;
+  if (!x || typeof x !== "object" || (!x.country && !x.countrycode)) return null;
+  if (typeof x.url !== "string") falsch("Roborock antwortet unverständlich", 502);
+  return { url: x.url.replace(/\/+$/, ""), country: String(x.country || ""), countrycode: String(x.countrycode || "") };
+}
+
 // ---------- Plan „beide außer Haus“ (dieselbe Prüfung wie im Heizungsdienst worker/index.js)
 export const AB_MIN = 90 * 60e3, AB_MAX = 10 * 3600e3, AB_FENSTER = 14, AB_VORAUS = 8 * 864e5, AB_ZURUECK = 3600e3;
+// Die Seite schickt den Plan bei jeder Änderung, sonst spätestens alle 12 h neu. Ist er älter als 13 h, rechnet kein Gerät mehr
+// für den Saugroboter (Homeoffice oder „krank“ kämen nicht an) – die Automatik startet dann nicht
+export const PLAN_GILT = 13 * 3600e3;
+export const planAlt = (plan, now) => !plan || !Number.isFinite(plan.t) || now - plan.t > PLAN_GILT;
 export function planPruefen(b, now) {
   const falsch = t => { throw Object.assign(new Error(t), { code: 400 }); };
   if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).sort().join() !== "fenster,v" || b.v !== 1 || !Array.isArray(b.fenster)) falsch("Plan ungültig");
