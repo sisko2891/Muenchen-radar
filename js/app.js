@@ -1123,56 +1123,95 @@ async function saLaden(){
   finally{saLaedt=false;}
   saZeichnen();
 }
-// Was Zeile und Kasten zeigen: Klasse, Titel und Unterzeile (Zeile), große Zeile und Angaben (Kasten), Knöpfe
+// Angaben im Kasten als Gruppen (je eine Liste von HTML-Stücken, in der Gruppe mit „ · “ verbunden): Umbrochen wird nur zwischen
+// den Gruppen, nie mitten in „38 min · 46 m²“; der Trenner „·“ am Anfang einer Folgezeile wird abgeschnitten (index.html .sa-gr)
+function saGr(g){
+  const x=g.map(t=>t.filter(Boolean).join(" · ")).filter(Boolean);
+  return x.length?`<span>${x.map((t,i)=>`<span class="g">${i?'<i class="sp">\u00a0·\u00a0</i>':""}${t}</span>`).join("")}</span>`:"";
+}
+// Was Zeile und Kasten zeigen: Klasse, Titel und Unterzeile (Zeile), große Zeile und Angaben (Kasten, je als Gruppen: saGr), Knöpfe.
+// Zeile: Titel und Unterzeile je einzeilig, kurz gefasst („96 % · gestern 10:12“). Passt es trotzdem nicht, lässt saZeilePassen
+// Entbehrliches weg (w: höher = zuerst, z. B. „seit 10:40“; das erste Stück bleibt immer) bzw. zeigt Kurzformen (titelK:
+// „in der Station“ statt „Saugroboter · in der Station“; Räume „Lounge +1“), zuletzt kürzt die Auslassung „…“. Der volle Text
+// (titel, unterT: „… · zuletzt gestern 10:12“) steht in title und aria-label.
 function saSicht(d,jetzt){
   const z=d.zustand, f=d.fehler, alt=jetzt-saStand>=15*60e3, da=d.erreichbar&&!alt&&!d.verloren, lauf=da&&["aktiv","rueck","pause"].includes(z.art);
-  const akku=d.akku!=null?`<span class="sa-akku${d.akku<20?" tief":""}" style="--p:${(d.akku/100).toFixed(2)}"><i></i>${d.akku}\u00a0%</span>`:"";
-  const warn=[...d.hinweise.filter(h=>h.art==="warn").map(h=>h.text),...d.wartung.filter(w=>w.faellig).map(w=>w.name+" fällig")];
-  const letzte=d.letzte?["zuletzt "+saWann(d.letzte.ende),d.letzte.dauer?saDauer(d.letzte.dauer):"",d.letzte.flaeche?saQm(d.letzte.flaeche):""].filter(Boolean).map(esc).join(" · "):esc("noch keine Reinigung bekannt");
-  const letzteKurz=d.letzte?esc("zuletzt "+saWann(d.letzte.ende)):letzte;   // Zeile: nur wann (Dauer und Fläche im Kasten)
+  const akku=d.akku!=null?{h:`<span class="sa-akku${d.akku<20?" tief":""}" style="--p:${(d.akku/100).toFixed(2)}"><i></i>${d.akku}\u00a0%</span>`,t:d.akku+"\u00a0%",w:lauf?2:1}:null;
+  const faellig=d.wartung.filter(w=>w.faellig).map(w=>w.name);
+  const warn=[...d.hinweise.filter(h=>h.art==="warn").map(h=>h.text),...faellig.map(n=>n+" fällig")];
   const a=d.automatik, plan=da&&!lauf&&!f&&!besuch&&a.an&&!a.ruht&&a.geplant&&a.geplant.von-jetzt<20*3600e3?a.geplant:null;
-  const p=x=>x.filter(Boolean).join(" · ");
-  let kl="", titel, unter, gross, klein, kn=[];
-  if(d.verloren){kl="wart";titel="Saugroboter · neu anmelden";gross="neu anmelden";unter=klein=esc("Roborock-Anmeldung abgelaufen");}
-  else if(!da){kl="aus";titel="Saugroboter · "+(z.art==="aus"&&!alt?"offline":"nicht erreichbar");gross=z.art==="aus"&&!alt?"offline":"nicht erreichbar";
-    unter=klein=esc(d.gesperrtBis&&d.gesperrtBis>jetzt?`Roborock bremst – neuer Versuch ab ${fmtT(d.gesperrtBis)}`:"Stand "+saWann(alt?saStand:(d.stand||saStand)));}
-  else if(f){kl="err";titel=f.text;gross=f.text;unter=p([esc(f.quelle==="station"?"an der Station":"am Roboter"+saZt(z)),akku]);klein=unter;if(z.art==="pause")kn=["station"];}
+  const T=(t,w=0)=>t?{h:esc(t),t,w}:null;   // Stück der Unterzeile: angezeigt (HTML), voller Text, entbehrlich (w)
+  const mehr=x=>[x?.dauer?esc(saDauer(x.dauer)):"",x?.flaeche?esc(saQm(x.flaeche)):""];
+  let kl="", titel, titelK="", unter=[], gross=[], klein=[], kn=[];
+  if(d.verloren){kl="wart";titel="Saugroboter · neu anmelden";titelK="neu anmelden";gross=["neu anmelden"];unter=[T("Roborock-Anmeldung abgelaufen")];klein=[[esc("Roborock-Anmeldung abgelaufen")]];}
+  else if(!da){const w=z.art==="aus"&&!alt?"offline":"nicht erreichbar",
+      s=d.gesperrtBis&&d.gesperrtBis>jetzt?`Roborock bremst – neuer Versuch ab ${fmtT(d.gesperrtBis)}`:"Stand "+saWann(alt?saStand:(d.stand||saStand));
+    kl="aus";titel="Saugroboter · "+w;titelK=w;gross=[w];unter=[T(s)];klein=[[esc(s)]];}
+  else if(f){const o=f.quelle==="station"?"an der Station":"am Roboter"+saZt(z);
+    kl="err";titel=f.text;gross=[f.text];unter=[T(o),akku];klein=[[esc(o)],[akku?.h]];if(z.art==="pause")kn=["station"];}
   else if(lauf){
-    kl=z.art==="pause"?"":"lauf";
-    const r=d.lauf?.raeume?.length?d.lauf.raeume.join(", "):"", auto=d.lauf?.auto&&z.art!=="rueck"?" (Automatik)":"";
-    titel=z.text+auto;gross=z.text+auto+(d.akku!=null?" · "+d.akku+"\u00a0%":"");
-    const seit=d.lauf?.seit?esc("seit "+fmtT(d.lauf.seit)):"", mehr=[seit,d.lauf?.dauer?esc(saDauer(d.lauf.dauer)):"",d.lauf?.flaeche?esc(saQm(d.lauf.flaeche)):""];
-    unter=p([r&&z.art!=="rueck"?esc(r):"",akku,seit]);klein=p([r?esc(r):d.lauf&&z.art!=="rueck"?esc("alle Räume"):"",...mehr]);
+    const r=d.lauf?.raeume||[], auto=d.lauf?.auto&&z.art!=="rueck"?" (Automatik)":"", seit=d.lauf?.seit?"seit "+fmtT(d.lauf.seit):"";
+    kl=z.art==="pause"?"":"lauf";titel=z.text+auto;titelK=auto?z.text:"";gross=[z.text+auto,akku?.t];
+    if(r.length&&z.art!=="rueck")unter.push(r.length>1?{h:`<span class="l">${esc(r.join(", "))}</span><span class="k">${esc(r[0]+" +"+(r.length-1))}</span>`,t:r.join(", "),w:1}:T(r[0],1));
+    unter.push(akku,T(seit,3));
+    klein=[[r.length?esc(r.join(", ")):d.lauf&&z.art!=="rueck"?"alle Räume":""],[esc(seit)],mehr(d.lauf)];
     kn=z.art==="aktiv"?["pause","station"]:z.art==="rueck"?["pause"]:["weiter","station"];
   }else{
-    kl=plan?"auto":"";
-    titel=plan?"Automatik "+saWann(plan.von):"Saugroboter · "+z.text;gross=z.text+(d.akku!=null?" · "+d.akku+"\u00a0%":"");
-    unter=p([akku,plan?esc(z.text):"",letzteKurz]);klein=letzte;
+    const wann=d.letzte?saWann(d.letzte.ende):"";
+    kl=plan?"auto":"";titel=plan?"Automatik "+saWann(plan.von):"Saugroboter · "+z.text;titelK=plan?"":z.text;gross=[z.text,akku?.t];
+    unter=[akku,plan?T(z.text,3):null,d.letzte?{h:esc(wann),t:"zuletzt "+wann,w:2}:{h:"noch keine Reinigung",t:"noch keine Reinigung bekannt",w:2}];
+    klein=d.letzte?[[esc("zuletzt "+wann)],mehr(d.letzte)]:[["noch keine Reinigung bekannt"]];
     kn=z.art==="station"?["start"]:["start","station"];
   }
-  if(warn.length&&kl!=="err"&&kl!=="aus"&&!d.verloren){if(!kl)kl="wart";unter=p([`<b>${esc(warn[0])}</b>`,unter]);}
-  return {kl,titel,unter,gross,klein,kn,da,lauf};
+  // Hinweis (orange): Zeile – der erste (Station oder fälliges Teil); Kasten – fällige Teile (die Hinweise der Station stehen darunter)
+  if(warn.length&&kl!=="err"&&kl!=="aus"&&!d.verloren){if(!kl)kl="wart";unter.unshift({h:`<b>${esc(warn[0])}</b>`,t:warn[0]});
+    if(faellig.length)klein.unshift([`<b>${esc(faellig[0]+(faellig.length>1?" +"+(faellig.length-1):"")+" fällig")}</b>`]);}
+  unter=unter.filter(Boolean);
+  return {kl,titel,titelK,teile:unter,unterT:unter.map(x=>x.t).join(" · "),gross:saGr(gross.filter(Boolean).map(t=>[esc(t)])),klein:saGr(klein),kn,da,lauf};
 }
 function saKnopf(k,text){
   const [ico,lab,kl]=SA_KN[k], l=k==="start"?"Alles "+saVerb(saModusBody().modus||saData?.zustand.modus):lab;
   return text?`<button type="button" class="sa-b ${kl}" data-sa="${k}"${saBusy?" disabled":""}>${ico}${esc(k==="station"?"Station":l)}</button>`
     :`<button type="button" class="${kl}" data-sa="${k}" aria-label="${esc(l)}"${saBusy?" disabled":""}>${ico}</button>`;
 }
-// Zeile in „Zuhause“ (Übersicht); leer = ausblenden
+// Zeile in „Zuhause“ (Übersicht); leer = ausblenden. Höchstens zwei Zeilen (Titel, Unterzeile), voller Text in title/aria-label.
 function saZeileHTML(){
   if(!saZeigen()||!saData)return "";
-  const s=saSicht(saData,Date.now()), lab=`Saugroboter: ${s.titel}${s.unter?", "+s.unter.replace(/<[^>]+>/g,"").replace(/\u00a0/g," "):""} – antippen für Steuern`;
-  return `<div class="sa-z ${s.kl}"><a href="#sauger" aria-label="${esc(lab)}">${saIco(s.kl==="err")}<span class="sa-tx"><b>${esc(s.titel)}</b>${s.unter?`<small>${s.unter}</small>`:""}</span></a>`
+  const s=saSicht(saData,Date.now()), nb=t=>t.replace(/\u00a0/g," ");
+  const voll=nb(s.titel+(s.unterT?" – "+s.unterT:"")), lab=nb(`Saugroboter: ${s.titel.replace(/^Saugroboter · /,"")}${s.unterT?", "+s.unterT:""} – antippen für Steuern`);
+  const t=s.titelK?`<span class="l">${esc(s.titel)}</span><span class="k">${esc(s.titelK)}</span>`:esc(s.titel);
+  const u=s.teile.map((x,i)=>`<span class="t"${i&&x.w?` data-w="${x.w}"`:""}>${i?" · ":""}${x.h}</span>`).join("");   // das erste Stück bleibt immer
+  return `<div class="sa-z ${s.kl}"><a href="#sauger" title="${esc(voll)}" aria-label="${esc(lab)}">${saIco(s.kl==="err")}<span class="sa-tx"><b>${t}</b>${u?`<small>${u}</small>`:""}</span></a>`
     +(s.kn.length?`<span class="sa-kz">${s.kn.map(k=>saKnopf(k,false)).join("")}</span>`:"")+`</div>`;
 }
-// Band oben auf jeder Seite, solange der Roboter oder die Station einen Fehler meldet (nur mit frischem Stand)
+// Zeile: Passt der Titel bzw. die Unterzeile nicht in eine Zeile, erst Entbehrliches weglassen (.weg, nach data-w), dann die
+// Kurzform (.kurz) mit allem und wieder ohne Entbehrliches; reicht auch das nicht, kürzt die Auslassung „…“. Alles im selben
+// Durchlauf gemessen und entschieden (ohne Flackern) – nach jedem Zeichnen der rechten Spalte und bei neuer Breite.
+function saZeilePassen(){
+  for(const el of document.querySelectorAll("#zuhause-s .sa-tx>:is(b,small)")){
+    const w=[...el.querySelectorAll(".t[data-w]")].sort((a,b)=>b.dataset.w-a.dataset.w), zu=()=>el.clientWidth>0&&el.scrollWidth>el.clientWidth;
+    for(const kurz of el.querySelector(".k")?[false,true]:[false]){
+      el.classList.toggle("kurz",kurz);for(const t of w)t.classList.remove("weg");
+      if(!zu())break;
+      for(let i=0;i<w.length&&zu();i++)w[i].classList.add("weg");
+      if(!zu())break;}
+  }
+}
+addEventListener("resize",()=>{try{saZeilePassen();}catch{}});
+document.fonts?.ready?.then(()=>saZeilePassen()).catch(()=>{});
+// Band, solange der Roboter oder die Station einen Fehler meldet (nur mit frischem Stand). Auf der Übersicht steht es in der Mitte
+// über dem Fokus (wie das Lüftungsband): dort blättert die Zeitleiste, die rechte Spalte (ohne Blättern) verliert keine Höhe und
+// die Räume behalten ihre Abstände. Auf den anderen Seiten oben über der Seite; route() ruft es bei jedem Seitenwechsel.
 function saBand(){
   const el=$("#sa-band");if(!el)return;
   const d=saZeigen()&&saFrisch()&&saData.erreichbar&&!saData.verloren?saData:null, f=d?.fehler;
   const h=f?`<a class="warn-a" href="#sauger"><span><b>Saugroboter: ${esc(f.text)}</b><small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Steuern</small></span></a>`:"";
-  const neu=el._html!==h;
+  const ort=seite==="start"?$("#lueft"):$("#nz");
+  let neu=el._html!==h;
+  if(ort&&el.nextElementSibling!==ort){ort.before(el);if(h)neu=true;}   // versteckt umziehen ändert nichts am Aufbau
   if(el.hidden!==!h)el.hidden=!h;
-  if(neu){el.innerHTML=h;el._html=h;if(uebBereit){rechtsEng();zlRand();}}   // das Band nimmt der rechten Spalte und der Mitte Höhe
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
+  if(neu&&uebBereit){rechtsEng();zlRand();}   // das Band nimmt der Mitte (auf anderen Seiten der ganzen Seite) Höhe
 }
 const saSetz=(id,h)=>{const el=document.getElementById(id);if(!el)return;if(el.hidden!==!h)el.hidden=!h;if(el._html!==h){el.innerHTML=h;el._html=h;}};
 // Modus/Saugleistung für den nächsten Start: nur, wenn hier etwas gewählt wurde (sonst bleibt die Einstellung am Gerät)
@@ -1198,9 +1237,10 @@ function saKasten(){
   // Zustand, Knöpfe, Fehler, Hinweise der Station
   let h="";
   if(d){const s=saSicht(d,jetzt);
-    h=`<div class="sa-oben ${s.kl}">${saIco(s.kl==="err")}<div class="sa-z1"><b>${esc(s.gross)}</b>${s.klein?`<small>${s.klein}</small>`:""}</div>${s.kn.length?`<div class="sa-kn">${s.kn.map(k=>saKnopf(k,true)).join("")}</div>`:""}</div>`;
+    // Hinweise der Station (z. B. „Mopps trocknen“) im Statusblock: am Handy über dem großen Knopf, an der Wand darunter (index.html)
+    const hw=s.da&&d.hinweise.length?`<div class="sa-hw">${d.hinweise.map(x=>`<span class="${x.art}">${esc(x.text)}</span>`).join("")}</div>`:"";
+    h=`<div class="sa-oben ${s.kl}">${saIco(s.kl==="err")}<div class="sa-z1"><b class="sa-gr">${s.gross}</b>${s.klein?`<small class="sa-gr">${s.klein}</small>`:""}</div>${hw}${s.kn.length?`<div class="sa-kn">${s.kn.map(k=>saKnopf(k,true)).join("")}</div>`:""}</div>`;
     if(d.fehler&&s.da)h+=`<div class="sa-fe"><span><b>${esc(d.fehler.text)}</b><small>${esc(d.fehler.quelle==="station"?"Fehler an der Station":"Fehler am Roboter")} – beheben, dann quittieren</small></span><button type="button" class="sa-b" data-sa="quittieren"${dis}>Fehler quittieren</button></div>`;
-    if(s.da)h+=`<div class="sa-hw">${d.hinweise.map(x=>`<span class="${x.art}">${esc(x.text)}</span>`).join("")}</div>`;
     if(d.verloren)h+=`<div class="sa-ms warn">Die Roborock-Anmeldung ist abgelaufen – bitte mit E-Mail und Code neu anmelden. <button type="button" class="sa-b" data-sa="neu">Neu anmelden</button></div>`;}
   if(saMeldung&&!saNicht)h+=`<div class="sa-ms err">${esc(saMeldung)}${d?" – der letzte Stand bleibt stehen":""}</div>`;
   saSetz("sa-oben",h);
@@ -1219,24 +1259,26 @@ function saKasten(){
   }
   saSetz("sa-bed",h);
   // Wartung: antippen = zurücksetzen (mit Rückfrage)
-  h=d&&d.wartung.length?`<h4 class="sa-h">Wartung <small>nach Tausch oder Reinigung antippen</small></h4>`+d.wartung.map(w=>`<button type="button" class="sa-wt${w.faellig?" faellig":w.bald?" bald":""}" data-sa="teil" data-teil="${esc(w.teil)}" aria-label="${esc(`${w.name}: ${w.text} – antippen, wenn ${w.getan}`)}"${dis}><span class="n">${esc(w.name)}</span><span class="sa-bar"><i style="width:${w.prozent}%"></i></span><span class="r">${esc(w.text)}</span></button>`).join(""):"";
+  h=d&&d.wartung.length?`<h4 class="sa-h">Wartung <small>nach Tausch oder Reinigung\u00a0antippen</small></h4><div class="sa-wl">`+d.wartung.map(w=>`<button type="button" class="sa-wt${w.faellig?" faellig":w.bald?" bald":""}" data-sa="teil" data-teil="${esc(w.teil)}" aria-label="${esc(`${w.name}: ${w.text} – antippen, wenn ${w.getan}`)}"${dis}><span class="n">${esc(w.name)}</span><span class="sa-bar"><i style="width:${w.prozent}%"></i></span><span class="r">${esc(w.text)}</span></button>`).join("")+`</div>`:"";
   saSetz("sa-wa",h);
   // Automatik
   h="";
   if(d){const a=d.automatik;
-    h=`<h4 class="sa-h">Automatik</h4><div class="sa-sw"><span>Saugen, wenn ihr beide außer Haus seid<small>dieselben Zeiten wie die Heizungs-Absenkung · höchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter 30 %</small></span>`
+    h=`<h4 class="sa-h">Automatik</h4><div class="sa-sw"><span>Saugen, wenn ihr beide außer Haus\u00a0seid<small>dieselben Zeiten wie die Heizungs-Absenkung · höchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter\u00a030\u00a0%</small></span>`
       +`<button type="button" class="sa-tog" role="switch" data-sa="auto-an" aria-checked="${a.an}" aria-label="Automatik"></button></div>`;
     if(a.an){
       h+=`<div class="sa-sw"><span>frühestens</span><select data-sa="auto-ab" aria-label="frühestens">${(SA_ZEITEN.includes(a.ab)?SA_ZEITEN:[a.ab,...SA_ZEITEN]).map(t=>`<option${t===a.ab?" selected":""}>${t}</option>`).join("")}</select></div>`
-        +`<div class="sa-sw"><span>nur, wenn die letzte Reinigung etwa einen Tag her ist<small>mindestens 20 h – so startet sie täglich zur selben Zeit</small></span><button type="button" class="sa-tog" role="switch" data-sa="auto-tag" aria-checked="${a.nurNachTag}" aria-label="nur, wenn die letzte Reinigung etwa einen Tag her ist"></button></div>`;
+        +`<div class="sa-sw"><span>nur, wenn die letzte Reinigung etwa einen Tag her\u00a0ist<small>mindestens 20\u00a0h – so startet sie täglich zur selben\u00a0Zeit</small></span><button type="button" class="sa-tog" role="switch" data-sa="auto-tag" aria-checked="${a.nurNachTag}" aria-label="nur, wenn die letzte Reinigung etwa einen Tag her ist"></button></div>`;
       if(d.raeume.length)h+=`<div class="sa-chips" role="group" aria-label="Räume der Automatik"><button type="button" class="sa-chip" data-sa="auto-alle" aria-pressed="${!a.raeume.length}">alle Räume</button>${d.raeume.map(r=>`<button type="button" class="sa-chip" data-sa="auto-raum" data-id="${r.id}" aria-pressed="${a.raeume.includes(r.id)}">${esc(r.name)}</button>`).join("")}</div>`;
       const g=a.geplant;
-      h+=besuch||a.ruht==="Besuch"?`<div class="sa-plan ruht"><b>Ruht im Besuchsmodus</b></div>`
-        :a.laeuft?`<div class="sa-plan"><b>Läuft gerade</b> · „Wir sind da“ oder das Ende des Zeitfensters schickt ihn zur Station</div>`
-        :g&&a.ruht?`<div class="sa-plan ruht"><b>Start ${esc(saWann(g.von))} wartet</b> · ${esc(a.ruht)} – neuer Versuch alle 15 min</div>`
-        :g?`<div class="sa-plan"><b>Nächster Start ${esc(saWann(g.von))}</b> · Zeitfenster bis ${esc(fmtT(g.bis))}</div>`
-        :`<div class="sa-plan ruht"><b>Kein Start geplant</b> · ${esc(!d.planT?"die Zeitfenster kommen von der Wand, sobald Dienste, Homeoffice und Heizung geladen sind"
-          :"in den nächsten Tagen kein passendes Zeitfenster (ab "+a.ab+", spätestens 20 Uhr, danach mindestens 1 h"+(a.nurNachTag&&d.letzte?", frühestens 20 h nach der letzten Reinigung":"")+")")}</div>`;
+      // Hinweis als Gruppen (fett | Erklärung): umbrochen wird zwischen den Gruppen – kein „·“ am Zeilenende (index.html .sa-gr)
+      const pl=(kl,b,t)=>`<div class="sa-plan${kl}"><span class="sa-gr">${saGr([[`<b>${b}</b>`],[t]])}</span></div>`;
+      h+=besuch||a.ruht==="Besuch"?pl(" ruht","Ruht im Besuchsmodus","")
+        :a.laeuft?pl("","Läuft gerade","„Wir sind da“ oder das Ende des Zeitfensters schickt ihn zur\u00a0Station")
+        :g&&a.ruht?pl(" ruht",`Start ${esc(saWann(g.von))} wartet`,`${esc(a.ruht)} – neuer Versuch alle 15\u00a0min`)
+        :g?pl("",`Nächster Start ${esc(saWann(g.von))}`,`Zeitfenster bis\u00a0${esc(fmtT(g.bis))}`)
+        :pl(" ruht","Kein Start geplant",esc(!d.planT?"die Zeitfenster kommen von der Wand, sobald Dienste, Homeoffice und Heizung geladen\u00a0sind"
+          :"in den nächsten Tagen kein passendes Zeitfenster (ab "+a.ab+", spätestens 20\u00a0Uhr, danach mindestens 1\u00a0h"+(a.nurNachTag&&d.letzte?", frühestens 20\u00a0h nach der letzten\u00a0Reinigung":"")+")"));
     }
   }
   saSetz("sa-au",h);
@@ -3968,6 +4010,7 @@ function lueftZeigen(){
 function rechtsEng(){
   const re=$(".rechts");if(!re||!re.clientHeight)return;
   re.classList.remove("eng");if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
+  saZeilePassen();   // „eng“ ändert die Breite für den Text der Saugroboter-Zeile (kleineres Symbol)
 }
 function uebersichtZeigen(){
   try{lueftZeigen();}catch(e){console.warn("Übersicht:",e&&e.message);}   // vor dem Zeichnen: das Band ändert die Höhe
@@ -4002,7 +4045,7 @@ function route(){
   document.querySelectorAll("#nav a[data-p]").forEach(a=>a.setAttribute("aria-current",a.dataset.p===p?"page":"false"));
   if(vorher==="dienst"&&p!=="dienst")dienstZu();
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
-  if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();if(vorher==="steuern")saEinZu();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters
+  if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();if(vorher==="steuern")saEinZu();saBand();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte)
   if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
   const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),aubing:()=>{aubingAuf();ferienZeigen();},wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
