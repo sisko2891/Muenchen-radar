@@ -118,6 +118,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .kachel small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--mu);font-size:.78rem;overflow-wrap:break-word;hyphens:auto}
 .kachel small:first-child{-webkit-line-clamp:2}
 .kachel small:last-child{-webkit-line-clamp:5}   /* Unterzeile: lieber höher als abgeschnitten (z. B. „Ihre Woche“, „auch 07:24 fällt aus“) */
+@media (max-width:999px){.kachel small:last-child{-webkit-line-clamp:7}}   /* Handy, Tablet hochkant: schmale Kacheln, „auch 07:10 fällt aus, 07:20 nur bis Donnersbergerbrücke“ ganz */
 .kachel[href="#s4"] small:first-child{-webkit-line-clamp:3}   /* S4: lange Ziele („Grafing Bahnhof“) dürfen 3 Zeilen nehmen – die Planzeit bleibt sichtbar */
 .kachel small.mn:first-child{-webkit-line-clamp:3}   /* Symbol + Name („‹Name› · nächster Dienst“): in schmalen Kacheln 3 Zeilen, damit „Dienst“ sichtbar bleibt */
 .kachel small .wa{color:var(--wa)}
@@ -1255,7 +1256,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 }
 /* schmale Handys: vier Knöpfe je Tag (Büro · HO · frei · krank) – schmalere Tagesspalte, damit jeder Knopf breit genug bleibt */
 @media (max-width:380px){.wt>div,.s-start .wt>div{grid-template-columns:3.2rem minmax(0,1fr);gap:6px;padding:6px}.wt .opt{gap:3px}.wt .opt button{padding:0 2px;font-size:.76rem}}
-@media (max-width:380px){.kachel small{font-size:.7rem}.kachel small:last-child{-webkit-line-clamp:7}.kachel b{font-size:1.4rem}.kachel b.lang{font-size:1.1rem;font-size:clamp(.95rem,17cqi,1.1rem);line-height:1.46}.zl{padding-left:70px}.zl::before{left:56px}.zl .e .u{left:-70px;width:46px}.zl .e:is(.hl,.st) .u{left:-60px}}
+@media (max-width:380px){.kachel small{font-size:.7rem}.kachel small:last-child{-webkit-line-clamp:10}.kachel b{font-size:1.4rem}.kachel b.lang{font-size:1.1rem;font-size:clamp(.95rem,17cqi,1.1rem);line-height:1.46}.zl{padding-left:70px}.zl::before{left:56px}.zl .e .u{left:-70px;width:46px}.zl .e:is(.hl,.st) .u{left:-60px}}
 </style>
 </head>
 <body>
