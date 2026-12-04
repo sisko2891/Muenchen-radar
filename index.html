@@ -243,7 +243,9 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Saugroboter in „Zuhause“ (app.js saZeileHTML): eine Zeile wie die Futter/Klo-Kacheln – Symbol, Zustand, Akku, letzte Reinigung,
    rechts ▶ bzw. ⏸/⌂ (44 px); antippen des Textes → Kasten auf „Steuern“. Türkis = läuft, rot = Fehler, orange = Wartung/Hinweis,
-   lila = Automatik geplant. */
+   lila = Automatik geplant. Titel und Unterzeile stehen je in genau einer Zeile (so hoch wie die Kacheln): bei Platzmangel fällt
+   Entbehrliches weg (.weg, z. B. „seit 10:40“) bzw. gilt die Kurzform (.kurz: „in der Station“, Räume „Lounge +1“; app.js
+   saZeilePassen), zuletzt die Auslassung „…“; voller Text im title. */
 .sa-z{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:50px;margin-bottom:6px;padding-right:3px;border-radius:12px;background:var(--k2)}
 .sa-z>a{display:flex;align-items:center;gap:9px;min-width:0;min-height:44px;padding:3px 6px 3px 10px;color:inherit;text-decoration:none}
 .sa-ico{width:34px;height:34px;flex:none}
@@ -251,8 +253,9 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .sa-ico .p{fill:var(--sa)} .sa-ico .l{fill:none;stroke:var(--mu2);stroke-width:2.5;stroke-linecap:round}
 .sa-ico .x{fill:none;stroke:var(--ba);stroke-width:4.5;stroke-linecap:round}
 .sa-tx{display:block;min-width:0}
-.sa-tx>b{display:block;font-size:.9rem;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
-.sa-tx>small{display:block;font-size:.72rem;line-height:1.3;color:var(--mu);overflow-wrap:anywhere}
+.sa-tx>b{display:block;font-size:.9rem;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa-tx>small{display:block;font-size:.72rem;line-height:1.3;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa-tx .k,.sa-tx .kurz .l,.sa-tx .t.weg{display:none} .sa-tx .kurz .k{display:inline}
 .sa-tx>small b{font-weight:700;color:var(--wa)}
 .sa-akku{display:inline-flex;align-items:center;gap:3px;color:var(--mu2)}
 .sa-akku i{position:relative;display:inline-block;width:18px;height:9px;border:1.5px solid currentColor;border-radius:2px}
@@ -350,7 +353,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
    antippen → „Steuern“. Eine Zeile: Räume und Werte, daneben klein der Hinweis (bricht am Handy darunter um). Titel und Hinweis auf
    derselben Grundlinie: <b> richtet seinen Text an der Grundlinie aus, der Tropfen steht mittig daneben und zählt dafür nicht mit.
    Wird es an der Wand unten zu eng für Zeitleiste und Tageskarten (app.js lueftKnapp), steht nur der Titel da (.knapp, einzeilig). */
-.mitte>.lueft{margin:0}
+.mitte>.lueft,.mitte>#sa-band{margin:0}   /* Fehlerband des Saugroboters steht auf der Übersicht ebenfalls in der Mitte (app.js saBand) */
 .lueft a{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
 .lueft a>b{display:inline-flex;align-items:baseline;gap:8px}
 .lueft a>b svg{width:16px;height:16px;flex:none;align-self:center}
@@ -834,6 +837,15 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sa-z1{flex:1 1 170px;min-width:0}
 .sa-z1>b{display:block;font:600 1.4rem/1.15 var(--f);overflow-wrap:anywhere}
 .sa-z1>small{display:block;margin-top:2px;color:var(--mu);font-size:.82rem}
+.sa-z1>small b{color:var(--wa);font-weight:700}   /* „Filter fällig“ (wie auf der Übersicht) */
+/* Angaben in Gruppen (app.js saGr): Umbruch nur zwischen den Gruppen („zuletzt gestern 07:27“ | „38 min · 46 m²“); der Trenner steht im
+   Rand vor der Gruppe – am Zeilenanfang liegt dieser Rand links außerhalb und wird abgeschnitten (kein „·“ am Zeilenende oder -anfang).
+   Große Zeile, Angaben und Automatik-Hinweis; nur waagrecht abschneiden (clip), Unterlängen bleiben sichtbar */
+.sa-gr{overflow-x:clip;text-wrap:pretty;--sp:.8em}
+.sa-plan>.sa-gr{display:block}
+.sa-gr>span{display:block;margin-left:calc(-1*var(--sp))}
+.sa-gr .g{display:inline-block;max-width:calc(100% - var(--sp));margin-left:var(--sp)}
+.sa-gr .sp{display:inline-block;width:var(--sp);margin-left:calc(-1*var(--sp));text-align:center;font-style:normal}
 .sa-oben.lauf .sa-z1>b{color:var(--sa)} .sa-oben.lauf .sa-ico :is(.r,.l){stroke:var(--sa)}
 .sa-oben.err .sa-z1>b{color:var(--ba)} .sa-oben.err .sa-ico .r{stroke:var(--ba)}
 .sa-oben.auto .sa-ico .p{fill:var(--lila)} .sa-oben.wart .sa-ico .p{fill:var(--wa)} .sa-oben.aus .sa-ico .p{fill:var(--mu)}
@@ -844,14 +856,14 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sa-b.go{background:var(--sa);color:#0d1320}
 .sa-b.leise{background:none;color:var(--mu2);box-shadow:inset 0 0 0 1px var(--rand);font-weight:500}
 .sa-b:active{transform:scale(.97)} .sa-b:disabled{opacity:.45;cursor:default;transform:none}
-.sa-hw{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.sa-hw{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;order:3}   /* im Statusblock: an der Wand unter Zustand und Knopf, am Handy darüber (unten) */
 .sa-hw:empty{display:none}
 .sa-hw span{font:600 .74rem var(--f);padding:4px 10px;border-radius:999px;background:var(--k2);color:var(--mu2)}
 .sa-hw span.warn{color:var(--wa);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wa) 55%,transparent)}
 .sa-fe{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--stoer);box-shadow:inset 3px 0 0 var(--ba);color:var(--stoer-ink)}
 .sa-fe>span{flex:1 1 180px;min-width:0} .sa-fe b{display:block} .sa-fe small{display:block;color:var(--stoer-mu);font-size:.8rem}
 .sa-ms{margin-top:10px;font-size:.84rem;color:var(--mu)} .sa-ms.err{color:var(--ba);font-weight:600} .sa-ms.warn{color:var(--wa);font-weight:600}
-.sa-h{margin:16px 0 8px;font:700 .68rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3)}
+.sa-h{margin:16px 0 8px;text-wrap:pretty;font:700 .68rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3)}
 .sa-h small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
 .sa-chips{display:flex;flex-wrap:wrap;gap:8px}
 .sa-chip{min-height:44px;max-width:100%;padding:0 16px;border:1.5px solid transparent;border-radius:22px;background:var(--k2);color:var(--ink);font:500 .88rem var(--f);
@@ -862,23 +874,25 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sauger select{min-height:44px;max-width:100%;padding:0 10px;border:0;border-radius:10px;background:var(--k2);color:var(--ink);font:600 .85rem var(--f)}
 .sauger select:disabled{opacity:.5}
 .sa-wahl .sa-b{margin-left:auto}
-.sa-wt{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(36px,1fr) auto;align-items:center;gap:4px 10px;width:100%;min-height:44px;padding:2px 8px;border:0;border-radius:10px;
-  background:none;color:var(--ink);font:500 .86rem var(--f);text-align:left;cursor:pointer;touch-action:manipulation}
+.sa-wl{display:grid;grid-template-columns:minmax(min-content,max-content) minmax(48px,1fr) max-content;column-gap:12px}
+.sa-wt{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;column-gap:12px;width:100%;min-height:44px;padding:2px 8px;border:0;border-radius:10px;
+  background:none;color:var(--ink);font:500 .86rem/1.2 var(--f);text-align:left;cursor:pointer;touch-action:manipulation}
+@supports not (grid-template-columns:subgrid){.sa-wt{grid-template-columns:minmax(0,1.15fr) minmax(36px,1fr) auto}}
 .sa-wt:active{background:var(--k2)}
-.sa-wt .n{min-width:0;overflow-wrap:anywhere}
+.sa-wt .n{min-width:0;overflow-wrap:break-word}
 .sa-bar{display:block;height:8px;border-radius:4px;background:var(--k3);overflow:hidden}
 .sa-bar i{display:block;height:100%;border-radius:4px;background:var(--ok)}
 .sa-wt.bald .sa-bar i,.sa-wt.faellig .sa-bar i{background:var(--wa)}
-.sa-wt .r{min-width:4.6rem;text-align:right;font-size:.8rem;color:var(--mu2);white-space:nowrap}
+.sa-wt .r{text-align:right;font-size:.8rem;color:var(--mu2);white-space:nowrap}
 .sa-wt.faellig .r{color:var(--wa);font-weight:700} .sa-wt.faellig .n{color:var(--wa)}
 .sa-sw{display:flex;align-items:center;gap:12px;min-height:48px;padding:2px 0}
-.sa-sw>span{flex:1;min-width:0;font-size:.9rem} .sa-sw small{display:block;color:var(--mu);font-size:.76rem}
+.sa-sw>span{flex:1;min-width:0;font-size:.9rem;text-wrap:pretty} .sa-sw small{display:block;color:var(--mu);font-size:.76rem}
 .sa-tog{position:relative;flex:none;width:56px;height:44px;padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation}
 .sa-tog::before{content:"";position:absolute;left:2px;top:7px;width:52px;height:30px;border-radius:15px;background:var(--k3)}
 .sa-tog::after{content:"";position:absolute;left:5px;top:10px;width:24px;height:24px;border-radius:50%;background:#cfd6de;transition:left .15s}
 .sa-tog[aria-checked="true"]::before{background:var(--sa)} .sa-tog[aria-checked="true"]::after{left:27px;background:#fff}
 .sa-tog:disabled{opacity:.5;cursor:default}
-.sa-plan{margin-top:8px;padding:9px 12px;border-radius:12px;background:color-mix(in srgb,var(--lila) 12%,var(--k2));box-shadow:inset 3px 0 0 var(--lila);font-size:.84rem;color:var(--mu2)}
+.sa-plan{margin-top:8px;padding:9px 12px;text-wrap:pretty;border-radius:12px;background:color-mix(in srgb,var(--lila) 12%,var(--k2));box-shadow:inset 3px 0 0 var(--lila);font-size:.84rem;color:var(--mu2)}
 .sa-plan b{color:var(--lila)} .sa-plan.ruht{background:var(--k2);box-shadow:inset 3px 0 0 var(--mu)} .sa-plan.ruht b{color:var(--ink)}
 .sa-fuss{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:16px;padding-top:10px;border-top:1px solid var(--rand);font-size:.78rem;color:var(--mu)}
 .sa-fuss .sa-b{margin-left:auto}
@@ -889,8 +903,8 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sa-form input{font:inherit;min-height:44px;padding:6px 12px;border:1px solid var(--rand);border-radius:10px;background:var(--k2);color:var(--ink);min-width:0;flex:1 1 180px}
 .sa-form .btn{min-height:44px}
 .sa-form .be-nein{min-height:44px;margin-left:auto}
-@container (max-width:420px){.sa-wahl .sa-b{margin-left:0;flex:1 1 100%}.sa-kn{flex:1 1 100%}.sa-kn .sa-b{flex:1 1 auto}
-  .sa-wt{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n r" "b b";padding:6px 8px}.sa-wt .n{grid-area:n}.sa-wt .sa-bar{grid-area:b}.sa-wt .r{grid-area:r}}
+@container (max-width:420px){.sa-wahl .sa-b{margin-left:0;flex:1 1 100%}.sa-kn{flex:1 1 100%;order:2}.sa-kn .sa-b{flex:1 1 auto}.sa-hw{order:1}
+  .sa-wahl label{display:grid;grid-template-columns:4.6rem minmax(0,1fr);flex:1 1 100%}.sa-wahl select{width:100%}}
 /* Haus: Futter, Klo, Notiz, Gäste-WLAN, Besuch, Abmelden als Kacheln */
 .haus{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .haus .pet{display:contents}
@@ -1162,7 +1176,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .rechts{border-left:0;border-top:1px solid var(--nav-rand);padding:16px 12px}
   #nz{padding:12px 12px 0}
   .warnung{margin:12px 12px 0}
-  .mitte>.lueft{margin:0 -12px}   /* gleiche Kanten wie das Unwetterband darüber (#warnung, 12 px vom Rand) */
+  .mitte>:is(.lueft,#sa-band){margin:0 -12px}   /* gleiche Kanten wie das Unwetterband darüber (#warnung, 12 px vom Rand) */
   #fokus h1{font-size:2rem}
   .kacheln{gap:8px}
   .kachel{padding:10px 10px}
