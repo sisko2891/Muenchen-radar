@@ -111,6 +111,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .kachel small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--mu);font-size:.78rem;overflow-wrap:break-word;hyphens:auto}
 .kachel small:first-child{-webkit-line-clamp:2}
 .kachel[href="#s4"] small:first-child{-webkit-line-clamp:3}   /* S4: lange Ziele („Grafing Bahnhof“) dürfen 3 Zeilen nehmen – die Planzeit bleibt sichtbar */
+.kachel small.mn:first-child{-webkit-line-clamp:3}   /* Symbol + Name („‹Name› · nächster Dienst“): in schmalen Kacheln 3 Zeilen, damit „Dienst“ sichtbar bleibt */
 .kachel small .wa{color:var(--wa)}
 .kachel small .kz{white-space:nowrap}   /* „· 07:14“ nicht hinter dem Punkt umbrechen */
 /* lange Werte („Homeoffice“, „morgen 05:30“): kleiner, nach Breite der Kachel (ohne Unterstützung für cqi: feste Größe) */
@@ -345,6 +346,32 @@ svg.wer{display:inline-block;width:1.35em;height:1.35em;vertical-align:-.36em;fl
 .tk-z>i svg.wer{width:21px;height:21px;vertical-align:-6px}
 .dn-sie svg.wer{width:1.55em;height:1.55em;vertical-align:-.45em}
 #ho-wahl .kopf h3 svg.wer{width:1.9em;height:1.9em;vertical-align:-.62em;margin-left:3px}
+/* Vorname hinter dem Symbol (nur mit PIN, falls eingerichtet): gleiche Schrift, fett; lange Namen sind schon gekürzt */
+.wn{font-weight:700;margin-left:3px;overflow-wrap:anywhere}
+.tk-z .wn{margin-left:0}
+/* schmale Kacheln (Handy): der Name bleibt einzeilig (mit „…“), damit „morgen“ bzw. „· Auto“ in der begrenzten Zeile bleibt */
+.kachel small .wn{display:inline-block;max-width:calc(100% - 1.9em);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;overflow-wrap:normal}
+/* Bereich „Namen“ (Seite „Dienst“): dezent, zugeklappt. Der Kasten hat selbst keinen Rand (auch nicht am Handy, siehe .box dort):
+   die ganze Kopfzeile ist die Tippfläche (mind. 40 px hoch, wie .msg summary); display:flex nimmt das Dreieck weg – eigenes
+   Aufklapp-Zeichen rechts */
+.box.namen{padding:0}
+.namen summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 14px;box-sizing:border-box;cursor:pointer;list-style:none;font:700 .7rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3)}
+.namen summary::-webkit-details-marker{display:none}
+.namen summary::after{content:"";flex:none;margin-left:auto;width:7px;height:7px;border:solid var(--mu);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.namen[open] summary::after{transform:translateY(2px) rotate(-135deg)}
+.namen summary small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);min-width:0;overflow-wrap:anywhere}
+.namen summary small.err{color:var(--ba)}
+.namen form{display:grid;gap:8px;padding:2px 14px 12px}
+.namen label{display:grid;grid-template-columns:minmax(0,9.5rem) minmax(0,1fr);gap:8px;align-items:center;font-size:.85rem;color:var(--mu2)}
+.namen label>span{display:flex;align-items:center;gap:6px;min-width:0}
+.namen label small{color:var(--mu);font-size:.72rem}
+.namen .nf-t{display:flex;flex-direction:column;line-height:1.25;white-space:nowrap}
+.namen input{min-width:0;width:100%}
+.namen .nf-sym{width:22px;height:22px;flex:none}
+.namen-k{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.namen .btn.ghost{background:var(--k3);color:var(--ink)}
+.namen-tipp{color:var(--mu);font-size:.72rem}
+@media (max-width:480px){.namen label{grid-template-columns:1fr;gap:4px}}
 
 /* ---------- Hinweise (Pillen) ---------- */
 .pill{display:inline-flex;align-items:center;gap:6px;min-height:34px;max-width:100%;min-width:0;padding:4px 11px;border-radius:999px;border:1px solid transparent;
@@ -1229,6 +1256,18 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <span class="err" id="weg-err"></span>
           </form>
         </div></div>
+        <!-- Vornamen statt „du“/„sie“ (app.js namenFormZeigen): nur mit PIN, nie im Besuchsmodus; verschlüsselt mit der Homeoffice-Auswahl -->
+        <details class="box namen" id="namen" hidden>
+          <summary><span>Namen</span><small id="namen-st"></small></summary>
+          <form id="namen-form" autocomplete="off">
+            <label><span><svg class="nf-sym" aria-hidden="true"><use href="#i-du"/></svg><span class="nf-t">Dein Name<small>Dienstplan</small></span></span>
+              <input type="text" id="namen-du" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="leer = „du“"></label>
+            <label><span><svg class="nf-sym" aria-hidden="true"><use href="#i-sie"/></svg><span class="nf-t">Ihr Name<small>Homeoffice</small></span></span>
+              <input type="text" id="namen-sie" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="leer = „sie“"></label>
+            <div class="namen-k"><button class="btn" type="submit">Speichern</button><button class="btn ghost" type="button" id="namen-leer">Leeren</button><span class="err" id="namen-err" role="alert"></span></div>
+            <small class="namen-tipp">Statt „du“ und „sie“ in Übersicht und Dienstplan · je höchstens 20 Zeichen (Buchstaben, Leerzeichen, - und ') · verschlüsselt mit der Dienst-PIN, nur auf Geräten mit PIN, im Besuchsmodus ausgeblendet</small>
+          </form>
+        </details>
       </div>
       <div class="spalte">
         <section class="box cal" id="cal" aria-label="Termine" hidden>
