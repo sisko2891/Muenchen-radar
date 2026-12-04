@@ -74,6 +74,10 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
   color:var(--mu);text-decoration:none;font:600 .6rem/1.1 var(--f);letter-spacing:.01em}
 .nav a svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav a[aria-current="page"]{background:var(--nav-an);color:var(--ink)}
+/* Zahl am Symbol (Treffer der Merkliste an „Freizeit“, app.js renderHits): ersetzt die Pille „Merkliste: N“ der Übersicht */
+.nav a{position:relative}
+.nav a[data-n]::after{content:attr(data-n);position:absolute;top:3px;right:9px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;
+  background:var(--wa);color:#1b1300;font:800 .62rem/17px var(--f);text-align:center;letter-spacing:0}
 /* Wappen: der Hausherr mit Krone (antippen = Übersicht) */
 .crest{position:relative;flex:none;width:48px;height:48px;margin:4px 0 12px;border:0;background:none;padding:0;cursor:pointer}
 .crest img{width:48px;height:48px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--nav);box-shadow:0 0 0 2px #e0a100}
@@ -105,7 +109,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #fokus h1 b{font-weight:600}
 #fokus .sub{color:var(--mu)}
 .kacheln{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.kacheln:empty{display:none}
+.kacheln:empty{display:none}   /* abends ohne eigene Kacheln (was morgen ist, steht in der Tageskarte): mehr Platz für Zeitleiste und Karten */
 .kachel{display:block;min-width:0;background:var(--k2);border-radius:16px;padding:12px 14px;color:var(--ink);text-decoration:none;container-type:inline-size}
 .kachel.hl{background:var(--hl);box-shadow:inset 0 0 0 1px var(--hl-rand)}
 .kachel b{display:block;font:300 2rem/1.15 var(--f)}
@@ -158,6 +162,10 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .tk-z.sie.ho>span{color:var(--ok)} .tk-z.sie.fr>span{color:var(--lila)} .tk-z.sie.we>span{color:var(--mu2)}
 .tk-z.mehr>span{color:var(--mu);font-size:.78rem}
 .tk-z.ab>span{color:var(--ac)}
+/* du frei und sie Wochenende/frei: eine Zeile mit beiden Symbolen (app.js tageskartenZeigen) */
+.tk-z.beide>span{color:var(--lila);font-weight:600}
+.tk-z.beide>i{display:flex;align-self:center}
+.tk-z.beide>i svg.wer+svg.wer{margin-left:-3px}
 .tk-z.mk .zl-tag{margin-left:5px}
 @container (max-width:230px){.tk-z{grid-template-columns:2.3rem minmax(0,1fr);gap:6px;font-size:.8rem}.tk-k{padding-left:13px}.tk-b{padding-left:13px}}
 .rechts{display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--rechts);border-left:1px solid var(--nav-rand);
@@ -353,7 +361,22 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
    antippen → „Steuern“. Eine Zeile: Räume und Werte, daneben klein der Hinweis (bricht am Handy darunter um). Titel und Hinweis auf
    derselben Grundlinie: <b> richtet seinen Text an der Grundlinie aus, der Tropfen steht mittig daneben und zählt dafür nicht mit.
    Wird es an der Wand unten zu eng für Zeitleiste und Tageskarten (app.js lueftKnapp), steht nur der Titel da (.knapp, einzeilig). */
-.mitte>.lueft,.mitte>#sa-band{margin:0}   /* Fehlerband des Saugroboters steht auf der Übersicht ebenfalls in der Mitte (app.js saBand) */
+.mitte>.lueft,.mitte>#sa-band,.mitte>#warnung{margin:0}   /* Fehlerband des Saugroboters und Unwetterband stehen auf der Übersicht ebenfalls in der Mitte (app.js saBand, warnungOrt) */
+/* Übersicht: die Beschreibung einer Warnung einzeilig (ganz im title und auf den anderen Seiten) – das Band nimmt der Mitte weniger Höhe */
+.warnung a{grid-template-columns:minmax(0,1fr)} .warnung a>span{min-width:0}   /* lange Wörter/Zeilen verbreitern die Seite nicht */
+@media (min-width:1000px) and (min-height:600px){.mitte>#warnung small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}   /* Wand: Warntext einzeilig (voll im title und auf der Wetterseite); am Handy umbrechen */
+/* Wand, unten weniger als 260 px frei (.mitte.knapp, app.js lueftKnapp): Bänder je Eintrag einzeilig, Fokus und Kacheln etwas
+   kleiner – Zeitleiste und Tageskarten behalten Platz. Nichts fällt weg: der volle Warntext steht im title und auf der Wetterseite. */
+.mitte.knapp{gap:10px}
+.mitte.knapp>:is(#warnung,#sa-band) a{gap:3px}
+.mitte.knapp>:is(#warnung,#sa-band) a>span{display:flex;align-items:baseline;gap:10px;min-width:0}
+.mitte.knapp>:is(#warnung,#sa-band) a>span>b{flex:none;max-width:75%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mitte.knapp>:is(#warnung,#sa-band) small{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mitte.knapp>#sa-band .warn-a{min-height:0;padding:8px 14px}
+.mitte.knapp #fokus h1{font-size:2.2rem}
+.mitte.knapp .kacheln{gap:8px}
+.mitte.knapp .kachel{padding:8px 12px}
+.mitte.knapp .kachel b{font-size:1.6rem}
 .lueft a{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
 .lueft a>b{display:inline-flex;align-items:baseline;gap:8px}
 .lueft a>b svg{width:16px;height:16px;flex:none;align-self:center}
@@ -1176,7 +1199,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .rechts{border-left:0;border-top:1px solid var(--nav-rand);padding:16px 12px}
   #nz{padding:12px 12px 0}
   .warnung{margin:12px 12px 0}
-  .mitte>:is(.lueft,#sa-band){margin:0 -12px}   /* gleiche Kanten wie das Unwetterband darüber (#warnung, 12 px vom Rand) */
+  .mitte>:is(.lueft,#sa-band,#warnung){margin:0 -12px}   /* gleiche Kanten wie das Unwetterband darüber (#warnung, 12 px vom Rand) */
   #fokus h1{font-size:2rem}
   .kacheln{gap:8px}
   .kachel{padding:10px 10px}
@@ -1290,7 +1313,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <a href="#start" data-p="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg>Übersicht</a>
     <a href="#dienst" data-p="dienst"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Dienst</a>
     <a href="#s4" data-p="s4"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="13" rx="3.5"/><path d="M5 10.5h14M8 20.5l2-3.5M16 20.5l-2-3.5"/><circle cx="9" cy="13.6" r=".6"/><circle cx="15" cy="13.6" r=".6"/></svg>S4</a>
-    <a href="#freizeit" data-p="freizeit"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 5v14M16.5 5v14M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4"/></svg>Freizeit</a>
+    <a href="#freizeit" data-p="freizeit" id="nav-freizeit"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 5v14M16.5 5v14M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4"/></svg>Freizeit</a>
     <a href="#aubing" data-p="aubing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20v-9l5-4 5 4v9"/><path d="M13 20v-7l4-3 4 3v7"/><path d="M2 20h20M7 20v-4h2v4"/></svg>Aubing</a>
     <a href="#wetter" data-p="wetter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.2 9.4 4.5 4.5 0 1 1 17.5 18.5Z"/></svg>Wetter</a>
     <a href="#steuern" data-p="steuern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18.5 7H20M4 17h3.5M12.5 17H20"/><circle cx="16.2" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>Steuern</a>
@@ -1324,7 +1347,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <div class="lage" id="lage">
             <a class="lage-t" id="lage-t" href="#dienst" hidden></a>
             <button type="button" class="pill duty lock" id="pill-duty" hidden><i></i>Privat</button>
-            <button type="button" class="pill dd" id="duty-days" aria-label="Dienst heute – antippen für die Dienstseite" hidden><i></i><span class="pt"></span></button>
+            <button type="button" class="pill dd" id="duty-days" aria-label="Hinweis zu den Diensten – antippen für die Dienstseite" hidden><i></i><span class="pt"></span></button>
             <!-- Besuchsmodus an: dezenter Hinweis, antippen → PIN-Feld zum Beenden (app.js besuchEndeAuf) -->
             <button type="button" class="pill besuch-chip" id="pill-besuch" aria-label="Besuchsmodus an – antippen zum Beenden mit der Dienst-PIN" hidden><i></i><span class="pt">Besuch · beenden</span></button>
           </div>
@@ -1334,7 +1357,6 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <!-- „Fenster offen“ vor „Regen“: das Dringende zuerst; der lange Hinweis steht allein in der Zeile, die kurzen teilen sich die nächste -->
           <button type="button" class="pill" id="pill-fenster" hidden><i></i></button>
           <a class="pill" id="pill-rain" href="#wetter" hidden><i></i></a>
-          <a class="pill" id="pill-watch" href="#freizeit" hidden><i></i></a>
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
         </div>
         <a class="wxk" id="wx-kurz" href="#wetter" aria-label="Wetter Aubing – antippen für Stunden und 7 Tage"><h3>Wetter Aubing</h3><div class="empty">Lade Wetter…</div></a>
