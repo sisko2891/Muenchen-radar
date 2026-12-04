@@ -5,6 +5,7 @@ import * as R from "./roborock.js";
 import * as L from "./logik.js";
 import { createHash, createCipheriv, randomBytes } from "node:crypto";
 import { crc32 as zlibCrc } from "node:zlib";
+import { register } from "node:module";
 
 let ok = 0, fehl = 0;
 const eq = (name, ist, soll) => {
@@ -279,6 +280,97 @@ eq("Automatik am Tag der Umstellung", new Date(L.autoNaechster({ auto: { ...auto
 eq("Besuch", [L.besuchAktiv({ a: { an: true, t: jetzt - 3600e3 } }, jetzt), L.besuchAktiv({ a: { an: true, t: jetzt - 80 * 3600e3 } }, jetzt), L.besuchAktiv({}, jetzt)], [true, false, false]);
 eq("Einstellung prüfen", L.autoPruefen({ an: true, ab: "08:15", raeume: [16, 16, 17], nurNachTag: false }), { an: true, ab: "08:15", raeume: [16, 17], nurNachTag: false });
 await wirft("Einstellung ungültig", () => L.autoPruefen({ an: true, ab: "25:00" }), e => e.code === 400);
+
+// ---------- Korrektur nach der zweiten Gegenprüfung: reine Bausteine
+// offener Auftrag in der Station bzw. im Stehen (Zwischenladen, nach Pause zur Station): auftrag → „Weiter“ statt neuer Start
+{
+  const z1 = L.zustandAus({ state: 8, battery: 41, charge_status: 1, in_cleaning: 3, error_code: 0 });
+  const z2 = L.zustandAus({ state: 100, battery: 100, charge_status: 1, in_cleaning: 3, error_code: 0 });
+  const z3 = L.zustandAus({ state: 3, battery: 80, charge_status: 0, in_cleaning: 1, error_code: 0 });
+  const z4 = L.zustandAus({ state: 8, battery: 90, charge_status: 1, in_cleaning: 0, error_code: 0 });
+  eq("offener Auftrag beim Zwischenladen", [z1.art, z1.text, z1.auftrag], ["station", "lädt zwischendurch", true]);
+  eq("offener Auftrag in der Station (voll)", [z2.art, z2.text, z2.auftrag], ["station", "unterbrochen", true]);
+  eq("offener Auftrag im Stehen", [z3.art, z3.auftrag], ["steht", true]);
+  eq("ohne Auftrag kein Merkmal", z4.auftrag, undefined);
+}
+// Region: Fehlercode (9002 gebremst, sonstige) bricht ab – keine weitere Region; country/countrycode leer → nächste Region
+await wirft("Region: 9002 → 429", () => L.regionAntwort({ code: 9002, msg: "too many" }), e => e.code === 429);
+await wirft("Region: unbekannter Code → 502", () => L.regionAntwort({ code: 1001 }), e => e.code === 502);
+await wirft("Region: 2003 → 400", () => L.regionAntwort({ code: 2003 }), e => e.code === 400);
+eq("Region: Konto nicht hier", L.regionAntwort({ code: 200, data: { url: "https://usiot.roborock.com", country: null, countrycode: null } }), null);
+eq("Region: Konto hier", L.regionAntwort({ code: 200, data: { url: "https://euiot.roborock.com/", country: "DE", countrycode: "49" } }),
+  { url: "https://euiot.roborock.com", country: "DE", countrycode: "49" });
+// Plan der Seite: älter als 13 h → nicht mehr danach starten
+eq("Plan alt", [L.planAlt({ t: 0 }, 13 * 3600e3 + 1), L.planAlt({ t: 0 }, 13 * 3600e3), L.planAlt(null, 1), L.planAlt({}, 1)], [true, false, true, true]);
+
+// ---------- Dienst im Prozess (ohne Netz und ohne Broker): cloudflare:workers/sockets ersetzt, Speicher als Map, Uhr gestellt.
+// Verbindungen zum Broker werden nur gezählt und schlagen fehl; Web-Anfragen beantwortet ein Ersatz im Prozess (erfunden).
+const HAKEN = `const W = "data:text/javascript," + encodeURIComponent("export class DurableObject { constructor(c, e) { this.ctx = c; this.env = e; } }");
+const S = "data:text/javascript," + encodeURIComponent("export const connect = (...a) => globalThis.__saugerVerbinde(...a);");
+export async function resolve(spec, ctx, next) {
+  if (spec === "cloudflare:workers") return { url: W, shortCircuit: true };
+  if (spec === "cloudflare:sockets") return { url: S, shortCircuit: true };
+  return next(spec, ctx);
+}`;
+register("data:text/javascript," + encodeURIComponent(HAKEN));
+const { SaugerState } = await import("./index.js");
+{
+  const echtJetzt = Date.now, echtFetch = globalThis.fetch;
+  let uhr = Date.parse("2026-12-08T09:00:00Z"), verbindungen = 0, brokerCode = 136;
+  const web = [];
+  let regionEU = null;   // Antwort der EU-Region (null: Konto nicht hier)
+  Date.now = () => uhr;
+  globalThis.__saugerVerbinde = () => { verbindungen++; throw Object.assign(new Error("Broker lehnt ab"), { code: brokerCode }); };
+  globalThis.fetch = async u => {   // nur erfundene Antworten, nie ins Netz
+    const x = new URL(String(u)); web.push(x.hostname);
+    const d = x.hostname === "euiot.roborock.com" && regionEU ? regionEU : { code: 200, msg: "success", data: { url: x.origin, country: null, countrycode: null } };
+    return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const speicher = () => { const m = new Map(), k = v => (v === undefined ? v : structuredClone(v));
+    return { m, get: async x => k(m.get(x)), put: async (x, v) => { m.set(x, k(v)); }, delete: async x => { for (const y of [].concat(x)) m.delete(y); } }; };
+  const dienst = (werte = {}) => { const s = speicher(); for (const [x, v] of Object.entries(werte)) s.m.set(x, v); return { d: new SaugerState({ storage: s }, {}), s }; };
+  const zug = { token: "tok-erfunden", rriot, homeId: 4711, duid: "TESTDUID01", localKey: "0123456789abcdef", model: "roborock.vacuum.a147", pv: "1.0", online: true, seit: 1, konto: "t…@e….com" };
+  try {
+    // Region: EU gebremst (9002) → 429, nur die EU gefragt; Konto in keiner Region → nur EU und USA gefragt (nicht China/Russland)
+    let { d } = dienst();
+    regionEU = { code: 9002, msg: "too many" };
+    await wirft("Dienst: Region gebremst → 429", () => d.loginCode({ email: "test@example.com" }), e => e.code === 429);
+    eq("Dienst: gebremst – keine weitere Region gefragt", web.splice(0), ["euiot.roborock.com"]);
+    regionEU = null;
+    await wirft("Dienst: kein Konto → 400", () => d.loginCode({ email: "test@example.com" }), e => e.code === 400);
+    eq("Dienst: E-Mail nur an EU und USA", web.splice(0), ["euiot.roborock.com", "usiot.roborock.com"]);
+
+    // Automatik: Plan seit über 13 h nicht erneuert → kein Start (kein Kontakt zum Roboter), Grund in /status
+    const fenster = [{ von: uhr - 10 * 60e3, bis: uhr + 3 * 3600e3 }];
+    const roh = { state: 8, battery: 100, charge_status: 1, in_cleaning: 0, error_code: 0, dock_error_status: 0, fan_power: 102 };
+    ({ d } = dienst({ zugang: zug, auto: { an: true, ab: "00:00", raeume: [], nurNachTag: false }, plan: { t: uhr - 14 * 3600e3, fenster },
+      stand: { t: uhr, kt: uhr, ok: true, status: roh } }));
+    verbindungen = 0;
+    await d.taktLauf();
+    eq("Dienst: alter Plan → kein Start", verbindungen, 0);
+    eq("Dienst: alter Plan → Grund sichtbar", (await d.antwort(zug, { t: uhr, kt: uhr, ok: true, status: roh })).automatik.ruht, "Zeitfenster seit über 13 h nicht erneuert");
+
+    // Abruf ohne je einen Status, Broker lehnt ab (136): nicht bei jedem Abruf neu anmelden, danach 1, 2, 4 … min Pause (≤ 1 h)
+    ({ d } = dienst({ zugang: zug }));
+    verbindungen = 0;
+    for (let i = 0; i < 120; i++) { await d.status().catch(() => {}); await d.status().catch(() => {}); uhr += 30e3; }
+    eq("Dienst: 60 min, 2 Seiten, Broker 136 → höchstens 7 Anmeldungen", verbindungen <= 7 && verbindungen >= 3, true);
+    // Bremscodes von MQTT 5 (151 Kontingent) sperren wie 135
+    let s;
+    ({ d, s } = dienst({ zugang: zug }));
+    brokerCode = 151;
+    await d.status().catch(() => {});
+    eq("Dienst: Broker 151 → Sperre", (s.m.get("sperre")?.bis || 0) > uhr, true);
+
+    // abgelaufene Anmeldung (2010) bleibt nach einer gelungenen MQTT-Sitzung stehen; „abgelehnt“ (135) ist damit erledigt
+    ({ d, s } = dienst({ zugang: zug, verloren: { t: uhr, grund: "abgelaufen" } }));
+    await d.kontaktOk();
+    eq("Dienst: „neu anmelden“ bleibt nach gelungener Sitzung", s.m.get("verloren")?.grund, "abgelaufen");
+    ({ d, s } = dienst({ zugang: zug, verloren: { t: uhr, grund: "abgelehnt" } }));
+    await d.kontaktOk();
+    eq("Dienst: „abgelehnt“ nach gelungener Sitzung weg", s.m.has("verloren"), false);
+  } finally { Date.now = echtJetzt; globalThis.fetch = echtFetch; delete globalThis.__saugerVerbinde; }
+}
 
 console.log(`${ok} Prüfungen in Ordnung, ${fehl} fehlgeschlagen`);
 process.exit(fehl ? 1 : 0);
