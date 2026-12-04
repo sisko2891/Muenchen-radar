@@ -84,8 +84,9 @@ addEventListener("storage",e=>{
 function abmeldenZurueck(){abmeldenBis=0;const b=$("#sp-ab");if(!b)return;b.classList.remove("sicher");const t=b.querySelector("b");if(t)t.textContent="Gerät abmelden";}
 /* Besuchsmodus: Einschalten mit einem Tipp (Seite „Steuern“, „Besuch – Privates ausblenden“), Beenden nur mit der Dienst-PIN
    (Knopf „Besuch · beenden“ oben rechts auf der Übersicht bzw. derselbe Knopf auf „Steuern“ → PIN-Feld).
-   Einschalten: Eine noch nicht gespeicherte Homeoffice-Auswahl wird zuerst gespeichert (Versuche starten höchstens BESUCH_WARTE
-   lang; ein schon gesendetes Speichern wird bis BESUCH_HART abgewartet), sonst verworfen.
+   Einschalten: Eine noch nicht gespeicherte Homeoffice-Auswahl bzw. eingegebene Namen werden zuerst gespeichert (Versuche starten
+   höchstens BESUCH_WARTE lang; ein schon gesendetes Speichern wird bis BESUCH_HART abgewartet), sonst verworfen – der Hinweis
+   nennt, was davon betroffen war.
    Danach verschwinden vom Gerät die Dienst-PIN, die daraus abgeleiteten Zugangsschlüssel und die nur mit ihr lesbaren Ablagen
    (Dienste, Homeoffice-Auswahl), aus der Seite die entschlüsselten Dienste, Abrufpause, Homeoffice-Auswahl und alle Anzeigen davon.
    Kalender-, Heizungs-, Licht- und Arbeitsweg-Passwort bleiben. Ohne PIN lädt nichts Privates nach, auch kein Takt; die Homeoffice-
@@ -98,7 +99,7 @@ let besuchWechsel=false, besuchPruefe=false;
 function besuchKnopf(){
   const b=$("#sp-besuch");
   if(b){b.classList.remove("sicher");b.setAttribute("aria-pressed",String(besuch));
-    const s=b.querySelector("small"), t=besuchWechsel?"speichert Homeoffice …":besuch?"an – beenden mit Dienst-PIN":"Privates ausblenden";if(s&&s.textContent!==t)s.textContent=t;}
+    const s=b.querySelector("small"), t=besuchWechsel?"speichert …":besuch?"an – beenden mit Dienst-PIN":"Privates ausblenden";if(s&&s.textContent!==t)s.textContent=t;}
   const c=$("#pill-besuch");if(c&&c.hidden===besuch)c.hidden=!besuch;
   document.documentElement.classList.toggle("besuch",besuch);
 }
@@ -122,11 +123,11 @@ function besuchZeichnen(){
   for(const f of [renderDuty,renderCal,hoSeiteZeigen,renderHeat,loadWeg,nightRefresh])try{f();}catch(e){console.warn("Besuch:",e&&e.message);}
   if(uebBereit)try{uebersichtZeigen();}catch{}
 }
-// an: (async) Homeoffice-Auswahl sichern, dann räumen · aus: nur der Zustand – die Daten bringt besuchBeenden mit der PIN zurück
+// an: (async) Homeoffice-Auswahl bzw. eingegebene Namen sichern, dann räumen · aus: nur der Zustand – die Daten bringt besuchBeenden mit der PIN zurück
 async function besuchSetzen(an){
   if(!an){if(!besuch)return;besuch=false;store.set("besuch",false);besuchZeichnen();return;}
   if(besuch||besuchWechsel)return;
-  besuchWechsel=true;besuchKnopf();let verworfen=false, laeuft=false;
+  besuchWechsel=true;besuchKnopf();let verworfen=null, laeuft=null;
   try{
     const offenHO=()=>Object.keys(hoAenderung).length>0||hoNeu||namenOffen;   // auch eingegebene Namen
     if(offenHO()||hoSpeichert){
@@ -137,12 +138,20 @@ async function besuchSetzen(an){
         if(!hoSpeichert&&!hoLaeuft&&offenHO()){if(n++>=2||Date.now()>=bis)break;hoSpeichern();}
         await new Promise(r=>setTimeout(r,200));
       }
-      laeuft=hoSpeichert;verworfen=!laeuft&&(Object.keys(hoAenderung).length>0||namenOffen);
+      // für den Hinweis getrennt: was noch gespeichert wird bzw. was verworfen wird (Homeoffice-Auswahl und/oder Namen)
+      if(hoSpeichert)laeuft=besuchWas(hoSpeichertMit.ho,hoSpeichertMit.namen)||besuchWas(true,false);
+      else verworfen=besuchWas(Object.keys(hoAenderung).length>0,namenOffen);
     }
   }catch{}
   besuch=true;store.set("besuch",true);besuchRaeumen();besuchWechsel=false;besuchZeichnen();
-  toast(laeuft?"Besuchsmodus an – die Homeoffice-Auswahl wird noch gespeichert, bitte nach dem Besuch prüfen"
-    :verworfen?"Besuchsmodus an – die Homeoffice-Auswahl ließ sich nicht speichern und wurde verworfen":"Besuchsmodus an – Privates ist ausgeblendet");
+  toast(laeuft?`Besuchsmodus an – ${laeuft.t} ${laeuft.mz?"werden":"wird"} noch gespeichert, bitte nach dem Besuch prüfen`
+    :verworfen?`Besuchsmodus an – ${verworfen.t} ${verworfen.mz?"ließen":"ließ"} sich nicht speichern und ${verworfen.mz?"wurden":"wurde"} verworfen`
+    :"Besuchsmodus an – Privates ist ausgeblendet");
+}
+// Hinweis beim Einschalten: Homeoffice-Auswahl und/oder eingegebene Namen (mz: Mehrzahl fürs Verb); keins von beiden: null
+function besuchWas(ho,namen){
+  return ho&&namen?{t:"die Homeoffice-Auswahl und die eingegebenen Namen",mz:true}:namen?{t:"die eingegebenen Namen",mz:true}
+    :ho?{t:"die Homeoffice-Auswahl",mz:false}:null;
 }
 async function besuchBeenden(pin){
   const d=await datenHolen("privat",pin);   // 404 (noch keine Dienste im Speicher): ohne sie lässt sich die PIN nirgends prüfen
@@ -2949,8 +2958,9 @@ function fokusZeigen(L){
   // oben „S4 Ebersberg · 07:14“: nie direkt hinter dem Punkt umbrechen – „· 07:14“ bleibt zusammen (.kz, index.html)
   const oben=t=>esc(t).replace(/ · (\S+)/g,' <span class="kz">· $1</span>');
   // Unterzeile mit Auszeichnung (^^…^^ orange, z. B. „+2 min“); fremde Texte darin sind mit rein() bereinigt
-  // „Du morgen“/„Sie morgen“: Symbol + „morgen“ (x.wer, x.ow)
-  const kh=L.kacheln.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("");
+  // „Du morgen“/„Sie morgen“: Symbol + „morgen“ (x.wer, x.ow); mit Symbol/Name darf die Zeile 3 Zeilen nehmen (.mn, index.html):
+  // „[du]Alex · nächster Dienst“ bricht in schmalen Kacheln in 3 Zeilen um
+  const kh=L.kacheln.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("");
   if(k._html!==kh){k.innerHTML=kh;k._html=kh;}
   // Situationszeile: „[du] frei · [sie] Büro“ (Symbole statt der Wörter); ganz als Text im aria-label
   const z=$("#lage-t");if(z){z.hidden=!L.zeile;
@@ -3029,18 +3039,20 @@ binde(document,"click",e=>{if(e.target.closest("a[data-pin]"))setTimeout(()=>$("
    ohne K gelten unverändert). Gleichzeitiges Ändern auf zwei Geräten:
    Der Speicher nimmt nur den zuletzt gelesenen Stand an (409) – dann neu lesen und die eigenen Änderungen erneut anwenden.
    Getippt wird sofort angezeigt und gebündelt gespeichert (1,5 s), damit mehrere Tipper ein Schreibvorgang sind. */
-// hoGen zählt erfolgreiche Speichervorgänge: Ein Lesen, das davor begonnen hat, bringt einen älteren Stand und wird nicht übernommen
+// hoGen zählt erfolgreiche Speichervorgänge und das Räumen (Besuchsmodus): Ein Lesen, das davor begonnen hat, bringt einen älteren
+// Stand und wird nicht übernommen (nach dem Räumen wird neu gelesen, siehe hoLaden)
 var hoGen=0, hoDaten=null, hoStand=null, hoGeladen=false, hoFrisch=0, hoFehler="", hoHinweis="", hoStatus="", hoAenderung={}, hoTimer=null,
-  hoLaeuft=false, hoSpeichert=false, hoNeu=false, encMerk=null;
+  hoLaeuft=false, hoSpeichert=false, hoSpeichertMit={ho:false,namen:false}, hoNeu=false, encMerk=null;
 // Vornamen (siehe werSym): liegen im selben verschlüsselten Inhalt wie die Auswahl ({…, namen:{du,sie}}; ältere Stände ohne Namen
 // gelten weiter). namenDaten: zuletzt gelesen/gespeichert · namenNeu/namenOffen: eingegeben, noch nicht gespeichert (wie hoAenderung:
 // bei 409 wird neu gelesen und die Eingabe erneut angewandt). Gespeichert wird immer beides zusammen – die Auswahl überschreibt
 // die Namen nicht und umgekehrt.
-var namenDaten=null, namenNeu=null, namenOffen=false, namenStatus="";
+// namenFehler: Speichern der Namen gescheitert (nur im Bereich „Namen“ gezeigt; hoFehler betrifft nur Laden und Auswahl)
+var namenDaten=null, namenNeu=null, namenOffen=false, namenStatus="", namenFehler="";
 // gezeigt werden Namen nur mit PIN-Daten und geladener Ablage, nie im Besuchsmodus
 function namenSicht(){if(besuch||abgemeldet||!privData||!hoGeladen)return null;return namenOffen?namenNeu:namenDaten;}
 function namenRaeumen(){
-  namenDaten=null;namenNeu=null;namenOffen=false;namenStatus="";
+  namenDaten=null;namenNeu=null;namenOffen=false;namenStatus="";namenFehler="";
   for(const id of ["namen-du","namen-sie"]){const i=document.getElementById(id);if(i){i.value="";i.dataset.geaendert="";}}
   setzT("#namen-err","");setzT("#namen-st","");const b=$("#namen");if(b){b.hidden=true;b.open=false;}
 }
@@ -3101,29 +3113,40 @@ const hueGut=x=>x&&typeof x==="object"&&typeof x.salt==="string"&&typeof x.iv===
 async function hoLaden(altPin){
   const pin=store.get(PIN_KEY,null);
   if(!privData||!pin||falschGemerkt("privat")||hoLaeuft||abgemeldet)return;
-  hoLaeuft=true;const gen=hoGen;
+  hoLaeuft=true;const gen=hoGen;let veraltet=false;
   try{
     const d=await eigenRuf();
-    let klar=null, hinweis="";
+    let klar=null, hinweis="", mitAlt=false;
     if(d.daten){
       if(!hueGut(d.daten))throw Object.assign(new Error("unerwartete Antwort"),{status:0});
       try{klar=await decryptPriv(d.daten,pin);}catch{}
-      if(!klar&&altPin){try{klar=await decryptPriv(d.daten,altPin);hoNeu=true;}catch{}}
+      if(!klar&&altPin){try{klar=await decryptPriv(d.daten,altPin);mitAlt=true;}catch{}}
       hinweis=klar?"":"Die gespeicherte Auswahl passt nicht zur PIN (PIN geändert?) – bitte neu wählen.";
     }
     if(besuch)return;   // inzwischen Besuchsmodus: nichts übernehmen
-    // inzwischen gespeichert (Lesen und Speichern liefen gleichzeitig): der gelesene Stand ist älter – den gespeicherten behalten
-    if(gen===hoGen){hoDaten=hoSauber(klar);namenDaten=namenSauber(klar?.namen);hoStand=d.stand;hoHinweis=hinweis;store.set("ablage:eigen",d.daten?{stand:d.stand,daten:d.daten}:null);}
-    hoGeladen=true;hoFrisch=Date.now();hoFehler="";
-    if(hoNeu)hoPlanen(100);   // mit der neuen PIN neu verschlüsseln
-    else if((Object.keys(hoAenderung).length||namenOffen)&&!hoTimer&&!hoSpeichert)hoPlanen();   // liegengebliebene Auswahl (z. B. Speichern ohne geladenen Stand abgebrochen)
+    // inzwischen geräumt (Besuch an und gleich wieder mit PIN aus, auch über einen anderen Tab), während dieses Lesen lief:
+    // nichts übernehmen und NICHT als geladen/frisch werten (sonst blieben Auswahl und Namen leer und ein Absenkplan ginge
+    // aus einer leeren Auswahl hinaus) – unten neu lesen. Ein Aufruf von hoLaden in dieser Zeit lief ins Leere (hoLaeuft).
+    veraltet=gen!==hoGen&&!hoGeladen;
+    if(!veraltet){
+      // inzwischen gespeichert (Lesen und Speichern liefen gleichzeitig): der gelesene Stand ist älter – den gespeicherten behalten
+      if(gen===hoGen){hoDaten=hoSauber(klar);namenDaten=namenSauber(klar?.namen);hoStand=d.stand;hoHinweis=hinweis;store.set("ablage:eigen",d.daten?{stand:d.stand,daten:d.daten}:null);}
+      if(mitAlt)hoNeu=true;
+      hoGeladen=true;hoFrisch=Date.now();hoFehler="";
+      if(hoNeu)hoPlanen(100);   // mit der neuen PIN neu verschlüsseln
+      else if((Object.keys(hoAenderung).length||namenOffen)&&!hoTimer&&!hoSpeichert)hoPlanen();   // liegengebliebene Auswahl (z. B. Speichern ohne geladenen Stand abgebrochen)
+    }
   }catch(e){
     if(besuch)return;
     if(e.status===401){hoLaeuft=false;pinUngueltig();return;}
-    hoFehler=e.status===429?"Speicher gesperrt (zu viele Fehlversuche) – später erneut":e.status===404?"Noch keine Dienste im Speicher":"Homeoffice-Auswahl gerade nicht abrufbar";
-    if(!hoGeladen){const alt=store.get("ablage:eigen",null);   // Netzaussetzer: der zuletzt geholte Stand vom Gerät
-      if(alt&&hueGut(alt.daten)){try{const k=await decryptPriv(alt.daten,pin);if(besuch)return;hoDaten=hoSauber(k);namenDaten=namenSauber(k?.namen);hoStand=Number.isSafeInteger(alt.stand)?alt.stand:null;hoGeladen=true;}catch{}}}
+    veraltet=gen!==hoGen&&!hoGeladen;   // Fehler von vor dem Räumen: ebenso neu lesen
+    if(!veraltet){
+      hoFehler=e.status===429?"Speicher gesperrt (zu viele Fehlversuche) – später erneut":e.status===404?"Noch keine Dienste im Speicher":"Homeoffice-Auswahl gerade nicht abrufbar";
+      if(!hoGeladen){const alt=store.get("ablage:eigen",null);   // Netzaussetzer: der zuletzt geholte Stand vom Gerät
+        if(alt&&hueGut(alt.daten)){try{const k=await decryptPriv(alt.daten,pin);if(besuch)return;hoDaten=hoSauber(k);namenDaten=namenSauber(k?.namen);hoStand=Number.isSafeInteger(alt.stand)?alt.stand:null;hoGeladen=true;}catch{}}}
+    }
   }finally{hoLaeuft=false;}
+  if(veraltet&&!besuch&&!abgemeldet&&privData)return hoLaden(altPin);   // mit dem jetzigen Stand (PIN, Zugang) neu lesen
   hoAnzeigen();absenkPruefen();
 }
 function hoPlanen(ms=1500){clearTimeout(hoTimer);hoTimer=setTimeout(hoSpeichern,ms);}
@@ -3136,7 +3159,7 @@ async function hoSpeichern(n=0){
   if(!Object.keys(diff).length&&!hoNeu&&!nOffen)return;
   if(hoSpeichert||hoLaeuft){hoPlanen();return;}   // läuft schon: danach erneut
   const hoTeil=Object.keys(diff).length>0||hoNeu;
-  hoSpeichert=true;if(hoTeil)hoStatus="speichert …";if(nOffen)namenStatus="speichert …";hoAnzeigen();
+  hoSpeichert=true;hoSpeichertMit={ho:hoTeil,namen:nOffen};if(hoTeil)hoStatus="speichert …";if(nOffen)namenStatus="speichert …";hoAnzeigen();
   let nochmal=false;
   try{
     // nur Namen geändert: die Auswahl bleibt, wie sie ist (auch ihr „geändert“); die Namen kommen immer mit
@@ -3144,7 +3167,7 @@ async function hoSpeichern(n=0){
     const daten=await encryptPriv(nm?{...neu,namen:nm}:neu,pin);
     const d=await eigenRuf({daten,vorher:hoStand});
     if(besuch)return;   // gespeichert, aber inzwischen Besuchsmodus: nichts mehr übernehmen
-    hoGen++;hoDaten=neu;namenDaten=nm;hoStand=d.stand;hoNeu=false;hoHinweis="";hoFehler="";
+    hoGen++;hoDaten=neu;namenDaten=nm;hoStand=d.stand;hoNeu=false;hoHinweis="";hoFehler="";namenFehler="";
     if(nOffen){if(namenNeu===nNeu){namenOffen=false;namenNeu=null;}namenStatus=(nm?"gespeichert ":"entfernt ")+fmtT(Date.now());}
     for(const [k,v] of Object.entries(diff))if(hoAenderung[k]===v)delete hoAenderung[k];   // inzwischen erneut getippt: bleibt offen
     store.set("ablage:eigen",{stand:d.stand,daten});
@@ -3154,7 +3177,9 @@ async function hoSpeichern(n=0){
     if(hoTeil)hoStatus="";if(nOffen)namenStatus="";if(besuch)return;
     if(e.status===409&&n<3)nochmal=true;   // auf einem anderen Gerät geändert: neu lesen, eigene Änderungen erneut anwenden
     else if(e.status===401){hoSpeichert=false;pinUngueltig();toast("PIN passt nicht mehr – bitte neu eingeben");return;}
-    else{hoFehler="Nicht gespeichert: "+(e.status===429?"zu oft oder gesperrt – neuer Versuch in 5 min":errTxt(e)+" – neuer Versuch läuft");hoPlanen(e.status===429?5*60000:60000);}
+    else{const f="Nicht gespeichert: "+(e.status===429?"zu oft oder gesperrt – neuer Versuch in 5 min":errTxt(e)+" – neuer Versuch läuft");
+      if(hoTeil)hoFehler=f;if(nOffen)namenFehler=f;   // nur dort zeigen, wo etwas offen ist (nur Namen: nicht im Homeoffice-Kopf)
+      hoPlanen(e.status===429?5*60000:60000);}
   }finally{hoSpeichert=false;}
   if(nochmal){await hoLaden();return hoSpeichern(n+1);}
   if((Object.keys(hoAenderung).length||namenOffen)&&!hoTimer)hoPlanen();
@@ -3203,8 +3228,8 @@ function namenFormZeigen(){
   for(const [id,w] of [["namen-du","du"],["namen-sie","sie"]]){const i=document.getElementById(id);if(!i)continue;
     i.disabled=!bereit;if(i.dataset.geaendert!=="1"&&document.activeElement!==i){const v=n?.[w]||"";if(i.value!==v)i.value=v;}}
   for(const b of box.querySelectorAll("button"))b.disabled=!bereit;
-  setzT("#namen-st",!hoGeladen?(hoFehler||"Lade …"):namenOffen&&hoFehler?hoFehler:namenStatus||(n?"eingerichtet":"nicht eingerichtet"));
-  $("#namen-st")?.classList.toggle("err",!!(hoFehler&&(namenOffen||!hoGeladen)));
+  setzT("#namen-st",!hoGeladen?(hoFehler||"Lade …"):namenOffen&&namenFehler?namenFehler:namenStatus||(n?"eingerichtet":"nicht eingerichtet"));
+  $("#namen-st")?.classList.toggle("err",!hoGeladen?!!hoFehler:!!(namenOffen&&namenFehler));
 }
 function namenUebernehmen(du,sie){
   if(besuch||besuchWechsel||abgemeldet||!privData||!hoGeladen){setzT("#namen-err","Gerade nicht möglich – bitte gleich noch einmal.");return;}
@@ -3212,7 +3237,7 @@ function namenUebernehmen(du,sie){
   if(a.fehler||b.fehler){setzT("#namen-err",[a.fehler?"Dein Name: "+a.fehler:"",b.fehler?"Ihr Name: "+b.fehler:""].filter(Boolean).join(" · "));return;}
   setzT("#namen-err","");
   for(const id of ["namen-du","namen-sie"]){const i=document.getElementById(id);if(i)i.dataset.geaendert="";}
-  namenNeu=a.wert||b.wert?{du:a.wert,sie:b.wert}:null;namenOffen=true;namenStatus="speichert …";
+  namenNeu=a.wert||b.wert?{du:a.wert,sie:b.wert}:null;namenOffen=true;namenStatus="speichert …";namenFehler="";
   hoPlanen(50);hoAnzeigen();
 }
 binde("#namen-form","submit",e=>{e.preventDefault();namenUebernehmen($("#namen-du")?.value,$("#namen-sie")?.value);});
