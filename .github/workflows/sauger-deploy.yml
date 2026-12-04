@@ -1,0 +1,69 @@
+name: Saugroboter-Dienst veröffentlichen (Cloudflare)
+
+on:
+  push:
+    branches: [main]
+    paths: ["sauger/**", "werkzeug/**", ".github/workflows/sauger-deploy.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sauger-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # der Schreibschlüssel fürs Projekt liegt nur im Schritt „Adresse … speichern“ (nicht für npm und wrangler lesbar)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Bausteine prüfen (Protokoll, Verschlüsselung, Automatik – nur erfundene Daten)
+        run: node sauger/pruefen.mjs
+      - name: Secrets prüfen (ohne Inhalte)
+        id: check
+        env:
+          # derselbe Schlüssel wie beim Licht: ein Passwort für alles, was die Seite steuert
+          LICHT_PASS: ${{ secrets.LICHT_PASS }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACC_RAW: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: werkzeug/pruefen.sh LICHT_PASS 10 CLOUDFLARE_API_TOKEN CF_ACC_RAW
+      - name: Werkzeug installieren (fest eingefrorene Versionen, ohne Installationsskripte)
+        if: steps.check.outputs.go == '1'
+        working-directory: werkzeug
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # Die Roborock-Anmeldung (E-Mail + Code) geschieht auf der Seite; Zugang und Schlüssel des Roboters liegen danach
+      # nur im Speicher des Dienstes bei Cloudflare – nie in GitHub, nie im Protokoll
+      - name: Dienst veröffentlichen
+        if: steps.check.outputs.go == '1'
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACC_RAW: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          LICHT_PASS: ${{ secrets.LICHT_PASS }}
+        run: werkzeug/veroeffentlichen.sh sauger katzingers-sauger LICHT_PASS
+      - name: Adresse des Dienstes für die Seite speichern
+        if: steps.check.outputs.go == '1'
+        id: adresse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "{\"url\":\"${{ steps.deploy.outputs.url }}\"}" > data/sauger.json
+          git add data/sauger.json
+          git diff --cached --quiet || echo "neu=1" >> "$GITHUB_OUTPUT"
+          # Schreibschlüssel nur für diesen Schritt (nicht in der git-Einstellung für alle anderen Schritte)
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0); echo "::add-mask::$AUTH"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
+          werkzeug/git-speichern.sh "Saugroboter-Dienst: Adresse aktualisiert" || { echo "::error::Adresse konnte nicht gespeichert werden"; exit 1; }
+      - name: Seite neu veröffentlichen
+        if: steps.adresse.outputs.neu == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run update.yml --ref main

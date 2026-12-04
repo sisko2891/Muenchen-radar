@@ -1,0 +1,203 @@
+// Prüfungen der reinen Bausteine (Protokoll, Krypto, Bedeutung der Werte, Automatik).  Aufruf:  node sauger/pruefen.mjs
+// Testvektoren: python-roborock (Snapshot-Bytes und tests/protocols/test_v1_protocol.py), unabhängige Python-Gegenrechnung,
+// Normvektoren (RFC 1321, FIPS-197, CRC-32/zlib). Alle Daten erfunden; die Ausgabe ist neutral (öffentliches Protokoll).
+import * as R from "./roborock.js";
+import * as L from "./logik.js";
+import { createHash, createCipheriv, randomBytes } from "node:crypto";
+import { crc32 as zlibCrc } from "node:zlib";
+
+let ok = 0, fehl = 0;
+const eq = (name, ist, soll) => {
+  const a = typeof ist === "object" ? JSON.stringify(ist) : ist, b = typeof soll === "object" ? JSON.stringify(soll) : soll;
+  if (a === b) ok++; else { fehl++; console.log("FEHLER", name, "\n  ist :", a, "\n  soll:", b); }
+};
+const wirft = async (name, fn, test = () => true) => {
+  try { await fn(); fehl++; console.log("FEHLER", name, "(kein Fehler geworfen)"); }
+  catch (e) { if (test(e)) ok++; else { fehl++; console.log("FEHLER", name, e.message, e.code); } }
+};
+const h = s => s.replace(/\s+/g, "");
+const LK = "key123key123key1";
+
+// ---------- Grundbausteine
+eq("md5 leer", R.md5hex(""), "d41d8cd98f00b204e9800998ecf8427e");
+eq("md5 abc", R.md5hex("abc"), "900150983cd24fb0d6963f7d28e17f72");
+eq("crc32 123456789", R.crc32(new TextEncoder().encode("123456789")), 3421780262);
+eq("AES FIPS-197 C.1", R.hex(R.aesEcbVer(R.fromHex("000102030405060708090a0b0c0d0e0f"), R.fromHex("00112233445566778899aabbccddeeff")).slice(0, 16)), "69c4e0d86a7b0430d8cdb78070b4c55a");
+let zufallOk = true;
+for (let i = 0; i < 200; i++) {
+  const len = 1 + Math.floor(Math.random() * 300), d = randomBytes(len), k = randomBytes(16);
+  if (R.md5hex(new Uint8Array(d)) !== createHash("md5").update(d).digest("hex")) zufallOk = false;
+  const c = createCipheriv("aes-128-ecb", k, null), soll = Buffer.concat([c.update(d), c.final()]).toString("hex");
+  if (R.hex(R.aesEcbVer(new Uint8Array(k), new Uint8Array(d))) !== soll) zufallOk = false;
+  if (Buffer.from(R.aesEcbEnt(new Uint8Array(k), R.fromHex(soll))).toString("hex") !== d.toString("hex")) zufallOk = false;
+  if (R.crc32(new Uint8Array(d)) !== zlibCrc(d)) zufallOk = false;
+}
+eq("200 Zufallsfälle md5/aes-ecb/crc32 wie Node", zufallOk, true);
+
+// ---------- Rahmen
+eq("Zeitkodierung 0x68a6a223", R.zeitKodiert(0x68a6a223), "22638a6a");
+eq("Zeitkodierung 1737374400", R.zeitKodiert(1737374400), "ace07863");
+eq("Zeitkodierung 0x12345678", R.zeitKodiert(0x12345678), "67482315");
+eq("Rahmenschlüssel publish", R.hex(R.rahmenSchluessel(0x68a6a223, LK)), "e8dc577bbb3c1b6f1d69b0f48db7816d");
+eq("Rahmenschlüssel get_status", R.hex(R.rahmenSchluessel(1737374400, LK)), "c810fc1c2ab5bbf4f7cca2c4c2bb92f5");
+const fr = R.rahmenBauen({ seq: 456, random: 9090, ts: 0x68a6a223, protokoll: 101, nutzlast: '{"method":"get_status"}' }, LK);
+eq("Rahmen publish", R.hex(fr), "312e30000001c80000238268a6a223006500209122f1911a6e8971caec2d442a1657e75b4a9ac8974b13373bf58113457ce748039971bf");
+eq("MQTT-PUBLISH (Snapshot)", R.hex(R.mqttPublish("topic-1", fr)), h(`30 41 00 07 74 6f 70 69 63 2d 31 00 31 2e 30 00 00 01 c8 00 00 23 82 68 a6 a2 23 00 65 00 20 91
+  22 f1 91 1a 6e 89 71 ca ec 2d 44 2a 16 57 e7 5b 4a 9a c8 97 4b 13 37 3b f5 81 13 45 7c e7 48 03 99 71 bf`));
+const empf = R.fromHex("312e300000007b0000238268a6a22300660010453bc32b12a677d955f6e089f593a5305da072fa");
+const pe = R.rahmenLesen(empf, LK);
+eq("Rahmen receive: Nutzlast", new TextDecoder().decode(pe.nutzlast), '{"result":"ok"}');
+eq("Rahmen receive: seq/protokoll", `${pe.seq}/${pe.protokoll}`, "123/102");
+const kaputt = empf.slice(); kaputt[25] ^= 1;
+await wirft("Rahmen mit falscher Prüfsumme", () => R.rahmenLesen(kaputt, LK), e => /Prüfsumme/.test(e.message));
+await wirft("Rahmen falsche Version", () => R.rahmenLesen(R.concat(new TextEncoder().encode("A01"), empf.slice(3)), LK));
+eq("MQTT-CONNECT v5 (Snapshot)", R.hex(R.mqttConnect({ benutzer: "username", passwort: "password" })), h("10 21 00 04 4d 51 54 54 05 c2 00 2d 00 00 00 00 08 75 73 65 72 6e 61 6d 65 00 08 70 61 73 73 77 6f 72 64"));
+eq("MQTT-SUBSCRIBE v5 (Snapshot)", R.hex(R.mqttSubscribe(1, "topic-1")), h("82 0d 00 01 00 00 07 74 6f 70 69 63 2d 31 00"));
+
+// ---------- RPC
+const sec = { endpoint: "87ItGWdb", nonce: "91be10c9622b9d8acd482a19f6fe8168" };
+const nl = R.rpcNutzlast({ id: 44444, method: "get_status", t: 1737374400, security: sec });
+eq("RPC-Nutzlast", nl, '{"dps":{"101":"{\\"id\\":44444,\\"method\\":\\"get_status\\",\\"params\\":[],\\"security\\":{\\"endpoint\\":\\"87ItGWdb\\",\\"nonce\\":\\"91be10c9622b9d8acd482a19f6fe8168\\"}}"},"t":1737374400}');
+const fr3 = R.rahmenBauen({ seq: 100001, random: 12345, ts: 1737374400, protokoll: 101, nutzlast: nl }, LK);
+eq("Rahmen get_status", R.hex(fr3), "312e30000186a100003039678e3ac0006500b0898384cc94d6962d0768ab27d9a4d96aaf83cc49b74932f02be1c99fa4d1a789a2a54a492f119f5491306964b5dce5964d89e34358b20a381a62e03ecadc63803a2c21b1725d090f06b6cecff9f42dd37b1a753390e9be2b21e34e6193fe5ae1245f8d48d2e556c4a8d0cf4970c933b0c84b5a8a9469e52f34fba98f0d7c2d1e02ad8f5fd7921d82518dbac4f67fa2a3679a42e829b3bc3b85d36a0d82e92f70a37764e953ddd664c64abaa2a8fdc818adb89131");
+eq("Rahmen get_status Rundlauf", new TextDecoder().decode(R.rahmenLesen(fr3, LK).nutzlast), nl);
+const ant = R.rpcAntwort(new TextEncoder().encode('{"t":1652547161,"dps":{"102":"{\\"id\\":20005,\\"result\\":[{\\"state\\":8,\\"battery\\":100}]}"}}'));
+eq("RPC-Antwort", [ant.art, ant.id, ant.result[0].state], ["rpc", 20005, 8]);
+eq("Push ohne 102", R.rpcAntwort(new TextEncoder().encode('{"dps":{"121":8},"t":1}')).art, "push");
+
+// ---------- Zugang, Endpunkt, Kennung, Hawk
+const rriot = { u: "user123", s: "pass123", h: "unknown123", k: "qiCNieZa", r: { r: "US", a: "https://api-us.roborock.com", m: "ssl://mqtt-us.roborock.com:8883", l: "" } };
+const mz = R.mqttZugang(rriot);
+eq("MQTT-Benutzer/Passwort", [mz.benutzer, mz.passwort, mz.host, mz.port, mz.tls], ["19648f94", "234678ea854f199e", "mqtt-us.roborock.com", 8883, true]);
+await wirft("Broker ohne TLS abgelehnt", () => R.mqttZugang({ ...rriot, r: { m: "tcp://127.0.0.1:1883" } }));
+eq("Broker ohne TLS nur im Test", R.mqttZugang({ ...rriot, r: { m: "tcp://127.0.0.1:1883" } }, { klartextErlaubt: true }).tls, false);
+eq("Themen", [R.themaHin(rriot, mz.benutzer, "D1"), R.themaZurueck(rriot, mz.benutzer, "D1")], ["rr/m/i/user123/19648f94/D1", "rr/m/o/user123/19648f94/D1"]);
+eq("Endpunkt aus k", R.endpunkt("qiCNieZa"), "87ItGWdb");
+eq("header_clientid", R.clientKennung("test@example.com", "abcdefghijklmnopqrstuv"), "G8h/2/Q+ep5wAxMMsu8TAg==");
+const hg = await R.hawk(rriot, "/v3/user/homes/123456", { ts: 1700000000, nonce: "fixednonce" });
+eq("Hawk GET", [hg.pre, hg.kopf], ["user123:pass123:fixednonce:1700000000:ce4232b852070dbf45846e7679fb5696::", 'Hawk id="user123",s="pass123",ts="1700000000",nonce="fixednonce",mac="8NziI1VLpCSHC85Up0Rv89meTtA9T5Cmxp0p9hAJm8U="']);
+eq("Hawk Parameter", (await R.hawk(rriot, "/user/devices/newadd", { ts: 1700000000, nonce: "fixednonce", params: { t: "x", s: "y" } })).kopf.match(/mac="([^"]+)"/)[1], "qTJcNb52MIEc4doX3YTH1rYSOtu84uPc1Gv/ECoa3fw=");
+eq("Hawk Körper", (await R.hawk(rriot, "/p", { ts: 1700000000, nonce: "fixednonce", body: { b: 2, a: 1 } })).kopf.match(/mac="([^"]+)"/)[1], "DI1AOOG1lDhCSRFvTLKONjGuTuHlQuJrMoA+WIxb0Cg=");
+eq("Zufallstext", /^[A-Za-z0-9]{16}$/.test(R.zufallsText(16)), true);
+
+// ---------- Sitzung über eine Leitung im Speicher (erfundenes Gerät)
+function leitungsPaar() {
+  const mk = () => ({ q: [], w: null, zu: false });
+  const a = mk(), b = mk();
+  const ende = (von, nach) => ({
+    write: async u8 => { if (nach.zu) throw new Error("zu"); if (nach.w) { const w = nach.w; nach.w = null; w(u8); } else nach.q.push(u8); },
+    read: () => (von.q.length ? Promise.resolve(von.q.shift()) : von.zu ? Promise.resolve(null) : new Promise(r => { von.w = r; })),
+    close: async () => { for (const x of [a, b]) { x.zu = true; if (x.w) { const w = x.w; x.w = null; w(null); } } },
+  });
+  return [ende(a, b), ende(b, a)];
+}
+function geraet(leitung, { rc = 0, antworten = {}, stumm = false }) {
+  const leser = new R.PaketLeser(leitung), LKG = "0123456789abcdef";
+  (async () => {
+    for (;;) {
+      let p; try { p = await leser.paket(); } catch { return; }
+      if (p.typ === 1) { await leitung.write(new Uint8Array([0x20, 3, 0, rc, 0])); if (rc) return; }
+      else if (p.typ === 8) {
+        await leitung.write(new Uint8Array([0x90, 4, p.body[0], p.body[1], 0, 0]));
+        const t = 1700000000;   // Push wie echte Geräte und ein Kartenrahmen (301) – beides muss übergangen werden
+        await leitung.write(R.mqttPublish("x", R.rahmenBauen({ seq: 1, random: 2, ts: t, protokoll: 102, nutzlast: JSON.stringify({ dps: { 121: 8 }, t }) }, LKG)));
+        await leitung.write(R.mqttPublish("x", R.rahmenBauen({ seq: 1, random: 2, ts: t, protokoll: 301, nutzlast: "xx" }, LKG)));
+      } else if (p.typ === 3 && !stumm) {
+        const pub = R.publishLesen(p), f = R.rahmenLesen(pub.nutzlast, LKG);
+        const innen = JSON.parse(JSON.parse(new TextDecoder().decode(f.nutzlast)).dps["101"]);
+        const a = antworten[innen.method] ?? ["ok"], t = 1700000001;
+        const body = a && a.fehler ? { id: innen.id, error: a.fehler } : { id: innen.id, result: a };
+        // erst eine fremde Antwort (andere id), dann die richtige
+        await leitung.write(R.mqttPublish("x", R.rahmenBauen({ seq: 9, random: 9, ts: t, protokoll: 102, nutzlast: JSON.stringify({ dps: { 102: JSON.stringify({ id: 1, result: "fremd" }) } }) }, LKG)));
+        await leitung.write(R.mqttPublish("x", R.rahmenBauen({ seq: 9, random: 9, ts: t, protokoll: 102, nutzlast: JSON.stringify({ dps: { 102: JSON.stringify(body) } }) }, LKG)));
+      } else if (p.typ === 14) return;
+    }
+  })();
+}
+const opt = { benutzer: "b", passwort: "p", themaAbo: "o", themaPub: "i", localKey: "0123456789abcdef", endpunkt: "e", fristMs: 400 };
+{
+  const [hier, dort] = leitungsPaar();
+  geraet(dort, { antworten: { get_status: [{ state: 8, battery: 77 }], reset_consumable: { fehler: { code: -10007, message: "invalid" } } } });
+  const s = new R.Sitzung(hier, opt);
+  await s.start();
+  eq("Sitzung get_status", (await s.rpc("get_status"))[0].battery, 77);
+  eq("Sitzung app_start", await s.rpc("app_start"), ["ok"]);
+  await wirft("Sitzung Gerätefehler", () => s.rpc("reset_consumable", ["x"]), e => e.code === "geraet" && e.geraet.code === -10007);
+  eq("Sitzung Push gemerkt", s.pushes.length >= 1, true);
+  await s.ende();
+}
+{
+  const [hier, dort] = leitungsPaar();
+  geraet(dort, { rc: 135 });
+  await wirft("CONNACK 135", () => new R.Sitzung(hier, opt).start(), e => e.code === 135);
+}
+{
+  const [hier, dort] = leitungsPaar();
+  geraet(dort, { stumm: true });
+  const s = new R.Sitzung(hier, opt);
+  await s.start();
+  await wirft("keine Antwort → Frist", () => s.rpc("get_status"), e => e.code === "zeit");
+  await s.ende();
+}
+
+// ---------- Bedeutung der Werte
+eq("Zustand lädt", L.zustandAus({ state: 8, battery: 64, charge_status: 1, fan_power: 102, water_box_mode: 200 }).text, "lädt");
+eq("Zustand voll in der Station", L.zustandAus({ state: 8, battery: 100, charge_status: 1 }).text, "in der Station");
+eq("Zustand saugt", L.zustandAus({ state: 18, fan_power: 102, water_box_mode: 200 }), { code: 18, text: "saugt", art: "aktiv", modus: "saugen", leistung: "normal", leistungText: "Normal" });
+eq("Zustand saugt und wischt", L.zustandAus({ state: 5, fan_power: 103, water_box_mode: 202, mop_mode: 300 }).text, "saugt und wischt");
+eq("Zustand wischt", L.zustandAus({ state: 5, fan_power: 105, water_box_mode: 202, mop_mode: 300 }).text, "wischt");
+eq("Zustand 6301", L.zustandAus({ state: 6301 }).text, "wischt");
+eq("Zustand zurück", L.zustandAus({ state: 6 }).art, "rueck");
+eq("Zustand Pause", L.zustandAus({ state: 10 }).text, "pausiert");
+eq("Zustand Fehler", L.zustandAus({ state: 12, error_code: 5 }).art, "fehler");
+eq("Zustand offline", L.zustandAus({ state: 101 }).art, "aus");
+eq("Fehlertext", L.fehlerAus({ error_code: 5 }), { code: 5, text: "Hauptbürste verklemmt", quelle: "roboter" });
+eq("Fehler unbekannt", L.fehlerAus({ error_code: 77 }).text, "Störung (Code 77)");
+eq("Stationsfehler", L.fehlerAus({ error_code: 0, dock_error_status: 39 }).text, "Schmutzwassertank voll");
+eq("kein Fehler", L.fehlerAus({ error_code: 0, dock_error_status: 0 }), null);
+eq("dss Hinweise", L.hinweiseAus({ dss: (1 << 2) | (1 << 4) | (1 << 10) | (2 << 6), dry_status: 1, rdt: 7200 }).map(x => x.text), ["Frischwasser leer", "Schmutzwasser voll", "Reinigungsmittel leer", "Mopps trocknen · noch 2 h"]);
+eq("Modus saugen", L.motorModus("saugen", "turbo", { fan_power: 102, water_box_mode: 203, mop_mode: 301 }), { fan_power: 103, water_box_mode: 200, mop_mode: 300 });
+eq("Modus beides", L.motorModus("beides", null, { fan_power: 104, water_box_mode: 203, mop_mode: 301 }), { fan_power: 104, water_box_mode: 203, mop_mode: 301 });
+eq("Modus wischen", L.motorModus("wischen", "max", { fan_power: 104, water_box_mode: 200 }), { fan_power: 105, water_box_mode: 202, mop_mode: 300 });
+await wirft("Modus unbekannt", () => L.motorModus("tanzen"), e => e.code === 400);
+eq("Modus erkennen", [L.modusAus({ fan_power: 110 }), L.modusAus({ fan_power: 106, water_box_mode: 200 }), L.modusAus({ fan_power: 105, water_box_mode: 201 }), L.modusAus({ fan_power: 102, water_box_mode: 201 })], ["smart", "individuell", "wischen", "beides"]);
+const w = L.wartungAus([{ main_brush_work_time: 324000, side_brush_work_time: 720000, filter_work_time: 520000, sensor_dirty_time: 0, strainer_work_times: 12, dust_collection_work_times: 30 }]);
+eq("Wartung", w.map(x => [x.name, x.text, x.faellig, x.bald]), [["Hauptbürste", "noch 210 h", false, false], ["Seitenbürste", "fällig", true, false], ["Filter", "noch 6 h", false, true], ["Sensoren reinigen", "noch 30 h", false, false], ["Wasserfilter der Station", "noch 138×", false, false], ["Staubbeutel der Station", "noch 60×", false, false]]);
+eq("letzte Id Objekt", L.letzteId({ clean_time: 1, records: [1764700000, 1764800000, 1764600000] }), 1764800000);
+eq("letzte Id Liste", L.letzteId([1, 2, 3, [1764000000, 1765000000]]), 1765000000);
+eq("letzte Reinigung Liste", L.letzteAus([[1764800000, 1764802280, 2280, 46000000, 0, 1]]), { beginn: 1764800000000, ende: 1764802280000, dauer: 2280, flaeche: 46 });
+eq("letzte Reinigung Phasen", L.letzteAus([{ begin: 100, end: 200, duration: 60, area: 1e6 }, { begin: 300, end: 900, duration: 500, area: 2.55e7 }]), { beginn: 100000, ende: 900000, dauer: 560, flaeche: 26.5 });
+eq("Maske", L.maske("test@example.com"), "t…@e….com");
+
+// ---------- Plan und Automatik (Zeiten in Ortszeit, Winter = UTC+1)
+const T = s => Date.parse(s);
+const jetzt = T("2026-12-07T08:00:00Z");   // Montag 09:00 in Aubing
+eq("Ortszeit", L.berlin(jetzt), { tag: "2026-12-07", min: 540 });
+eq("amTag", new Date(L.amTag(jetzt, "09:30")).toISOString(), "2026-12-07T08:30:00.000Z");
+const plan = { fenster: [{ von: T("2026-12-07T06:30:00Z"), bis: T("2026-12-07T15:30:00Z") }, { von: T("2026-12-08T06:30:00Z"), bis: T("2026-12-08T15:30:00Z") }] };
+eq("Plan gültig", L.planPruefen({ v: 1, fenster: plan.fenster }, jetzt).length, 2);
+await wirft("Plan ungültig", () => L.planPruefen({ v: 1, fenster: [{ von: 1, bis: 2 }] }, jetzt), e => e.code === 400);
+await wirft("Plan mit Zusatzfeld", () => L.planPruefen({ v: 1, fenster: [], x: 1 }, jetzt), e => e.code === 400);
+const auto = { an: true, ab: "09:30", raeume: [], nurNachTag: true };
+eq("Automatik aus", L.autoNaechster({ auto: { ...auto, an: false }, plan }, jetzt), null);
+const n1 = L.autoNaechster({ auto, plan }, jetzt);
+eq("Automatik geplant 09:30", [new Date(n1.von).toISOString(), n1.faellig], ["2026-12-07T08:30:00.000Z", false]);
+eq("Automatik fällig", L.autoNaechster({ auto, plan }, T("2026-12-07T09:00:00Z")).faellig, true);
+eq("Automatik heute schon gelaufen → morgen", new Date(L.autoNaechster({ auto, plan, tagGelaufen: "2026-12-07" }, T("2026-12-07T09:00:00Z")).von).toISOString(), "2026-12-08T08:30:00.000Z");
+eq("Automatik ausgelassen (Wir sind da) → morgen", L.autoNaechster({ auto, plan, aus: [plan.fenster[0].von] }, T("2026-12-07T09:00:00Z")).faellig, false);
+eq("Automatik zu knapp vor Fensterende", L.autoNaechster({ auto, plan: { fenster: [plan.fenster[0]] } }, T("2026-12-07T14:45:00Z")), null);
+eq("Automatik nie nach 20 Uhr", L.autoNaechster({ auto: { ...auto, ab: "21:00" }, plan: { fenster: [plan.fenster[0]] } }, jetzt), null);
+const gut = { state: 8, battery: 90, charge_status: 1, error_code: 0, dock_error_status: 0 };
+eq("Gerät bereit", L.autoGeraet(gut, T("2026-12-05T10:00:00Z"), auto, jetzt), null);
+eq("Gerät Akku", L.autoGeraet({ ...gut, battery: 29 }, null, auto, jetzt), "Akku unter 30 %");
+eq("Gerät Fehler", L.autoGeraet({ ...gut, error_code: 8 }, null, auto, jetzt), "Fehler am Roboter");
+eq("Gerät Station", L.autoGeraet({ ...gut, dock_error_status: 38 }, null, auto, jetzt), "Fehler an der Station");
+eq("Gerät unterwegs", L.autoGeraet({ ...gut, state: 5, charge_status: 0 }, null, auto, jetzt), "nicht in der Station");
+eq("Gerät schon gereinigt", L.autoGeraet(gut, T("2026-12-06T18:00:00Z"), auto, jetzt), "letzte Reinigung keinen Tag her");
+eq("Regel abgeschaltet", L.autoGeraet(gut, T("2026-12-06T18:00:00Z"), { ...auto, nurNachTag: false }, jetzt), null);
+eq("Besuch", [L.besuchAktiv({ a: { an: true, t: jetzt - 3600e3 } }, jetzt), L.besuchAktiv({ a: { an: true, t: jetzt - 80 * 3600e3 } }, jetzt), L.besuchAktiv({}, jetzt)], [true, false, false]);
+eq("Einstellung prüfen", L.autoPruefen({ an: true, ab: "08:15", raeume: [16, 16, 17], nurNachTag: false }), { an: true, ab: "08:15", raeume: [16, 17], nurNachTag: false });
+await wirft("Einstellung ungültig", () => L.autoPruefen({ an: true, ab: "25:00" }), e => e.code === 400);
+
+console.log(`${ok} Prüfungen in Ordnung, ${fehl} fehlgeschlagen`);
+process.exit(fehl ? 1 : 0);
