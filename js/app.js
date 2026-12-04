@@ -1159,7 +1159,9 @@ function saSicht(d,jetzt){
   else if(f){const o=f.quelle==="station"?"an der Station":"am Roboter"+saZt(z);
     kl="err";titel=f.text;gross=[f.text];unter=[T(o),akku];klein=[[esc(o)],[akku?.h]];if(z.art==="pause")kn=["station"];}
   else if(lauf){
-    const r=d.lauf?.raeume||[], auto=d.lauf?.auto&&z.art!=="rueck"?" (Automatik)":"", seit=d.lauf?.seit?"seit "+fmtT(d.lauf.seit):"";
+    const r=d.lauf?.raeume||[], autoL=d.lauf?.auto&&z.art!=="rueck", seit=d.lauf?.seit?"seit "+fmtT(d.lauf.seit):"";
+    // Automatik: im Titel (Kurzform ohne); mit PIN-Daten steht sie samt Grund zusätzlich lila in der Zeitleiste
+    const auto=autoL?" (Automatik)":"";
     kl=z.art==="pause"||z.auftrag?"":"lauf";titel=z.text+auto;titelK=auto?z.text:"";gross=[z.text+auto,akku?.t];
     if(r.length&&z.art!=="rueck")unter.push(r.length>1?{h:`<span class="l">${esc(r.join(", "))}</span><span class="k">${esc(r[0]+" +"+(r.length-1))}</span>`,t:r.join(", "),w:1}:T(r[0],1));
     unter.push(akku,T(seit,3));
@@ -1790,17 +1792,16 @@ async function loadWx(){
     wxRoh={d,c,h,iNow};wxDaily=dy;wxOk=Date.now();
     wxState={temp:Math.round(c.temperature_2m),code:c.weather_code,day:c.is_day,morgen:dy.time[1]?{max:Math.round(dy.temperature_2m_max[1]),min:Math.round(dy.temperature_2m_min[1]),pp:dy.precipitation_probability_max?.[1]||0}:null};
     sonneMerken();
-    // steht der Beginn schon in der Zeitleiste der Übersicht (heute, regenBeginn), nicht noch einmal als Pille rechts
-    const rg=regenHinweis(c,h,iNow), pr=$("#pill-rain"), zl=rg&&regenBeginn(Date.now());
-    if(pr){pr.hidden=!rg||!!zl;if(rg&&!zl)setPill(pr,"warn",`${rg.schnee?"Schnee":"Regen"} ab ${rg.zeit} · ${rg.p} %`);}
+    const rg=regenHinweis(c,h,iNow), pr=$("#pill-rain");
+    if(pr){pr._rg=rg||null;if(rg)setPill(pr,"warn",`${rg.schnee?"Schnee":"Regen"} ab ${rg.zeit} · ${rg.p} %`);regenPille();}
     wxZeigen();showFenster();nightRefresh();
   }catch(e){
     console.warn("Wetter:",e&&e.message);
     // alte Anzeige zunächst behalten; in 2 Minuten erneut versuchen. Wird sie zu alt, steht das dabei (ab 30 min)
     // bzw. sie verschwindet ganz (ab 3 h) – ein Wetterbericht von gestern hilft nicht.
     const alt=Date.now()-wxOk, pr=$("#pill-rain");
-    if(!wxRoh||alt>3*3600e3){wxRoh=null;wxDaily=null;wxState=null;if(pr)pr.hidden=true;wxZeigen();nightRefresh();}
-    else if(alt>30*60000){if(pr)pr.hidden=true;wxZeigen();}
+    if(!wxRoh||alt>3*3600e3){wxRoh=null;wxDaily=null;wxState=null;if(pr){pr._rg=null;pr.hidden=true;}wxZeigen();nightRefresh();}
+    else if(alt>30*60000){if(pr){pr._rg=null;pr.hidden=true;}wxZeigen();}
     clearTimeout(window._wxRetry);window._wxRetry=setTimeout(loadWx,120000);
   }
 }
@@ -2177,7 +2178,7 @@ function renderHits(){
   if(kh){kh.innerHTML=hits.length?hits.join(""):(re?'<div class="empty">Aktuell keine Treffer. Die Liste wird mehrmals täglich aktualisiert.</div>':"");
     kh.querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));}
   // Anzahl der Treffer als Zahl am Symbol „Freizeit“ in der Leiste (die heutigen stehen in der Zeitleiste der Übersicht)
-  const nf=$("#nav-freizeit");if(nf){const n=hits.length?String(Math.min(hits.length,99)):"";
+  const nf=$("#nav-freizeit");if(nf){const n=hits.length?(hits.length>99?"99+":String(hits.length)):"";
     if((nf.dataset.n||"")!==n){if(n)nf.dataset.n=n;else delete nf.dataset.n;}
     const al=n?`Freizeit – ${n} Treffer der Merkliste`:"Freizeit";if(nf.getAttribute("aria-label")!==al)nf.setAttribute("aria-label",al);}
 }
@@ -3030,7 +3031,7 @@ function lageBerechnen(jetzt,q){
   // S4-Fenster: werktags h–h Uhr – mit PIN nur an ihren Bürotagen, ohne PIN Mo–Fr ohne Feiertage
   const s4Tag=sieInfo?sieH.k==="B":wd>=1&&wd<=5&&!feiertag(heute);
   const s4Fenster=s4Tag&&min>=hmMin(SIE_AB)&&min<hmMin(SIE_BIS);
-  const duLos=!!(wz&&naechster.a-jetzt<=3*3600e3&&jetzt<wz.los+15*60e3);
+  const duLos=!!(wz&&naechster.a-jetzt<=3*3600e3&&jetzt<Math.max(wz.los+15*60e3,wz.ankunft));   // überfällig: bis zur Ankunft rot „jetzt“
 
   // Kachel für eine S4-Fahrt, überall gleich (auch bei Störung): oben „S4 <Ziel> · <Planzeit>“, groß die Minuten bis zur
   // Abfahrt, unten „Gl. 2 · pünktlich“ bzw. „Gl. 2 · +N min“ (orange, ab 1 min) bzw. „fällt aus“ (rot, Minuten durchgestrichen).
@@ -3040,7 +3041,7 @@ function lageBerechnen(jetzt,q){
     const o=`S4 ${rein(kurz?kurzEnde(d):d.destination)} · ${fmtT(planT(d))}`;
     if(d.cancelled)return {o,w:mz(planT(d))+"′",u:"fällt aus",kl:"aus",ziel:"s4"};
     return {o,w:mz(depT(d))+"′",wkl:sp>0?"late":"",
-      u:[d.platform?"Gl. "+rein(d.platform):"",sp>0?`^^+${sp} min^^`:kurz?"":d.realtime?"pünktlich":"laut Fahrplan",kurz?`nur bis ${rein(kurzEnde(d))}`:""].filter(Boolean).join(" · "),
+      u:[d.platform?"Gl. "+rein(d.platform):"",sp>0?`^^+${sp} min^^`:kurz?"":d.realtime?"pünktlich":"laut Fahrplan",kurz?`nur bis ${rein(kurzEnde(d))}`:"",d.db?"Quelle DB":""].filter(Boolean).join(" · "),
       kl:[hl?"hl":"",hl&&sp>0?"wa":"",kurz?"kurz":""].filter(Boolean).join(" "),ziel:"s4"};
   };
   // Untertitel bei Störung: „07:14 fällt aus · 07:24 kommt 12 min später · Verspätungen bis 20 min“
@@ -3048,7 +3049,18 @@ function lageBerechnen(jetzt,q){
       if(d.cancelled)t.push(`${fmtT(planT(d))} fällt aus`);else if((+d.delayInMinutes||0)>=5)t.push(`${fmtT(planT(d))} ^^kommt ${Math.round(d.delayInMinutes)} min später^^`);}
     if(st&&st.max>=5)t.push(`Verspätungen bis ${st.max} min`);return [...new Set(t)].join(" · ")||st?.text||"";};
   // kurz, wenn die Fahrten schon in den Kacheln stehen: nur das Ausmaß („Verspätungen bis 20 min“) bzw. der Meldungstext
-  const stKurz=grund=>st?[grund?rein(st.grund||""):"",st.max>=5?`Verspätungen bis ${st.max} min`:rein(st.text||"")].filter(Boolean).join(" · "):"";
+  // (gezeigt: die Fahrten in den Kacheln). Ab 5 min Verspätung steht statt des Meldungstexts das Ausmaß – dann dazu, was der Text
+  // sonst noch sagt und keine Kachel zeigt: die rote S4-Ampel und Ausfälle unter den nächsten 4 Fahrten
+  const stKurz=(grund,gezeigt=[])=>{if(!st)return "";
+    const t=[grund?rein(st.grund||""):""];
+    if(st.max>=5){t.push(`Verspätungen bis ${st.max} min`);
+      if(alarm&&alarm.l==="rot"&&alarm.t&&!String(st.grund||"").includes(alarm.t))t.push(rein(alarm.t));
+      for(const d of zuege.slice(0,4))if(d.cancelled&&!gezeigt.includes(d))t.push(`${fmtT(planT(d))} fällt aus`);}
+    else t.push(rein(st.text||""));
+    return [...new Set(t.filter(Boolean))].join(" · ");};
+  // eine Fahrt kurz (für „auch …“ unter den Kacheln): „07:24“, „07:32 ^^(+8)^^“, „07:24 fällt aus“, „07:24 nur bis Pasing“
+  const fahrtKurz=d=>{const sp=Math.round(+d.delayInMinutes||0);
+    return fmtT(planT(d))+(d.cancelled?" fällt aus":endetVorher(d)?` nur bis ${rein(kurzEnde(d))}`:sp>0?` ^^(+${sp})^^`:"")+(d.db&&!d.cancelled?" (DB)":"");};
   const busListe=st&&Array.isArray(q.bus)?q.bus.filter(x=>x&&Array.isArray(x.ab)&&x.ab.length).map(x=>({linie:x.linie,halt:x.halt,ziel:x.ab[0].ziel,t:x.ab[0].t,weitere:x.ab.slice(1,3).map(d=>d.t)})):null;
   const pinKachel=q.pin?{o:"Dienste & Homeoffice",w:"PIN",u:"antippen zum Freischalten",ziel:"dienst",kl:"pin",pin:true}:null;
 
@@ -3056,17 +3068,22 @@ function lageBerechnen(jetzt,q){
   // ---- 1. DU_LOS / BEIDE
   if(duLos){
     const lm=mz(wz.los), vorbei=jetzt>=wz.los, beide=s4Fenster&&sieInfo;
-    const auto=wz.live?`Auto ${wz.min} min${wz.stau?` · +${wz.stau} min Stau`:" · frei"}`:`Auto ca. ${wz.min} min`;
+    const auto=wz.live?`Auto ${wz.min} min${wz.stau?(wz.stau>=10?` · ^^+${wz.stau} min Stau^^`:` · +${wz.stau} min Stau`):" · frei"}`:`Auto ca. ${wz.min} min`;
     if(beide){
       art="BEIDE";
       const sm=passend?mz(depT(passend)):null;
-      fokus={lab:st?`Ihr müsst beide los · S4 gestört`:"Ihr müsst beide los",kl:st?"rot":"wa",ziel:"dienst",
+      // zwei S4-Kacheln: die erste Fahrt und ihre passende (steht die passende weiter hinten, ersetzt sie die zweite); die nächste
+      // nicht gezeigte Fahrt steht kurz unter der letzten Kachel („auch 07:24“)
+      const zk=zuege.indexOf(passend)>1?[zuege[0],passend]:zuege.slice(0,2), zr=zuege.filter(d=>!zk.includes(d))[0];
+      fokus={lab:st?`Ihr müsst beide los · S4 gestört`:"Ihr müsst beide los",kl:st||vorbei?"rot":"wa",ziel:"dienst",
         titel:`${nDu||"Du"} ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · ${nSie||"sie"} ${sm==null?"– S4 unklar":sm===0?"**jetzt**":`in **${sm} min**`}`,
         // die einzelnen Fahrten stehen in den Kacheln darunter, Glätte im Warnband – hier nur Fahrt mit dem Auto und Störung bzw. Hinweis
         // der S4 (die Zeitleiste wiederholt Losfahren und S4 nicht)
-        sub:[auto,st?stKurz(true):alarm?rein(alarm.t):""].filter(Boolean).join(" · ")};
-      kacheln=[{o:nDu?nDu+" · Auto":"Dein Auto",...(nDu?{wer:"du",ow:"· Auto"}:{}),w:vorbei?"jetzt":lm+"′",u:`losfahren ${fmtT(wz.los)} · an ${fmtT(wz.ankunft)}`,kl:"hl",ziel:"dienst"},
-        ...zuege.slice(0,2).map(d=>s4Kachel(d))];
+        sub:[auto,st?stKurz(true,zk):alarm?rein(alarm.t):"S4 ohne Störung"].filter(Boolean).join(" · ")};
+      const ks=zk.map(d=>s4Kachel(d));
+      if(zr&&ks.length)ks[ks.length-1]={...ks[ks.length-1],u:[ks[ks.length-1].u,"auch "+fahrtKurz(zr)].filter(Boolean).join(" · ")};
+      kacheln=[{o:nDu?nDu+" · Auto":"Dein Auto",...(nDu?{wer:"du",ow:"· Auto"}:{}),w:vorbei?"jetzt":lm+"′",u:`losfahren ${fmtT(wz.los)} · an ${fmtT(wz.ankunft)}`,
+        kl:"hl",wkl:vorbei?"rot":wz.stau>=10?"late":"",ziel:"dienst"},...ks];
       if(busListe&&busListe.length)bus=busListe;
     }else{
       art="DU_LOS";
@@ -3074,7 +3091,7 @@ function lageBerechnen(jetzt,q){
         titel:vorbei?"**Jetzt losfahren!**":`Losfahren in **${dauerKurz(lm)}**`,
         // Fahrzeit (mit Stau) und Ankunft stehen in den Kacheln, Glätte im Warnband; die dritte Kachel füllt unten kWoche/kTipp
         sub:`${wz.live?"":"ca. "}um ${fmtT(wz.los)}`};
-      kacheln=[{o:"Fahrzeit",w:`${wz.min} min`,u:wz.live?(wz.stau?`^^davon ${wz.stau} min Stau^^`:"Verkehr frei"):"geschätzt · live ab 60 min vorher",kl:"hl",wkl:wz.stau>=10?"late":"",ziel:"dienst"},
+      kacheln=[{o:"Fahrzeit · Auto",w:`${wz.min} min`,u:wz.live?(wz.stau?`^^davon ${wz.stau} min Stau^^`:"Verkehr frei"):"geschätzt · live ab 60 min vorher",kl:"hl",wkl:wz.stau>=10?"late":"",ziel:"dienst"},
         {o:"Ankunft",w:fmtT(wz.ankunft),u:`Dienst ${naechster.e.von} · ${WEG_VORLAUF} min Puffer`,ziel:"dienst"}];
     }
   }
@@ -3086,7 +3103,7 @@ function lageBerechnen(jetzt,q){
     if(passend){const m=mz(depT(passend));
       fokus={lab,kl,ziel:"s4",titel:m===0?"S4 fährt **jetzt**":`Nächste S4 in **${m} min**`,
         // Zeit, Gleis und Verspätung der Fahrt stehen in der grün umrandeten Kachel darunter
-        sub:st?stKurz():alarm?rein(alarm.s):"keine Störung"};}
+        sub:st?stKurz(false,zuege.slice(0,3)):alarm?rein(alarm.s):"keine Störung"};}
     else fokus={lab,kl,ziel:"s4",titel:deps.frisch?(zuege.length?"Die nächsten S4 fallen aus":"Keine S4 in Sicht"):deps.ok||deps.fehler?"Abfahrten gerade nicht abrufbar":"Lade Abfahrten …",sub:st?stSub():alarm?.s||""};
     kacheln=zuege.slice(0,3).map(d=>s4Kachel(d));
     if(busListe&&busListe.length)bus=busListe;
@@ -3115,19 +3132,20 @@ function lageBerechnen(jetzt,q){
   const kS4=()=>({o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?"Störung":alarm?rein(alarm.t):passend?(pSp>0?`^^+${pSp} min^^`:"keine Störung"):"keine Abfahrt in Sicht",wkl:st?"rot":pSp>0?"late":"",ziel:"s4"});
   // nächster Dienst nur, wenn er weder heute (Zeitleiste) noch morgen/übermorgen (Tageskarten) ist – z. B. nach dem Urlaub
   const kFern=()=>{if(!naechster||naechster.d<=dnPlus(heute,2))return null;
-    return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)}`,ziel:"dienst"};};
-  // ihre restliche Woche (bis Freitag, mit PIN): nur die Tage, die nicht Büro sind – „Tag HO“, darunter „sonst Büro“. Heute steht
-  // in der Zeitleiste und rechts; ist im Rest der Woche alles Büro (oder schon Freitag), entfällt die Kachel
-  const kWoche=()=>{
-    if(!sieInfo||wd<1||wd>4)return null;
-    const KZ={H:"HO",F:"frei",K:"krank",U:"Urlaub",FT:"Feiertag"}, gr=[];
-    for(let i=wd;i<5;i++){const d=dnPlus(dnMontag(heute),i), t=sieTag(d,qs);if(t.k==="B"||!KZ[t.k])continue;
+    return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};};
+  // ihre Woche Mo–Fr (mit PIN, werktags) ohne heute (heute steht rechts in der Lage-Zeile): groß die Tage, die nicht Büro sind –
+  // „Mo krank“, „Tag HO“ –, darunter die übrigen und „sonst Büro“; ist die ganze Woche Büro, nur in TAG „Büro · ganze Woche“
+  const kWoche=buero=>{
+    if(!sieInfo||wd<1||wd>5)return null;
+    const KZ={H:"HO",F:"frei",K:"krank",U:"Urlaub",FT:"Feiertag"}, gr=[];let nB=0;
+    for(let i=0;i<5;i++){if(i===wd-1)continue;const d=dnPlus(dnMontag(heute),i), t=sieTag(d,qs);if(t.k==="B"||!KZ[t.k]){nB++;continue;}
       const g=gr.find(x=>x.k===t.k);if(g)g.t.push(WT_KURZ[wTag(d)]);else gr.push({k:t.k,t:[WT_KURZ[wTag(d)]]});}
-    const txt=gr.map(g=>`${g.t.join(", ")} ${KZ[g.k]}`);
-    if(!txt.length)return null;
-    return {o:nSie?nSie+" · Woche":"Ihre Woche",...(nSie?{wer:"sie",ow:"· Woche"}:{}),w:txt[0],u:[...txt.slice(1),"sonst Büro"].join(" · "),ziel:"dienst"};
+    const txt=gr.map(g=>`${g.t.join(", ")} ${KZ[g.k]}`), o=nSie?nSie+" · Woche":"Ihre Woche", w=nSie?{wer:"sie",ow:"· Woche"}:{};
+    if(!txt.length)return buero?{o,...w,w:"Büro",u:"ganze Woche",ziel:"dienst"}:null;
+    return {o,...w,w:txt[0],u:[...txt.slice(1),nB?"sonst Büro":""].filter(Boolean).join(" · "),kl:"woche",ziel:"dienst"};
   };
-  if(art==="DU_LOS"){const x=kWoche()||kTipp();if(x)kacheln.push(x);}
+  if(art==="DU_LOS"){const x=kWoche(false)||kTipp();if(x)kacheln.push(x);}
+  let tippZl=null;   // TAG: Tipp, der in den drei Kacheln keinen Platz hat – steht dann in der Zeitleiste
   // ---- 4. ABEND (ab 17 Uhr): Merkliste-Kino heute, nächstes Merkliste-Event, sonst „Morgen“
   if(!fokus&&min>=17*60){
     art="ABEND";
@@ -3145,8 +3163,9 @@ function lageBerechnen(jetzt,q){
         titel:beideFrei?"Morgen habt ihr **beide frei**":du||sie?`Morgen: ${[du,sie].filter(Boolean).join(" · ")}`:q.wx?.morgen?`Morgen **${q.wx.morgen.max}° / ${q.wx.morgen.min}°**`:"Morgen",
         sub:!du&&!sie&&!beideFrei&&q.wx?.morgen?(q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken"):""};
     }
-    // was morgen ist, steht in der Tageskarte: hier nur die PIN-Kachel (ohne PIN) und ein ferner nächster Dienst
-    kacheln=[pinKachel,kFern()].filter(Boolean);
+    // was morgen ist, steht in der Tageskarte: hier nur die PIN-Kachel (ohne PIN), ein ferner nächster Dienst und ein Tipp für heute
+    // (kein Treffer der Merkliste – die stehen in der Zeitleiste), außer der Fokus zeigt schon das Kino
+    kacheln=[pinKachel,kFern(),kino[0]?null:kTipp()].filter(Boolean);
   }
   // ---- 5. TAG: „Als Nächstes“ mit Countdown (Losfahren, Feierabend, Termin, Merkliste); Wetter und Lage stehen rechts
   if(!fokus){
@@ -3178,20 +3197,28 @@ function lageBerechnen(jetzt,q){
         titel:s?`Heute **${kl(s.t)}**`:`**${WT_LANG[wd]}**, ${new Date(jetzt).toLocaleDateString("de-DE",{day:"numeric",month:"long",timeZone:"Europe/Berlin"})}`,
         sub:[s&&s.s&&s.s!=="trocken"?s.s:"",q.wx&&q.wx.heute?`heute ${q.wx.heute.max}° / ${q.wx.heute.min}°`:""].filter(Boolean).join(" · ")};
     }
-    kacheln=[pinKachel,kWoche(),kS4(),kFern(),kTipp()].filter(Boolean).slice(0,3);
+    const kli=[pinKachel,kWoche(true),kS4(),kFern(),kTipp()].filter(Boolean);
+    kacheln=kli.slice(0,3);
+    const tp=kli.slice(3).find(x=>x.o==="Tipp heute");if(tp)tippZl=evs.find(x=>x&&!x.hit)||null;
   }
   // ---- Situationszeile: „du frei · sie Büro“ – als Text (zeile) und in Teilen (zeileT: [{wer,t}], „du“/„sie“ als Symbol)
   function zeileTeile(){
     if(!mitPriv)return [];
-    const heuteD=dl.filter(s=>s.d===heute), es=(q.priv.eintraege||[]).filter(e=>e&&e.d===heute);
-    const du=lauf?`${dienstArt(lauf)} bis ${lauf.e.bis}`:krankH?"krank":heuteD.length?`${dienstArt(heuteD[0])} ${heuteD[0].e.von}–${heuteD[0].e.bis}`
-      :es.some(e=>e.gesperrt||dnAend(e))?"siehe Dienstplan":"frei";
+    // dein Tag wie im Dienstplan: alle Dienste mit Beginn und Ende (auch der laufende, ⁺¹ über Mitternacht), gesperrt bzw. „Änd“
+    // mit Bemerkung, ein Eintrag ohne Uhrzeit mit seinem Namen („Schulung“), „kein Eintrag“, wenn der Plan nichts hat
+    const heuteD=dl.filter(s=>s.d===heute), es=(q.priv.eintraege||[]).filter(e=>e&&e.d===heute), t=[];
+    const bem=e=>(e.bem||"").trim()?" · "+dnKurz(rein(e.bem).trim(),28):"";
+    if(lauf&&lauf.d!==heute)t.push(`${dienstArt(lauf)} ${lauf.e.von}–${lauf.e.bis}`);   // Nachtdienst vom Vortag
+    for(const s of heuteD)t.push(`${dienstArt(s)} ${s.e.von}–${s.e.bis}${s.e.ueber?"⁺¹":""}`);
+    const zu=es.filter(e=>e.gesperrt);if(zu.length)t.push("gesperrt"+bem(zu.find(e=>(e.bem||"").trim())||zu[0]));
+    for(const e of es.filter(dnAend))t.push(rein(dnName(e))+bem(e));
+    const du=krankH?"krank":t.length?t.join(" · "):!es.length?"kein Eintrag":[...new Set(es.map(e=>rein(dnName(e))).filter(Boolean))].join(" · ")||"frei";
     if(du==="frei"&&["WE","FT","U","F"].includes(sieH.k))return [{t:"ihr habt beide frei"}];
     const sie={B:"Büro",H:"Homeoffice",F:"frei",K:"krank",U:"Urlaub"}[sieH.k];
     return [{wer:"du",t:du},sie?{wer:"sie",t:sie}:{t:{FT:"Feiertag",WE:"Wochenende"}[sieH.k]}].filter(x=>x.t);
   }
   // mit Namen: „Alex krank · Kim Büro“ (lang: ungekürzt, fürs Vorlesen)
-  function zeileTxt(lang){return zeileTeile().map(x=>x.wer?`${(lang?namen?.[x.wer]:x.wer==="du"?nDu:nSie)||x.wer}${x.t==="siehe Dienstplan"?":":""} ${x.t}`:x.t).join(" · ");}
+  function zeileTxt(lang){return zeileTeile().map(x=>x.wer?`${(lang?namen?.[x.wer]:x.wer==="du"?nDu:nSie)||x.wer} ${x.t}`:x.t).join(" · ");}
   const zeile=zeileTxt(), zeileT=zeileTeile(), zeileLang=namen?zeileTxt(true):zeile;
 
   /* ---- Zeitleiste: nur heute, ab jetzt bis Tagesende (morgen und übermorgen stehen in den Tageskarten daneben) ---- */
@@ -3253,15 +3280,19 @@ function lageBerechnen(jetzt,q){
     if(Math.max(a,b)<jetzt)continue;
     add(Math.max(a,jetzt+5),a<jetzt?"läuft":t.von,rein(t.titel)||"Termin",{s:t.bis&&bis===t.d?"bis "+t.bis:"",ziel:"dienst"});
   }
-  if(q.regen&&q.regen.t>=jetzt&&q.regen.t<endeHeute)add(q.regen.t,fmtT(q.regen.t),`☂ ${q.regen.schnee?"Schnee":"Regen"} beginnt`,{s:q.regen.p+" %",ziel:"wetter"});
+  if(q.regen&&q.regen.t>=jetzt&&q.regen.t<endeHeute)add(q.regen.t,fmtT(q.regen.t),`☂ ${q.regen.schnee?"Schnee":"Regen"} beginnt`,{s:q.regen.p+" %",regen:true,ziel:"wetter"});
   // Merkliste-Kino: je Film und Kino ein Eintrag (erste Vorstellung, die weiteren als „auch 20:30“) – so verdrängt ein Film
   // mit zwei Vorstellungen keinen zweiten Treffer
   const kinoG=[];
   for(const k of kino){const g=kinoG.find(x=>x.titel===k.titel&&x.kino===k.kino);if(g)g.mehr.push(fmtT(k.t));else kinoG.push({...k,mehr:[]});}
-  // läuft der Film morgen auch, steht er in der Tageskarte „Morgen“ nicht noch einmal (tageskarten) – dafür hier „auch morgen“
-  const kMorgen=Array.isArray(q.merk?.[morgen])?q.merk[morgen]:[];
-  for(const k of kinoG.slice(0,2))add(k.t,k.t>=jetzt?fmtT(k.t):"läuft",rein(k.titel),{tag:"Merkliste",s:[rein(k.kino),k.mehr.length?"auch "+k.mehr.slice(0,2).join(", "):"",
-    kMorgen.some(y=>y&&y.art==="kino"&&y.titel===k.titel&&y.ort===k.kino)?"auch morgen":""].filter(Boolean).join(" · "),ziel:"freizeit"});
+  // läuft der Film morgen bzw. übermorgen auch, steht das hier mit den Zeiten („morgen 20:30 · Sa 17:30“) – die Tageskarten
+  // zeigen ihn dann nicht noch einmal (kinoZl, nur für Einträge, die wirklich in der Zeitleiste stehen)
+  const tagZeiten=(d,k)=>(Array.isArray(q.merk?.[d])?q.merk[d]:[]).filter(y=>y&&y.art==="kino"&&y.titel===k.titel&&y.ort===k.kino&&Number.isFinite(y.t)).map(y=>fmtT(y.t));
+  for(const k of kinoG.slice(0,2)){
+    const zm=tagZeiten(morgen,k), zu=tagZeiten(dnPlus(heute,2),k);
+    add(k.t,k.t>=jetzt?fmtT(k.t):"läuft",rein(k.titel),{tag:"Merkliste",kino:k.titel+"|"+k.kino,s:[rein(k.kino),k.mehr.length?"auch "+k.mehr.slice(0,2).join(", "):"",
+      zm.length?"morgen "+zm.slice(0,2).join(", ")+(zm.length>2?" …":""):"",zu.length?WT_KURZ[wTag(dnPlus(heute,2))]+" "+zu.slice(0,2).join(", ")+(zu.length>2?" …":""):""].filter(Boolean).join(" · "),ziel:"freizeit"});}
+  if(tippZl)add(tippZl.t&&tippZl.t>jetzt?tippZl.t:jetzt+6,tippZl.t?(tippZl.t>jetzt?fmtT(tippZl.t):"läuft"):"heute",rein(tippZl.titel),{tag:"Tipp",s:rein(tippZl.ort),ziel:"freizeit"});
   // Events nur als Treffer der eigenen Merkliste – allgemeine Vorschläge stehen unter „Freizeit“
   for(const e of evs.filter(e=>e&&e.hit).slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:"Merkliste",s:rein(e.ort),ziel:"freizeit"});
   // Heizungs-Absenkung (mit PIN-Daten; im Besuchsmodus der zuletzt gesendete Plan – er läuft beim Heizungsdienst weiter)
@@ -3272,11 +3303,12 @@ function lageBerechnen(jetzt,q){
   // Saugroboter-Automatik (lila): laufende Reinigung bzw. geplanter Start heute – nur mit PIN-Daten (die Zeiten verraten, wann ihr weg seid)
   if(mitPriv&&q.sauger){
     const g=q.sauger.geplant;
-    // eine laufende Reinigung zeigt der Kasten „Saugroboter“ rechts – hier nur der geplante Start
-    if(!q.sauger.laeuft&&g&&g.bis>jetzt&&g.von<endeHeute)add(Math.max(g.von,jetzt+2),g.von>jetzt?fmtT(g.von):"gleich","Saugroboter startet",{s:"Automatik · wenn ihr beide außer Haus seid",kl:"lila",ziel:"sauger"});
+    // laufende Reinigung: Zustand und Räume stehen rechts in „Zuhause“ – hier, dass die Automatik sie gestartet hat, und warum
+    if(q.sauger.laeuft)add(jetzt+2,"läuft","Saugroboter-Automatik",{s:"ihr seid beide außer Haus",kl:"lila",ziel:"sauger"});
+    else if(g&&g.bis>jetzt&&g.von<endeHeute)add(Math.max(g.von,jetzt+2),g.von>jetzt?fmtT(g.von):"gleich","Saugroboter startet",{s:"Automatik · wenn ihr beide außer Haus seid",kl:"lila",ziel:"sauger"});
   }
-  const zeitleiste=E.sort((a,b)=>a.t-b.t).slice(0,12);
-  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile,zeileT,zeileLang,namen,tage:tageskarten(jetzt,q,mitPriv,qs)};
+  const zeitleiste=E.sort((a,b)=>a.t-b.t).slice(0,12), kinoZl=new Set(zeitleiste.filter(x=>x.kino).map(x=>x.kino));
+  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile,zeileT,zeileLang,namen,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
 }
 /* ---------- Tageskarten (Übersicht, neben der Zeitleiste): morgen und übermorgen ----------
    Für alle: Wochentag und Datum, Feiertag, Wetter (q.wxTage: Symbol, Höchst/Tiefst, Regen ab 30 %), Treffer der eigenen Merkliste
@@ -3284,13 +3316,13 @@ function lageBerechnen(jetzt,q){
    und ihr Tag (sieTag). Mit PIN und im Besuchsmodus: Termine (höchstens 3, dazu „+N weitere“; im Besuch ohne Urlaub, siehe qs) und
    die geplante Absenkung (q.absPlan: mit PIN aus absenkFenster, im Besuch der zuletzt gesendete Plan). */
 const TK_TERMINE=3;
-function tageskarten(jetzt,q,mitPriv,qs){
+function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
   q=q||{};
   const heute=bTag(jetzt), dl=mitPriv?dienstListe(q.priv):[];
   const gemessen=+q.weg?.min>0&&+q.weg.min<240;
-  // Merkliste-Kino: ein Film (Titel + Kino) steht nur am ersten Tag, an dem er läuft (heute in der Zeitleiste, sonst in der
-  // ersten Karte) – dort mit „auch morgen“ bzw. „auch Sa“; das ganze Programm steht unter „Freizeit“
-  const gesehen=new Set([...new Set((Array.isArray(q.kino)?q.kino:[]).filter(Boolean).map(x=>x.titel+"|"+x.kino))].slice(0,2));   // wie die Zeitleiste: 2 Filme
+  // Merkliste-Kino: ein Film (Titel + Kino) steht nur einmal – heute in der Zeitleiste (dort mit den Zeiten von morgen und
+  // übermorgen, kinoZl), sonst in der Karte „Morgen“ (mit „auch Sa 20:30“); das ganze Programm steht unter „Freizeit“
+  const gesehen=new Set(kinoZl||[]);
   return [1,2].map(i=>{
     const d=dnPlus(heute,i), k={d,name:i===1?"Morgen":"Übermorgen",tag:`${WT_KURZ[wTag(d)]} ${+d.slice(8,10)}.${+d.slice(5,7)}.`,ft:feiertag(d)||"",
       privat:mitPriv,wx:null,du:null,sie:null,termine:[],mehr:0,merk:[],abs:[]};
@@ -3302,12 +3334,17 @@ function tageskarten(jetzt,q,mitPriv,qs){
       const g=x.art==="kino"&&mg.find(y=>y.art==="kino"&&y.roh===x.titel+"|"+x.ort);if(g){g.mehr.push(fmtT(x.t));continue;}
       if(x.art==="kino"&&gesehen.has(x.titel+"|"+x.ort))continue;
       mg.push({art:x.art==="kino"?"kino":"event",roh:x.titel+"|"+x.ort,t:Number.isFinite(x.t)?x.t:null,titel:rein(x.titel),ort:rein(x.ort),mehr:[]});}
-    // läuft der Film am Tag danach auch: „auch Sa“ (der Tag danach zeigt ihn dann nicht mehr)
-    const danach=Array.isArray(q.merk?.[dnPlus(d,1)])?q.merk[dnPlus(d,1)]:[];
-    for(const m of mg)if(m.art==="kino"&&i===1&&danach.some(y=>y&&y.art==="kino"&&y.titel+"|"+y.ort===m.roh))m.tag=WT_KURZ[wTag(dnPlus(d,1))];
-    for(const m of mg)if(m.art==="kino")gesehen.add(m.roh);
-    k.merk=mg.slice(0,2).map(x=>({u:x.t?fmtT(x.t):"",titel:x.titel,s:[x.ort,x.mehr.length?"auch "+x.mehr.slice(0,2).join(", "):"",x.tag?"auch "+x.tag:""].filter(Boolean).join(" · ")}));
-    if(!mitPriv&&!q.besuch)return k;
+    // läuft ein hier gezeigter Film am Tag danach auch: „auch Sa 20:30“ – nur dann zeigt der Tag danach ihn nicht noch einmal
+    const danach=Array.isArray(q.merk?.[dnPlus(d,1)])?q.merk[dnPlus(d,1)]:[], gez=mg.slice(0,2);
+    if(i===1)for(const m of gez)if(m.art==="kino"){const z=danach.filter(y=>y&&y.art==="kino"&&y.titel+"|"+y.ort===m.roh&&Number.isFinite(y.t)).map(y=>fmtT(y.t));
+      if(z.length){m.tag=`${WT_KURZ[wTag(dnPlus(d,1))]} ${z.slice(0,2).join(", ")}${z.length>2?" …":""}`;gesehen.add(m.roh);}}
+    k.merk=gez.map(x=>({u:x.t?fmtT(x.t):"",titel:x.titel,s:[x.ort,x.mehr.length?"auch "+x.mehr.slice(0,2).join(", "):"",x.tag?"auch "+x.tag:""].filter(Boolean).join(" · ")}));
+    if(!mitPriv&&!q.besuch){
+      // ohne PIN: nur der erste Termin mit Uhrzeit (wie früher die Kachel „Morgen · 09:00“), ohne Urlaub
+      const t1=(Array.isArray(qs.cal?.termine)?qs.cal.termine:[]).filter(t=>t&&t.d===d&&!t.ganztag&&/^\d\d:\d\d$/.test(t.von||"")&&!urlaubTitel(t))
+        .sort((a,b)=>hmMin(a.von)-hmMin(b.von))[0];
+      if(t1)k.termine=[{u:t1.von,titel:rein(t1.titel)||"Termin"}];
+      return k;}
     if(mitPriv){
     // du: krank („K“), Dienst „hh:mm–hh:mm Früh“ mit Losfahrzeit, sonst gesperrt (mit Bemerkung), geändert oder frei
     const ds=dl.filter(s=>s.d===d), es=(Array.isArray(q.priv.eintraege)?q.priv.eintraege:[]).filter(e=>e&&e.d===d);let nv=null;
@@ -3332,7 +3369,9 @@ function tageskarten(jetzt,q,mitPriv,qs){
       if(!zeit&&!t.ganztag&&!(t.d<d))continue;   // ohne Uhrzeit und nicht ganztägig: wie in der Zeitleiste nicht anzeigen
       T.push({u:zeit?t.von:t.ganztag?"ganzt.":"läuft",titel:rein(t.titel)||"Termin",o:zeit?hmMin(t.von):-1});}
     T.sort((a,b)=>a.o-b.o);
-    k.termine=T.slice(0,TK_TERMINE).map(({u,titel})=>({u,titel}));k.mehr=Math.max(0,T.length-TK_TERMINE);
+    // viele ganztägige: der erste Termin mit Uhrzeit bleibt trotzdem unter den drei (statt des letzten ganztägigen)
+    const tz=T.find(x=>x.o>=0), sel=T.slice(0,TK_TERMINE);if(tz&&!sel.includes(tz))sel[sel.length-1]=tz;
+    k.termine=sel.map(({u,titel})=>({u,titel}));k.mehr=Math.max(0,T.length-sel.length);
     k.abs=(Array.isArray(q.absPlan)?q.absPlan:[]).filter(f=>f&&Number.isFinite(f.von)&&Number.isFinite(f.bis)&&bTag(f.von)===d).map(f=>({von:f.von,bis:f.bis}));
     return k;});
 }
@@ -3423,7 +3462,7 @@ function lageDaten(jetzt=Date.now()){
    uebersichtZeigen() rechnet die Lage einmal und zeichnet alles – alle 10 s (Uhr) und nach neuen Daten. */
 const lageJetzt=()=>lageBerechnen(Date.now(),lageDaten());
 function busZeileHTML(b,jetzt){
-  return `<a class="bus-z" href="#s4"><b>Bus statt S4</b>${b.map(x=>`<span><span class="line l-bus">${esc(x.linie)}</span> → ${esc(rein(x.ziel))} in ${Math.max(0,Math.round((x.t-jetzt)/60000))} min <small>ab ${esc(x.halt)}${x.weitere?.length?" · dann "+esc(fmtT(x.weitere[0])):""}</small></span>`).join("")}</a>`;
+  return `<a class="bus-z" href="#s4"><b>Bus statt S4</b>${b.map(x=>`<span><span class="line l-bus">${esc(x.linie)}</span> → ${esc(rein(x.ziel))} in ${Math.max(0,Math.round((x.t-jetzt)/60000))} min <small>ab ${esc(x.halt)}${x.weitere?.length?" · dann "+x.weitere.map(t=>esc(fmtT(t))).join(", "):""}</small></span>`).join("")}</a>`;
 }
 function fokusZeigen(L){
   const f=$("#fokus"), k=$("#fokus-kacheln");if(!f||!k)return;
@@ -3468,12 +3507,12 @@ function tageskartenZeigen(L){
   const nm=L.namen, zeile=(l,t,kl="",s="")=>{const w=l==="du"||l==="sie", n=w&&nm?.[l]?nameKurz(nm[l]):"";
     return `<span class="tk-z ${kl}"><i>${w?werSym(l,nm?.[l]):esc(l)}</i><span>${n?`<span class="wn"${n!==nm[l]?` title="${esc(nm[l])}"`:""} aria-hidden="true">${esc(n)}</span> `:""}${t}${s?` <small>${esc(s)}</small>`:""}</span></span>`;};
   const h=(L.tage||[]).map(k=>{
-    const wx=k.wx?`<span class="tk-wx">${ico(k.wx.code,1,WMO[k.wx.code]||"Wetter")}<b>${k.wx.max}°</b><small>/ ${k.wx.min}°</small>${k.wx.pp>=30?`<u>${k.wx.pp} %</u>`:""}</span>`:"";
+    const wx=k.wx?`<span class="tk-wx">${ico(k.wx.code,1,WMO[k.wx.code]||"Wetter")}<b>${k.wx.max}°</b><small>/ ${k.wx.min}°</small>${k.wx.pp>=30?`<u>${k.wx.pp} %</u>`:`<u class="tr">trocken</u>`}</span>`:"";
     const kopf=`<a class="tk-k" href="#wetter"><span class="tk-t"><b>${esc(k.name)}</b> · ${esc(k.tag)}${k.ft?`<span class="tk-ft">${esc(k.ft)}</span>`:""}</span>${wx}</a>`;
     const z=[];
     // du frei und sie Wochenende/Feiertag/frei: eine Zeile „beide frei“ mit beiden Symbolen statt zweier Zeilen
     if(k.du&&k.sie&&k.du.k==="free"&&!k.du.bem&&["WE","FT","F"].includes(k.sie.k))
-      z.push(`<span class="tk-z beide"><i>${werSym("du",nm?.du)}${werSym("sie",nm?.sie)}</i><span>beide frei</span></span>`);
+      z.push(`<span class="tk-z beide"><i>${werSym("du",nm?.du)}${werSym("sie",nm?.sie)}</i><span>${nm?.du&&nm?.sie?`<span class="wn" aria-hidden="true">${esc(nameKurz(nm.du))} und ${esc(nameKurz(nm.sie))}</span> frei`:"beide frei"}</span></span>`);
     else{
       if(k.du)z.push(zeile("du",esc(k.du.txt),"du "+k.du.k,[k.du.s,k.du.bem].filter(Boolean).join(" · ")));
       if(k.sie)z.push(zeile("sie",esc(k.sie.txt),"sie "+(TK_SIE[k.sie.k]||""),k.sie.s));
@@ -4064,10 +4103,16 @@ function rechtsEng(){
   re.classList.remove("eng");if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
   saZeilePassen();   // „eng“ ändert die Breite für den Text der Saugroboter-Zeile (kleineres Symbol)
 }
+// Pille „Regen ab 13:00 · 70 %“ rechts: nur, wenn der Beginn nicht schon in der Zeitleiste steht (heute, unter den 12 Einträgen)
+function regenPille(L){
+  const pr=$("#pill-rain");if(!pr)return;
+  let inZl=false;if(pr._rg)try{inZl=(L||lageJetzt()).zeitleiste.some(x=>x.regen);}catch{}
+  const h=!pr._rg||inZl;if(pr.hidden!==h)pr.hidden=h;
+}
 function uebersichtZeigen(){
   try{lueftZeigen();}catch(e){console.warn("Übersicht:",e&&e.message);}   // vor dem Zeichnen: das Band ändert die Höhe
   let L=null;try{L=lageJetzt();}catch(e){console.warn("Lage:",e&&e.message);}
-  if(L)for(const f of [fokusZeigen,zeitleisteZeigen,tageskartenZeigen])try{f(L);}catch(e){console.warn("Übersicht:",e&&e.message);}
+  if(L)for(const f of [fokusZeigen,zeitleisteZeigen,tageskartenZeigen,regenPille])try{f(L);}catch(e){console.warn("Übersicht:",e&&e.message);}
   try{zuhauseZeigen();}catch(e){console.warn("Übersicht:",e&&e.message);}
 }
 // Seite „Aubing“, rechts: nächste Schulferien (data/ferien.json) und Feiertage in Bayern
