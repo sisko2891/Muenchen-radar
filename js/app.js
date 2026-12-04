@@ -3056,7 +3056,8 @@ function lageBerechnen(jetzt,q){
     if(st.max>=5){t.push(`Verspätungen bis ${st.max} min`);
       if(alarm&&alarm.l==="rot"&&alarm.t&&!String(st.grund||"").includes(alarm.t))t.push(rein(alarm.t));
       for(const d of zuege.slice(0,4))if(d.cancelled&&!gezeigt.includes(d))t.push(`${fmtT(planT(d))} fällt aus`);}
-    else t.push(rein(st.text||""));
+    else{const a1=st.aus===1&&zuege.slice(0,4).some(d=>d.cancelled&&gezeigt.includes(d));   // der eine Ausfall steht schon in einer Kachel
+      t.push(...rein(st.text||"").split(" · ").filter(x=>!(a1&&/^\d\d:\d\d fällt aus$/.test(x))));}
     return [...new Set(t.filter(Boolean))].join(" · ");};
   // eine Fahrt kurz (für „auch …“ unter den Kacheln): „07:24“, „07:32 ^^(+8)^^“, „07:24 fällt aus“, „07:24 nur bis Pasing“
   const fahrtKurz=d=>{const sp=Math.round(+d.delayInMinutes||0);
@@ -3083,7 +3084,7 @@ function lageBerechnen(jetzt,q){
         titel:`${nDu||"Du"} ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · ${nSie||"sie"} ${sm==null?"– S4 unklar":sm===0?"**jetzt**":`in **${sm} min**`}`,
         // die einzelnen Fahrten stehen in den Kacheln darunter, Glätte im Warnband – hier nur Fahrt mit dem Auto und Störung bzw. Hinweis
         // der S4 (die Zeitleiste wiederholt Losfahren und S4 nicht)
-        sub:[auto,st?stKurz(true,zk):alarm?rein(alarm.t):"S4 ohne Störung"].filter(Boolean).join(" · ")};
+        sub:[auto,st?stKurz(true,[...zk,...zr]):alarm?rein(alarm.t):"S4 ohne Störung"].filter(Boolean).join(" · ")};
       const ks=zk.map(d=>s4Kachel(d));
       if(zr.length&&ks.length)ks[ks.length-1]={...ks[ks.length-1],u:[ks[ks.length-1].u,auchFahrten(zr)].filter(Boolean).join(" · ")};
       kacheln=[{o:nDu?nDu+" · Auto":"Dein Auto",...(nDu?{wer:"du",ow:"· Auto"}:{}),w:vorbei?"jetzt":lm+"′",u:`losfahren ${fmtT(wz.los)} · an ${fmtT(wz.ankunft)}`,
@@ -3315,10 +3316,10 @@ function lageBerechnen(jetzt,q){
     if(q.sauger.laeuft)add(jetzt+2,"läuft","Saugroboter-Automatik",{s:"ihr seid beide außer Haus",kl:"lila",ziel:"sauger"});
     else if(g&&g.bis>jetzt&&g.von<endeHeute)add(Math.max(g.von,jetzt+2),g.von>jetzt?fmtT(g.von):"gleich","Saugroboter startet",{s:"Automatik · wenn ihr beide außer Haus seid",kl:"lila",ziel:"sauger"});
   }
-  // höchstens 12 Einträge; Merkliste-Treffer und der Tipp (standen früher immer in einer Kachel) fallen dabei nie weg –
-  // dafür weichen spätere andere Einträge (sie stehen auf ihren Seiten)
-  const zs=E.sort((a,b)=>a.t-b.t), fest=zs.filter(x=>x.tag==="Merkliste"||x.tag==="Tipp");let frei=12-fest.length;
-  const zeitleiste=zs.filter(x=>fest.includes(x)||frei-->0), kinoZl=new Set(zeitleiste.filter(x=>x.kino).map(x=>x.kino));
+  // 12 Einträge; liegt ein Merkliste-Treffer oder der Tipp (standen früher immer in einer Kachel) weiter hinten, läuft die Leiste
+  // lückenlos bis zu ihm weiter (sie blättert) – so fällt weder er noch etwas davor weg
+  const zs=E.sort((a,b)=>a.t-b.t), bis=zs.reduce((m,x,i)=>x.tag==="Merkliste"||x.tag==="Tipp"?i+1:m,0);
+  const zeitleiste=zs.slice(0,Math.max(12,bis)), kinoZl=new Set(zeitleiste.filter(x=>x.kino).map(x=>x.kino));
   return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,zeile,zeileT,zeileLang,namen,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
 }
 /* ---------- Tageskarten (Übersicht, neben der Zeitleiste): morgen und übermorgen ----------
