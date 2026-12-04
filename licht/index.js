@@ -187,7 +187,7 @@ export class LichtState {
         body = formNotiz(q.toString());
       } else body = (await req.json().catch(() => null)) || {};
       switch (url.pathname) {
-        case "/check": return json(req, 200, { ok: true });
+        case "/check": return json(req, 200, { ok: true });   // auch für den Saugroboter-Dienst (Bindung an LichtState: Klasse und Weg nicht umbenennen)
         case "/status": return json(req, 200, await this.status());
         case "/set": return json(req, 200, await this.set(body));
         case "/szene": return json(req, 200, await this.szene(body.id));

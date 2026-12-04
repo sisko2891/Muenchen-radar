@@ -7,6 +7,13 @@ workers_dev = true
 name = "SAUGER"
 class_name = "SaugerState"
 
+# Das Passwort (dasselbe wie beim Licht) prüft der Licht-Dienst: Bindung an seinen Speicher-Dienst, dort liegen LICHT_PASS und die
+# Bremse für Fehlversuche – ein Passwortwechsel braucht nur den Ablauf „Licht-Dienst veröffentlichen“
+[[durable_objects.bindings]]
+name = "LICHT"
+class_name = "LichtState"
+script_name = "katzingers-licht"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SaugerState"]

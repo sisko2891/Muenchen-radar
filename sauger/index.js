@@ -1,5 +1,7 @@
 // Katzingers Castle – Saugroboter (Roborock Saros 10 über die Roborock-Cloud, Protokoll V1 über MQTT/TLS)
-// Eigener Cloudflare-Dienst; die Seite fragt ihn mit dem Licht-Passwort ab (Secret LICHT_PASS, Kopfzeile X-Castle-Pass).
+// Eigener Cloudflare-Dienst; die Seite fragt ihn mit dem Licht-Passwort ab (Kopfzeile X-Castle-Pass). Das Passwort prüft der
+// Licht-Dienst selbst (Bindung LICHT an seinen Speicher-Dienst, Weg /check): LICHT_PASS liegt nur dort, und Fehlversuche zählen
+// dort gemeinsam mit denen am Licht – ein Passwortwechsel braucht nur den Ablauf „Licht-Dienst veröffentlichen“.
 // Der Roborock-Zugang (Token, rriot) entsteht über die Seite (E-Mail → Code aus der Mail) und liegt nur im Speicher dieses
 // Dienstes (Durable Object) – nie im Projekt, nie in Protokollen. Die E-Mail wird nicht gespeichert (nur maskiert angezeigt).
 // Je Abfrage eine kurze MQTT-Sitzung (verbinden → Befehle → trennen), Ergebnisse zwischengespeichert; die Automatik läuft
@@ -22,6 +24,8 @@ const WARTUNG_MS = 30 * 60e3, LETZTE_MS = 30 * 60e3, RAEUME_MS = 12 * 3600e3, NA
 const SPERRE_MIN = 30 * 60e3, SPERRE_MAX = 6 * 3600e3;
 const ANM_MS = 15 * 60e3, CODE_STUNDE = 3, CODE_TAG = 10, LOGIN_STUNDE = 10, LOGIN_TAG = 20, CODE_VERSUCHE = 5;
 const AUTO_WIEDER = 15 * 60e3, AUTO_HEIM_BIS = 3 * 3600e3;
+// Eine Reinigung, die höchstens so lange vor dem Start der Automatik begann (Uhr des Roboters), gilt als deren eigene
+const AUTO_EIGEN = 2 * 60e3;
 const URLSICHER = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const VERSION = "4.54.02";
 
@@ -58,13 +62,31 @@ const json = (req, status, body) =>
 const err = (msg, code, extra = {}) => Object.assign(new Error(msg), { code, ...extra });
 const stub = env => env.SAUGER.get(env.SAUGER.idFromName("sauger"));
 
+// Passwort beim Licht-Dienst prüfen (dort liegt LICHT_PASS, dort zählt die Bremse für Fehlversuche – je Anschluss, insgesamt und
+// mit den Freistellungen bekannter Geräte, gemeinsam für Licht und Saugroboter). null = in Ordnung, sonst { status, body }.
+async function passwortPruefen(req, env) {
+  const h = new Headers();
+  for (const k of ["X-Castle-Pass", "X-Castle-Geraet", "CF-Connecting-IP"]) { const v = req.headers.get(k); if (v) h.set(k, v); }
+  let r, d;
+  try {
+    r = await env.LICHT.get(env.LICHT.idFromName("licht")).fetch("https://licht.intern/check", { headers: h });
+    d = await r.json().catch(() => ({}));
+  } catch { r = null; }
+  if (r && r.status === 200) return null;
+  if (r && r.status === 401) return { status: 401, body: { error: "Passwort falsch", ...(Number.isFinite(d?.rest) ? { rest: d.rest } : {}) } };
+  if (r && r.status === 429) return { status: 429, body: { error: "gesperrt", ...(Number.isFinite(d?.bis) ? { bis: d.bis } : {}) } };
+  return { status: 503, body: { error: "Passwortprüfung gerade nicht möglich" } };
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
-    // Anfragen ganz ohne Passwort sofort abweisen – sie wecken den Speicher-Dienst gar nicht erst
+    // Anfragen ganz ohne Passwort sofort abweisen – sie wecken keinen Speicher-Dienst
     if (!req.headers.get("X-Castle-Pass")) return json(req, 401, { error: "Passwort fehlt" });
     const roh = req.method === "POST" ? req.headers.get("Content-Length") : null;
     if (roh !== null && roh !== "" && !(Number(roh) >= 0 && Number(roh) <= MAX_KOERPER)) return json(req, 413, { error: "zu groß" });
+    const p = await passwortPruefen(req, env);
+    if (p) return json(req, p.status, p.body);
     return stub(env).fetch(req);
   },
   // Zeitgeber alle 5 min: Automatik prüfen (meist ohne Kontakt zum Roboter) und ggf. nach Hause schicken
@@ -73,121 +95,20 @@ export default {
   },
 };
 
-// ---------- Fehlversuche begrenzen (in allen Diensten gleich) ----------
-const MAX_FAILS_IP = 5, FAIL_WINDOW = 15 * 60e3;               // 5 Fehlversuche je Anschluss in 15 min
-const MAX_FAILS_ALL = 30, ALL_WINDOW = 3600e3, LOCK = 3600e3;  // 30 Fehlversuche insgesamt je Stunde -> 1 h Sperre für Unbekannte
-const MAX_FAILS_TAG = 100, TAG_WINDOW = 24 * 3600e3;            // und höchstens 100 am Tag -> Sperre für Unbekannte bis zum Ende dieser 24 h
-const OK_TTL = 30 * 864e5, MAX_EINTRAEGE = 400;
-
-// IPv6: ein ganzer Anschluss (/64) zählt als eine Adresse – sonst hätte jeder beliebig viele Versuche
-function anschluss(ip) {
-  if (!ip.includes(":")) return ip;
-  const [a, b = ""] = ip.split("::");
-  const h = a ? a.split(":") : [], t = b ? b.split(":") : [];
-  const voll = ip.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
-  return voll.slice(0, 4).map(x => (parseInt(x, 16) || 0).toString(16)).join(":") + "::/64";
-}
-
-// Vergleich ohne Zeitunterschiede: beide Seiten werden zuerst gehasht
-async function gleich(a, b) {
-  const e = new TextEncoder();
-  const [x, y] = (await Promise.all([crypto.subtle.digest("SHA-256", e.encode(a)), crypto.subtle.digest("SHA-256", e.encode(b))])).map(v => new Uint8Array(v));
-  let d = 0;
-  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
-  return d === 0;
-}
-
-// Kurzmarke eines gültigen Zugangs: Freistellungen hängen daran und verfallen deshalb mit einem Passwortwechsel
-async function zugangMarke(soll) {
-  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(soll))));
-  return [...h.slice(0, 4)].map(x => x.toString(16).padStart(2, "0")).join("");
-}
-
-class Bremse {
-  constructor(storage) { this.s = storage; this.kette = Promise.resolve(); }
-  // Prüfungen laufen streng nacheinander: gleichzeitige Anfragen können die Zählung nicht unterlaufen
-  nacheinander(fn) { const p = this.kette.then(fn, fn); this.kette = p.catch(() => {}); return p; }
-  async laden() {
-    const now = Date.now();
-    let r = await this.s.get("rl");
-    if (!r) r = { ip: {}, ok: {}, alle: { n: 0, t: now }, sperre: 0 };
-    if (!r.tag || now - r.tag.t >= TAG_WINDOW) r.tag = { n: 0, t: now };
-    r.ger = r.ger || {};
-    // Freistellungen gelten je Ablage („name|adresse“ bzw. „name|gerät“); Einträge der früheren Fassung ohne Ablage fallen weg
-    for (const o of [r.ok, r.ger]) for (const k of Object.keys(o)) if (!k.includes("|")) delete o[k];
-    for (const k of Object.keys(r.ger)) if (now - r.ger[k] > OK_TTL) delete r.ger[k];
-    for (const k of Object.keys(r.ip)) if (now - r.ip[k].t > FAIL_WINDOW) delete r.ip[k];
-    for (const k of Object.keys(r.ok)) if (now - r.ok[k] > OK_TTL) delete r.ok[k];
-    if (now - r.alle.t > ALL_WINDOW) r.alle = { n: 0, t: now };
-    return r;
-  }
-  kuerzen(o, wert) {   // nie unbegrenzt wachsen: älteste Einträge zuerst entfernen
-    const k = Object.keys(o);
-    if (k.length > MAX_EINTRAEGE) k.sort((a, b) => wert(o[a]) - wert(o[b])).slice(0, k.length - MAX_EINTRAEGE).forEach(x => delete o[x]);
-  }
-  // Zeitpunkt, bis zu dem dieser Anschluss nichts versuchen darf (0 = frei)
-  gesperrt(r, ip, ger = "", name = "") {
-    if ((r.ip[ip]?.n || 0) >= MAX_FAILS_IP) return r.ip[ip].t + FAIL_WINDOW;
-    // allgemeine Sperre nach vielen Fehlversuchen von überall – wer zuletzt richtig lag, bleibt frei: das eigene Zuhause
-    // (Adresse) und jedes Gerät, das sich schon angemeldet hat (zufällige Gerätekennung, gilt auch nach einem Adresswechsel).
-    // Nur für DIESE Ablage: Wer das Kalender-Passwort kennt, darf deshalb nicht unbegrenzt die Dienst-PIN raten.
-    if (r.sperre > Date.now() && !r.ok[name + "|" + ip] && !(ger && r.ger?.[name + "|" + ger])) return r.sperre;
-    return 0;
-  }
-  // spur: Kurzmarke des falschen Zugangs. Dasselbe falsche Passwort noch einmal (mehrere Geräte mit dem alten Passwort nach
-  // einem Wechsel, gleichzeitige Anfragen eines Geräts) ist kein neuer Rateversuch: zählt je Anschluss nur einmal
-  async fehlversuch(r, ip, spur = "") {
-    const now = Date.now(), alt = r.ip[ip];
-    if (spur && alt?.h?.includes(spur)) return Math.max(0, MAX_FAILS_IP - alt.n);   // kein Schreibvorgang
-    const h = [...(alt?.h || []), spur].filter(Boolean).slice(-MAX_FAILS_IP);
-    r.ip[ip] = { n: (alt?.n || 0) + 1, t: alt?.t || now, ...(h.length ? { h } : {}) };
-    r.alle.n++; r.tag.n++;
-    if (r.alle.n >= MAX_FAILS_ALL) r.sperre = Math.max(r.sperre, now + LOCK);
-    if (r.tag.n >= MAX_FAILS_TAG) r.sperre = Math.max(r.sperre, r.tag.t + TAG_WINDOW);   // auch über viele Adressen verteilt nicht mehr als 100 Versuche am Tag
-    this.kuerzen(r.ip, v => v.t);
-    await this.s.put("rl", r);
-    return Math.max(0, MAX_FAILS_IP - r.ip[ip].n);
-  }
-  async treffer(r, ip, ger = "", name = "") {
-    // Fehlversuche dieses Anschlusses verfallen nur mit der Zeit: Ein Treffer (etwa das iPad, das alle 2 min abfragt)
-    // darf die Fehlversuche anderer Geräte hinter derselben Adresse nicht löschen
-    const kIp = name + "|" + ip, kGer = name + "|" + ger;
-    const now = Date.now(), alt = t => !t || now - t > 6 * 3600e3, neuIp = alt(r.ok[kIp]), neuGer = !!ger && alt(r.ger?.[kGer]);
-    if (!neuIp && !neuGer) return;                   // nichts zu speichern (spart Schreibvorgänge)
-    if (neuIp) { r.ok[kIp] = now; this.kuerzen(r.ok, v => v); }
-    if (neuGer) { r.ger = r.ger || {}; r.ger[kGer] = now; this.kuerzen(r.ger, v => v); }
-    await this.s.put("rl", r);
-  }
-  // Passwort einer Anfrage prüfen: null = in Ordnung, sonst { status, body } für die Antwort
-  async pruefen(req, soll) {
-    const given = req.headers.get("X-Castle-Pass") || "";
-    if (!given) return { status: 401, body: { error: "Passwort fehlt" } };      // kein Rateversuch, wird nicht gezählt
-    const ip = anschluss(req.headers.get("CF-Connecting-IP") || "?");
-    const name = soll ? "pw:" + await zugangMarke(soll) : "-";   // Freistellung gilt nur für das aktuelle Passwort
-    return this.nacheinander(async () => {
-      const r = await this.laden(), ger = geraet(req), bis = this.gesperrt(r, ip, ger, name);
-      if (bis) return { status: 429, body: { error: "gesperrt", bis } };
-      if (soll && await gleich(given, soll)) { await this.treffer(r, ip, ger, name); return null; }
-      return { status: 401, body: { error: "Passwort falsch", rest: await this.fehlversuch(r, ip, await zugangMarke(String(soll) + "\n" + given)) } };
-    });
-  }
-}
 // Gerätekennung der Seite: 128 Bit Zufall, nur eine Wiedererkennung (kein Zugang – das Passwort wird trotzdem geprüft)
 function geraet(req) { const g = req.headers.get("X-Castle-Geraet") || ""; return /^[0-9a-f]{32}$/.test(g) ? g : ""; }
-// ---------- Ende: Fehlversuche begrenzen ----------
 
 export class SaugerState extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.s = ctx.storage; this.env = env; this.bremse = new Bremse(ctx.storage); this.kette = Promise.resolve();
+    this.s = ctx.storage; this.env = env; this.kette = Promise.resolve();
     // nur für die lokale Prüfung (.dev.vars): andere Roborock-Adresse, Verbindungen ohne TLS
     this.test = env.TEST_KLARTEXT === "1";
   }
 
+  // erreichbar nur über fetch() oben – das Passwort ist dort schon beim Licht-Dienst geprüft
   async fetch(req) {
     const url = new URL(req.url);
-    const p = await this.bremse.pruefen(req, this.env.LICHT_PASS);
-    if (p) return json(req, p.status, p.body);
     try {
       let roh = null;
       if (req.method === "POST") {
@@ -228,8 +149,11 @@ export class SaugerState extends DurableObject {
     }
   }
 
-  // immer nur EINE Sitzung zugleich (Status, Befehle, Zeitgeber)
+  // immer nur EINE Sitzung zugleich (Status, Befehle, Zeitgeber); auch „Zugang löschen“ und das Speichern eines neuen Zugangs
+  // laufen hier durch – sonst schriebe eine gerade laufende Sitzung danach wieder Raumnamen, Stand oder den alten Zugang zurück
   inKette(fn) { const p = this.kette.then(fn); this.kette = p.catch(() => {}); return p; }
+  // derselbe Zugang wie zu Beginn einer Sitzung? (nach „Zugang löschen“ oder neuer Anmeldung: nichts mehr speichern)
+  async gleicherZugang(z) { const akt = await this.s.get("zugang"); return akt && akt.seit === z.seit ? akt : null; }
 
   // ---------- Netz
   erlaubt(u) {   // nur Roborock-Adressen (im lokalen Test auch der Nachbau auf diesem Rechner)
@@ -365,10 +289,13 @@ export class SaugerState extends DurableObject {
     const z = { token: u.token, rriot: { u: ri.u, s: ri.s, h: ri.h, k: ri.k, r: { a: ri.r.a.replace(/\/+$/, ""), m: ri.r.m } }, base: anm.base, clientid: anm.clientid };
     R.mqttZugang(z.rriot, { klartextErlaubt: this.test });   // Broker-Adresse lesbar?
     const g = await this.geraetFinden(z);
-    await this.s.delete(["anm", "stand", "wartung", "raeume", "letzte", "lauf", "sperre", "verloren", "kontakt"]);
-    await this.s.put("zugang", { ...z, ...g.zugang, konto: L.maske(email), seit: Date.now() });
-    await this.s.put("namen", { t: Date.now(), n: g.namen });
-    this.stand = null;
+    // erst nach einer gerade laufenden Sitzung speichern (die schriebe sonst ihren alten Stand oder Zugang darüber)
+    await this.inKette(async () => {
+      await this.s.delete(["anm", "stand", "wartung", "raeume", "letzte", "lauf", "autoLauf", "versuch", "sperre", "verloren", "kontakt"]);
+      await this.s.put("zugang", { ...z, ...g.zugang, konto: L.maske(email), seit: Date.now() });
+      await this.s.put("namen", { t: Date.now(), n: g.namen });
+      this.stand = null;
+    });
     return { ok: true, konto: L.maske(email) };
   }
   async homeId(z) {
@@ -400,9 +327,12 @@ export class SaugerState extends DurableObject {
     if (!/^[A-Za-z0-9]{1,64}$/.test(String(w.d.duid)) || typeof w.d.localKey !== "string" || !/^[\x21-\x7e]{8,64}$/.test(w.d.localKey)) throw err("Gerätedaten unvollständig", 502);
     return { zugang: { homeId: id, duid: w.d.duid, localKey: w.d.localKey, model: String(w.p.model).slice(0, 60), pv: "1.0", online: w.d.online !== false }, namen: this.raumNamen(res) };
   }
+  // „Zugang löschen“: wartet, bis eine laufende Sitzung fertig ist – danach schreibt keine mehr etwas zurück
   async abmelden() {
-    await this.s.delete(["zugang", "anm", "stand", "wartung", "raeume", "letzte", "namen", "lauf", "auto", "autoLauf", "versuch", "sperre", "kontakt", "verloren"]);
-    this.stand = null;
+    await this.inKette(async () => {
+      await this.s.delete(["zugang", "anm", "stand", "wartung", "raeume", "letzte", "namen", "lauf", "auto", "autoLauf", "versuch", "sperre", "kontakt", "verloren"]);
+      this.stand = null;
+    });
     return { ok: true };
   }
   async zugang() {
@@ -420,20 +350,24 @@ export class SaugerState extends DurableObject {
 
   // ---------- Status
   async status() {
-    const z = await this.zugang(), now = Date.now();
+    await this.zugang();
+    const now = Date.now();
     if (this.stand === undefined || this.stand === null) this.stand = (await this.s.get("stand")) || null;
     const st = this.stand;
     const frist = !st?.status ? 0 : now - (this.befehlT || 0) < BEFEHL_PHASE ? CACHE_BEFEHL
       : !st.ok ? CACHE_MS : this.ruhig(st.status) ? CACHE_RUHE : CACHE_MS;
     if (!st || now - st.t >= frist) {
-      if (!this.laeuft) this.laeuft = this.inKette(() => this.abruf(z)).finally(() => { this.laeuft = null; });
+      if (!this.laeuft) this.laeuft = this.inKette(() => this.abruf()).finally(() => { this.laeuft = null; });
       try { await this.laeuft; } catch {}
     }
+    const z = await this.zugang();   // inzwischen gelöscht? dann „nicht eingerichtet“
     if (!this.stand?.status) throw err("Saugroboter nicht erreichbar", 502);
     return this.antwort(z, this.stand);
   }
-  ruhig(roh) { const a = L.zustandAus(roh); return a.art === "station" && roh.battery >= 100 && !L.fehlerAus(roh); }
-  async abruf(z) {
+  ruhig(roh) { const a = L.zustandAus(roh); return a.art === "station" && roh.battery >= 100 && !L.fehlerAus(roh) && !L.imAuftrag(roh); }
+  async abruf() {
+    const z = await this.s.get("zugang");   // erst hier (in der Kette) lesen: der Zugang kann sich inzwischen geändert haben
+    if (!z) return;
     const now = Date.now(), alt = this.stand || {};
     const neu = { ...alt, t: now, ok: false };
     if (await this.gesperrt()) { this.stand = neu; await this.s.put("stand", neu); return; }
@@ -451,7 +385,7 @@ export class SaugerState extends DurableObject {
         const karte = Number.isSafeInteger(roh.map_status) ? roh.map_status >> 2 : null;
         if (!raeume || now - raeume.t > RAEUME_MS || raeume.karte !== karte) {
           const m = await wahl("get_room_mapping");
-          if (Array.isArray(m)) schreiben.raeume = { t: now, karte, map: m.filter(x => Array.isArray(x) && Number.isSafeInteger(x[0])).slice(0, 60).map(x => [x[0], String(x[1] ?? "")]) };
+          if (Array.isArray(m)) schreiben.raeume = { t: now, karte, map: L.raumMap(m) };
         }
         if (!letzte || now - letzte.t > LETZTE_MS || (warAktiv && (art === "station" || art === "steht"))) {
           const l = await this.letzteLesen(wahl);
@@ -461,13 +395,20 @@ export class SaugerState extends DurableObject {
     } catch (e) {
       neu.ok = false;
     }
+    if (!(await this.gleicherZugang(z))) return;   // inzwischen gelöscht oder neu angemeldet: nichts zurückschreiben
     for (const [k, v] of Object.entries(schreiben)) await this.s.put(k, v);
     this.stand = neu;
     await this.s.put("stand", neu);
-    // Lauf erledigt (wieder in der Station): eigenen Auftrag vergessen
+    // Lauf erledigt (wieder in der Station, Auftrag abgeschlossen): eigenen Auftrag vergessen; war es der der Automatik, ist sie
+    // damit fertig – Fensterende und „Wir sind da“ schicken dann keine spätere, von Hand gestartete Reinigung mehr heim.
+    // Mopps waschen, Zwischenladen (in_cleaning ≠ 0) und „offline“ (kurzer WLAN-Ausfall) beenden den Lauf nicht.
     if (neu.ok) {
       const lauf = await this.s.get("lauf"), art = L.zustandAus(neu.status).art;
-      if (lauf && ["station", "steht", "aus"].includes(art) && now - lauf.seit > 3 * 60e3) await this.s.delete("lauf");
+      if (lauf && ["station", "steht"].includes(art) && !L.imAuftrag(neu.status) && now - lauf.seit > 3 * 60e3) {
+        await this.s.delete("lauf");
+        const al = await this.s.get("autoLauf");
+        if (lauf.auto && al && !al.zurueck) await this.s.put("autoLauf", { ...al, zurueck: now, fertig: true });
+      }
       await this.namenPruefen(z, schreiben.raeume || raeume);
     }
   }
@@ -482,22 +423,25 @@ export class SaugerState extends DurableObject {
   // Raumnamen über die Web-API: selten (Grenzen von Roborock), bei unbekannten Räumen höchstens stündlich
   async namenPruefen(z, raeume) {
     const n = await this.s.get("namen"), now = Date.now();
-    const fehlt = (raeume?.map || []).some(x => x[1] && !(n?.n && x[1] in n.n));
+    const fehlt = (raeume?.map || []).some(x => x[1] && !(n?.n && Object.hasOwn(n.n, x[1])));
     if (n && now - n.t < NAMEN_MS && !(fehlt && now - n.t > NAMEN_NEU_MS)) return;
     try {
       const res = await this.homeDaten(z, z.homeId);
+      const akt = await this.gleicherZugang(z);   // nach dem Warten aufs Netz: Zugang noch derselbe?
+      if (!akt) return;
       await this.s.put("namen", { t: now, n: this.raumNamen(res) });
-      const d = [...(res.devices || []), ...(res.receivedDevices || [])].find(x => x?.duid === z.duid);
-      if (d && (d.online !== false) !== z.online) await this.s.put("zugang", { ...z, online: d.online !== false });
+      const d = [...(res.devices || []), ...(res.receivedDevices || [])].find(x => x?.duid === akt.duid);
+      if (d && (d.online !== false) !== akt.online) await this.s.put("zugang", { ...akt, online: d.online !== false });
       await this.homeId(z);   // Token noch gültig? (2010 → neu anmelden)
     } catch (e) {
+      if (!(await this.gleicherZugang(z))) return;
       if (e.verloren) await this.s.put("verloren", { t: now, grund: "abgelaufen" });
       else if (n) await this.s.put("namen", { ...n, t: now - NAMEN_MS + NAMEN_NEU_MS });   // erst in 1 h wieder versuchen
     }
   }
   async raumListe() {
     const r = await this.s.get("raeume"), n = (await this.s.get("namen"))?.n || {};
-    return (r?.map || []).map(([id, iot]) => ({ id, name: n[iot] || `Raum ${id}` }));
+    return (r?.map || []).map(([id, iot]) => ({ id, name: (Object.hasOwn(n, iot) && typeof n[iot] === "string" && n[iot]) || `Raum ${id}` }));
   }
   async antwort(z, st) {
     const now = Date.now(), roh = st.status, zz = L.zustandAus(roh);
@@ -505,7 +449,8 @@ export class SaugerState extends DurableObject {
       ["lauf", "letzte", "wartung", "auto", "autoLauf", "versuch", "plan", "aus", "besuch", "verloren", "sperre"].map(k => this.s.get(k)));
     const cfg = { ...L.AUTO_STANDARD, ...(auto || {}) }, imBesuch = L.besuchAktiv(besuch, now);
     const unterwegs = ["aktiv", "pause", "rueck"].includes(zz.art);
-    const n = imBesuch ? null : L.autoNaechster({ auto: cfg, plan, aus: aus || [], tagGelaufen: al?.tag }, now);
+    const n = imBesuch ? null : L.autoNaechster({ auto: cfg, plan, aus: aus || [], tagGelaufen: al?.tag, nichtVor: L.nichtVorAus(cfg, letzte) }, now);
+    const pn = (plan?.fenster || []).find(f => f.von > now) || null;   // nächstes Fenster, das der Dienst kennt (die Seite vergleicht)
     const autoLaeuft = !!(al && !al.zurueck && unterwegs && lauf?.auto);
     const ruht = !cfg.an ? null : imBesuch ? "Besuch" : versuch && n && versuch.von === n.fenster.von ? versuch.grund : null;
     return {
@@ -522,13 +467,13 @@ export class SaugerState extends DurableObject {
       raeume: await this.raumListe(),
       wartung: L.wartungAus(wartung?.roh),
       automatik: { an: cfg.an, ab: cfg.ab, raeume: cfg.raeume, nurNachTag: cfg.nurNachTag, geplant: n ? { von: n.von, bis: n.bis } : null, ruht, laeuft: autoLaeuft },
-      planT: plan?.t ?? null, konto: z.konto || null,
+      planT: plan?.t ?? null, planNaechstes: pn ? { von: pn.von, bis: pn.bis } : null, konto: z.konto || null,
     };
   }
 
   // ---------- Befehle
   async befehl(art, b) {
-    const z = await this.zugang();
+    await this.zugang();
     if (await this.gesperrt()) throw err("Saugroboter gerade nicht erreichbar", 503);
     const raeume = art === "raeume" ? await this.raumListe() : null;
     let ids = null, modus = null;
@@ -542,50 +487,62 @@ export class SaugerState extends DurableObject {
       if (!ids.every(x => raeume.some(r => r.id === x))) throw err("Raum unbekannt", 400);
     }
     if (art === "wartung" && !L.TEIL_NAMEN.has(b.teil)) throw err("Teil unbekannt", 400);
-    const ergebnis = await this.inKette(() => this.sitzung(z, async s => {
-      const ja = async (m, p) => this.geraetBefehl(s, m, p);
-      switch (art) {
-        case "start": if (modus) await ja("set_clean_motor_mode", [modus]); await ja("app_start"); return { lauf: { seit: Date.now(), raeume: [], auto: false } };
-        case "raeume":
-          if (modus) await ja("set_clean_motor_mode", [modus]);
-          await ja("app_segment_clean", [{ segments: ids, repeat: 1 }]);
-          return { lauf: { seit: Date.now(), raeume: ids.map(i => raeume.find(r => r.id === i).name), ids, auto: false } };
-        case "pause": await ja("app_pause"); return {};
-        case "weiter": {   // richtig fortsetzen, sonst begänne eine neue Gesamtreinigung
-          const st = (await s.rpc("get_status"))?.[0] || {};
-          if (st.in_returning === 1) { await this.heim(s); return {}; }
-          const m = { 1: "app_start", 2: "resume_zoned_clean", 3: "resume_segment_clean" }[st.in_cleaning];
-          if (!m) throw err("Keine unterbrochene Reinigung", 400);
-          await ja(m); return {};
-        }
-        case "station": await this.heim(s); return { heim: true };
-        case "wartung": {
-          await ja("reset_consumable", [b.teil]);
-          const c = await s.rpc("get_consumable").catch(() => null);
-          return c ? { wartung: { t: Date.now(), roh: c } } : { wartungAlt: true };
-        }
-        case "quittieren": {
-          const st = (await s.rpc("get_status"))?.[0] || {}, code = st.error_code || st.dock_error_status;
-          if (code) await ja("resolve_error", { error_code: code });
-          return {};
-        }
+    // Zugang erst in der Kette lesen und das Ergebnis dort speichern (ein „Zugang löschen“ dazwischen wartet bis danach)
+    await this.inKette(async () => {
+      const z = await this.zugang();
+      const ergebnis = await this.sitzung(z, async s => this.befehlAusfuehren(s, art, b, { modus, ids, raeume }))
+        .catch(e => { throw e.code === "geraet" || Number.isInteger(e.code) ? e : err("Saugroboter nicht erreichbar", 502); });
+      this.befehlT = Date.now();
+      if (!(await this.gleicherZugang(z))) return;
+      const al = await this.s.get("autoLauf"), alZu = al && !al.zurueck;
+      if (ergebnis.lauf) {
+        await this.s.put("lauf", ergebnis.lauf);
+        // von Hand gestartet: Die Automatik ist für diese Reinigung nicht zuständig (Fensterende schickt sie nicht heim)
+        if (alZu) await this.s.put("autoLauf", { ...al, zurueck: Date.now(), fertig: true });
       }
-      return {};
-    }).catch(e => { throw e.code === "geraet" || Number.isInteger(e.code) ? e : err("Saugroboter nicht erreichbar", 502); }));
-    this.befehlT = Date.now();
-    if (ergebnis.lauf) await this.s.put("lauf", ergebnis.lauf);
-    if (ergebnis.wartung) await this.s.put("wartung", ergebnis.wartung);
-    if (ergebnis.wartungAlt) await this.s.delete("wartung");
-    if (ergebnis.heim) { const al = await this.s.get("autoLauf"); if (al && !al.zurueck) await this.s.put("autoLauf", { ...al, zurueck: Date.now() }); }
-    if (this.stand) this.stand = { ...this.stand, t: 0 };   // gleich neu lesen
+      if (ergebnis.wartung) await this.s.put("wartung", ergebnis.wartung);
+      if (ergebnis.wartungAlt) await this.s.delete("wartung");
+      if (ergebnis.heim && alZu) await this.s.put("autoLauf", { ...al, zurueck: Date.now() });
+      if (this.stand) this.stand = { ...this.stand, t: 0 };   // gleich neu lesen
+    });
     return { ok: true };
+  }
+  async befehlAusfuehren(s, art, b, { modus, ids, raeume }) {
+    const ja = async (m, p) => this.geraetBefehl(s, m, p);
+    switch (art) {
+      case "start": if (modus) await ja("set_clean_motor_mode", [modus]); await ja("app_start"); return { lauf: { seit: Date.now(), raeume: [], auto: false } };
+      case "raeume":
+        if (modus) await ja("set_clean_motor_mode", [modus]);
+        await ja("app_segment_clean", [{ segments: ids, repeat: 1 }]);
+        return { lauf: { seit: Date.now(), raeume: ids.map(i => raeume.find(r => r.id === i).name), ids, auto: false } };
+      case "pause": await ja("app_pause"); return {};
+      case "weiter": {   // richtig fortsetzen, sonst begänne eine neue Gesamtreinigung
+        const st = (await s.rpc("get_status"))?.[0] || {};
+        if (st.in_returning === 1) { await this.heim(s); return {}; }
+        const m = { 1: "app_start", 2: "resume_zoned_clean", 3: "resume_segment_clean" }[st.in_cleaning];
+        if (!m) throw err("Keine unterbrochene Reinigung", 400);
+        await ja(m); return {};
+      }
+      case "station": await this.heim(s); return { heim: true };
+      case "wartung": {
+        await ja("reset_consumable", [b.teil]);
+        const c = await s.rpc("get_consumable").catch(() => null);
+        return c ? { wartung: { t: Date.now(), roh: c } } : { wartungAlt: true };
+      }
+      case "quittieren": {
+        const st = (await s.rpc("get_status"))?.[0] || {}, code = st.error_code || st.dock_error_status;
+        if (code) await ja("resolve_error", { error_code: code });
+        return {};
+      }
+    }
+    return {};
   }
   async geraetBefehl(s, m, p) {
     try { return await s.rpc(m, p); }
     catch (e) {
       if (e.code !== "geraet") throw e;
       const c = e.geraet?.code;
-      throw err(c === -10003 ? "Roboter gerade beschäftigt – gleich noch einmal" : "Der Roboter lehnt den Befehl ab", 422);
+      throw err(c === -10003 ? "Roboter gerade beschäftigt – gleich noch einmal" : c === "unknown_method" ? "Vom Roboter nicht unterstützt" : "Der Roboter lehnt den Befehl ab", 422);
     }
   }
   // zur Station: direkt nach einer Pause meldet der Roboter oft „gesperrt“ (−10003) – kurz warten und wiederholen
@@ -620,9 +577,8 @@ export class SaugerState extends DurableObject {
     for (const von of [lf?.von, al && !al.zurueck ? al.von : null]) if (von != null && !aus.includes(von)) aus.push(von);
     await this.s.put("aus", aus.slice(-20));
     if (lf) await this.s.put("plan", { ...plan, fenster: plan.fenster.filter(f => f !== lf) });
-    await this.taktSicher();
-    const nach = await this.s.get("autoLauf");
-    return { ok: true, station: !!(al && !al.zurueck && nach?.zurueck) };
+    const r = await this.taktSicher();
+    return { ok: true, station: !!r?.heim };   // nur, wenn er jetzt wirklich zur Station geschickt wurde
   }
   async besuchSetzen(ger, an, still = false) {
     const b = (await this.s.get("besuch")) || {}, now = Date.now(), alt = b[ger];
@@ -635,46 +591,71 @@ export class SaugerState extends DurableObject {
 
   // Zeitgeber (und nach Planänderungen): Rückfahrt nach Fensterende, Start der Automatik
   async takt() { await this.taktSicher(); }
-  async taktSicher() { try { await this.inKette(() => this.taktLauf()); } catch { console.log("Saugroboter: Automatik gestört"); } }
+  async taktSicher() { try { return await this.inKette(() => this.taktLauf()); } catch { console.log("Saugroboter: Automatik gestört"); return null; } }
   async taktLauf() {
     const z = await this.s.get("zugang");
-    if (!z) return;
+    if (!z) return null;
     const now = Date.now();
-    const [auto, plan, aus, besuch, al, versuch] = await Promise.all(["auto", "plan", "aus", "besuch", "autoLauf", "versuch"].map(k => this.s.get(k)));
-    // 1) von der Automatik gestartet und das Fenster ist vorbei, entfallen oder per „Wir sind da“ beendet → zur Station
+    const [auto, plan, aus, besuch, al, versuch, letzteAlt] = await Promise.all(["auto", "plan", "aus", "besuch", "autoLauf", "versuch", "letzte"].map(k => this.s.get(k)));
+    // 1) von der Automatik gestartet und das Fenster ist vorbei, entfallen oder per „Wir sind da“ beendet → zur Station.
+    // Fertig erst, wenn er in der Station steht und der Auftrag abgeschlossen ist (Mopps waschen oder Zwischenladen gehören noch
+    // dazu); bis dahin prüft jeder Takt erneut – höchstens 3 h über das Fensterende hinaus.
     if (al && !al.zurueck) {
       const w = (plan?.fenster || []).find(f => f.von === al.von && !(aus || []).includes(f.von));
       if (!w || now >= w.bis) {
-        // gelingt es nicht, versucht es der nächste Takt erneut – höchstens 3 h über das Fensterende hinaus
-        if (now > al.bis + AUTO_HEIM_BIS) { await this.s.put("autoLauf", { ...al, zurueck: now }); return; }
-        if (await this.gesperrt()) return;
-        await this.sitzung(z, async s => {
-          const st = (await s.rpc("get_status"))?.[0] || {};
-          if (["aktiv", "pause"].includes(L.zustandAus(st).art)) await this.heim(s);
+        if (now > al.bis + AUTO_HEIM_BIS) { await this.s.put("autoLauf", { ...al, zurueck: now }); return null; }
+        if (await this.gesperrt()) return null;
+        const r = await this.sitzung(z, async s => {
+          const st = (await s.rpc("get_status"))?.[0];
+          if (!st || typeof st !== "object") throw err("Status unlesbar", 502);
+          const art = L.zustandAus(st).art, auftrag = L.imAuftrag(st);
+          if (art === "aus") return {};                                     // offline: nächster Takt
+          if (art === "fehler" || (["station", "steht"].includes(art) && !auftrag)) return { fertig: true };
+          // reinigt, pausiert, wäscht mitten im Auftrag die Mopps → heim; offener Auftrag sonst (Zwischenladen, auf dem Weg dorthin)
+          // einmal heim schicken, damit er danach nicht weiterreinigt
+          if (["aktiv", "pause"].includes(art) || (auftrag && !al.geschickt)) {
+            // Ging seit dem Start der Automatik schon eine Reinigung zu Ende, ist das, was jetzt läuft, ein anderer Auftrag
+            // (z. B. per Roborock-App gestartet, während die Seite nicht abfragte) – den lässt der Dienst in Ruhe. Bleibt die Antwort
+            // aus, gilt der Lauf als der eigene (wie bisher heim)
+            const l = await this.letzteLesen(async (m, p) => s.rpc(m, p).catch(e => { if (e.code === "geraet") return undefined; throw e; })).catch(() => null);
+            if (l && !l.leer) {
+              await this.s.put("letzte", { t: Date.now(), ...l });
+              if (Number.isFinite(l.beginn) && l.beginn >= al.t - AUTO_EIGEN) return { fertig: true, fremd: true };
+            }
+            await this.heim(s); return { heim: true };
+          }
+          return {};                                                        // auf dem Rückweg bzw. schon geschickt: abwarten
         });
-        await this.s.put("autoLauf", { ...al, zurueck: now });
+        if (!(await this.gleicherZugang(z))) return null;
+        if (r.fertig) await this.s.put("autoLauf", { ...al, zurueck: now });
+        if (r.fremd && (await this.s.get("lauf"))?.auto) await this.s.delete("lauf");   // Räume und „Automatik“ gehörten zum alten Lauf
+        else if (r.heim) await this.s.put("autoLauf", { ...al, geschickt: now });
         if (this.stand) this.stand = { ...this.stand, t: 0 };
-        return;
+        return { heim: !!r.heim };
       }
     }
-    // 2) Start: an, kein Besuch, Plan sagt „beide weg“, Zeitfenster passt, heute noch nicht – erst dann der Roboter selbst
+    // 2) Start: an, kein Besuch, Plan sagt „beide weg“, Zeitfenster passt, heute noch nicht, letzte Reinigung lange genug her –
+    // erst dann der Roboter selbst
     const cfg = { ...L.AUTO_STANDARD, ...(auto || {}) };
-    if (!cfg.an || L.besuchAktiv(besuch, now)) return;
-    const n = L.autoNaechster({ auto: cfg, plan, aus: aus || [], tagGelaufen: al?.tag }, now);
-    if (!n || !n.faellig) return;
-    if (versuch && versuch.von === n.fenster.von && now - versuch.t < AUTO_WIEDER) return;
-    if (await this.gesperrt()) { await this.s.put("versuch", { von: n.fenster.von, t: now, grund: "nicht erreichbar" }); return; }
+    if (!cfg.an || L.besuchAktiv(besuch, now)) return null;
+    const n = L.autoNaechster({ auto: cfg, plan, aus: aus || [], tagGelaufen: al?.tag, nichtVor: L.nichtVorAus(cfg, letzteAlt) }, now);
+    if (!n || !n.faellig) return null;
+    if (versuch && versuch.von === n.fenster.von && now - versuch.t < AUTO_WIEDER) return null;
+    if (await this.gesperrt()) { await this.s.put("versuch", { von: n.fenster.von, t: now, grund: "nicht erreichbar" }); return null; }
     const raeume = await this.raumListe();
     try {
       await this.sitzung(z, async s => {
         const st = (await s.rpc("get_status"))?.[0];
         if (!st || typeof st !== "object") throw err("Status unlesbar", 502);
-        let letzte = await this.s.get("letzte");
+        let letzte = letzteAlt;
         if (cfg.nurNachTag) {   // immer frisch: auch eine Reinigung per Roborock-App seit dem letzten Abruf zählt
-          const l = await this.letzteLesen(async (m, p) => s.rpc(m, p).catch(() => undefined));
+          // kann das Gerät es nicht (Gerätefehler), gilt der gespeicherte Stand; keine Antwort → in dieser Sitzung nicht starten
+          const l = await this.letzteLesen(async (m, p) => s.rpc(m, p).catch(e => { if (e.code === "geraet") return undefined; throw e; }));
           if (l) { letzte = { t: now, ...l }; await this.s.put("letzte", letzte); }
         }
         const grund = L.autoGeraet(st, letzte && !letzte.leer ? letzte.ende : null, cfg, now);
+        // „keinen Tag her“: kein Fehlversuch – mit der eben gespeicherten letzten Reinigung rückt der geplante Start nach hinten
+        if (grund === "letzte Reinigung keinen Tag her") { await this.s.delete("versuch"); return; }
         if (grund) { await this.s.put("versuch", { von: n.fenster.von, t: now, grund }); return; }
         const segs = cfg.raeume.filter(id => raeume.some(r => r.id === id));
         if (cfg.raeume.length && !segs.length) { await this.s.put("versuch", { von: n.fenster.von, t: now, grund: "gewählte Räume unbekannt" }); return; }
@@ -685,7 +666,8 @@ export class SaugerState extends DurableObject {
         if (this.stand) this.stand = { ...this.stand, t: 0 };
       });
     } catch (e) {
-      await this.s.put("versuch", { von: n.fenster.von, t: now, grund: e.code === "geraet" ? "Roboter lehnt ab" : "nicht erreichbar" });
+      if (await this.gleicherZugang(z)) await this.s.put("versuch", { von: n.fenster.von, t: now, grund: e.code === "geraet" ? "Roboter lehnt ab" : "nicht erreichbar" });
     }
+    return null;
   }
 }

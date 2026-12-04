@@ -30,11 +30,16 @@ jobs:
       - name: Secrets prüfen (ohne Inhalte)
         id: check
         env:
-          # derselbe Schlüssel wie beim Licht: ein Passwort für alles, was die Seite steuert
-          LICHT_PASS: ${{ secrets.LICHT_PASS }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACC_RAW: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: werkzeug/pruefen.sh LICHT_PASS 10 CLOUDFLARE_API_TOKEN CF_ACC_RAW
+        run: |
+          # Das Passwort (dasselbe wie beim Licht) prüft der Licht-Dienst über eine Bindung an seinen Speicher-Dienst –
+          # LICHT_PASS liegt nur dort. Der Licht-Dienst muss deshalb zuerst veröffentlicht sein.
+          if ! grep -qs '"https://katzingers-licht\.' data/licht.json; then
+            echo "Licht-Dienst noch nicht veröffentlicht – zuerst „Licht-Dienst veröffentlichen“ starten. Veröffentlichung übersprungen."
+            echo "go=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          werkzeug/pruefen.sh CLOUDFLARE_API_TOKEN 20 CF_ACC_RAW
       - name: Werkzeug installieren (fest eingefrorene Versionen, ohne Installationsskripte)
         if: steps.check.outputs.go == '1'
         working-directory: werkzeug
@@ -47,8 +52,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACC_RAW: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          LICHT_PASS: ${{ secrets.LICHT_PASS }}
-        run: werkzeug/veroeffentlichen.sh sauger katzingers-sauger LICHT_PASS
+        run: werkzeug/veroeffentlichen.sh sauger katzingers-sauger
       - name: Adresse des Dienstes für die Seite speichern
         if: steps.check.outputs.go == '1'
         id: adresse
