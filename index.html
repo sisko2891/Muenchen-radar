@@ -365,6 +365,7 @@ svg.wer{display:inline-block;width:1.35em;height:1.35em;vertical-align:-.36em;fl
 .namen label{display:grid;grid-template-columns:minmax(0,9.5rem) minmax(0,1fr);gap:8px;align-items:center;font-size:.85rem;color:var(--mu2)}
 .namen label>span{display:flex;align-items:center;gap:6px;min-width:0}
 .namen label small{color:var(--mu);font-size:.72rem}
+.namen .nf-t{display:flex;flex-direction:column;line-height:1.25;white-space:nowrap}
 .namen input{min-width:0;width:100%}
 .namen .nf-sym{width:22px;height:22px;flex:none}
 .namen-k{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -1259,9 +1260,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         <details class="box namen" id="namen" hidden>
           <summary><span>Namen</span><small id="namen-st"></small></summary>
           <form id="namen-form" autocomplete="off">
-            <label><span><svg class="nf-sym" aria-hidden="true"><use href="#i-du"/></svg>Dein Name <small>Dienstplan</small></span>
+            <label><span><svg class="nf-sym" aria-hidden="true"><use href="#i-du"/></svg><span class="nf-t">Dein Name<small>Dienstplan</small></span></span>
               <input type="text" id="namen-du" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="leer = „du“"></label>
-            <label><span><svg class="nf-sym" aria-hidden="true"><use href="#i-sie"/></svg>Ihr Name <small>Homeoffice</small></span>
+            <label><span><svg class="nf-sym" aria-hidden="true"><use href="#i-sie"/></svg><span class="nf-t">Ihr Name<small>Homeoffice</small></span></span>
               <input type="text" id="namen-sie" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="leer = „sie“"></label>
             <div class="namen-k"><button class="btn" type="submit">Speichern</button><button class="btn ghost" type="button" id="namen-leer">Leeren</button><span class="err" id="namen-err" role="alert"></span></div>
             <small class="namen-tipp">Statt „du“ und „sie“ in Übersicht und Dienstplan · je höchstens 20 Zeichen (Buchstaben, Leerzeichen, - und ') · verschlüsselt mit der Dienst-PIN, nur auf Geräten mit PIN, im Besuchsmodus ausgeblendet</small>
