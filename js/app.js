@@ -1219,7 +1219,7 @@ document.fonts?.ready?.then(()=>saZeilePassen()).catch(()=>{});
 function saBand(){
   const el=$("#sa-band");if(!el)return;
   const d=saZeigen()&&saFrisch()&&saData.erreichbar&&!saData.verloren?saData:null, f=d?.fehler;
-  const h=f?`<a class="warn-a" href="#sauger"><span><b>Saugroboter: ${esc(f.text)}</b><small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Steuern</small></span></a>`:"";
+  const h=f?`<a class="warn-a" href="#sauger"><span><b>Saugroboter: ${esc(f.text)}</b> <small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Steuern</small></span></a>`:"";
   const ort=seite==="start"?$("#lueft"):$("#nz");
   let neu=el._html!==h;
   if(ort&&el.nextElementSibling!==ort){ort.before(el);if(h)neu=true;}   // versteckt umziehen ändert nichts am Aufbau
@@ -3099,7 +3099,8 @@ function lageBerechnen(jetzt,q){
   else if(s4Fenster){
     art="SIE_S4";
     let lab=sieInfo?(nSie?`S4 für ${nSie} · gleich los`:"Ihre S4 · gleich los"):"S4 → Innenstadt · ab Aubing", kl="";
-    if(st){lab=`S4 gestört · ${st.grund}`;kl="rot";}else if(alarm){lab=alarm.t;kl=alarm.l==="rot"?"rot":"wa";}
+    const fuer=sieInfo&&nSie?`S4 für ${nSie}`:"";   // mit Namen: für wen die S4 ist, steht auch bei Störung im Kopf
+    if(st){lab=`${fuer?fuer+" gestört":"S4 gestört"} · ${st.grund}`;kl="rot";}else if(alarm){lab=(fuer?fuer+" · ":"")+alarm.t;kl=alarm.l==="rot"?"rot":"wa";}
     if(passend){const m=mz(depT(passend));
       fokus={lab,kl,ziel:"s4",titel:m===0?"S4 fährt **jetzt**":`Nächste S4 in **${m} min**`,
         // Zeit, Gleis und Verspätung der Fahrt stehen in der grün umrandeten Kachel darunter
@@ -3990,8 +3991,8 @@ function warnungZeigen(){
   const jetzt=Date.now(), w=warnungBerechnen(jetzt,dwdAktuell(),wxRoh);
   const wann=a=>[a.von&&a.von>jetzt?"ab "+(bTag(a.von)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(a.von))]+" ")+fmtT(a.von):"",a.bis?"bis "+(bTag(a.bis)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(a.bis))]+" ")+fmtT(a.bis):""].filter(Boolean).join(" ");
   const kurz=t=>t.length>160?t.slice(0,159).replace(/\s+\S*$/,"")+" …":t;
-  const z=w.alerts.map(a=>`<span><b>${esc(a.titel)}</b><small title="${esc(a.text)}">${esc([wann(a),kurz(a.text)].filter(Boolean).join(" · "))}</small></span>`);
-  if(w.glatt)z.push(`<span><b>Glätte möglich${w.glatt.t>jetzt+5*60e3?" ab "+esc(fmtT(w.glatt.t)):""}</b><small>um ${esc(String(w.glatt.temp))}° und Niederschlag – Wege, Brücken und Bahnsteige vorsichtig</small></span>`);
+  const z=w.alerts.map(a=>`<span><b>${esc(a.titel)}</b> <small title="${esc(a.text)}">${esc([wann(a),kurz(a.text)].filter(Boolean).join(" · "))}</small></span>`);
+  if(w.glatt)z.push(`<span><b>Glätte möglich${w.glatt.t>jetzt+5*60e3?" ab "+esc(fmtT(w.glatt.t)):""}</b> <small>um ${esc(String(w.glatt.temp))}° und Niederschlag – Wege, Brücken und Bahnsteige vorsichtig</small></span>`);
   const h=z.length?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";
   warnungOrt();
   el.className="warnung"+(w.stufe?" "+w.stufe:"");el.hidden=!h;
@@ -4088,7 +4089,7 @@ function lueftZeigen(){
   const l=lueftListe(), n=l.map(x=>x.name), rot=l.some(x=>x.f>=FEUCHT_BA);
   const wer=n.length<2?n.join(""):n.slice(0,-1).join(", ")+" und "+n[n.length-1];
   // Zahl und „%“ untrennbar (geschütztes Leerzeichen): am Handy bricht die Zeile nie zwischen „72“ und „%“ um
-  const h=l.length?`<a class="warn-a" href="#steuern"><b>${ZH_TROPFEN}${esc(`${wer} lüften · ${l.length===1?l[0].f+"\u00a0% Luftfeuchte":l.map(x=>x.f+"\u00a0%").join(" / ")}`)}</b><small>Fenster 5–10 min weit öffnen · antippen für Steuern</small></a>`:"";
+  const h=l.length?`<a class="warn-a" href="#steuern"><b>${ZH_TROPFEN}${esc(`${wer} lüften · ${l.length===1?l[0].f+"\u00a0% Luftfeuchte":l.map(x=>x.f+"\u00a0%").join(" / ")}`)}</b> <small>Fenster 5–10 min weit öffnen · antippen für Steuern</small></a>`:"";
   const kl="warnung lueft"+(h?(rot?" rot":" orange")+(el.classList.contains("knapp")?" knapp":""):"");   // „knapp“ setzt lueftKnapp
   if(el.className!==kl)el.className=kl;
   const neu=el._html!==h||el.hidden!==!h;
