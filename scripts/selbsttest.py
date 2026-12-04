@@ -5,7 +5,8 @@ Die Datei ist öffentlich (die Seite zeigt bei einem Fehler einen Hinweis an der
 Texte („Heizung: Anmeldung bei tado erneuern“) – keine Zeiten von Diensten, keine Inhalte, keinen Pausen-Zustand.
 Passwörter (Secrets) reisen nur als Kopfzeile zum jeweiligen Dienst und werden nie ausgegeben.
 
-Umgebung: GITHUB_REPOSITORY, GH_TOKEN (Abläufe lesen), HEIZUNG_PASS, LICHT_PASS, WEG_PASS (fehlt eins: Prüfung übersprungen),
+Umgebung: GITHUB_REPOSITORY, GH_TOKEN (Abläufe lesen), HEIZUNG_PASS, LICHT_PASS (auch Saugroboter), WEG_PASS (fehlt eins:
+          Prüfung übersprungen),
           SELBSTTEST_ANLASS ("zeitplan": nichts tun, wenn der letzte Test jünger als 20 Stunden ist – so bleibt nach einem
           Start von Hand der Montagstest nicht aus, der zweite Anstoß desselben Montags aber schon).
 """
@@ -73,7 +74,7 @@ def seite_pruefen(t, seite, herkunft, jetzt):
     a = alter_h((json_von(ev) or {}).get("updated"), jetzt) if c == 200 else None
     t.p("veroeffentlichung", a is not None and a < 8, "Seite wird regelmäßig veröffentlicht" if a is not None and a < 8 else "Seite wurde länger nicht neu veröffentlicht")
     dienste = {}
-    for name in ("daten", "heizung", "licht", "weg"):
+    for name in ("daten", "heizung", "licht", "weg", "sauger"):
         c, _, d = holen(seite + f"data/{name}.json")
         u = (json_von(d) or {}).get("url") if c == 200 else None
         # Passwörter gehen nur an die eigenen Dienste (wie in daten.py): genau ein Rechnername unter dem eigenen workers.dev-Konto
@@ -143,7 +144,9 @@ def dienste_pruefen(t, dienste, herkunft, jetzt):
         put = lambda hh: "PUT" in [m.strip().upper() for m in str(hh.get("access-control-allow-methods", "")).split(",")]
         ok4 = c4 == 401 and put(h3) and put(h4) and not put(h) and not put(h2)
         t.p("freigabe", ok4, "Freigabe zum Schreiben nur für Pause und eigene Daten" if ok4 else "Datenspeicher: Freigabe zum Schreiben stimmt nicht")
-    for k, name, pfad, pw in (("heizung", "Heizung", "/status", "HEIZUNG_PASS"), ("licht", "Licht", "/status", "LICHT_PASS"), ("weg", "Arbeitsweg", "/check", "WEG_PASS")):
+    # Saugroboter: /check fragt nur den Speicher des Dienstes (kein Kontakt zum Roboter, keine Last bei Roborock)
+    for k, name, pfad, pw in (("heizung", "Heizung", "/status", "HEIZUNG_PASS"), ("licht", "Licht", "/status", "LICHT_PASS"),
+                              ("weg", "Arbeitsweg", "/check", "WEG_PASS"), ("sauger", "Saugroboter", "/check", "LICHT_PASS")):
         u, geheim = dienste.get(k), os.environ.get(pw, "").strip()
         if u is False:
             t.p(k, False, f"{name}: Adresse des Dienstes auf der Seite ist unerwartet")
@@ -157,7 +160,19 @@ def dienste_pruefen(t, dienste, herkunft, jetzt):
         if not geheim:
             t.p(k, True, f"{name}: erreichbar (Anmeldung nicht geprüft)")
             continue
-        c, _, _ = holen(u + pfad, {**o, "X-Castle-Pass": geheim}, zeit=40)
+        c, _, d = holen(u + pfad, {**o, "X-Castle-Pass": geheim}, zeit=40)
+        if k == "sauger" and c == 200:
+            z = json_von(d) or {}
+            kontakt = z.get("kontakt")
+            if not z.get("eingerichtet"):
+                t.p(k, True, f"{name}: erreichbar (noch nicht mit Roborock verbunden)")
+            elif z.get("verloren"):
+                t.p(k, False, f"{name}: Anmeldung bei Roborock erneuern (auf der Seite neu einrichten)")
+            elif not isinstance(kontakt, (int, float)) or jetzt.timestamp() * 1000 - kontakt > 3 * 86400e3:
+                t.p(k, False, f"{name}: seit Tagen keine Verbindung zum Roboter")
+            else:
+                t.p(k, True, f"{name}: in Ordnung")
+            continue
         text = {200: f"{name}: in Ordnung", 409: f"{name}: Anmeldung beim Anbieter erneuern (auf der Seite neu verbinden)",
                 429: f"{name}: Zugang gerade gesperrt (zu viele Fehlversuche)", 401: f"{name}: Passwort passt nicht"}.get(c, f"{name}: Fehler beim Anbieter")
         t.p(k, c == 200, text)

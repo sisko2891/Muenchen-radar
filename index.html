@@ -34,6 +34,7 @@
   --zl:#5aa0ff; --zl2:#2a3550; --tag-bg:#1d2a44; --tag-ink:#9fc3ff;
   --hl:linear-gradient(160deg,#173326,#1a2438 70%); --hl-rand:#3d7a55; --stoer:#2a1a1e; --stoer-ink:#ffb3b3; --stoer-mu:#d7a6ad;
   --sel:#e8edf5; --sel-ink:#0d1320; --scrim:rgba(2,5,10,.62);
+  --sa:#5fd3c0;   /* Saugroboter: türkis (läuft, Knöpfe) */
   --f:"Archivo",system-ui,sans-serif; --f-mono:"JetBrains Mono",ui-monospace,monospace;
   color-scheme:dark;
 }
@@ -44,6 +45,7 @@
   --zl:#5fd0c8; --zl2:#3a4450; --tag-bg:#2f4a50; --tag-ink:#9fe8e0;
   --hl:linear-gradient(160deg,#2c4a42,#3a4450 70%); --hl-rand:#4f9a80; --stoer:#4a3034; --stoer-ink:#ffc4c0; --stoer-mu:#e6bcc0;
   --sel:#eef2f5; --sel-ink:#283039; --scrim:rgba(10,14,20,.6);
+  --sa:#74e3d2;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -238,6 +240,33 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zr-c.nur{padding-right:12px}
 .zr.neu .zr-s{color:var(--ac)} .zr.busy{opacity:.6} .zr.ok .zr-s{color:var(--ok)}
 .zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Saugroboter in „Zuhause“ (app.js saZeileHTML): eine Zeile wie die Futter/Klo-Kacheln – Symbol, Zustand, Akku, letzte Reinigung,
+   rechts ▶ bzw. ⏸/⌂ (44 px); antippen des Textes → Kasten auf „Steuern“. Türkis = läuft, rot = Fehler, orange = Wartung/Hinweis,
+   lila = Automatik geplant. */
+.sa-z{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:50px;margin-bottom:6px;padding-right:3px;border-radius:12px;background:var(--k2)}
+.sa-z>a{display:flex;align-items:center;gap:9px;min-width:0;min-height:44px;padding:3px 6px 3px 10px;color:inherit;text-decoration:none}
+.sa-ico{width:34px;height:34px;flex:none}
+.sa-ico .r{fill:var(--k3);stroke:var(--mu2);stroke-width:2.5}
+.sa-ico .p{fill:var(--sa)} .sa-ico .l{fill:none;stroke:var(--mu2);stroke-width:2.5;stroke-linecap:round}
+.sa-ico .x{fill:none;stroke:var(--ba);stroke-width:4.5;stroke-linecap:round}
+.sa-tx{display:block;min-width:0}
+.sa-tx>b{display:block;font-size:.9rem;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
+.sa-tx>small{display:block;font-size:.72rem;line-height:1.3;color:var(--mu);overflow-wrap:anywhere}
+.sa-tx>small b{font-weight:700;color:var(--wa)}
+.sa-akku{display:inline-flex;align-items:center;gap:3px;color:var(--mu2)}
+.sa-akku i{position:relative;display:inline-block;width:18px;height:9px;border:1.5px solid currentColor;border-radius:2px}
+.sa-akku i::after{content:"";position:absolute;left:1px;top:1px;bottom:1px;width:calc((100% - 2px) * var(--p,1));border-radius:1px;background:var(--ok)}
+.sa-akku.tief i::after{background:var(--ba)}
+.sa-kz{display:flex;gap:4px}
+.sa-kz button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:var(--k3);color:var(--ink);cursor:pointer;touch-action:manipulation}
+.sa-kz button svg{width:18px;height:18px}
+.sa-kz button.go{background:var(--sa);color:#0d1320}
+.sa-kz button:active{transform:scale(.96)} .sa-kz button:disabled{opacity:.45;cursor:default}
+.sa-z.lauf{box-shadow:inset 0 0 0 1.5px var(--sa)} .sa-z.lauf .sa-tx>b{color:var(--sa)} .sa-z.lauf .sa-ico :is(.r,.l){stroke:var(--sa)}
+.sa-z.err{background:var(--stoer);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ba) 70%,transparent)} .sa-z.err .sa-tx>b{color:var(--stoer-ink)} .sa-z.err .sa-tx>small{color:var(--stoer-mu)} .sa-z.err .sa-ico .r{stroke:var(--ba)}
+.sa-z.wart .sa-ico .p{fill:var(--wa)}
+.sa-z.auto .sa-ico .p{fill:var(--lila)} .sa-z.auto .sa-tx>b{color:var(--lila)}
+.sa-z.aus .sa-ico .p{fill:var(--mu)} .sa-z.aus .sa-tx>b{color:var(--mu2)}
 /* Sicherheitsnetz (app.js rechtsEng): Passt die rechte Spalte der Wand trotzdem nicht ohne Blättern (Fenster-Hinweis, Unwetter-
    oder Notizband, Notizzettel, 6 Räume), rückt sie enger zusammen. Uhr und Wetter bleiben gleich groß, Tippflächen ≥ 40 px. */
 .rechts.eng{gap:4px;padding-top:calc(14px + var(--sy,0px));padding-bottom:8px}
@@ -249,6 +278,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .rechts.eng .zh-k{margin-top:-4px;padding-top:4px}   /* Tippfläche nicht über den (jetzt nahen) Wetter-Block */
 .rechts.eng .pk{min-height:40px;padding-top:3px;padding-bottom:3px}
 .rechts.eng .pk>svg{width:28px;height:28px}
+.rechts.eng .sa-z{min-height:44px;margin-bottom:4px} .rechts.eng .sa-z>a{padding-top:0;padding-bottom:0} .rechts.eng .sa-ico{width:28px;height:28px}
 @container (max-width:280px){
   .zr-a{grid-template-columns:minmax(0,1fr) auto;padding-right:2px}
   .zr-n{grid-column:1;grid-row:1} .zr-i{grid-column:2;grid-row:1}
@@ -269,6 +299,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl .e.st b{color:var(--stoer-ink)} .zl .e.st small{color:var(--stoer-mu)}
 .zl .e:is(.hl,.st) .u{left:-74px;top:6px} .zl .e:is(.hl,.st)::before{left:-11px;top:12px}
 .zl .e.aus b{color:var(--ba);text-decoration:line-through} .zl .e.aus .u{color:var(--ba);text-decoration:line-through} .zl .e.aus small{color:var(--ba)}
+.zl .e.lila b{color:var(--lila)} .zl .e.lila::before{border-color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
 .s4b{display:inline-block;font:800 .62rem/1 var(--f);background:#e2384a;color:#fff;border-radius:4px;padding:3px 5px;margin-right:7px;vertical-align:2px}
 .bus-z{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:12px;padding:8px 12px;border-radius:12px;background:var(--k2);color:var(--ink);text-decoration:none;font-size:.9rem}
 .bus-z>b{color:var(--wa)} .bus-z small{color:var(--mu)}
@@ -310,6 +341,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .warnung a{display:grid;gap:8px;color:inherit;text-decoration:none}
 .warnung a>span{display:block}
 .warnung small{display:block;font-weight:500;font-size:.82rem;color:var(--stoer-mu)}
+#sa-band{padding:0} #sa-band .warn-a{min-height:44px;padding:10px 14px;align-content:center;border-radius:inherit}
 .warnung.orange{background:color-mix(in srgb,var(--wa) 14%,var(--k));box-shadow:inset 3px 0 0 var(--wa);color:var(--wa)}
 .warnung.glatt{background:color-mix(in srgb,var(--ac) 12%,var(--k));box-shadow:inset 3px 0 0 var(--ac);color:var(--ink)}
 .warnung:is(.orange,.glatt) small{color:var(--mu2)}
@@ -767,6 +799,71 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .lamp:not(:has(select)) input[type=range]{grid-column:3/5}
 .lamp:not(.on) input[type=range]{opacity:.45}
 .lamp select{grid-column:4;grid-row:1/3;width:6.6rem;min-height:40px;font:600 .74rem var(--f);border:0;border-radius:9px;background:var(--k3);color:var(--ink);padding:3px 6px}
+/* Saugroboter (Seite „Steuern“, app.js saKasten): Zustand mit Knöpfen, Räume (Liste des Roboters, keine Karte), Modus und
+   Saugleistung, Wartung, Automatik; Tippflächen ≥ 44 px. Ohne Einrichtung nur die leise Zeile „Saugroboter einrichten“. */
+.sauger{container-type:inline-size}
+.sa-oben{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px}
+.sa-oben .sa-ico{width:52px;height:52px}
+.sa-z1{flex:1 1 170px;min-width:0}
+.sa-z1>b{display:block;font:600 1.4rem/1.15 var(--f);overflow-wrap:anywhere}
+.sa-z1>small{display:block;margin-top:2px;color:var(--mu);font-size:.82rem}
+.sa-oben.lauf .sa-z1>b{color:var(--sa)} .sa-oben.lauf .sa-ico :is(.r,.l){stroke:var(--sa)}
+.sa-oben.err .sa-z1>b{color:var(--ba)} .sa-oben.err .sa-ico .r{stroke:var(--ba)}
+.sa-oben.auto .sa-ico .p{fill:var(--lila)} .sa-oben.wart .sa-ico .p{fill:var(--wa)} .sa-oben.aus .sa-ico .p{fill:var(--mu)}
+.sa-kn{display:flex;flex-wrap:wrap;gap:8px}
+.sa-b{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:44px;min-height:44px;padding:0 15px;border:0;border-radius:12px;background:var(--k3);color:var(--ink);
+  font:600 .88rem var(--f);cursor:pointer;touch-action:manipulation;white-space:nowrap}
+.sa-b svg{width:16px;height:16px;flex:none}
+.sa-b.go{background:var(--sa);color:#0d1320}
+.sa-b.leise{background:none;color:var(--mu2);box-shadow:inset 0 0 0 1px var(--rand);font-weight:500}
+.sa-b:active{transform:scale(.97)} .sa-b:disabled{opacity:.45;cursor:default;transform:none}
+.sa-hw{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.sa-hw:empty{display:none}
+.sa-hw span{font:600 .74rem var(--f);padding:4px 10px;border-radius:999px;background:var(--k2);color:var(--mu2)}
+.sa-hw span.warn{color:var(--wa);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wa) 55%,transparent)}
+.sa-fe{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--stoer);box-shadow:inset 3px 0 0 var(--ba);color:var(--stoer-ink)}
+.sa-fe>span{flex:1 1 180px;min-width:0} .sa-fe b{display:block} .sa-fe small{display:block;color:var(--stoer-mu);font-size:.8rem}
+.sa-ms{margin-top:10px;font-size:.84rem;color:var(--mu)} .sa-ms.err{color:var(--ba);font-weight:600} .sa-ms.warn{color:var(--wa);font-weight:600}
+.sa-h{margin:16px 0 8px;font:700 .68rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3)}
+.sa-h small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
+.sa-chips{display:flex;flex-wrap:wrap;gap:8px}
+.sa-chip{min-height:44px;max-width:100%;padding:0 16px;border:1.5px solid transparent;border-radius:22px;background:var(--k2);color:var(--ink);font:500 .88rem var(--f);
+  cursor:pointer;touch-action:manipulation;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sa-chip[aria-pressed="true"]{border-color:var(--sa);color:var(--sa);font-weight:700;background:color-mix(in srgb,var(--sa) 12%,var(--k2))}
+.sa-wahl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:10px}
+.sa-wahl label{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;color:var(--mu)}
+.sauger select{min-height:44px;max-width:100%;padding:0 10px;border:0;border-radius:10px;background:var(--k2);color:var(--ink);font:600 .85rem var(--f)}
+.sauger select:disabled{opacity:.5}
+.sa-wahl .sa-b{margin-left:auto}
+.sa-wt{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(36px,1fr) auto;align-items:center;gap:4px 10px;width:100%;min-height:44px;padding:2px 8px;border:0;border-radius:10px;
+  background:none;color:var(--ink);font:500 .86rem var(--f);text-align:left;cursor:pointer;touch-action:manipulation}
+.sa-wt:active{background:var(--k2)}
+.sa-wt .n{min-width:0;overflow-wrap:anywhere}
+.sa-bar{display:block;height:8px;border-radius:4px;background:var(--k3);overflow:hidden}
+.sa-bar i{display:block;height:100%;border-radius:4px;background:var(--ok)}
+.sa-wt.bald .sa-bar i,.sa-wt.faellig .sa-bar i{background:var(--wa)}
+.sa-wt .r{min-width:4.6rem;text-align:right;font-size:.8rem;color:var(--mu2);white-space:nowrap}
+.sa-wt.faellig .r{color:var(--wa);font-weight:700} .sa-wt.faellig .n{color:var(--wa)}
+.sa-sw{display:flex;align-items:center;gap:12px;min-height:48px;padding:2px 0}
+.sa-sw>span{flex:1;min-width:0;font-size:.9rem} .sa-sw small{display:block;color:var(--mu);font-size:.76rem}
+.sa-tog{position:relative;flex:none;width:56px;height:44px;padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation}
+.sa-tog::before{content:"";position:absolute;left:2px;top:7px;width:52px;height:30px;border-radius:15px;background:var(--k3)}
+.sa-tog::after{content:"";position:absolute;left:5px;top:10px;width:24px;height:24px;border-radius:50%;background:#cfd6de;transition:left .15s}
+.sa-tog[aria-checked="true"]::before{background:var(--sa)} .sa-tog[aria-checked="true"]::after{left:27px;background:#fff}
+.sa-tog:disabled{opacity:.5;cursor:default}
+.sa-plan{margin-top:8px;padding:9px 12px;border-radius:12px;background:color-mix(in srgb,var(--lila) 12%,var(--k2));box-shadow:inset 3px 0 0 var(--lila);font-size:.84rem;color:var(--mu2)}
+.sa-plan b{color:var(--lila)} .sa-plan.ruht{background:var(--k2);box-shadow:inset 3px 0 0 var(--mu)} .sa-plan.ruht b{color:var(--ink)}
+.sa-fuss{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:16px;padding-top:10px;border-top:1px solid var(--rand);font-size:.78rem;color:var(--mu)}
+.sa-fuss .sa-b{margin-left:auto}
+.sa-einr{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px;border:0;background:none;color:var(--mu);font:500 .84rem var(--f);cursor:pointer;text-align:left;align-self:flex-start}
+.sa-einr svg{width:22px;height:22px;flex:none}
+.sa-form{display:grid;gap:10px;margin-top:4px}
+.sa-form p{font-size:.84rem;color:var(--mu2);line-height:1.4}
+.sa-form input{font:inherit;min-height:44px;padding:6px 12px;border:1px solid var(--rand);border-radius:10px;background:var(--k2);color:var(--ink);min-width:0;flex:1 1 180px}
+.sa-form .btn{min-height:44px}
+.sa-form .be-nein{min-height:44px;margin-left:auto}
+@container (max-width:420px){.sa-wahl .sa-b{margin-left:0;flex:1 1 100%}.sa-kn{flex:1 1 100%}.sa-kn .sa-b{flex:1 1 auto}
+  .sa-wt{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n r" "b b";padding:6px 8px}.sa-wt .n{grid-area:n}.sa-wt .sa-bar{grid-area:b}.sa-wt .r{grid-area:r}}
 /* Haus: Futter, Klo, Notiz, Gäste-WLAN, Besuch, Abmelden als Kacheln */
 .haus{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .haus .pet{display:contents}
@@ -1107,6 +1204,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <span class="be-err" id="be-err" role="status" aria-live="polite"></span>
   <div class="be-kn"><button type="button" class="be-nein" id="be-nein">Abbrechen</button><button type="submit" class="btn" id="be-ok">Beenden</button></div>
 </form></div>
+<!-- Saugroboter: Rückfrage vor Start, Wartung zurücksetzen und Zugang löschen (app.js saFragen) -->
+<div class="be" id="sa-frage" role="dialog" aria-modal="true" aria-labelledby="sa-frage-t" hidden><div class="be-in">
+  <div class="be-t" id="sa-frage-t"></div>
+  <p class="be-h" id="sa-frage-h"></p>
+  <div class="be-kn"><button type="button" class="be-nein" id="sa-frage-nein">Abbrechen</button><button type="button" class="btn" id="sa-frage-ja">Ja</button></div>
+</div></div>
 <div class="toast" id="toast" hidden><span id="toast-t"></span><button type="button" id="toast-undo">Rückgängig</button></div>
 <div id="night" hidden aria-hidden="true"><div class="nt"><div class="nt-clock" id="nt-clock"></div><div class="nt-date" id="nt-date"></div><div class="nz-nacht" id="nz-nacht" hidden></div><div class="nt-rows" id="nt-rows"></div><div class="nt-hint">Antippen für 2 Minuten volle Ansicht</div></div></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1154,6 +1257,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 
   <main class="haupt" id="haupt">
     <div class="warnung" id="warnung" role="alert" hidden></div>
+    <!-- Saugroboter meldet einen Fehler (Roboter oder Station): Band wie die Störungen, antippen → Kasten auf „Steuern“ -->
+    <div class="warnung" id="sa-band" role="alert" hidden></div>
     <div id="nz" hidden></div>
 
     <!-- ÜBERSICHT: Mitte = Fokus, Kacheln, Zeitleiste (heute) mit Tageskarten (morgen, übermorgen) · rechts = Uhr, Lage, Hinweise, Wetter, Zuhause -->
@@ -1200,6 +1305,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           </div>
           <!-- Räume: je Zeile Name · Ist · Feuchte · − Soll + (regeln wie auf „Steuern“, app.js raeumeHTML/heatTipp) -->
           <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
+          <!-- Saugroboter: eine Zeile (Zustand, Akku, letzte Reinigung, ▶ bzw. ⏸/⌂), antippen → „Steuern“ (app.js saZeileHTML) -->
+          <div id="zuhause-s" hidden></div>
           <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
           <a class="zh" id="zuhause-h" href="#steuern" hidden><span class="breit">Heizung<b>Passwort unter „Steuern“</b></span></a>
         </div>
@@ -1335,7 +1442,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 
     <!-- STEUERN: Heizung, Licht, Haus (Futter, Klo, Notiz, WLAN, Besuch, Abmelden) -->
     <section class="seite s-steuern" data-seite="steuern" aria-label="Steuern" hidden>
-      <h2>Steuern <small>Heizung und Licht mit Passwort</small></h2>
+      <h2>Steuern <small>Heizung, Licht und Saugroboter mit Passwort</small></h2>
       <section class="box heat" id="heat" aria-label="Heizung" hidden>
         <div class="kopf" id="heat-head"><h3>Heizung</h3><span class="muted" id="heat-stamp"></span></div>
         <div id="heat-msg" class="heat-msg" hidden></div>
@@ -1357,6 +1464,22 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <span class="err" id="licht-err"></span>
           </form>
           <div id="licht-list" class="lamps"></div>
+        </section>
+        <!-- Saugroboter (Roborock, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (saKasten); ohne Einrichtung nur die leise Zeile -->
+        <button type="button" class="sa-einr" id="sa-einr" data-sa="einr" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="15" r="5" fill="currentColor"/><path d="M12 31h24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Saugroboter einrichten</button>
+        <section class="box sauger" id="sauger" aria-label="Saugroboter" hidden>
+          <div class="kopf"><h3>Saugroboter</h3><span class="muted" id="sa-stamp"></span></div>
+          <form class="sa-form" id="sa-ein" autocomplete="off" novalidate hidden>
+            <p id="sa-ein-h">E-Mail-Adresse des Roborock-Kontos eingeben – Roborock schickt einen Code per Mail. Der Zugang liegt danach nur beim eigenen Dienst (Cloudflare), nicht auf diesem Gerät; die E-Mail-Adresse wird nicht gespeichert.</p>
+            <div class="row" id="sa-ein-1"><input type="email" id="sa-mail" placeholder="E-Mail des Roborock-Kontos" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="E-Mail des Roborock-Kontos"><button class="btn" type="submit" id="sa-ein-los">Code senden</button></div>
+            <div class="row" id="sa-ein-2" hidden><input type="text" id="sa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Code aus der Mail" aria-label="Code aus der Mail"><button class="btn" type="submit" id="sa-ein-ok">Anmelden</button></div>
+            <div class="row"><span class="err" id="sa-ein-err" role="status" aria-live="polite"></span><button type="button" class="be-nein" id="sa-ein-ab">Abbrechen</button></div>
+          </form>
+          <div id="sa-oben" hidden></div>
+          <div id="sa-bed" hidden></div>
+          <div id="sa-wa" hidden></div>
+          <div id="sa-au" hidden></div>
+          <div id="sa-fuss" hidden></div>
         </section>
         <section class="box" aria-label="Haus">
           <h3>Haus</h3>
