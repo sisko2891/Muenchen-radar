@@ -1,0 +1,33 @@
+name = "katzingers-sauger"
+main = "index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "SAUGER"
+class_name = "SaugerState"
+
+# Das Passwort (dasselbe wie beim Licht) prüft der Licht-Dienst: Bindung an seinen Speicher-Dienst, dort liegen LICHT_PASS und die
+# Bremse für Fehlversuche – ein Passwortwechsel braucht nur den Ablauf „Licht-Dienst veröffentlichen“
+[[durable_objects.bindings]]
+name = "LICHT"
+class_name = "LichtState"
+script_name = "katzingers-licht"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SaugerState"]
+
+# Zeitgeber für die Automatik (alle 5 min; meist ohne Kontakt zum Roboter). Gratis-Tarif: höchstens 5 je Konto –
+# belegt sind damit 3 (daten/ zwei, sauger/ einer)
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Nur allgemeine Meldungen des Dienstes aufbewahren; die einzelnen Anfragen (Adresse, Kopfzeilen) werden bewusst NICHT
+# mitgeschrieben. Zugangsdaten, E-Mail und Raumnamen gelangen nie in ein Protokoll.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
