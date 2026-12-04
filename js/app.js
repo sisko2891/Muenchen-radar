@@ -1026,7 +1026,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadLicht(
      bleiben, die Automatik ruht (/besuch). Geplanter Start und Lauf stehen lila in der Zeitleiste (nur mit PIN-Daten).
    Raumnamen kommen nur vom Roboter (nie im Code), Zugang und E-Mail-Adresse liegen nie auf dem Gerät. */
 var saUrl=null, saData=null, saStand=0, saZuletzt=0, saBefehlT=0, saBusy="", saLaedt=false, saNicht=false, saMeldung="",
-  saWahl={modus:null,leistung:null}, saRaeume=[], saEin=null, saAutoT=null, saFrageFn=null, saFrageAb=0, saPlanLaeuft=false, saZlSchl="", saPlanAnstoss=0;
+  saWahl={modus:null,leistung:null}, saRaeume=[], saEin=null, saAutoT=null, saFrageFn=null, saFrageAb=0, saPlanLaeuft=false, saZlSchl="", saPlanAnstoss=0, saPlanAbgleich=0;
 var SA_MODI=[["saugen","Saugen"],["beides","Saugen + Wischen"],["wischen","Wischen"]],
   SA_LEISTUNG=[["leise","Leise"],["normal","Normal"],["turbo","Turbo"],["max","Max"],["maxplus","Max+"]],
   SA_ARTEN=["aktiv","station","rueck","pause","fehler","steht","aus"],
@@ -1079,7 +1079,15 @@ function saGut(d){
       .map(w=>({teil:w.teil.slice(0,40),name:w.name.slice(0,40),prozent:Math.max(0,Math.min(100,Math.round(+w.prozent||0))),faellig:w.faellig===true,bald:w.bald===true,text:saTxt(w.text,30),getan:saTxt(w.getan,20)||"erledigt"})),
     automatik:{an:a.an===true,ab:typeof a.ab==="string"&&/^([01]\d|2[0-3]):[0-5]\d$/.test(a.ab)?a.ab:"09:00",raeume:(Array.isArray(a.raeume)?a.raeume:[]).filter(Number.isSafeInteger).slice(0,40),
       nurNachTag:a.nurNachTag!==false,geplant:zeit(a.geplant),ruht:saTxt(a.ruht,60)||null,laeuft:a.laeuft===true},
-    planT:saFin(d.planT),konto:saTxt(d.konto,80)||null};
+    planT:saFin(d.planT),planNaechstes:zeit(d.planNaechstes),konto:saTxt(d.konto,80)||null};
+}
+// nächstes Zeitfenster (Beginn in der Zukunft) als Vergleichswert – wie bei der Heizung („anders“)
+const saFensterK=f=>f?f.von+"-"+f.bis:"";
+// Kennt der Dienst ein anderes nächstes Fenster als das zuletzt von hier gesendete (z. B. hat ein anderes Gerät den Plan beim
+// Abmelden oder Ausschalten geleert)?
+function saPlanAnders(d,jetzt){
+  const alt=store.get("saPlan",null), n=(alt&&Array.isArray(alt.f)?alt.f:[]).find(f=>f&&f.von>jetzt)||null;
+  return saFensterK(n)!==saFensterK(d.planNaechstes&&d.planNaechstes.von>jetzt?d.planNaechstes:null);
 }
 async function saUrlHolen(){
   if(saUrl===null){try{const u=(await getJSON("data/sauger.json")).url;saUrl=typeof u==="string"?u.replace(/\/+$/,""):"";}catch(e){saUrl=e?.message==="404"?"":null;}}   // offline: später erneut
@@ -1096,8 +1104,9 @@ async function saLaden(){
     saData=d;saStand=Date.now();saNicht=false;saMeldung="";
     // Automatik an, aber der Dienst kennt noch keinen Plan von hier (Seite neu geladen, anderes Gerät, neu eingerichtet):
     // Absenkplan bald neu rechnen – er geht dann auch an den Saugroboter-Dienst (höchstens alle 10 min angestoßen)
+    // Ebenso, wenn er ein anderes nächstes Fenster kennt als das von hier gesendete (Plan auf einem anderen Gerät geleert)
     if(d.automatik.an&&!besuch&&!saAutoT&&Date.now()-saPlanAnstoss>10*60e3){const alt=store.get("saPlan",null);
-      if((!alt||d.planT==null||d.planT<alt.t-60e3)&&absenkBereit()){saPlanAnstoss=Date.now();absenkPruefen();}}}
+      if((!alt||d.planT==null||d.planT<alt.t-60e3||saPlanAnders(d,Date.now()))&&absenkBereit()){saPlanAnstoss=Date.now();absenkPruefen();}}}
   catch(e){
     if(e.status===409&&e.data?.eingerichtet===false){saData=null;saNicht=true;saMeldung="";}
     else saMeldung=e.status===502||e.status===503||!e.status?"Saugroboter nicht erreichbar"+(e.status?"":" ("+errTxt(e)+")"):saFehlerText(e);}   // 401: Licht-Passwort bleibt (das regelt „Licht“)
@@ -1209,14 +1218,15 @@ function saKasten(){
       +`<button type="button" class="sa-tog" role="switch" data-sa="auto-an" aria-checked="${a.an}" aria-label="Automatik"></button></div>`;
     if(a.an){
       h+=`<div class="sa-sw"><span>frühestens</span><select data-sa="auto-ab" aria-label="frühestens">${(SA_ZEITEN.includes(a.ab)?SA_ZEITEN:[a.ab,...SA_ZEITEN]).map(t=>`<option${t===a.ab?" selected":""}>${t}</option>`).join("")}</select></div>`
-        +`<div class="sa-sw"><span>nur, wenn die letzte Reinigung über einen Tag her ist</span><button type="button" class="sa-tog" role="switch" data-sa="auto-tag" aria-checked="${a.nurNachTag}" aria-label="nur, wenn die letzte Reinigung über einen Tag her ist"></button></div>`;
+        +`<div class="sa-sw"><span>nur, wenn die letzte Reinigung etwa einen Tag her ist<small>mindestens 20 h – so startet sie täglich zur selben Zeit</small></span><button type="button" class="sa-tog" role="switch" data-sa="auto-tag" aria-checked="${a.nurNachTag}" aria-label="nur, wenn die letzte Reinigung etwa einen Tag her ist"></button></div>`;
       if(d.raeume.length)h+=`<div class="sa-chips" role="group" aria-label="Räume der Automatik"><button type="button" class="sa-chip" data-sa="auto-alle" aria-pressed="${!a.raeume.length}">alle Räume</button>${d.raeume.map(r=>`<button type="button" class="sa-chip" data-sa="auto-raum" data-id="${r.id}" aria-pressed="${a.raeume.includes(r.id)}">${esc(r.name)}</button>`).join("")}</div>`;
       const g=a.geplant;
       h+=besuch||a.ruht==="Besuch"?`<div class="sa-plan ruht"><b>Ruht im Besuchsmodus</b></div>`
         :a.laeuft?`<div class="sa-plan"><b>Läuft gerade</b> · „Wir sind da“ oder das Ende des Zeitfensters schickt ihn zur Station</div>`
         :g&&a.ruht?`<div class="sa-plan ruht"><b>Start ${esc(saWann(g.von))} wartet</b> · ${esc(a.ruht)} – neuer Versuch alle 15 min</div>`
         :g?`<div class="sa-plan"><b>Nächster Start ${esc(saWann(g.von))}</b> · Zeitfenster bis ${esc(fmtT(g.bis))}</div>`
-        :`<div class="sa-plan ruht"><b>Kein Start geplant</b> · ${esc(d.planT?"in den nächsten Tagen kein passendes Zeitfenster (ab "+a.ab+", spätestens 20 Uhr, danach mindestens 1 h)":"die Zeitfenster kommen von der Wand, sobald Dienste, Homeoffice und Heizung geladen sind")}</div>`;
+        :`<div class="sa-plan ruht"><b>Kein Start geplant</b> · ${esc(!d.planT?"die Zeitfenster kommen von der Wand, sobald Dienste, Homeoffice und Heizung geladen sind"
+          :"in den nächsten Tagen kein passendes Zeitfenster (ab "+a.ab+", spätestens 20 Uhr, danach mindestens 1 h"+(a.nurNachTag&&d.letzte?", frühestens 20 h nach der letzten Reinigung":"")+")")}</div>`;
     }
   }
   saSetz("sa-au",h);
@@ -1347,12 +1357,18 @@ binde("#sa-ein","submit",async e=>{
   }
 });
 // Zeitfenster „beide außer Haus“ (wie an den Heizungsdienst) auch an den Saugroboter-Dienst – nur bei laufender Automatik, nur bei
-// Änderung bzw. höchstens alle 12 h; kennt der Dienst keinen neueren Plan (z. B. nach neuer Einrichtung), sofort
+// Änderung bzw. höchstens alle 12 h; kennt der Dienst keinen neueren Plan (z. B. nach neuer Einrichtung), sofort. Kennt er ein
+// anderes nächstes Fenster (ein anderes Gerät hat den Plan beim Abmelden oder Ausschalten geleert), höchstens alle 30 min neu –
+// wie bei der Heizung, damit sich zwei Geräte mit verschiedenem Stand nicht ständig abwechseln
 async function saPlanSenden(fenster){
   if(saPlanLaeuft||besuch||!saZeigen()||!saData?.automatik.an||saAutoT)return;
   const alt=store.get("saPlan",null), jetzt=Date.now();
   const altF=alt&&Array.isArray(alt.f)?alt.f.filter(f=>f&&f.bis>jetzt):null;
-  if(altF&&JSON.stringify(altF)===JSON.stringify(fenster)&&jetzt-alt.t<12*3600e3&&saData.planT!=null&&saData.planT>=alt.t-60e3)return;
+  const n=fenster.find(f=>f.von>jetzt)||null, sn=saData.planNaechstes&&saData.planNaechstes.von>jetzt?saData.planNaechstes:null;
+  const anders=saFensterK(n)!==saFensterK(sn);
+  const gleich=altF&&JSON.stringify(altF)===JSON.stringify(fenster)&&jetzt-alt.t<12*3600e3&&saData.planT!=null&&saData.planT>=alt.t-60e3;
+  if(gleich&&(!anders||jetzt-saPlanAbgleich<30*60e3))return;
+  if(gleich)saPlanAbgleich=jetzt;
   saPlanLaeuft=true;
   try{await saCall("/plan",{v:1,fenster});store.set("saPlan",{f:fenster,t:Date.now()});saZuletzt=0;setTimeout(saLaden,500);}
   catch(e){console.warn("Saugroboter-Plan:",e&&e.message);}   // nächster Versuch beim nächsten Abgleich der Absenkung

@@ -81,17 +81,18 @@ eq("Hawk Körper", (await R.hawk(rriot, "/p", { ts: 1700000000, nonce: "fixednon
 eq("Zufallstext", /^[A-Za-z0-9]{16}$/.test(R.zufallsText(16)), true);
 
 // ---------- Sitzung über eine Leitung im Speicher (erfundenes Gerät)
+// wie ein ReadableStream-Leser: mehrere offene read() warten der Reihe nach (das erste bekommt die nächsten Bytes)
 function leitungsPaar() {
-  const mk = () => ({ q: [], w: null, zu: false });
+  const mk = () => ({ q: [], w: [], zu: false });
   const a = mk(), b = mk();
   const ende = (von, nach) => ({
-    write: async u8 => { if (nach.zu) throw new Error("zu"); if (nach.w) { const w = nach.w; nach.w = null; w(u8); } else nach.q.push(u8); },
-    read: () => (von.q.length ? Promise.resolve(von.q.shift()) : von.zu ? Promise.resolve(null) : new Promise(r => { von.w = r; })),
-    close: async () => { for (const x of [a, b]) { x.zu = true; if (x.w) { const w = x.w; x.w = null; w(null); } } },
+    write: async u8 => { if (nach.zu) throw new Error("zu"); if (nach.w.length) nach.w.shift()(u8); else nach.q.push(u8); },
+    read: () => (von.q.length ? Promise.resolve(von.q.shift()) : von.zu ? Promise.resolve(null) : new Promise(r => { von.w.push(r); })),
+    close: async () => { for (const x of [a, b]) { x.zu = true; for (const w of x.w.splice(0)) w(null); } },
   });
   return [ende(a, b), ende(b, a)];
 }
-function geraet(leitung, { rc = 0, antworten = {}, stumm = false }) {
+function geraet(leitung, { rc = 0, antworten = {}, stumm = false, verzoegert = {}, roh = {}, ohneFremd = false, still = [] }) {
   const leser = new R.PaketLeser(leitung), LKG = "0123456789abcdef";
   (async () => {
     for (;;) {
@@ -105,11 +106,15 @@ function geraet(leitung, { rc = 0, antworten = {}, stumm = false }) {
       } else if (p.typ === 3 && !stumm) {
         const pub = R.publishLesen(p), f = R.rahmenLesen(pub.nutzlast, LKG);
         const innen = JSON.parse(JSON.parse(new TextDecoder().decode(f.nutzlast)).dps["101"]);
+        if (still.includes(innen.method)) continue;   // Antwort geht verloren (QoS 0)
         const a = antworten[innen.method] ?? ["ok"], t = 1700000001;
-        const body = a && a.fehler ? { id: innen.id, error: a.fehler } : { id: innen.id, result: a };
-        // erst eine fremde Antwort (andere id), dann die richtige
-        await leitung.write(R.mqttPublish("x", R.rahmenBauen({ seq: 9, random: 9, ts: t, protokoll: 102, nutzlast: JSON.stringify({ dps: { 102: JSON.stringify({ id: 1, result: "fremd" }) } }) }, LKG)));
-        await leitung.write(R.mqttPublish("x", R.rahmenBauen({ seq: 9, random: 9, ts: t, protokoll: 102, nutzlast: JSON.stringify({ dps: { 102: JSON.stringify(body) } }) }, LKG)));
+        const body = innen.method in roh ? { id: innen.id, ...roh[innen.method] } : a && a.fehler ? { id: innen.id, error: a.fehler } : { id: innen.id, result: a };
+        // erst eine fremde Antwort (andere id), dann die richtige – auf Wunsch verspätet (nach Ablauf der Frist)
+        const senden = async () => {
+          if (!ohneFremd) await leitung.write(R.mqttPublish("x", R.rahmenBauen({ seq: 9, random: 9, ts: t, protokoll: 102, nutzlast: JSON.stringify({ dps: { 102: JSON.stringify({ id: 1, result: "fremd" }) } }) }, LKG)));
+          await leitung.write(R.mqttPublish("x", R.rahmenBauen({ seq: 9, random: 9, ts: t, protokoll: 102, nutzlast: JSON.stringify({ dps: { 102: JSON.stringify(body) } }) }, LKG)));
+        };
+        if (verzoegert[innen.method]) setTimeout(() => senden().catch(() => {}), verzoegert[innen.method]); else await senden();
       } else if (p.typ === 14) return;
     }
   })();
@@ -124,6 +129,41 @@ const opt = { benutzer: "b", passwort: "p", themaAbo: "o", themaPub: "i", localK
   eq("Sitzung app_start", await s.rpc("app_start"), ["ok"]);
   await wirft("Sitzung Gerätefehler", () => s.rpc("reset_consumable", ["x"]), e => e.code === "geraet" && e.geraet.code === -10007);
   eq("Sitzung Push gemerkt", s.pushes.length >= 1, true);
+  await s.ende();
+}
+{
+  // verspätete Antwort (nach der Frist): Sie darf die Antwort des nächsten Befehls nicht verschlucken (nur EIN Lesevorgang offen)
+  const [hier, dort] = leitungsPaar();
+  geraet(dort, { verzoegert: { get_clean_summary: 600 }, antworten: { get_clean_summary: { records: [] } } });
+  const s = new R.Sitzung(hier, opt);
+  await s.start();
+  await wirft("verspätete Antwort → Frist", () => s.rpc("get_clean_summary"), e => e.code === "zeit");
+  await new Promise(r => setTimeout(r, 300));   // die verspätete Antwort kommt, während der nächste Befehl wartet
+  eq("nächster Befehl bekommt seine Antwort trotz verspäteter Antwort davor", await s.rpc("app_start"), ["ok"]);
+  eq("und der übernächste ebenso", await s.rpc("app_pause"), ["ok"]);
+  await s.ende();
+}
+{
+  // verlorene Antwort (QoS 0): Der nach der Frist weiter offene Lesevorgang darf die nächste Antwort nicht abfangen
+  const [hier, dort] = leitungsPaar();
+  geraet(dort, { still: ["get_clean_summary"], ohneFremd: true });
+  const s = new R.Sitzung(hier, opt);
+  await s.start();
+  await wirft("verlorene Antwort → Frist", () => s.rpc("get_clean_summary"), e => e.code === "zeit");
+  eq("Befehl nach verlorener Antwort bekommt seine Antwort", await s.rpc("app_start").catch(e => e.code), ["ok"]);
+  eq("und der nächste ebenso", await s.rpc("app_pause").catch(e => e.code), ["ok"]);
+  await s.ende();
+}
+{
+  // wie python-roborock: Ergebnistext außer "ok" ist ein Fehler ("unknown_method" = nicht unterstützt), ebenso kein Ergebnis
+  const [hier, dort] = leitungsPaar();
+  geraet(dort, { antworten: { resume_segment_clean: "unknown_method", resolve_error: "fail", app_stop: "ok" }, roh: { app_pause: {} } });
+  const s = new R.Sitzung(hier, opt);
+  await s.start();
+  await wirft("Ergebnis unknown_method → Fehler", () => s.rpc("resume_segment_clean"), e => e.code === "geraet" && e.geraet.code === "unknown_method");
+  await wirft("Ergebnis fail → Fehler", () => s.rpc("resolve_error"), e => e.code === "geraet" && e.geraet.code === "fail");
+  await wirft("Antwort ohne Ergebnis → Fehler", () => s.rpc("app_pause"), e => e.code === "geraet");
+  eq("Ergebnis \"ok\" als Text", await s.rpc("app_stop"), "ok");
   await s.ende();
 }
 {
@@ -151,6 +191,16 @@ eq("Zustand zurück", L.zustandAus({ state: 6 }).art, "rueck");
 eq("Zustand Pause", L.zustandAus({ state: 10 }).text, "pausiert");
 eq("Zustand Fehler", L.zustandAus({ state: 12, error_code: 5 }).art, "fehler");
 eq("Zustand offline", L.zustandAus({ state: 101 }).art, "aus");
+// Schritte an der Station mitten in einem Auftrag (in_cleaning ≠ 0) zählen als „aktiv“, nach dem Auftrag nicht
+eq("Zwischenschritte im Auftrag", [22, 23, 25, 26, 33, 34, 6310].map(c => L.zustandAus({ state: c, in_cleaning: 3 }).art), Array(7).fill("aktiv"));
+eq("Zwischenschritte nach dem Auftrag", [22, 23, 25, 26, 33, 34, 6310].map(c => L.zustandAus({ state: c, in_cleaning: 0 }).art), ["station", "station", "station", "rueck", "station", "station", "rueck"]);
+eq("Mopps waschen im Auftrag: Text bleibt", L.zustandAus({ state: 23, in_cleaning: 1 }).text, "wäscht die Mopps");
+eq("imAuftrag", [0, 1, 2, 3, 4, undefined].map(v => L.imAuftrag({ in_cleaning: v })), [false, true, true, true, true, false]);
+// Zustand 2 (Ladegerät getrennt) ist kein Fehler (wie python-roborock/Home Assistant: idle); 9 und 12 ohne Code schon
+eq("Zustand 2 steht", [L.zustandAus({ state: 2 }).art, L.fehlerAus({ state: 2, error_code: 0 })], ["steht", null]);
+eq("Zustand 9 ohne Code = Fehler", [L.zustandAus({ state: 9, error_code: 0 }).art, L.fehlerAus({ state: 9, error_code: 0 })], ["fehler", { code: 0, text: "Ladeproblem", quelle: "roboter" }]);
+eq("Zustand 12 ohne Code = Fehler", L.fehlerAus({ state: 12, error_code: 0 })?.text, "Störung am Roboter");
+eq("Zustand 12 mit Code: Text des Codes", L.fehlerAus({ state: 12, error_code: 5 })?.text, "Hauptbürste verklemmt");
 eq("Fehlertext", L.fehlerAus({ error_code: 5 }), { code: 5, text: "Hauptbürste verklemmt", quelle: "roboter" });
 eq("Fehler unbekannt", L.fehlerAus({ error_code: 77 }).text, "Störung (Code 77)");
 eq("Stationsfehler", L.fehlerAus({ error_code: 0, dock_error_status: 39 }).text, "Schmutzwassertank voll");
@@ -160,6 +210,14 @@ eq("Modus saugen", L.motorModus("saugen", "turbo", { fan_power: 102, water_box_m
 eq("Modus beides", L.motorModus("beides", null, { fan_power: 104, water_box_mode: 203, mop_mode: 301 }), { fan_power: 104, water_box_mode: 203, mop_mode: 301 });
 eq("Modus wischen", L.motorModus("wischen", "max", { fan_power: 104, water_box_mode: 200 }), { fan_power: 105, water_box_mode: 202, mop_mode: 300 });
 await wirft("Modus unbekannt", () => L.motorModus("tanzen"), e => e.code === 400);
+for (const x of ["constructor", "__proto__", "toString", "hasOwnProperty", 102, ["turbo"]])
+  await wirft("Saugleistung " + JSON.stringify(x) + " abgelehnt", () => L.motorModus("saugen", x), e => e.code === 400);
+await wirft("Modus constructor abgelehnt", () => L.motorModus("constructor"), e => e.code === 400);
+// Raumliste: Liste von Paaren (mit Raumtyp) und das flache Format eines einzelnen Raums (python-roborock)
+eq("Raumliste Paare", L.raumMap([[16, "101"], [17, "102", 1], [18], "x", [1.5, "y"]]), [[16, "101"], [17, "102"], [18, ""]]);
+eq("Raumliste flach (ein Raum)", L.raumMap([16, "101"]), [[16, "101"]]);
+eq("Raumliste flach mit Zahl", L.raumMap([16, 101]), [[16, "101"]]);
+eq("Raumliste leer/ungültig", [L.raumMap([]), L.raumMap(null), L.raumMap({ a: 1 })], [[], [], []]);
 eq("Modus erkennen", [L.modusAus({ fan_power: 110 }), L.modusAus({ fan_power: 106, water_box_mode: 200 }), L.modusAus({ fan_power: 105, water_box_mode: 201 }), L.modusAus({ fan_power: 102, water_box_mode: 201 })], ["smart", "individuell", "wischen", "beides"]);
 const w = L.wartungAus([{ main_brush_work_time: 324000, side_brush_work_time: 720000, filter_work_time: 520000, sensor_dirty_time: 0, strainer_work_times: 12, dust_collection_work_times: 30 }]);
 eq("Wartung", w.map(x => [x.name, x.text, x.faellig, x.bald]), [["Hauptbürste", "noch 210 h", false, false], ["Seitenbürste", "fällig", true, false], ["Filter", "noch 6 h", false, true], ["Sensoren reinigen", "noch 30 h", false, false], ["Wasserfilter der Station", "noch 138×", false, false], ["Staubbeutel der Station", "noch 60×", false, false]]);
@@ -193,8 +251,31 @@ eq("Gerät Akku", L.autoGeraet({ ...gut, battery: 29 }, null, auto, jetzt), "Akk
 eq("Gerät Fehler", L.autoGeraet({ ...gut, error_code: 8 }, null, auto, jetzt), "Fehler am Roboter");
 eq("Gerät Station", L.autoGeraet({ ...gut, dock_error_status: 38 }, null, auto, jetzt), "Fehler an der Station");
 eq("Gerät unterwegs", L.autoGeraet({ ...gut, state: 5, charge_status: 0 }, null, auto, jetzt), "nicht in der Station");
+eq("Gerät wäscht mitten im Auftrag die Mopps", L.autoGeraet({ ...gut, state: 23, in_cleaning: 1 }, null, auto, jetzt), "Reinigung läuft");
+eq("Gerät lädt mitten im Auftrag", L.autoGeraet({ ...gut, state: 8, in_cleaning: 3 }, null, auto, jetzt), "Reinigung läuft");
+eq("Gerät Ladeproblem ohne Code", L.autoGeraet({ ...gut, state: 9 }, null, auto, jetzt), "Fehler am Roboter");
 eq("Gerät schon gereinigt", L.autoGeraet(gut, T("2026-12-06T18:00:00Z"), auto, jetzt), "letzte Reinigung keinen Tag her");
 eq("Regel abgeschaltet", L.autoGeraet(gut, T("2026-12-06T18:00:00Z"), { ...auto, nurNachTag: false }, jetzt), null);
+// „über einen Tag her“ = 20 h: Die Reinigung von gestern 09:30–10:30 hindert den Start heute 09:30 nicht (kein Wandern der Startzeit)
+eq("gestern zur selben Zeit gereinigt (1 h): heute wieder", L.autoGeraet(gut, T("2026-12-06T09:30:00Z"), auto, T("2026-12-07T08:30:00Z")), null);
+eq("nichtVor aus letzter Reinigung", [L.nichtVorAus(auto, { ende: 1000 }), L.nichtVorAus({ ...auto, nurNachTag: false }, { ende: 1000 }), L.nichtVorAus(auto, { leer: true }), L.nichtVorAus(auto, null)], [1000 + 20 * 3600e3, 0, 0, 0]);
+{
+  // Woche Mo–Fr, Fenster 09:00–15:30, frühestens 09:00, Reinigung 1 h: Start jeden Tag 09:00
+  const tage = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"], planW = { fenster: tage.map(d => ({ von: T(d + "T08:00:00Z"), bis: T(d + "T14:30:00Z") })) };
+  let letzte = null, tag = null; const starts = [];
+  for (const d of tage) for (let t = T(d + "T05:00:00Z"); t < T(d + "T15:00:00Z"); t += 5 * 60e3) {
+    const n = L.autoNaechster({ auto: { ...auto, ab: "09:00" }, plan: planW, tagGelaufen: tag, nichtVor: L.nichtVorAus(auto, letzte) }, t);
+    if (n?.faellig && !L.autoGeraet(gut, letzte?.ende ?? null, auto, t)) { starts.push(new Date(t).toISOString().slice(5, 16)); tag = L.berlin(t).tag; letzte = { ende: t + 3600e3 }; }
+  }
+  eq("keine wandernde Startzeit (1 h Reinigung)", starts, tage.map(d => d.slice(5) + "T08:00"));
+  // gestern 14:00–15:00 von Hand gereinigt → heute frühestens 11:00 (so steht es auch in Zeile und Zeitleiste)
+  const n = L.autoNaechster({ auto: { ...auto, ab: "09:00" }, plan: planW, nichtVor: L.nichtVorAus(auto, { ende: T("2026-12-07T14:00:00Z") }) }, T("2026-12-08T06:00:00Z"));
+  eq("geplanter Start nach letzter Reinigung", new Date(n.von).toISOString(), "2026-12-08T10:00:00.000Z");
+}
+// Zeitumstellung: frühestens 09:00 bleibt 09:00 Ortszeit (Fenster ab 01:30 vor der Umstellung)
+eq("amTag Umstellung Oktober", new Date(L.amTag(T("2027-10-30T23:30:00Z"), "09:00")).toISOString(), "2027-10-31T08:00:00.000Z");
+eq("amTag Umstellung März", new Date(L.amTag(T("2027-03-28T00:30:00Z"), "09:00")).toISOString(), "2027-03-28T07:00:00.000Z");
+eq("Automatik am Tag der Umstellung", new Date(L.autoNaechster({ auto: { ...auto, ab: "09:00" }, plan: { fenster: [{ von: T("2027-10-30T23:30:00Z"), bis: T("2027-10-31T10:00:00Z") }] } }, T("2027-10-30T23:00:00Z")).von).toISOString(), "2027-10-31T08:00:00.000Z");
 eq("Besuch", [L.besuchAktiv({ a: { an: true, t: jetzt - 3600e3 } }, jetzt), L.besuchAktiv({ a: { an: true, t: jetzt - 80 * 3600e3 } }, jetzt), L.besuchAktiv({}, jetzt)], [true, false, false]);
 eq("Einstellung prüfen", L.autoPruefen({ an: true, ab: "08:15", raeume: [16, 16, 17], nurNachTag: false }), { an: true, ab: "08:15", raeume: [16, 17], nurNachTag: false });
 await wirft("Einstellung ungültig", () => L.autoPruefen({ an: true, ab: "25:00" }), e => e.code === 400);

@@ -4,9 +4,14 @@
 // ---------- Zustand (get_status.state) → Text und Art
 // Art: aktiv · station · rueck (zurück zur Station) · pause · fehler · steht · aus (offline)
 const REINIGT = new Set([5, 11, 17, 18]);
+// Schritte an der Station, die auch mitten in einem Auftrag vorkommen (Staub leeren, Mopps waschen oder dorthin fahren,
+// Mopps ablegen/aufnehmen): mit offenem Auftrag (in_cleaning) läuft die Reinigung danach weiter – sie zählen dann als „aktiv“
+const ZWISCHEN = new Set([22, 23, 25, 26, 33, 34, 6310]);
+// Auftrag noch nicht fertig: in_cleaning 1 ganze Wohnung, 2 Zone, 3 Räume, 4 Kartierung (0 = abgeschlossen)
+export const imAuftrag = st => [1, 2, 3, 4].includes(st?.in_cleaning);
 const NUR_WISCHEN = new Set([6301, 6304, 6307]), SAUGT_WISCHT = new Set([6302, 6303, 6305, 6306, 6308, 6309]);
 const ZUSTAND = {
-  1: ["startet", "aktiv"], 2: ["Ladegerät getrennt", "fehler"], 4: ["fährt ferngesteuert", "aktiv"], 6: ["zurück zur Station", "rueck"],
+  1: ["startet", "aktiv"], 2: ["Ladegerät getrennt", "steht"], 4: ["fährt ferngesteuert", "aktiv"], 6: ["zurück zur Station", "rueck"],
   7: ["fährt von Hand", "aktiv"], 8: ["lädt", "station"], 9: ["Ladeproblem", "fehler"], 10: ["pausiert", "pause"], 12: ["Fehler", "fehler"],
   13: ["schaltet ab", "steht"], 14: ["Update läuft", "station"], 15: ["dockt an", "rueck"], 16: ["fährt zum Ziel", "aktiv"],
   22: ["leert den Staubbehälter", "station"], 23: ["wäscht die Mopps", "station"], 25: ["wäscht die Mopps", "station"],
@@ -54,8 +59,8 @@ export function leistungAus(st) { const k = Object.keys(LEISTUNG).find(x => LEIS
 // Werte für set_clean_motor_mode (speichert nur – danach app_start bzw. app_segment_clean). Wasser und Wischroute bleiben,
 // wie sie am Gerät eingestellt sind, solange sie zum Modus passen.
 export function motorModus(modus, leistung, st = {}) {
-  if (!MODI.includes(modus)) throw Object.assign(new Error("Modus unbekannt"), { code: 400 });
-  if (leistung != null && !(leistung in LEISTUNG)) throw Object.assign(new Error("Saugleistung unbekannt"), { code: 400 });
+  if (typeof modus !== "string" || !MODI.includes(modus)) throw Object.assign(new Error("Modus unbekannt"), { code: 400 });
+  if (leistung != null && (typeof leistung !== "string" || !Object.hasOwn(LEISTUNG, leistung))) throw Object.assign(new Error("Saugleistung unbekannt"), { code: 400 });
   const fan = leistung ? LEISTUNG[leistung] : Object.values(LEISTUNG).includes(st.fan_power) ? st.fan_power : 102;
   const wasser = WASSER_OK.has(st.water_box_mode) ? st.water_box_mode : 202, route = ROUTE_OK.has(st.mop_mode) ? st.mop_mode : 300;
   if (modus === "saugen") return { fan_power: fan, water_box_mode: 200, mop_mode: 300 };
@@ -73,14 +78,18 @@ export function zustandAus(st) {
   else if (code === 3) { [text, art] = st.charge_status === 1 ? ["in der Station", "station"] : ["steht bereit", "steht"]; }
   if (code === 8) text = ganz(st.battery) >= 100 ? "in der Station" : "lädt";
   if (art === "steht" && st.charge_status === 1) { art = "station"; text = "in der Station"; }   // lädt = steht in der Station
+  if (ZWISCHEN.has(code) && imAuftrag(st)) art = "aktiv";   // Zwischenschritt eines laufenden Auftrags (Text bleibt)
   if (ganz(st.error_code) > 0) art = "fehler";
   return { code, text, art, modus, leistung: leistungAus(st), leistungText: LEISTUNG_TEXT[st.fan_power] || null };
 }
-// Fehler: Roboter vor Station; Codes ohne Text heißen neutral „Störung (Code n)“
+// Fehler: Roboter vor Station; Codes ohne Text heißen neutral „Störung (Code n)“. Meldet der Zustand selbst einen Fehler
+// (9 Ladeproblem, 12 Fehler) ohne Fehlercode, gilt er trotzdem als Fehler am Roboter (rot, Band oben)
+const FEHLER_ZUSTAND = { 9: "Ladeproblem", 12: "Störung am Roboter" };
 export function fehlerAus(st) {
-  const e = ganz(st.error_code), d = ganz(st.dock_error_status);
+  const e = ganz(st.error_code), d = ganz(st.dock_error_status), z = ganz(st.state);
   if (e > 0) return { code: e, text: FEHLER[e] || `Störung (Code ${e})`, quelle: "roboter" };
   if (d > 0) return { code: d, text: STATIONSFEHLER[d] || `Station: Störung (Code ${d})`, quelle: "station" };
+  if (Object.hasOwn(FEHLER_ZUSTAND, z)) return { code: 0, text: FEHLER_ZUSTAND[z], quelle: "roboter" };
   return null;
 }
 // Station und Mopps: Hinweise aus dss (Bitfeld), Wassermangel und Trocknen – art "warn" (orange) oder "info"
@@ -129,6 +138,14 @@ export function wartungAus(roh) {
   });
 }
 
+// ---------- Raumliste (get_room_mapping): [[Segment, iot-Kennung, Raumtyp], …] – bei nur einem Raum auch flach
+// [Segment, iot-Kennung] (wie python-roborock RoomsConverter). Ergebnis: [[Segment, "iot-Kennung"], …]
+export function raumMap(m) {
+  if (!Array.isArray(m)) return [];
+  const liste = m.length === 2 && !Array.isArray(m[0]) ? [m] : m;
+  return liste.filter(x => Array.isArray(x) && Number.isSafeInteger(x[0])).slice(0, 60).map(x => [x[0], String(x[1] ?? "")]);
+}
+
 // ---------- Letzte Reinigung (get_clean_summary → get_clean_record)
 export function letzteId(sum) {
   const rec = Array.isArray(sum) ? sum[3] : sum && typeof sum === "object" ? sum.records : null;
@@ -174,17 +191,21 @@ export function berlin(t) {
   const s = new Date(t).toLocaleString("sv-SE", { timeZone: ZONE, hour12: false });   // "2026-12-04 10:12:33"
   return { tag: s.slice(0, 10), min: +s.slice(11, 13) * 60 + +s.slice(14, 16) };
 }
-// Zeitpunkt „Tag des Zeitpunkts t, hh:mm Ortszeit“ (auf die Minute)
+// Zeitpunkt „Tag des Zeitpunkts t, hh:mm Ortszeit“ (auf die Minute) – aus Datum und Uhrzeit, mit dem Versatz zur Zielzeit
+// (am Tag der Zeitumstellung gilt der Versatz nach der Umstellung, wie berlinMs auf der Seite)
+const versatz = x => { const b = berlin(x); return Date.parse(b.tag + "T00:00:00Z") + b.min * 60e3 - (x - (x % 60e3)); };
 export function amTag(t, hhmm) {
-  const [h, m] = hhmm.split(":").map(Number), b = berlin(t);
-  return t - (t % 60e3) + (h * 60 + m - b.min) * 60e3;
+  const [h, m] = hhmm.split(":").map(Number), u = Date.parse(berlin(t).tag + "T00:00:00Z") + (h * 60 + m) * 60e3;
+  return u - versatz(u - versatz(u));
 }
 
 // ---------- Automatik
 export const AUTO_STANDARD = { an: false, ab: "09:00", raeume: [], nurNachTag: true };
 export const AUTO_REST = 60 * 60e3;          // nach dem Start bleibt mindestens 1 h im Fenster
 export const AUTO_SPAETESTENS = "20:00";     // nie später starten (Nachbarn, Nachtdienst-Fenster)
-export const AUTO_AKKU = 30, AUTO_TAG = 24 * 3600e3, BESUCH_GILT = 72 * 3600e3;
+// „nur, wenn die letzte Reinigung etwa einen Tag her ist“: 20 h – so darf die Reinigung von gestern bis zu 4 h gedauert haben
+// und die Automatik startet heute trotzdem zur selben Zeit (mit starren 24 h wanderte der Start täglich um die Dauer nach hinten)
+export const AUTO_AKKU = 30, AUTO_TAG = 20 * 3600e3, BESUCH_GILT = 72 * 3600e3;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function autoPruefen(b) {
   const falsch = t => { throw Object.assign(new Error(t), { code: 400 }); };
@@ -205,13 +226,18 @@ export function besuchAktiv(besuch, now) {
 }
 // Nächster Start der Automatik laut Plan (ohne Gerät): { von, bis, fenster } oder null.
 // Je Fenster: frühestens „ab“ und nie nach AUTO_SPAETESTENS (Ortszeit, am Tag des Beginns bzw. des Endes), danach noch
-// mindestens AUTO_REST im Fenster, höchstens einmal am Tag (tagGelaufen), nicht in ausgelassenen Fenstern („Wir sind da“).
-export function autoNaechster({ auto, plan, aus = [], tagGelaufen = null }, now) {
+// mindestens AUTO_REST im Fenster, höchstens einmal am Tag (tagGelaufen), nicht in ausgelassenen Fenstern („Wir sind da“),
+// nicht vor nichtVor (Ende der letzten bekannten Reinigung + AUTO_TAG, wenn „nur nach einem Tag“ gilt – so zeigen Zeile und
+// Zeitleiste die tatsächliche Startzeit).
+export function nichtVorAus(auto, letzte) {
+  return auto?.nurNachTag !== false && letzte && !letzte.leer && Number.isFinite(letzte.ende) ? letzte.ende + AUTO_TAG : 0;
+}
+export function autoNaechster({ auto, plan, aus = [], tagGelaufen = null, nichtVor = 0 }, now) {
   if (!auto || !auto.an) return null;
   for (const w of plan?.fenster || []) {
     if (!(w.bis > now) || aus.includes(w.von)) continue;
     for (const t of [w.von, w.bis - 1]) {   // Tag des Beginns, bei Fenstern über Mitternacht auch der Tag des Endes
-      const start = Math.max(w.von, amTag(t, auto.ab || AUTO_STANDARD.ab)), sp = amTag(t, AUTO_SPAETESTENS);
+      const start = Math.max(w.von, amTag(t, auto.ab || AUTO_STANDARD.ab), Math.ceil((nichtVor || 0) / 60e3) * 60e3), sp = amTag(t, AUTO_SPAETESTENS);
       if (berlin(start).tag === tagGelaufen) continue;
       if (start > now) {
         if (start <= sp && start + AUTO_REST <= w.bis) return { von: start, bis: w.bis, fenster: w, faellig: false };
@@ -225,11 +251,11 @@ export function autoNaechster({ auto, plan, aus = [], tagGelaufen = null }, now)
 }
 // Prüfung am Gerät kurz vor dem Start: null = starten, sonst der Grund (neutral)
 export function autoGeraet(st, letzteEnde, auto, now) {
-  const z = zustandAus(st);
+  const z = zustandAus(st), f = fehlerAus(st);
   if (z.art === "aus") return "nicht erreichbar";
-  if (ganz(st.error_code) > 0) return "Fehler am Roboter";
-  if (ganz(st.dock_error_status) > 0) return "Fehler an der Station";
+  if (f) return f.quelle === "station" ? "Fehler an der Station" : "Fehler am Roboter";
   if (ganz(st.battery) < AUTO_AKKU) return "Akku unter 30 %";
+  if (imAuftrag(st)) return "Reinigung läuft";   // auch beim Mopps-Waschen oder Zwischenladen eines laufenden Auftrags
   if (z.art !== "station") return "nicht in der Station";
   if (auto.nurNachTag !== false && Number.isFinite(letzteEnde) && now - letzteEnde < AUTO_TAG) return "letzte Reinigung keinen Tag her";
   return null;

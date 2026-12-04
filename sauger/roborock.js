@@ -253,11 +253,22 @@ const fehler = (text, code) => Object.assign(new Error(text), { code });
 
 // Eine kurze MQTT-Sitzung: verbinden → abonnieren → Befehle nacheinander → trennen.
 // rpc() wartet auf die Antwort mit derselben id; Pushes (ohne 102) und Karten-/Blob-Rahmen (300/301) werden übergangen.
+// Es ist immer höchstens EIN Lesevorgang offen: Läuft eine Frist ab, wartet derselbe Lesevorgang weiter und gibt das nächste
+// Paket an den nächsten rpc() – eine verspätete Antwort wird dort an ihrer id erkannt und übergangen, die eigene geht nicht verloren.
 export class Sitzung {
   constructor(leitung, { benutzer, passwort, themaAbo, themaPub, localKey, endpunkt: ep, fristMs = 10000, jetzt = () => Math.floor(Date.now() / 1000) }) {
     Object.assign(this, { leitung, benutzer, passwort, themaAbo, themaPub, localKey, ep, fristMs, jetzt });
     this.leser = new PaketLeser(leitung);
     this.pushes = [];
+    this.offen = null;
+  }
+  naechstes() {
+    if (!this.offen) {
+      const p = this.leser.paket(), weg = () => { if (this.offen === p) this.offen = null; };
+      p.then(weg, weg);   // zuerst angemeldet: ist das Paket da, ist der Platz frei, bevor der Wartende weitermacht
+      this.offen = p;
+    }
+    return this.offen;
   }
   mitFrist(pr, ms = this.fristMs) {
     let t;
@@ -266,12 +277,12 @@ export class Sitzung {
   }
   async start() {
     await this.leitung.write(mqttConnect({ benutzer: this.benutzer, passwort: this.passwort }));
-    const ack = await this.mitFrist(this.leser.paket());
+    const ack = await this.mitFrist(this.naechstes());
     if (ack.typ !== 2) throw fehler("kein CONNACK", "mqtt");
     if (ack.body[1] !== 0) throw fehler("Broker lehnt ab (" + ack.body[1] + ")", ack.body[1]);
     await this.leitung.write(mqttSubscribe(1, this.themaAbo));
     for (;;) {
-      const p = await this.mitFrist(this.leser.paket());
+      const p = await this.mitFrist(this.naechstes());
       if (p.typ === 9) { if (p.body[p.body.length - 1] >= 0x80) throw fehler("Abo abgelehnt", "mqtt"); break; }
     }
   }
@@ -285,7 +296,7 @@ export class Sitzung {
     for (;;) {
       const rest = ende - Date.now();
       if (rest <= 0) throw fehler("keine Antwort", "zeit");
-      const p = await this.mitFrist(this.leser.paket(), rest);
+      const p = await this.mitFrist(this.naechstes(), rest);
       if (p.typ !== 3) continue;
       let fr;
       try { fr = rahmenLesen(publishLesen(p).nutzlast, this.localKey); } catch { continue; }
@@ -295,6 +306,9 @@ export class Sitzung {
       if (a.art === "push") { if (this.pushes.length < 20) this.pushes.push(a.dps); continue; }
       if (a.id !== id) continue;
       if (a.error) throw Object.assign(fehler("Gerät meldet Fehler", "geraet"), { geraet: a.error });
+      // wie python-roborock: ein Text außer "ok" ("unknown_method" = nicht unterstützt) und eine Antwort ohne Ergebnis sind Fehler
+      if (a.result === undefined || a.result === null) throw Object.assign(fehler("Antwort ohne Ergebnis", "geraet"), { geraet: { code: "leer" } });
+      if (typeof a.result === "string" && a.result !== "ok") throw Object.assign(fehler("Gerät meldet Fehler", "geraet"), { geraet: { code: a.result.slice(0, 40) } });
       return a.result;
     }
   }
