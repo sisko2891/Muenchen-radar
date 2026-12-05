@@ -11,8 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  actions: write
+  contents: read   # Schreibrecht nur im Auftrag „speichern“ (dort laufen weder npm noch wrangler)
 
 concurrency:
   group: daten-deploy
@@ -22,10 +21,14 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false   # der Schreibschlüssel fürs Projekt liegt nur im Schritt „Adresse … speichern“ (nicht für npm und wrangler lesbar)
+          persist-credentials: false   # Schreibrecht fürs Projekt hat nur der Auftrag „speichern“ – dort laufen weder npm noch wrangler
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -86,13 +89,28 @@ jobs:
           else
             echo "::warning::ANSTOSS_TOKEN fehlt – der Zeitgeber kann den Datenabgleich nicht anstoßen"
           fi
+
+  # Schreibrecht nur hier: in diesem Auftrag laufen weder npm noch wrangler
+  speichern:
+    needs: deploy
+    if: needs.deploy.outputs.url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Adresse des Dienstes für die Seite speichern
-        if: steps.check.outputs.go == '1'
         id: adresse
         env:
           GH_TOKEN: ${{ github.token }}
+          URL: ${{ needs.deploy.outputs.url }}
         run: |
-          echo "{\"url\":\"${{ steps.deploy.outputs.url }}\"}" > data/daten.json
+          [[ "$URL" =~ ^https://[a-z0-9-]+\.katzingers-castle\.workers\.dev$ ]] || { echo "::error::Adresse fehlt oder hat eine unerwartete Form – nichts gespeichert"; exit 1; }
+          echo "{\"url\":\"$URL\"}" > data/daten.json
           git add data/daten.json
           git diff --cached --quiet || echo "neu=1" >> "$GITHUB_OUTPUT"
           # Schreibschlüssel nur für diesen Schritt (nicht in der git-Einstellung für alle anderen Schritte)

@@ -279,6 +279,10 @@ export class SaugerState extends DurableObject {
     if (!anm || anm.bis < Date.now()) throw err("Code abgelaufen – bitte neu anfordern", 410);
     if (anm.versuche >= CODE_VERSUCHE) { await this.s.delete("anm"); throw err("Zu viele falsche Codes – bitte neu anfordern", 429); }
     await this.zaehlen("login", LOGIN_STUNDE, LOGIN_TAG);
+    // Versuch sofort zählen, noch vor der ersten Anfrage an Roborock: bis hierher nur Speicherzugriffe, parallele Anfragen
+    // sehen deshalb den neuen Stand (zwischen dem Lesen von „anm“ oben und diesem put kein fetch einfügen)
+    anm.versuche = (anm.versuche || 0) + 1;
+    await this.s.put("anm", anm);
     const ks = R.zufallsText(16);
     const sig = await this.web(`${anm.base}/api/v3/key/sign?${new URLSearchParams({ s: ks })}`, { method: "POST", headers: { header_clientid: anm.clientid } });
     if (sig.code !== 200 || typeof sig.data?.k !== "string") throw err("Roborock-Anmeldung gestört", 502);
@@ -295,7 +299,7 @@ export class SaugerState extends DurableObject {
       },
       body: new URLSearchParams({ country: anm.country, countryCode: anm.countrycode, email, code, majorVersion: String(major), minorVersion: String(minor) }).toString(),
     });
-    if (r.code === 2018) { anm.versuche++; await this.s.put("anm", anm); throw err("Code falsch", 400, { extra: { rest: CODE_VERSUCHE - anm.versuche } }); }
+    if (r.code === 2018) throw err("Code falsch", 400, { extra: { rest: CODE_VERSUCHE - anm.versuche } });
     if (r.code === 3009 || r.code === 3006) throw err("Bitte zuerst in der Roborock-App die Nutzungsbedingungen bestätigen", 400);
     if (r.code === 3039) throw err("Konto in dieser Region unbekannt", 400);
     if (r.code !== 200) throw err("Roborock lehnt die Anmeldung ab", 502);
@@ -597,18 +601,21 @@ export class SaugerState extends DurableObject {
 
   // ---------- Automatik, Plan, Besuch
   async automatikSetzen(b) {
+    await this.zugang();   // ohne Zugang (nie eingerichtet, „Zugang löschen“) nichts speichern
     const neu = { ...L.AUTO_STANDARD, ...((await this.s.get("auto")) || {}), ...L.autoPruefen(b) };
     await this.s.put("auto", neu);
     await this.s.delete("versuch");   // geänderte Einstellung: beim nächsten Takt neu prüfen
     return { ok: true, automatik: neu };
   }
   async planSetzen(b) {   // ersetzt den ganzen Plan (wie beim Heizungsdienst); leere Liste = kein Fenster
+    await this.zugang();
     const fenster = L.planPruefen(b, Date.now());
     await this.s.put("plan", { fenster, t: Date.now() });
     await this.taktSicher();
     return { ok: true, fenster };
   }
   async planEnde() {   // „Wir sind da“: laufendes Fenster auslassen; hat die Automatik gestartet, geht der Roboter zur Station
+    await this.zugang();
     const now = Date.now(), plan = (await this.s.get("plan")) || { fenster: [] };
     const lf = plan.fenster.find(f => f.von <= now && f.bis > now), al = await this.s.get("autoLauf");
     const aus = (await this.s.get("aus")) || [];
@@ -619,6 +626,7 @@ export class SaugerState extends DurableObject {
     return { ok: true, station: !!r?.heim };   // nur, wenn er jetzt wirklich zur Station geschickt wurde
   }
   async besuchSetzen(ger, an, still = false) {
+    await this.zugang();   // auch für /status?besuch=: nach „Zugang löschen“ keine Gerätekennung mehr ablegen
     const b = (await this.s.get("besuch")) || {}, now = Date.now(), alt = b[ger];
     if (still && alt && alt.an === an && now - alt.t < 3600e3) return { ok: true };   // spart Schreibvorgänge
     b[ger] = { an, t: now };

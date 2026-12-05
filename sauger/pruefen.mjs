@@ -369,6 +369,21 @@ const { SaugerState } = await import("./index.js");
     ({ d, s } = dienst({ zugang: zug, verloren: { t: uhr, grund: "abgelehnt" } }));
     await d.kontaktOk();
     eq("Dienst: „abgelehnt“ nach gelungener Sitzung weg", s.m.has("verloren"), false);
+
+    // „Zugang löschen“: danach legen weder der Abruf (/status?besuch=) noch /besuch, /automatik, /plan, /plan/ende etwas ab
+    ({ d, s } = dienst({ zugang: zug, besuch: { x: { an: true, t: uhr } }, plan: { t: uhr, fenster: [] } }));
+    await d.abmelden();
+    for (const f of [() => d.besuchSetzen("-", true, true), () => d.besuchSetzen("-", false), () => d.automatikSetzen({ an: true }),
+      () => d.planSetzen({ v: 1, fenster: [] }), () => d.planEnde()])
+      await wirft("Dienst: ohne Zugang nichts speichern → 409", f, e => e.code === 409);
+    eq("Dienst: nach „Zugang löschen“ bleibt nichts", [...s.m.keys()].filter(k => k !== "anmZaehler"), []);
+
+    // jeder Anmeldeversuch zählt sofort (vor der Anfrage an Roborock), nach 5 Versuchen ist der Code verbraucht
+    ({ d, s } = dienst({ anm: { base: "https://euiot.roborock.com", country: "DE", countrycode: "49", clientid: "x", bis: uhr + 60e3, versuche: 0 } }));
+    for (let i = 0; i < 5; i++) await d.loginAnmelden({ email: "test@example.com", code: "123456" }).catch(() => {});
+    eq("Dienst: jeder Anmeldeversuch zählt", s.m.get("anm")?.versuche, 5);
+    await wirft("Dienst: 6. Versuch → 429", () => d.loginAnmelden({ email: "test@example.com", code: "123456" }), e => e.code === 429);
+    web.splice(0);
   } finally { Date.now = echtJetzt; globalThis.fetch = echtFetch; delete globalThis.__saugerVerbinde; }
 }
 

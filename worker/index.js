@@ -66,6 +66,8 @@ const MAX_FAILS_IP = 5, FAIL_WINDOW = 15 * 60e3;               // 5 Fehlversuche
 const MAX_FAILS_ALL = 30, ALL_WINDOW = 3600e3, LOCK = 3600e3;  // 30 Fehlversuche insgesamt je Stunde -> 1 h Sperre für Unbekannte
 const MAX_FAILS_TAG = 100, TAG_WINDOW = 24 * 3600e3;            // und höchstens 100 am Tag -> Sperre für Unbekannte bis zum Ende dieser 24 h
 const OK_TTL = 30 * 864e5, MAX_EINTRAEGE = 400;
+const MAX_FAILS_QUELLE = 20;   // Freigestellte (Zuhause, bekannte Geräte): je Quelle und Ablage höchstens 20 verschiedene Fehlversuche in 24 h
+const VORHER_TTL = 7 * 864e5;  // nach einem Passwortwechsel: Adressen, an denen der vorige Zugang in den letzten 7 Tagen richtig war
 
 // IPv6: ein ganzer Anschluss (/64) zählt als eine Adresse – sonst hätte jeder beliebig viele Versuche
 function anschluss(ip) {
@@ -86,6 +88,7 @@ async function gleich(a, b) {
 }
 
 // Kurzmarke eines gültigen Zugangs: Freistellungen hängen daran und verfallen deshalb mit einem Passwortwechsel
+// (Gerätekennungen; eine Adresse, an der der vorige Zugang richtig war, darf das neue Passwort weiter versuchen – siehe vorher())
 async function zugangMarke(soll) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(soll))));
   return [...h.slice(0, 4)].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -101,13 +104,48 @@ class Bremse {
     if (!r) r = { ip: {}, ok: {}, alle: { n: 0, t: now }, sperre: 0 };
     if (!r.tag || now - r.tag.t >= TAG_WINDOW) r.tag = { n: 0, t: now };
     r.ger = r.ger || {};
+    r.qt = r.qt || {};
+    for (const k of Object.keys(r.qt)) if (!(now - r.qt[k].t < TAG_WINDOW)) delete r.qt[k];
     // Freistellungen gelten je Ablage („name|adresse“ bzw. „name|gerät“); Einträge der früheren Fassung ohne Ablage fallen weg
     for (const o of [r.ok, r.ger]) for (const k of Object.keys(o)) if (!k.includes("|")) delete o[k];
     for (const k of Object.keys(r.ger)) if (now - r.ger[k] > OK_TTL) delete r.ger[k];
     for (const k of Object.keys(r.ip)) if (now - r.ip[k].t > FAIL_WINDOW) delete r.ip[k];
     for (const k of Object.keys(r.ok)) if (now - r.ok[k] > OK_TTL) delete r.ok[k];
     if (now - r.alle.t > ALL_WINDOW) r.alle = { n: 0, t: now };
+    // Einträge der früheren Fassung mit Klartext-Adresse einmalig auf die Marke umschlüsseln (das Zuhause bleibt frei)
+    const istMarke = a => /^h[0-9a-f]{32}$/.test(a);
+    let um = false;
+    for (const k of Object.keys(r.ip)) if (!istMarke(k)) {
+      const m = await this.marke(k);
+      if (!r.ip[m] || r.ip[m].n < r.ip[k].n) r.ip[m] = r.ip[k];
+      delete r.ip[k]; um = true;
+    }
+    for (const k of Object.keys(r.ok)) {
+      const i = k.indexOf("|"), a = k.slice(i + 1);
+      if (i < 0 || istMarke(a)) continue;
+      const m = k.slice(0, i) + "|" + await this.marke(a);
+      r.ok[m] = Math.max(r.ok[m] || 0, r.ok[k]); delete r.ok[k]; um = true;
+    }
+    if (um) await this.s.put("rl", r);
     return r;
+  }
+  // Pseudonym eines Anschlusses: HMAC mit zufälligem Schlüssel, der nur in diesem Speicher liegt. Gespeichert wird so nie die
+  // Adresse selbst – gleiche Adresse ergibt dieselbe Marke, Sperren und Freistellungen wirken wie bisher. (Kein Schutz gegen
+  // jemanden, der den ganzen Speicher samt Schlüssel lesen kann; nur Datensparsamkeit.)
+  marke(ip) {
+    if (!this.salz) {
+      const p = this.salz = (async () => {
+        let s = await this.s.get("rlSalz");
+        if (!(typeof s === "string" && /^[0-9a-f]{64}$/.test(s))) {
+          s = [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, "0")).join("");
+          await this.s.put("rlSalz", s);
+        }
+        return crypto.subtle.importKey("raw", new TextEncoder().encode(s), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      })();
+      p.catch(() => { if (this.salz === p) this.salz = null; });   // Speicherfehler: beim nächsten Mal neu versuchen
+    }
+    return this.salz.then(async k => "h" + [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(String(ip))))]
+      .slice(0, 16).map(x => x.toString(16).padStart(2, "0")).join(""));
   }
   kuerzen(o, wert) {   // nie unbegrenzt wachsen: älteste Einträge zuerst entfernen
     const k = Object.keys(o);
@@ -119,17 +157,43 @@ class Bremse {
     // allgemeine Sperre nach vielen Fehlversuchen von überall – wer zuletzt richtig lag, bleibt frei: das eigene Zuhause
     // (Adresse) und jedes Gerät, das sich schon angemeldet hat (zufällige Gerätekennung, gilt auch nach einem Adresswechsel).
     // Nur für DIESE Ablage: Wer das Kalender-Passwort kennt, darf deshalb nicht unbegrenzt die Dienst-PIN raten.
-    if (r.sperre > Date.now() && !r.ok[name + "|" + ip] && !(ger && r.ger?.[name + "|" + ger])) return r.sperre;
+    // Freigestellte haben dafür eine eigene Tagesgrenze (sonst 5 je 15 min = 480 am Tag): ein bekanntes Gerät nur seinen eigenen
+    // Zähler (ein Gast im WLAN sperrt die Geräte der Bewohner nicht aus), sonst den der Adresse
+    const k = this.quelle(r, ip, ger, name), q = k && r.qt[k];
+    if (q && q.h.length >= MAX_FAILS_QUELLE) return q.t + TAG_WINDOW;
+    if (r.sperre > Date.now() && !k) return r.sperre;
     return 0;
+  }
+  // freigestellte Quelle dieser Anfrage als Schlüssel ihres Tageszählers, sonst "" (Datenabgleich "" und „-“: nie)
+  quelle(r, ip, ger, name) {
+    if (!name || name === "-") return "";
+    if (ger && r.ger?.[name + "|" + ger]) return "g:" + name + "|" + ger;
+    if (r.ok[name + "|" + ip] || this.vorher(r, ip, name)) return "a:" + name + "|" + ip;
+    return "";
+  }
+  // Nach einem PIN-/Passwortwechsel: Eine Adresse, an der ein früherer Zugang DIESER Ablage in den letzten 7 Tagen richtig war
+  // (das Zuhause), darf das neue Passwort trotz allgemeiner Sperre versuchen – sonst sperrt ein Angreifer, der die Sperre hält,
+  // den Besitzer nach dem Wechsel aus. Nur Adressen, keine Gerätekennungen; die Grenzen je Anschluss und je Tag gelten.
+  vorher(r, ip, name) {
+    const i = name.lastIndexOf(":");
+    if (i < 1) return false;
+    const ablage = name.slice(0, i + 1), now = Date.now();   // "pw:" bzw. "privat:", "kalender:" …
+    return Object.keys(r.ok).some(k => { const j = k.indexOf("|"); return k.slice(j + 1) === ip && k.startsWith(ablage) && now - r.ok[k] < VORHER_TTL; });
   }
   // spur: Kurzmarke des falschen Zugangs. Dasselbe falsche Passwort noch einmal (mehrere Geräte mit dem alten Passwort nach
   // einem Wechsel, gleichzeitige Anfragen eines Geräts) ist kein neuer Rateversuch: zählt je Anschluss nur einmal
-  async fehlversuch(r, ip, spur = "") {
+  async fehlversuch(r, ip, spur = "", ger = "", name = "") {
     const now = Date.now(), alt = r.ip[ip];
     if (spur && alt?.h?.includes(spur)) return Math.max(0, MAX_FAILS_IP - alt.n);   // kein Schreibvorgang
     const h = [...(alt?.h || []), spur].filter(Boolean).slice(-MAX_FAILS_IP);
     r.ip[ip] = { n: (alt?.n || 0) + 1, t: alt?.t || now, ...(h.length ? { h } : {}) };
     r.alle.n++; r.tag.n++;
+    // Tageszähler je freigestellter Quelle (Gerät und Adresse): dasselbe falsche Passwort zählt dort den ganzen Tag nur einmal
+    if (name && name !== "-") for (const k of [ger && r.ger?.[name + "|" + ger] && "g:" + name + "|" + ger, (r.ok[name + "|" + ip] || this.vorher(r, ip, name)) && "a:" + name + "|" + ip].filter(Boolean)) {
+      const q = r.qt[k] || (r.qt[k] = { t: now, h: [] }), s = spur || "-" + now;
+      if (!q.h.includes(s) && q.h.length < MAX_FAILS_QUELLE) q.h.push(s);
+    }
+    this.kuerzen(r.qt, v => v.t);
     if (r.alle.n >= MAX_FAILS_ALL) r.sperre = Math.max(r.sperre, now + LOCK);
     if (r.tag.n >= MAX_FAILS_TAG) r.sperre = Math.max(r.sperre, r.tag.t + TAG_WINDOW);   // auch über viele Adressen verteilt nicht mehr als 100 Versuche am Tag
     this.kuerzen(r.ip, v => v.t);
@@ -150,13 +214,13 @@ class Bremse {
   async pruefen(req, soll) {
     const given = req.headers.get("X-Castle-Pass") || "";
     if (!given) return { status: 401, body: { error: "Passwort fehlt" } };      // kein Rateversuch, wird nicht gezählt
-    const ip = anschluss(req.headers.get("CF-Connecting-IP") || "?");
+    const ip = await this.marke(anschluss(req.headers.get("CF-Connecting-IP") || "?"));   // await zwingend
     const name = soll ? "pw:" + await zugangMarke(soll) : "-";   // Freistellung gilt nur für das aktuelle Passwort
     return this.nacheinander(async () => {
       const r = await this.laden(), ger = geraet(req), bis = this.gesperrt(r, ip, ger, name);
       if (bis) return { status: 429, body: { error: "gesperrt", bis } };
       if (soll && await gleich(given, soll)) { await this.treffer(r, ip, ger, name); return null; }
-      return { status: 401, body: { error: "Passwort falsch", rest: await this.fehlversuch(r, ip, await zugangMarke(String(soll) + "\n" + given)) } };
+      return { status: 401, body: { error: "Passwort falsch", rest: await this.fehlversuch(r, ip, await zugangMarke(String(soll) + "\n" + given), ger, name) } };
     });
   }
 }
