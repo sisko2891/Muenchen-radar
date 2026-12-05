@@ -3032,6 +3032,9 @@ function lageBerechnen(jetzt,q){
   const zuege=Array.isArray(q.zuege)?q.zuege:[], st=q.stoerung||null, alarm=q.alarm||null, deps=q.deps||{};
   const mz=t=>Math.max(0,Math.round((t-jetzt)/60000));
   const passend=zuege.find(d=>!d.cancelled&&!endetVorher(d))||null;
+  // keine passende Fahrt, weil die nächste fahrende S4 vor dem Marienplatz endet (z. B. nur bis Pasing): diese Fahrt
+  const kurzErste=passend?null:(d=>d&&endetVorher(d)?d:null)(zuege.find(d=>!d.cancelled));
+  const kurzBis=d=>d.sev?"Ersatzverkehr statt S-Bahn":`nur bis ${rein(kurzEnde(d))}`;
   const planT=d=>d.plannedDepartureTime||depT(d);
   // S4-Fenster: werktags h–h Uhr – mit PIN nur an ihren Bürotagen, ohne PIN Mo–Fr ohne Feiertage
   const s4Tag=sieInfo?sieH.k==="B":wd>=1&&wd<=5&&!feiertag(heute);
@@ -3086,7 +3089,7 @@ function lageBerechnen(jetzt,q){
       // davor (höchstens zwei, z. B. „auch 07:10 fällt aus, 07:20 nur bis Pasing“) – die Zeitleiste wiederholt die S4 hier nicht
       const ip=zuege.indexOf(passend), zk=ip>1?[zuege[0],passend]:zuege.slice(0,2), zr=zuege.filter(d=>!zk.includes(d)).slice(0,Math.min(2,Math.max(1,ip-1)));
       fokus={lab:st?`Ihr müsst beide los · S4 gestört`:"Ihr müsst beide los",kl:st||vorbei?"rot":"wa",ziel:"dienst",
-        titel:`${nDu||"Du"} ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · ${nSie||"sie"} ${sm==null?"– S4 unklar":sm===0?"**jetzt**":`in **${sm} min**`}`,
+        titel:`${nDu||"Du"} ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · ${nSie||"sie"} ${sm==null?(kurzErste?`– S4 ${kurzBis(kurzErste)}`:"– S4 unklar"):sm===0?"**jetzt**":`in **${sm} min**`}`,
         // die einzelnen Fahrten stehen in den Kacheln darunter, Glätte im Warnband – hier nur Fahrt mit dem Auto und Störung bzw. Hinweis
         // der S4 (die Zeitleiste wiederholt Losfahren und S4 nicht)
         sub:[auto,st?stKurz(true,[...zk,...zr]):alarm?rein(alarm.t):"S4 ohne Störung"].filter(Boolean).join(" · ")};
@@ -3115,6 +3118,8 @@ function lageBerechnen(jetzt,q){
       fokus={lab,kl,ziel:"s4",titel:m===0?"S4 fährt **jetzt**":`Nächste S4 in **${m} min**`,
         // Zeit, Gleis und Verspätung der Fahrt stehen in der grün umrandeten Kachel darunter
         sub:st?stKurz(false,zuege.slice(0,3)):alarm?rein(alarm.s):"keine Störung"};}
+    else if(kurzErste){const m=mz(depT(kurzErste));   // S4 fährt, aber nicht bis Marienplatz: die Fahrten stehen mit „nur bis …“ in den Kacheln
+      fokus={lab,kl,ziel:"s4",titel:`${m===0?"S4 fährt **jetzt**":`Nächste S4 in **${m} min**`} · ${kurzBis(kurzErste)}`,sub:st?stSub():alarm?.s||""};}
     else fokus={lab,kl,ziel:"s4",titel:deps.frisch?(zuege.length?"Die nächsten S4 fallen aus":"Keine S4 in Sicht"):deps.ok||deps.fehler?"Abfahrten gerade nicht abrufbar":"Lade Abfahrten …",sub:st?stSub():alarm?.s||""};
     kacheln=zuege.slice(0,3).map(d=>s4Kachel(d));
     if(busListe&&busListe.length)bus=busListe;
@@ -3140,7 +3145,12 @@ function lageBerechnen(jetzt,q){
   // Tipp: nur ein Vorschlag, der kein Treffer der Merkliste ist (die Treffer stehen in der Zeitleiste)
   const kTipp=()=>{const e=evs.find(x=>x&&!x.hit);return e?{o:"Tipp heute",w:e.t?fmtT(e.t):"heute",u:rein(e.titel),ziel:"freizeit"}:null;};
   const pSp=passend?Math.round(+passend.delayInMinutes||0):0;
-  const kS4=()=>({o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?"Störung":alarm?rein(alarm.t):passend?(pSp>0?`^^+${pSp} min^^`:"keine Störung"):"keine Abfahrt in Sicht",wkl:st?"rot":pSp>0?"late":"",ziel:"s4"});
+  // Enden alle nächsten S4 vor dem Marienplatz (Bauarbeiten, Sperrung der Stammstrecke), gibt es keine passende Fahrt: dann die
+  // nächste fahrende S4 mit „nur bis …“ (rot) statt nur „–“ und „Störung“; fallen alle aus, steht der Grund („S4 fällt aus“)
+  const kS4=()=>{
+    if(!passend&&kurzErste){const sp=Math.round(+kurzErste.delayInMinutes||0);
+      return {o:"S4 → Innenstadt",w:fmtT(depT(kurzErste)),u:[kurzBis(kurzErste),sp>0?`+${sp} min`:""].filter(Boolean).join(" · "),wkl:sp>0?"late":"",kl:"kurz",ziel:"s4"};}
+    return {o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?(passend?"Störung":rein(st.grund)||"Störung"):alarm?rein(alarm.t):passend?(pSp>0?`^^+${pSp} min^^`:"keine Störung"):"keine Abfahrt in Sicht",wkl:st?"rot":pSp>0?"late":"",ziel:"s4"};};
   // nächster Dienst nur, wenn er weder heute (Zeitleiste) noch morgen/übermorgen (Tageskarten) ist – z. B. nach dem Urlaub
   const kFern=()=>{if(!naechster||naechster.d<=dnPlus(heute,2))return null;
     return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};};
