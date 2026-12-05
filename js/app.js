@@ -44,7 +44,7 @@ var seite="start", uebBereit=false;   // gezeigte Seite (Router weiter unten) ·
 // Kino oder Merkliste bleiben). Zweimal tippen, damit ein versehentlicher Tipper am Wand-Display nichts löscht.
 const GERAET_ZUGANG=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang"];
 const GERAET_GEHEIM=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang","geraet","ablage:privat","ablage:kalender","ablage:kater","falsch:privat","falsch:kalender","dienstGesehen","wegMin",
-  "ablage:eigen","abPlan","abWeg","saPlan"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan (Heizung, Saugroboter), hier beendete Absenkungen
+  "ablage:eigen","abPlan","abWeg","saPlan","nzVon","nzEigen"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan (Heizung, Saugroboter), hier beendete Absenkungen · Notiz-Absender (B/J) und hier geschriebene Notizen (Zuordnung des Geräts)
 let abmeldenBis=0, abmeldenAb=0;
 binde("#crest","click",()=>zeige("start"));   // Wappen: zurück zur Übersicht
 binde("#sp-ab","click",()=>{
@@ -211,6 +211,10 @@ const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 let datenUrl=null, datenUrlAt=0, datenUrlP=null;
 const hexOf=buf=>[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
 const LOKAL=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // nur für Tests am eigenen Rechner
+// Adresse eines eigenen Dienstes aus data/<name>.json – Passwörter und Schlüssel gehen nur an die eigenen Dienste
+// (wie scripts/daten.py und scripts/selbsttest.py; die CSP in index.html begrenzt zusätzlich). Sonst "".
+const dienstAdresse=u=>{u=typeof u==="string"?u.replace(/\/+$/,""):"";
+  return /^https:\/\/[a-z0-9-]+\.katzingers-castle\.workers\.dev$/.test(u)||(LOKAL&&/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(u))?u:"";};
 // Adresse des Dienstes (data/daten.json). Gleichzeitige Anfragen teilen sich einen Abruf; nach einem Fehlschlag
 // wird frühestens nach 30 s erneut gesucht.
 function datenAdresse(){
@@ -219,8 +223,7 @@ function datenAdresse(){
   if(Date.now()-datenUrlAt<30000)return Promise.resolve(null);
   datenUrlAt=Date.now();
   return datenUrlP=(async()=>{
-    try{const u=String((await getJSON("data/daten.json")).url||"").replace(/\/+$/,"");
-      datenUrl=/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(u)||(LOKAL&&/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(u))?u:null;}
+    try{datenUrl=dienstAdresse((await getJSON("data/daten.json")).url)||null;}   // nur eigene Dienste (wie die übrigen)
     catch{datenUrl=null;}
     datenUrlP=null;return datenUrl;})();
 }
@@ -902,7 +905,7 @@ async function heatAct(path,body,zone,p){
   renderHeat();
 }
 async function loadHeat(){
-  if(!heatUrl){try{heatUrl=(await getJSON("data/heizung.json")).url||null;}catch{heatUrl=null;}}
+  if(!heatUrl){try{heatUrl=dienstAdresse((await getJSON("data/heizung.json")).url)||null;}catch{heatUrl=null;}}
   if(!heatUrl||!store.get(HEAT_KEY,"")){renderHeat();return;}
   if($("#heat")?.hidden)renderHeat();   // Feld sofort zeigen, nicht erst nach der ersten Antwort
   if(Object.keys(heatPending).length)return; // während einer Eingabe nicht überschreiben
@@ -1010,7 +1013,7 @@ async function lichtAct(path,body,id,optimistic){
   if(id)delete lichtBusy[id];renderLicht();
 }
 async function loadLicht(){
-  if(!lichtUrl){try{lichtUrl=(await getJSON("data/licht.json")).url||null;}catch{lichtUrl=null;}}
+  if(!lichtUrl){try{lichtUrl=dienstAdresse((await getJSON("data/licht.json")).url)||null;}catch{lichtUrl=null;}}
   if(!lichtUrl||!store.get(LICHT_KEY,"")){renderLicht();return;}
   if($("#licht")?.hidden)renderLicht();   // Feld sofort zeigen, nicht erst nach der ersten Antwort
   if(Object.keys(lichtBusy).length||lichtTouch)return;
@@ -1108,7 +1111,7 @@ function saPlanAnders(d,jetzt){
   return saFensterK(n)!==saFensterK(d.planNaechstes&&d.planNaechstes.von>jetzt?d.planNaechstes:null);
 }
 async function saUrlHolen(){
-  if(saUrl===null){try{const u=(await getJSON("data/sauger.json")).url;saUrl=typeof u==="string"?u.replace(/\/+$/,""):"";}catch(e){saUrl=e?.message==="404"?"":null;}}   // offline: später erneut
+  if(saUrl===null){try{saUrl=dienstAdresse((await getJSON("data/sauger.json")).url);}catch(e){saUrl=e?.message==="404"?"":null;}}   // offline: später erneut
   return saUrl;
 }
 async function saLaden(){
@@ -1242,8 +1245,10 @@ const saStartbar=d=>!!d&&d.erreichbar&&!d.verloren&&!d.fehler&&Date.now()-saStan
 // Kasten auf „Steuern“
 function saKasten(){
   const box=$("#sauger"), ein=$("#sa-einr");if(!box)return;
+  // Besuchsmodus: Einrichten, Neu anmelden und „Zugang löschen“ erst nach dem Beenden mit der Dienst-PIN; eine offene Einrichtung schließt
+  if(besuch&&saEin&&!saEin.busy){saEin=null;for(const id of ["sa-mail","sa-code"]){const i=document.getElementById(id);if(i)i.value="";}setzT("#sa-ein-err","");}
   const da=!!saUrl&&!!store.get(LICHT_KEY,"")&&!abgemeldet;
-  if(ein){const z=da&&saNicht&&!saEin;if(ein.hidden!==!z)ein.hidden=!z;}
+  if(ein){const z=da&&saNicht&&!saEin&&!besuch;if(ein.hidden!==!z)ein.hidden=!z;}
   const zeigen=da&&(!!saEin||!saNicht&&(!!saData||!!saMeldung));
   if(box.hidden!==!zeigen)box.hidden=!zeigen;
   saEinZeigen();
@@ -1256,7 +1261,7 @@ function saKasten(){
     const hw=s.da&&d.hinweise.length?`<div class="sa-hw">${d.hinweise.map(x=>`<span class="${x.art}">${esc(x.text)}</span>`).join("")}</div>`:"";
     h=`<div class="sa-oben ${s.kl}">${saIco(s.kl==="err")}<div class="sa-z1"><b class="sa-gr">${s.gross}</b>${s.klein?`<small class="sa-gr">${s.klein}</small>`:""}</div>${hw}${s.kn.length?`<div class="sa-kn">${s.kn.map(k=>saKnopf(k,true)).join("")}</div>`:""}</div>`;
     if(d.fehler&&s.da)h+=`<div class="sa-fe"><span><b>${esc(d.fehler.text)}</b><small>${esc(d.fehler.quelle==="station"?"Fehler an der Station":"Fehler am Roboter")} – ${d.fehler.code?"beheben, dann quittieren":"am Gerät beheben"}</small></span>${d.fehler.code?`<button type="button" class="sa-b" data-sa="quittieren"${dis}>Fehler quittieren</button>`:""}</div>`;   // ohne Code nichts zu quittieren
-    if(d.verloren)h+=`<div class="sa-ms warn">Die Roborock-Anmeldung ist abgelaufen – bitte mit E-Mail und Code neu anmelden. <button type="button" class="sa-b" data-sa="neu">Neu anmelden</button></div>`;}
+    if(d.verloren)h+=`<div class="sa-ms warn">Die Roborock-Anmeldung ist abgelaufen – ${besuch?"neu anmelden nach dem Beenden des Besuchsmodus.":`bitte mit E-Mail und Code neu anmelden. <button type="button" class="sa-b" data-sa="neu">Neu anmelden</button>`}</div>`;}
   if(saMeldung&&!saNicht)h+=`<div class="sa-ms err">${esc(saMeldung)}${d?" – der letzte Stand bleibt stehen":""}</div>`;
   saSetz("sa-oben",h);
   // Räume, Modus, Saugleistung
@@ -1297,7 +1302,7 @@ function saKasten(){
     }
   }
   saSetz("sa-au",h);
-  saSetz("sa-fuss",d?`<div class="sa-fuss"><span>Roborock-Konto ${esc(d.konto||"verbunden")}</span><button type="button" class="sa-b leise" data-sa="abmelden"${dis}>Zugang löschen</button></div>`:"");
+  saSetz("sa-fuss",d?`<div class="sa-fuss"><span>Roborock-Konto ${esc(d.konto||"verbunden")}</span>${besuch?"":`<button type="button" class="sa-b leise" data-sa="abmelden"${dis}>Zugang löschen</button>`}</div>`:"");
 }
 function saZeichnen(){
   try{saKasten();}catch(e){console.warn("Saugroboter:",e&&e.message);}
@@ -1334,7 +1339,7 @@ async function saBefehl(pfad,body,ok){
 }
 function saKlick(b){
   const a=b.dataset.sa, d=saData;
-  if(a==="einr"||a==="neu"){saEinAuf();return;}
+  if(a==="einr"||a==="neu"){if(!besuch)saEinAuf();return;}
   if(!d)return;
   if(a==="start"){const mb=saModusBody();
     saFragen(`Jetzt alles ${saVerb(mb.modus||d.zustand.modus)}?`,`Der Saugroboter reinigt die ganze Wohnung${saModusText(mb)}.`,"Starten",()=>saBefehl("/start",mb,"Saugroboter startet"));}
@@ -1353,7 +1358,7 @@ function saKlick(b){
   else if(a==="auto-tag")saAutoSetzen({nurNachTag:!d.automatik.nurNachTag});
   else if(a==="auto-alle")saAutoSetzen({raeume:[]});
   else if(a==="auto-raum"){const id=+b.dataset.id, l=d.automatik.raeume;saAutoSetzen({raeume:l.includes(id)?l.filter(x=>x!==id):[...l,id]});}
-  else if(a==="abmelden")saFragen("Roborock-Zugang löschen?","Der Dienst vergisst den Zugang zum Roborock-Konto, die Automatik endet. Neu verbinden geht jederzeit mit E-Mail und Code.","Löschen",saAbmelden);
+  else if(a==="abmelden"&&!besuch)saFragen("Roborock-Zugang löschen?","Der Dienst vergisst den Zugang zum Roborock-Konto, die Automatik endet. Neu verbinden geht jederzeit mit E-Mail und Code.","Löschen",saAbmelden);
 }
 binde(document,"click",e=>{const b=e.target.closest?.("button[data-sa]");if(b&&!b.disabled)saKlick(b);});
 binde(document,"change",e=>{const s=e.target.closest?.("select[data-sa]");if(!s)return;const a=s.dataset.sa;
@@ -1373,7 +1378,7 @@ function saAutoSetzen(neu){
     saAutoT=null;saZuletzt=0;saLaden();},700);
 }
 async function saAbmelden(){
-  if(saBusy)return;saBusy="/abmelden";saZeichnen();
+  if(saBusy||besuch)return;saBusy="/abmelden";saZeichnen();
   try{await saCall("/abmelden",{});saData=null;saNicht=true;saRaeume=[];saWahl={modus:null,leistung:null};try{localStorage.removeItem("saPlan");}catch{}toast("Roborock-Zugang gelöscht");}
   catch(e){toast("Nicht gelöscht: "+saFehlerText(e));}
   finally{saBusy="";}
@@ -1401,7 +1406,7 @@ function saEinZeigen(){
 }
 binde("#sa-ein-ab","click",()=>saEinZu());
 binde("#sa-ein","submit",async e=>{
-  e.preventDefault();if(!saEin||saEin.busy)return;
+  e.preventDefault();if(!saEin||saEin.busy||besuch)return;
   if(saEin.schritt===1){
     const mail=($("#sa-mail")?.value||"").trim();
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)||mail.length>254){setzT("#sa-ein-err","Bitte die E-Mail-Adresse des Roborock-Kontos eingeben");return;}
@@ -1622,7 +1627,7 @@ async function wegAbfrage(arrive,pass){
   return d;
 }
 async function loadWeg(){
-  if(!wegUrl){try{wegUrl=(await getJSON("data/weg.json")).url||null;}catch{wegUrl=null;}
+  if(!wegUrl){try{wegUrl=dienstAdresse((await getJSON("data/weg.json")).url)||null;}catch{wegUrl=null;}
     if(wegUrl&&privData)renderDuty();}
   const pass=store.get(WEG_KEY,"");
   // ohne Dienste (auch: Besuchsmodus, der während einer Abfrage eingeschaltet wurde) nichts von Dienst und Losfahrzeit stehen lassen
@@ -2552,7 +2557,7 @@ function renderPet(){
   grrCheck();
 }
 async function loadPet(){
-  if(!lichtUrl){try{lichtUrl=(await getJSON("data/licht.json")).url||null;}catch{}}
+  if(!lichtUrl){try{lichtUrl=dienstAdresse((await getJSON("data/licht.json")).url)||null;}catch{}}
   if(!lichtUrl||!store.get(LICHT_KEY,"")){renderPet();nzZeigen();return;}
   const gen=nzGen;   // ändert jemand an diesem Gerät eine Notiz, während die Abfrage läuft, ist ihre Antwort schon überholt
   const pg=petGen;
@@ -2597,7 +2602,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadPet();
    Spruchband unter der Kopfzeile, der Bildschirmrand leuchtet, bis jemand „Gelesen“ tippt; danach bleibt ein ruhiger
    Zettel in der Hinweiszeile, bis „Erledigt“ (oder die Notiz abläuft). Nachts steht sie gedämpft unter dem Datum. */
 let nzListe=[], nzBusy=0, nzGen=0, nzBandKey="", nzNachtKey="", nzZettelKey="";
-const nzGezeigt=new Set(), NZ_VON="nzVon", NZ_EIGEN="nzEigen";
+const nzGezeigt=new Set(), NZ_VON="nzVon", NZ_EIGEN="nzEigen";   // beide Namen stehen auch in GERAET_GEHEIM (oben)
 const NZ_UNSICHTBAR=/[\p{Cc}\p{Cf}\p{Z}\p{M}\s\u115F\u1160\u3164\uFFA0\u2800]/gu;   // nur solche Zeichen: die Notiz gilt als leer
 const nzSauber=l=>(Array.isArray(l)?l:[]).filter(n=>n&&typeof n.id==="string"&&typeof n.text==="string"&&Number.isFinite(n.t)&&(n.von==="B"||n.von==="J"))
   .map(n=>({id:n.id,text:[...n.text].slice(0,200).join(""),t:n.t,von:n.von,bis:Number.isFinite(n.bis)?n.bis:null,gelesen:Number.isFinite(n.gelesen)?n.gelesen:null}));
