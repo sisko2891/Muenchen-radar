@@ -274,7 +274,7 @@ async function decryptPriv(enc,pin){
 const berlinDay=(off=0)=>{const [y,m,d]=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"}).split("-").map(Number);return new Date(Date.UTC(y,m-1,d+off)).toISOString().slice(0,10);};
 const nowHM=()=>new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Berlin"});
 // Dienste eines Tages, aufbereitet für das Dienst-Feld und die Übersicht.
-// art: krank = Kürzel „K“ (krankgeschrieben; geht allem vor, ein geplanter Dienst des Tages entfällt), work = Dienst mit Uhrzeit,
+// art: krank = Kürzel „K“ oder „O (K)“ (krankgeschrieben; geht allem vor, ein geplanter Dienst des Tages entfällt), work = Dienst mit Uhrzeit,
 // closed = gesperrt, sonder = „Änd“ (geänderter Dienst, Näheres steht in der Bemerkung), free = frei/Urlaub, none = kein Eintrag.
 // Bei gesperrten Tagen steht in bem, was die Druckansicht als Bemerkung führt; hat sie sich geändert, nennt
 // seit den Zeitpunkt (Sekunden) und alt den vorherigen Text. Bei „Änd“-Tagen tragen die Einträge selbst bemSeit/bemAlt.
@@ -284,9 +284,9 @@ const DN_ALT=18*3600e3, DN_GESEHEN="dienstGesehen";
 let dnPause, dnWahl=null;
 // gilt die Pause noch? (sie endet um 0 Uhr des gewählten Tages; der Speicher räumt sie beim nächsten Abfragen weg)
 const pauseAktiv=()=>dnPause&&(!dnPause.bis||dnPause.bis>Date.now())?dnPause:null;
-// Kürzel „K“ aus dem Dienstplan: krankgeschrieben (genau „K“, Groß/Klein egal) – zu Hause wie frei, aber eigens beschriftet:
+// Kürzel „K“ oder „O (K)“ aus dem Dienstplan: krankgeschrieben (genau so, Groß/Klein und Leerzeichen egal) – zu Hause wie frei, aber eigens beschriftet:
 // kein Losfahren, keine Fahrzeit, keine Absenkung, Nachtanzeige wie an freien Tagen
-const dnKrank=e=>!!e&&/^k$/i.test(String(e.name||"").trim());
+const dnKrank=e=>!!e&&/^(?:k|o\s*\(\s*k\s*\))$/i.test(String(e.name||"").trim());
 const dnName=e=>/^o$/i.test((e.name||"").trim())?"frei":dnKrank(e)?"krank":(e.name||"").trim();   // Kürzel "O" aus dem Dienstplan bedeutet dienstfrei
 // Einträge, die als Dienst gelten: alle außer denen an Tagen mit „K“ (dort entfällt auch ein geplanter Dienst mit Uhrzeit)
 function dnGilt(ein){const l=(Array.isArray(ein)?ein:[]).filter(e=>e&&typeof e==="object"), k=new Set(l.filter(dnKrank).map(e=>e.d));return k.size?l.filter(e=>!k.has(e.d)):l;}
