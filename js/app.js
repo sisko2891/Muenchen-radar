@@ -3041,6 +3041,18 @@ function lageBerechnen(jetzt,q){
   const dl=mitPriv?dienstListe(q.priv):[];
   const lauf=dl.find(s=>s.a<=jetzt&&s.b>jetzt)||null, naechster=dl.find(s=>s.a>jetzt)||null;
   const wz=naechster?wegZeiten(naechster,q.weg):null;
+  // Wie lange bist du noch krank bzw. frei? duArt: dein Tag (krank, Dienst – auch ein Nachtdienst vom Vortag –, offen = gesperrt/„Änd“,
+  // sonst frei). duBis(d,art): „ bis morgen“ / „ bis Fr“ (in den nächsten 6 Tagen) / „ bis Fr TT.MM.“ – der letzte Tag der Folge
+  // gleicher Tage ab d; leer, wenn sie nur diesen einen Tag dauert. „frei“ nur, wenn der Plan danach wieder etwas nennt
+  // (sonst ist das Ende offen), höchstens 60 Tage voraus.
+  const ein=mitPriv&&Array.isArray(q.priv.eintraege)?q.priv.eintraege.filter(e=>e&&typeof e==="object"&&typeof e.d==="string"):[];
+  const planEnde=ein.reduce((m,e)=>e.d>m?e.d:m,"");
+  const duArt=d=>{const es=ein.filter(e=>e.d===d);
+    return es.some(dnKrank)?"krank":dl.some(s=>s.d===d||(s.d<d&&s.b>berlinMs(d,"00:00")))?"dienst":es.some(e=>e.gesperrt||dnAend(e))?"offen":"frei";};
+  const duBis=(d,art)=>{
+    if(!mitPriv||duArt(d)!==art)return "";
+    let l=d;for(let i=1;i<=60;i++){const x=dnPlus(d,i);if(x>planEnde||duArt(x)!==art){if(x>planEnde&&art==="frei")return "";break;}l=x;if(i===60)return "";}
+    return l===d?"":l===morgen?" bis morgen":l<=dnPlus(heute,6)?" bis "+WT_KURZ[wTag(l)]:" bis "+tagKurz(l);};
   const zuege=Array.isArray(q.zuege)?q.zuege:[], st=q.stoerung||null, alarm=q.alarm||null, deps=q.deps||{};
   const mz=t=>Math.max(0,Math.round((t-jetzt)/60000));
   const passend=zuege.find(d=>!d.cancelled&&!endetVorher(d))||null;
@@ -3188,13 +3200,13 @@ function lageBerechnen(jetzt,q){
     else if(ev){fokus={lab:"Merkliste · nächstes Event",kl:"lila",ziel:"freizeit",titel:`**${rein(ev.titel)}**`,sub:[ev.start===heute?"heute":ev.start===morgen?"morgen":tagKurz(ev.start),rein(ev.ort)].filter(Boolean).join(" · ")};}
     else{
       const wd_=nDu||"du", ws_=nSie||"sie";
-      const du=duMorgen?`${wd_} **${dienstArt(duMorgen)} ${duMorgen.e.von}**`:krankM?`${wd_} **krank**`:duMorgenOffen?`${wd_} **offen** (siehe Dienstplan)`:mitPriv?`${wd_} **frei**`:"";
+      const du=duMorgen?`${wd_} **${dienstArt(duMorgen)} ${duMorgen.e.von}**`:krankM?`${wd_} **krank**${duBis(morgen,"krank")}`:duMorgenOffen?`${wd_} **offen** (siehe Dienstplan)`:mitPriv?`${wd_} **frei**${duBis(morgen,"frei")}`:"";
       const sie=sieInfo&&sieM.k!=="WE"&&sieM.k!=="FT"?`${ws_} **${SIE_TXT[sieM.k]}**`:"";
       const beideFrei=mitPriv&&!duMorgen&&!krankM&&!duMorgenOffen&&sieInfo&&sieM.k!=="B"&&sieM.k!=="H"&&sieM.k!=="K";
       // Wetter und Losfahrzeit von morgen stehen in der Tageskarte „Morgen“ daneben – hier nur, wenn es sonst nichts gibt (ohne PIN)
       fokus={lab:`Morgen · ${WT_LANG[wTag(morgen)]}`,kl:"mu",ziel:mitPriv?"dienst":"wetter",
         titel:beideFrei?"Morgen habt ihr **beide frei**":du||sie?`Morgen: ${[du,sie].filter(Boolean).join(" · ")}`:q.wx?.morgen?`Morgen **${q.wx.morgen.max}° / ${q.wx.morgen.min}°**`:"Morgen",
-        sub:!du&&!sie&&!beideFrei&&q.wx?.morgen?(q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken"):""};
+        sub:beideFrei&&duBis(morgen,"frei")?`${wd_} frei${duBis(morgen,"frei")}`:!du&&!sie&&!beideFrei&&q.wx?.morgen?(q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken"):""};
     }
     // was morgen ist, steht in der Tageskarte: hier nur die PIN-Kachel (ohne PIN), ein ferner nächster Dienst und ein Tipp für heute
     // (kein Treffer der Merkliste – die stehen in der Zeitleiste), außer der Fokus zeigt schon das Kino
@@ -3248,8 +3260,9 @@ function lageBerechnen(jetzt,q){
     for(const s of heuteD)t.push(`${dienstArt(s)} ${s.e.von}–${s.e.bis}${s.e.ueber?"⁺¹":""}`);
     const zu=es.filter(e=>e.gesperrt);if(zu.length)t.push("gesperrt"+bem(zu.find(e=>(e.bem||"").trim())||zu[0]));
     for(const e of es.filter(dnAend))t.push(rein(dnName(e))+bem(e));
-    const du=krankH?"krank":t.length?t.join(" · "):!es.length?"kein Eintrag":[...new Set(es.map(e=>rein(dnName(e))).filter(Boolean))].join(" · ")||"frei";
-    if(du==="frei"&&["WE","FT","U","F"].includes(sieH.k))return [{t:"ihr habt beide frei"}];
+    const du0=krankH?"krank":t.length?t.join(" · "):!es.length?"kein Eintrag":[...new Set(es.map(e=>rein(dnName(e))).filter(Boolean))].join(" · ")||"frei";
+    if(du0==="frei"&&["WE","FT","U","F"].includes(sieH.k))return [{t:"ihr habt beide frei"}];
+    const du=du0==="krank"||du0==="frei"?du0+duBis(heute,du0):du0;   // „krank bis Fr“, „frei bis morgen“
     const sie={B:"Büro",H:"Homeoffice",F:"frei",K:"krank",U:"Urlaub"}[sieH.k];
     return [{wer:"du",t:du},sie?{wer:"sie",t:sie}:{t:{FT:"Feiertag",WE:"Wochenende"}[sieH.k]}].filter(x=>x.t);
   }
@@ -3503,6 +3516,19 @@ const lageJetzt=()=>lageBerechnen(Date.now(),lageDaten());
 function busZeileHTML(b,jetzt){
   return `<a class="bus-z" href="#s4"><b>Bus statt S4</b>${b.map(x=>`<span><span class="line l-bus">${esc(x.linie)}</span> → ${esc(rein(x.ziel))} in ${Math.max(0,Math.round((x.t-jetzt)/60000))} min <small>ab ${esc(x.halt)}${x.weitere?.length?" · dann "+x.weitere.map(t=>esc(fmtT(t))).join(", "):""}</small></span>`).join("")}</a>`;
 }
+// Überschrift des Fokus in einer Zeile: passt sie in der vollen Größe nicht, wird die Schrift so weit kleiner, dass sie passt
+// (bis 60 % der vollen Größe, mindestens 24 px); reicht auch das nicht, bricht sie um – dann mit 75 %. Gemessen ohne Umbruch,
+// im selben Durchlauf entschieden (ohne Flackern); nach jedem Zeichnen und über lueftKnapp (zlRand) bei neuer Breite,
+// neuer Schrift und wenn die Mitte kompakt wird (dort ist die volle Größe kleiner).
+function fokusPassen(){
+  const h=document.querySelector("#fokus h1");if(!h||!h.clientWidth)return;
+  h.style.fontSize="";h.classList.add("ein");
+  const voll=parseFloat(getComputedStyle(h).fontSize)||0, b=h.clientWidth, w=h.scrollWidth;
+  if(!voll||w<=b)return;
+  const g=Math.floor(voll*b/w*10)/10, min=Math.max(24,voll*.6);
+  if(g>=min){h.style.fontSize=g+"px";if(h.scrollWidth>h.clientWidth)h.style.fontSize=(g-1)+"px";}
+  else{h.classList.remove("ein");h.style.fontSize=Math.min(voll,Math.max(24,voll*.75))+"px";}
+}
 function fokusZeigen(L){
   const f=$("#fokus"), k=$("#fokus-kacheln");if(!f||!k)return;
   L=L||lageJetzt();
@@ -3514,6 +3540,7 @@ function fokusZeigen(L){
   if(L.bus&&L.bus.length)h+=busZeileHTML(L.bus,Date.now());
   f.dataset.art=L.art;
   if(f._html!==h){f.innerHTML=h;f._html=h;}
+  fokusPassen();
   // oben „S4 Ebersberg · 07:14“: nie direkt hinter dem Punkt umbrechen – „· 07:14“ bleibt zusammen (.kz, index.html)
   const oben=t=>esc(t).replace(/ · (\S+)/g,' <span class="kz">· $1</span>');
   // Unterzeile mit Auszeichnung (^^…^^ orange, z. B. „+2 min“); fremde Texte darin sind mit rein() bereinigt
@@ -3523,7 +3550,7 @@ function fokusZeigen(L){
   if(k._html!==kh){k.innerHTML=kh;k._html=kh;}
   // Situationszeile: „[du] frei · [sie] Büro“ (Symbole statt der Wörter); ganz als Text im aria-label
   const z=$("#lage-t");if(z){z.hidden=!L.zeile;
-    const zh=(L.zeileT||[]).map(x=>(x.wer?werMit(x.wer,L.namen)+" ":"")+esc(x.t)).join(' <span class="tr">·</span> ');
+    const zh=(L.zeileT||[]).map(x=>(x.wer?werMit(x.wer,L.namen)+" ":"")+esc(x.t)).join(' <span class="tr">·</span>\u00a0');   // bricht vor dem Punkt um, nicht dahinter
     if(z._html!==zh){z.innerHTML=zh;z._html=zh;}
     if(L.zeile){const al=(L.zeileLang||L.zeile)+" – antippen für Dienst";if(z.getAttribute("aria-label")!==al)z.setAttribute("aria-label",al);}else z.removeAttribute("aria-label");}
 }
@@ -3581,8 +3608,9 @@ function lueftKnapp(){
   const mi=u.parentElement;if(!mi.clientHeight)return;   // andere Seite sichtbar: nichts ändern
   const wand=getComputedStyle(mi).overflowY==="hidden";   // nur an der Wand hat die Mitte eine feste Höhe (index.html)
   mi.classList.remove("knapp");el?.classList.remove("knapp");
+  fokusPassen();   // Überschrift in der vollen Größe einpassen – sie bestimmt mit, wie viel unten bleibt
   const h=wand?u.clientHeight:1e9;
-  if(h<KOMPAKT)mi.classList.add("knapp");
+  if(h<KOMPAKT){mi.classList.add("knapp");fokusPassen();}
   if(h<KNAPP&&el&&!el.hidden)el.classList.add("knapp");
 }
 // Wand (iPad quer): Zeitleiste und Tageskarten blättern im eigenen Kasten. Läuft einer über, wird er unten weich ausgeblendet
