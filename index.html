@@ -8,7 +8,7 @@
      zu den hier genannten Quellen und den eigenen Diensten. Neue Quelle oder neue Dienst-Adresse => hier bei connect-src ergänzen. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.kino.de; connect-src 'self' https://www.mvg.de https://api.open-meteo.com https://air-quality-api.open-meteo.com https://api.brightsky.dev https://kntkapi.apps.stroeermb.de https://*.katzingers-castle.workers.dev; base-uri 'none'; form-action 'none'">
 <title>Katzingers Castle</title>
-<meta name="theme-color" content="#0d1320">
+<meta name="theme-color" content="#0e111e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -24,34 +24,57 @@
 @font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/jetbrains-mono-latin-500-normal.woff2) format("woff2")}
 @font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/jetbrains-mono-latin-700-normal.woff2) format("woff2")}
 /* ======================================================================
-   Ein Design, zwei Farbwelten (js/skin.js setzt data-theme vor dem ersten Zeichnen):
-   Grund = „Mitternachtsblau“ (Nacht), data-theme="tag" = „Schiefer-Türkis“ (Sonnenaufgang bis -untergang in Aubing).
+   Ein Design „Horizont“: oben dunkel (Wetter, Überschrift, Uhr gut lesbar), das Licht des Himmels kommt von unten. Der Himmel
+   folgt Tageszeit und Wetter – js/skin.js setzt data-himmel vor dem ersten Zeichnen: morgen · tag · abend · nacht, bei trübem
+   Wetter grau bzw. nachtgrau. Er steht fest hinter der Seite (body::before), Karten und Leisten sind getöntes Glas darüber.
    Signalfarben: rot Störung/Ausfall, orange Verspätung, grün passend/Homeoffice, lila Planung/frei.
    ====================================================================== */
 :root{
-  --bg:#0d1320; --ink:#e8edf5; --k:#141c2d; --k2:#1a2438; --k3:#243150; --mu:#8fa0b8; --mu2:#a9b7cc; --h3:#7b8cab;
-  --ac:#6ea8ff; --ok:#5fd39a; --wa:#ffb070; --ba:#ff7a7a; --lila:#c9a0ff; --gelb:#f2c14e; --amber:var(--gelb);
-  --nav:#0a0f19; --nav-rand:#182136; --nav-an:#1d2a44; --rechts:#111827; --rand:#1d2840;
-  --zl:#5aa0ff; --zl2:#2a3550; --tag-bg:#1d2a44; --tag-ink:#9fc3ff;
-  --hl:linear-gradient(160deg,#173326,#1a2438 70%); --hl-rand:#3d7a55; --stoer:#2a1a1e; --stoer-ink:#ffb3b3; --stoer-mu:#d7a6ad;
-  --sel:#e8edf5; --sel-ink:#0d1320; --scrim:rgba(2,5,10,.62);
-  --sa:#5fd3c0;   /* Saugroboter: türkis (läuft, Knöpfe) */
+  --bg:#0e111e; --ink:#eef1f7; --k:rgba(40,46,68,.6); --k2:rgba(46,52,76,.64); --k3:rgba(128,138,170,.34); --mu:#b7c2d7; --mu2:#cfd8e8; --h3:#b0bdd6;
+  --ac:#8fd6ff; --ok:#5fd39a; --wa:#ffb070; --ba:#ff7a7a; --lila:#c9a0ff; --gelb:#f2c14e; --amber:var(--gelb);
+  --nav:rgba(8,11,20,.5); --nav-rand:rgba(255,255,255,.07); --nav-an:rgba(255,255,255,.1); --rechts:rgba(10,13,24,.4); --rand:rgba(255,255,255,.11);
+  --zl:#ffc48a; --zl2:rgba(255,255,255,.12); --tag-bg:rgba(143,214,255,.16); --tag-ink:#bfe6ff;
+  --hl:linear-gradient(160deg,rgba(64,150,108,.5),rgba(52,58,82,.52) 70%); --hl-rand:#4f9a80; --stoer:rgba(120,44,52,.55); --stoer-ink:#ffc4c0; --stoer-mu:#e6bcc0;
+  --sel:#eef1f7; --sel-ink:#10141f; --scrim:rgba(4,6,12,.66);
+  --sa:#6fe0cf;   /* Saugroboter: türkis (läuft, Knöpfe) */
+  --fest:#1b2134; --fest2:#262d45;   /* deckende Flächen (Dialoge, Eingabefelder darin) – Glas wäre über dem Schleier unlesbar */
+  --glas:inset 0 0 0 1px rgba(255,255,255,.08),0 10px 30px -18px rgba(0,0,0,.6);   /* feine Kante und weicher Schatten der Karten */
+  --lab:#ffd9b0;   /* Farbe der Zeile über der Überschrift („Als Nächstes“) – je Himmel */
   --f:"Archivo",system-ui,sans-serif; --f-mono:"JetBrains Mono",ui-monospace,monospace;
   color-scheme:dark;
+  /* Abend (auch Grundwert, falls js/skin.js nicht lief) */
+  --himmel:
+    radial-gradient(85% 42% at 38% 108%,rgba(255,150,90,.52),transparent 66%),
+    radial-gradient(60% 36% at 88% 106%,rgba(210,100,150,.38),transparent 64%),
+    linear-gradient(180deg,#0e111e 0%,#131729 40%,#22264a 76%,#3a3462 100%);
 }
-:root[data-theme="tag"]{
-  --bg:#283039; --ink:#eef2f5; --k:#313a45; --k2:#3a4450; --k3:#4a5664; --mu:#a9b4c0; --mu2:#c3ccd6; --h3:#9aa7b5;
-  --ac:#5fd0c8; --ok:#7fdca0; --wa:#f5b86a; --ba:#ff9a90; --lila:#d3b3ff; --gelb:#f2c14e;
-  --nav:#222930; --nav-rand:#36404b; --nav-an:#3d4855; --rechts:#2d353f; --rand:#3a4450;
-  --zl:#5fd0c8; --zl2:#3a4450; --tag-bg:#2f4a50; --tag-ink:#9fe8e0;
-  --hl:linear-gradient(160deg,#2c4a42,#3a4450 70%); --hl-rand:#4f9a80; --stoer:#4a3034; --stoer-ink:#ffc4c0; --stoer-mu:#e6bcc0;
-  --sel:#eef2f5; --sel-ink:#283039; --scrim:rgba(10,14,20,.6);
-  --sa:#74e3d2;
-}
+:root[data-himmel="morgen"]{--zl:#ffb3a0;--lab:#ffd0c0;--himmel:
+  radial-gradient(85% 42% at 60% 108%,rgba(255,180,140,.50),transparent 66%),
+  radial-gradient(60% 36% at 12% 106%,rgba(235,130,165,.36),transparent 64%),
+  linear-gradient(180deg,#0f1322 0%,#161c33 40%,#283258 76%,#414c7c 100%)}
+:root[data-himmel="tag"]{--zl:#9fd8ff;--ac:#a8e0ff;--lab:#d8f0ff;--himmel:
+  radial-gradient(90% 44% at 50% 110%,rgba(120,195,255,.40),transparent 66%),
+  radial-gradient(40% 26% at 86% 104%,rgba(255,240,205,.26),transparent 66%),
+  linear-gradient(180deg,#0c1422 0%,#11203a 40%,#1b3a66 76%,#27528a 100%)}
+:root[data-himmel="grau"]{--zl:#a9bdd6;--lab:#d5e0ee;--himmel:
+  radial-gradient(95% 40% at 50% 110%,rgba(175,195,220,.32),transparent 66%),
+  linear-gradient(180deg,#101319 0%,#181c25 40%,#29313d 76%,#3d4757 100%)}
+:root[data-himmel="nacht"]{--zl:#b9b4ff;--ac:#a9c4ff;--lab:#cfd0ff;--himmel:
+  radial-gradient(1.2px 1.2px at 12% 9%,rgba(255,255,255,.7),transparent 60%),radial-gradient(1px 1px at 27% 22%,rgba(255,255,255,.5),transparent 60%),
+  radial-gradient(1.4px 1.4px at 41% 6%,rgba(255,255,255,.6),transparent 60%),radial-gradient(1px 1px at 55% 17%,rgba(255,255,255,.45),transparent 60%),
+  radial-gradient(1.2px 1.2px at 66% 31%,rgba(255,255,255,.4),transparent 60%),radial-gradient(1px 1px at 73% 8%,rgba(255,255,255,.6),transparent 60%),
+  radial-gradient(1.3px 1.3px at 88% 24%,rgba(255,255,255,.5),transparent 60%),radial-gradient(1px 1px at 8% 30%,rgba(255,255,255,.35),transparent 60%),
+  radial-gradient(90% 40% at 50% 112%,rgba(120,110,220,.34),transparent 66%),
+  linear-gradient(180deg,#070914 0%,#0a0d1c 45%,#121634 80%,#1c1f4a 100%)}
+:root[data-himmel="nachtgrau"]{--zl:#a3acc8;--ac:#a9c4ff;--lab:#c9d0e2;--himmel:
+  radial-gradient(95% 40% at 50% 112%,rgba(120,130,165,.26),transparent 66%),
+  linear-gradient(180deg,#0b0d13 0%,#0f1219 45%,#181c27 80%,#232836 100%)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 var(--f);font-variant-numeric:tabular-nums;
+/* Der Himmel steht fest hinter allem (auch beim Blättern langer Seiten): eigene Ebene statt Hintergrund der Seite */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--himmel)}
+body{margin:0;background:none;color:var(--ink);font:15px/1.4 var(--f);font-variant-numeric:tabular-nums;
   -webkit-tap-highlight-color:transparent;overscroll-behavior-y:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,.msg .body,.wlan-pw{-webkit-user-select:text;user-select:text}
 a{color:var(--ac)}
@@ -82,7 +105,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #nav-freizeit[data-n]::after{background:var(--tag-bg);color:var(--tag-ink)}   /* Zahl der Merkliste-Treffer: Farbe des Etiketts „Merkliste“ */
 /* Wappen: der Hausherr mit Krone (antippen = Übersicht) */
 .crest{position:relative;flex:none;width:48px;height:48px;margin:4px 0 12px;border:0;background:none;padding:0;cursor:pointer}
-.crest img{width:48px;height:48px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--nav);box-shadow:0 0 0 2px #e0a100}
+.crest img{width:48px;height:48px;border-radius:50%;object-fit:cover;display:block;border:2px solid #0b0e18;box-shadow:0 0 0 2px #e0a100}
 .crest .crown{position:absolute;width:24px;height:17px;left:-6px;top:-10px;transform:rotate(-22deg);filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.35))}
 .haupt{min-width:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}   /* iPad als Web-App: Inhalt unter der Statusleiste beginnen */
 /* --sx/--sy: Einbrennschutz – der Inhalt wandert alle 2 min um 1 px (die Breite bleibt gleich) */
@@ -91,7 +114,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .seite>h2{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;font:600 1.55rem/1.2 var(--f);letter-spacing:-.01em}
 .seite>h2 small{font:400 .88rem var(--f);color:var(--mu)}
 .spalte{display:flex;flex-direction:column;gap:14px;min-width:0}
-.box{background:var(--k);border-radius:18px;padding:14px 16px;min-width:0}
+.box{background:var(--k);border-radius:20px;padding:14px 16px;min-width:0;box-shadow:var(--glas)}
 .box.breit{grid-column:1/-1}
 .box h3,.h3{font:700 .7rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 8px}
 .box h3 small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
@@ -106,13 +129,14 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .mitte{display:flex;flex-direction:column;gap:14px;min-width:0;padding:calc(22px + var(--sy,0px)) calc(26px - var(--sx,0px)) 22px calc(26px + var(--sx,0px))}
 .fokus-a{display:block;color:inherit;text-decoration:none}
 .lab{font:700 .75rem var(--f);letter-spacing:.12em;text-transform:uppercase;color:var(--ok)}
+#fokus .lab:not(.rot,.wa,.mu,.lila){color:var(--lab)}   /* ohne Signalfarbe: Ton des Himmels */
 .lab.rot{color:var(--ba)} .lab.wa{color:var(--wa)} .lab.mu{color:var(--mu)}
-#fokus h1{margin:2px 0;font:300 2.7rem/1.08 var(--f);letter-spacing:-.02em;text-wrap:balance}
+#fokus h1{margin:2px 0;font:300 2.9rem/1.08 var(--f);letter-spacing:-.02em;text-wrap:balance;text-shadow:0 2px 24px rgba(8,6,20,.35)}
 #fokus h1 b{font-weight:600}
 #fokus .sub{color:var(--mu)}
 .kacheln{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .kacheln:empty{display:none}   /* abends ohne eigene Kacheln (was morgen ist, steht in der Tageskarte): mehr Platz für Zeitleiste und Karten */
-.kachel{display:block;min-width:0;background:var(--k2);border-radius:16px;padding:12px 14px;color:var(--ink);text-decoration:none;container-type:inline-size}
+.kachel{display:block;min-width:0;background:var(--k2);border-radius:20px;padding:13px 16px;box-shadow:var(--glas);color:var(--ink);text-decoration:none;container-type:inline-size}
 .kachel.hl{background:var(--hl);box-shadow:inset 0 0 0 1px var(--hl-rand)}
 .kachel b{display:block;font:300 2rem/1.15 var(--f)}
 /* Zeilen brechen um statt abgeschnitten zu werden (schmale Kacheln auf dem iPad hochkant und am Handy): oben höchstens 2, unten 3 */
@@ -133,8 +157,8 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl::before{content:"";position:absolute;left:68px;top:14px;bottom:0;width:2px;background:linear-gradient(var(--zl),var(--zl2) 70%)}
 .zl .e{position:relative;display:block;min-height:40px;padding:4px 0;color:var(--ink);text-decoration:none}
 .zl .e .u{position:absolute;left:-84px;top:4px;width:56px;text-align:right;color:var(--mu)}
-.zl .e::before{content:"";position:absolute;left:-21px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--bg);border:2px solid var(--zl)}
-.zl .e.jetzt::before{background:var(--zl)}
+.zl .e::before{content:"";position:absolute;left:-21px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--fest);border:2px solid var(--zl)}
+.zl .e.jetzt::before{background:var(--zl);box-shadow:0 0 0 5px color-mix(in srgb,var(--zl) 22%,transparent),0 0 18px 2px color-mix(in srgb,var(--zl) 55%,transparent)}
 .zl .e b{font-weight:600}
 .zl .e small{display:block;color:var(--mu);font-size:.8rem}
 .zl .e.rot b{color:var(--ba)}
@@ -145,13 +169,15 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .unten>.zl{border-top:0}
 .unten:has(>.tage2[hidden]){grid-template-columns:minmax(0,1fr)!important}
 .tage2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start;min-width:0}
-.tk{--tk-f:var(--rand);display:flex;flex-direction:column;min-width:0;background:var(--k);border-radius:14px;box-shadow:inset 3px 0 0 var(--tk-f);container-type:inline-size}
+.tk{--tk-f:transparent;position:relative;display:flex;flex-direction:column;min-width:0;background:var(--k);border-radius:18px;box-shadow:var(--glas);container-type:inline-size}
+.tk::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--tk-f)}   /* Kante in der Farbe des Tages (Dienst gelb, frei lila, Änderung rot) */
 .tk.work{--tk-f:var(--gelb)} .tk.free,.tk.krank{--tk-f:var(--lila)} .tk.closed{--tk-f:var(--mu)} .tk.aend{--tk-f:var(--ba)}
 .tk>a{color:inherit;text-decoration:none;min-width:0}
 /* Kopf als Tippfläche mindestens 44 px hoch; steht nur der Kopf in der Karte (Besuch, ohne PIN), füllt er die ganze Karte (52 px) */
 .tk-k{display:flex;align-items:center;align-content:center;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;min-height:44px;padding:8px 12px 6px 15px}
 .tage2.kurz .tk{min-height:52px} .tk>.tk-k:only-child{flex:1}
 .tk-t{min-width:0;font-size:.88rem;color:var(--mu2)} .tk-t b{color:var(--ink);font-weight:700}
+.tk.work .tk-t b{color:#ffd58a}   /* Diensttag: Titel im Ton der gelben Kante */
 .tk-ft{display:inline-block;font:600 .68rem var(--f);padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--lila) 20%,transparent);color:var(--lila);margin-left:6px;vertical-align:1px}
 .tk-wx{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:.9rem}
 .tk-wx svg{width:26px;height:26px;flex:none;margin:-3px 0}
@@ -176,7 +202,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .rechts{display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--rechts);border-left:1px solid var(--nav-rand);
   padding:calc(22px + var(--sy,0px)) calc(20px - var(--sx,0px)) 20px calc(20px + var(--sx,0px))}
 .rechts h3{font:700 .7rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 6px}
-.uhr{font:200 4rem/1 var(--f);letter-spacing:-.02em}
+.uhr{font:200 4.4rem/1 var(--f);letter-spacing:-.02em}
 /* Gäste-WLAN neben der Uhr (bei Besuch laut Kalender oder im Besuchsmodus): dezent, von Weitem zu sehen, kostet keine Höhe
    (Symbol über der Aufschrift, 52 px hoch – die Uhrzeile ist auf der Wand 64 px hoch), Tippfläche ≥ 44 px; öffnet denselben
    QR-Code wie „Gäste-WLAN“ auf „Steuern“ */
@@ -192,18 +218,59 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .status{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .status:not(:has(> :not([hidden]))){display:none}
 .wxk,.zuhause{display:block;color:inherit;text-decoration:none;min-width:0}
-.wx-jetzt{display:flex;gap:12px;align-items:center;min-width:0}
-.wx-jetzt svg{width:46px;height:46px;flex:none}
 .wx-g{font:300 2.6rem/1 var(--f);letter-spacing:-.03em;flex:none}
-.wx-jetzt b{display:block;font-weight:600}
-.wx-jetzt small{display:block;color:var(--mu);font-size:.82rem}
-.wx-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-.wx-chips span{font-size:.72rem;background:var(--k2);border-radius:999px;padding:2px 8px;color:var(--mu2)}
-.wx-chips .rot{background:var(--ba);color:#1b0508;font-weight:600} .wx-chips .wa{color:var(--wa)}
-.std{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;font-size:.7rem;color:var(--mu);margin-top:8px}
-.std b{display:block;color:var(--ink);font-size:.88rem}
-.std u{display:block;text-decoration:none;color:var(--ac);font-size:.65rem;min-height:.9em}
-.wx-alt{font-weight:600;font-size:.9em;color:var(--wa);letter-spacing:0;text-transform:none;white-space:nowrap}
+/* Wetterleiste oben in der Mitte der Übersicht (app.js wxKurzZeigen): breit drei Blöcke nebeneinander – jetzt | Stunden | Sonnenlauf
+   und Wind/Luft/Pollen; schmaler (kleines Tablet quer) zwei Zeilen, ganz schmal (iPad hochkant, Handy) alles untereinander.
+   Am Handy steht sie unter Zeitleiste und Tageskarten (wie zuvor nach dem Wichtigsten). */
+.wxk{flex:none;container-type:inline-size;margin:-4px 0 0;padding-bottom:12px;border-bottom:1px solid var(--rand)}
+.wxl{display:grid;grid-template-columns:auto minmax(196px,1fr) 240px;align-items:center}
+.wx-k1{display:flex;align-items:center;gap:8px;min-width:0}
+.wx-k1>svg{width:52px;height:52px;flex:none;filter:drop-shadow(0 4px 14px rgba(0,0,0,.35))}
+.wx-k1 .wx-g{font-weight:200;font-size:3.2rem;letter-spacing:-.04em}
+.wx-l{min-width:0}
+.wx-l b{display:block;font-size:.98rem;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wx-l small{display:block;font-size:.76rem;line-height:1.25;color:var(--mu2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wx-l small.wx-alt{color:var(--wa);font-weight:600}
+.wx-m{min-width:0;padding:0 10px;margin:0 12px;border-left:1px solid var(--rand);border-right:1px solid var(--rand)}
+.std{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;font-size:.74rem;color:var(--mu)}
+.std b{display:block;color:var(--ink);font-size:.98rem}
+.std u{display:block;text-decoration:none;color:var(--ac);font-size:.66rem;min-height:.95em;white-space:nowrap}
+.wx-r{min-width:0}
+/* Sonnenlauf: Aufgang – Linie (hell bis jetzt, Marke = jetzt) – Untergang; nachts nur der nächste Aufgang zwischen zwei Strichen */
+.wx-sonne{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;margin:0 0 8px;font-size:.7rem;color:var(--mu2);white-space:nowrap}
+.wx-sonne .bahn{position:relative;height:4px;border-radius:99px;background:rgba(255,255,255,.13)}
+.wx-sonne .bahn i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#ff9d6c,#ffd27a)}
+.wx-sonne .bahn u{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#ffd27a;box-shadow:0 0 0 3px rgba(255,210,122,.22),0 0 12px 2px rgba(255,210,122,.7)}
+.wx-sonne svg{width:13px;height:13px;vertical-align:-2px;margin-right:3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wx-sonne.nacht{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);color:var(--mu)}
+.wx-sonne.nacht .bahn{height:1px}
+.wx-fakten{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px}
+.wx-fakten:only-child{margin-top:0}
+.wx-fakten>div{display:flex;align-items:center;gap:5px;min-width:0}
+.wx-fakten svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--mu2);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.wx-fakten span{min-width:0;font-size:.64rem;color:var(--mu);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wx-fakten b{display:block;font-size:.76rem;font-weight:600;color:var(--ink);white-space:normal;overflow-wrap:anywhere;-webkit-hyphens:auto;hyphens:auto}   /* langer Wert (zwei Pollen, „sehr schlecht“) bricht um statt abzuschneiden */
+.wx-fakten .wa b{color:var(--wa)} .wx-fakten .wa svg{stroke:var(--wa)}
+.wx-fakten .rot b{color:var(--ba)} .wx-fakten .rot svg{stroke:var(--ba)}
+/* breit: der rechte Block nimmt bis 300px, gibt aber als Erster nach (bis 240px) – erst danach wird der Satz links gekürzt */
+@container (min-width:700px){
+  .wxl{display:flex}
+  .wx-k1{flex:0 1 auto}
+  .wx-l{padding-right:1px}   /* Luft für Rundung: sonst kürzt schon ein Bruchteil eines Pixels den Satz mit „…“ */
+  .wx-m{flex:1 1 172px;min-width:172px}
+  .wx-r{flex:0 1000000 300px;min-width:240px}
+}
+@container (max-width:699px){
+  .wxl{grid-template-columns:auto minmax(0,1fr);row-gap:10px}
+  .wx-m{margin:0 0 0 12px;padding:0 0 0 10px;border-right:0}
+  .wx-r{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;align-items:center}
+  .wx-sonne{margin:0}
+}
+@container (max-width:459px){
+  .wxl{grid-template-columns:minmax(0,1fr)}
+  .wx-m{margin:0;padding:8px 0 0;border-left:0;border-top:1px solid var(--rand)}
+  .wx-r{grid-template-columns:minmax(0,1fr);gap:8px}
+}
 .zh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}   /* ohne Heizungs-Passwort: der Hinweis darauf (breit) */
 .zh span{display:block;min-width:0;background:var(--k2);border-radius:10px;padding:5px 8px;font-size:.7rem;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zh b{display:block;color:var(--ink);font-size:1rem;font-weight:500;overflow:hidden;text-overflow:ellipsis}
@@ -217,7 +284,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zh-k .n b{color:var(--gelb)}
 /* Futter und Klo auf der Übersicht: große Kacheln mit Napf und Katzenklo; antippen stellt zurück (wie auf „Steuern“) */
 .zh-pet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:6px}
-.pk{position:relative;display:flex;align-items:center;gap:9px;min-width:0;min-height:50px;padding:5px 10px;border:0;border-radius:12px;background:var(--k2);
+.pk{position:relative;display:flex;align-items:center;gap:9px;min-width:0;min-height:50px;padding:5px 10px;border:0;border-radius:14px;background:var(--k2);box-shadow:var(--glas);
   color:var(--mu);font:500 .74rem/1.2 var(--f);text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .pk>svg{width:34px;height:34px;flex:none}
 .pk>span{min-width:0}
@@ -234,8 +301,8 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zuhause{container-type:inline-size}
 .zuhause h3{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
 .zh-ab{font:600 .72rem var(--f);letter-spacing:0;text-transform:none;color:var(--ac);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.zh-r{display:grid;gap:2px;margin-bottom:6px}
-.zr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:40px;border-radius:10px;background:var(--k2)}
+.zh-r{display:grid;gap:4px;margin-bottom:6px}
+.zr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:40px;border-radius:13px;background:var(--k2);box-shadow:var(--glas)}
 .zr-a{display:grid;grid-template-columns:minmax(0,1fr) 2.6rem 2.55rem;column-gap:6px;align-items:baseline;align-content:center;min-height:40px;padding:3px 4px 3px 10px;color:inherit;text-decoration:none}
 .zr-n{min-width:0;font-size:.84rem;color:var(--mu2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zr-i{font-size:.98rem;font-weight:600;text-align:right;white-space:nowrap}
@@ -254,12 +321,11 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zr-c.nur{padding-right:12px}
 .zr.neu .zr-s{color:var(--ac)} .zr.busy{opacity:.6} .zr.ok .zr-s{color:var(--ok)}
 .zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* Saugroboter in „Zuhause“ (app.js saZeileHTML): eine Zeile wie die Futter/Klo-Kacheln – Symbol, Zustand, Akku, letzte Reinigung,
-   rechts ▶ bzw. ⏸/⌂ (44 px); antippen des Textes → Kasten auf „Steuern“. Türkis = läuft, rot = Fehler, orange = Wartung/Hinweis,
-   lila = Automatik geplant. Titel und Unterzeile stehen je in genau einer Zeile (so hoch wie die Kacheln): bei Platzmangel fällt
-   Entbehrliches weg (.weg, z. B. „seit 10:40“) bzw. gilt die Kurzform (.kurz: „in der Station“, Räume „Lounge +1“; app.js
-   saZeilePassen), zuletzt die Auslassung „…“; voller Text im title. */
-.sa-z{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:50px;margin-bottom:6px;padding-right:3px;border-radius:12px;background:var(--k2)}
+/* Saugroboter in „Zuhause“: Kopf der Karte „Robby“ – Symbol, Zustand, Akku, rechts ▶ bzw. ⏸/⌂ (44 px); antippen des Textes →
+   Kasten auf „Steuern“. Titel und Unterzeile stehen je in genau einer Zeile: bei Platzmangel fällt Entbehrliches weg (.weg) bzw.
+   gilt die Kurzform (.kurz: „in der Station“ statt „Robby · in der Station“; app.js saZeilePassen), zuletzt die Auslassung „…“;
+   voller Text im title. */
+.sa-z{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:50px}
 .sa-z>a{display:flex;align-items:center;gap:9px;min-width:0;min-height:44px;padding:3px 6px 3px 10px;color:inherit;text-decoration:none}
 .sa-ico{width:34px;height:34px;flex:none}
 .sa-ico .r{fill:var(--k3);stroke:var(--mu2);stroke-width:2.5}
@@ -279,23 +345,44 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .sa-kz button svg{width:18px;height:18px}
 .sa-kz button.go{background:var(--sa);color:#0d1320}
 .sa-kz button:active{transform:scale(.96)} .sa-kz button:disabled{opacity:.45;cursor:default}
-.sa-z.lauf{box-shadow:inset 0 0 0 1.5px var(--sa)} .sa-z.lauf .sa-tx>b{color:var(--sa)} .sa-z.lauf .sa-ico :is(.r,.l){stroke:var(--sa)}
-.sa-z.err{background:var(--stoer);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ba) 70%,transparent)} .sa-z.err .sa-tx>b{color:var(--stoer-ink)} .sa-z.err .sa-tx>small{color:var(--stoer-mu)} .sa-z.err .sa-ico .r{stroke:var(--ba)}
-.sa-z.wart .sa-ico .p{fill:var(--wa)}
-.sa-z.auto .sa-ico .p{fill:var(--lila)} .sa-z.auto .sa-tx>b{color:var(--lila)}
-.sa-z.aus .sa-ico .p{fill:var(--mu)} .sa-z.aus .sa-tx>b{color:var(--mu2)}
+/* Karte „Robby“ (app.js saKarteHTML): Kopf wie die frühere Zeile, darunter zwei Felder (zuletzt | Automatik bzw. bisher | Räume)
+   und – solange ein Start möglich ist – Modus und Räume zum Antippen. Türkis = läuft, rot = Fehler, orange = Wartung/Hinweis,
+   lila = Automatik geplant. Wird die rechte Spalte zu hoch, fallen zuerst Modus und Räume weg (.rechts.knapp, app.js rechtsEng). */
+.sa-k{margin-bottom:6px;padding:6px 8px 8px 10px;border-radius:16px;background:var(--k2);box-shadow:var(--glas)}
+.sa-k .sa-z{min-height:46px;margin:0;padding:0;border-radius:0;background:none}
+.sa-k .sa-z>a{padding-left:0}
+.sa-kz button.txt{width:auto;gap:6px;padding:0 14px 0 12px;border-radius:999px;font:700 .82rem var(--f);display:inline-flex;align-items:center}
+.sa-kz button.txt svg{width:13px;height:13px}
+.sa-k.lauf{box-shadow:inset 0 0 0 1.5px var(--sa),0 10px 30px -18px rgba(0,0,0,.6)} .sa-k.lauf .sa-tx>b{color:var(--sa)} .sa-k.lauf .sa-ico :is(.r,.l){stroke:var(--sa)}
+.sa-k.err{background:var(--stoer);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ba) 70%,transparent)} .sa-k.err .sa-tx>b{color:var(--stoer-ink)} .sa-k.err .sa-tx>small{color:var(--stoer-mu)} .sa-k.err .sa-ico .r{stroke:var(--ba)}
+.sa-k.wart .sa-ico .p{fill:var(--wa)}
+.sa-k.auto .sa-ico .p{fill:var(--lila)}
+.sa-k.aus .sa-ico .p{fill:var(--mu)} .sa-k.aus .sa-tx>b{color:var(--mu2)}
+.sa-ki{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 2px 0 0}
+.sa-ki>div{min-width:0;border-radius:10px;background:rgba(255,255,255,.055);padding:5px 9px 6px;font-size:.7rem;line-height:1.3;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa-ki>div b{display:block;color:var(--ink);font-size:.86rem;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.sa-ki>div.auto b{color:var(--lila)}
+.sa-ki>div:only-child{grid-column:1/-1}
+.sa-kc{margin-right:2px}
+.sa-kc h4{font:700 .62rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:9px 0 5px}
+.sa-kc>div{display:flex;flex-wrap:wrap;gap:6px 5px}
+.sa-kc button{min-height:36px;max-width:100%;padding:0 10px;border:0;border-radius:999px;background:rgba(255,255,255,.075);color:var(--mu2);font:500 .74rem var(--f);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;touch-action:manipulation}
+.sa-kc button[aria-pressed="true"]{background:color-mix(in srgb,var(--sa) 22%,transparent);color:var(--sa);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sa) 55%,transparent)}
+.sa-kc button:active{transform:scale(.97)} .sa-kc button:disabled{opacity:.45;cursor:default}
+.rechts.knapp .sa-kc{display:none}
 /* Sicherheitsnetz (app.js rechtsEng): Passt die rechte Spalte der Wand trotzdem nicht ohne Blättern (Fenster-Hinweis, Unwetter-
    oder Notizband, Notizzettel, 6 Räume), rückt sie enger zusammen. Uhr und Wetter bleiben gleich groß, Tippflächen ≥ 40 px. */
 .rechts.eng{gap:4px;padding-top:calc(14px + var(--sy,0px));padding-bottom:8px}
 .rechts.eng :is(.zh-pet,.zh-r,.zh-f){margin-bottom:4px}
 .rechts.eng .zh-r{gap:0;border-radius:12px;overflow:hidden} .rechts.eng .zr{border-radius:0}   /* Räume wieder in einem Kasten */
-.rechts.eng .wx-chips{margin-top:5px} .rechts.eng .std{margin-top:4px}
 .rechts.eng h3{margin-bottom:4px}
 .rechts.eng .lage{margin-top:4px}
-.rechts.eng .zh-k{margin-top:-4px;padding-top:4px}   /* Tippfläche nicht über den (jetzt nahen) Wetter-Block */
+.rechts.eng .zh-k{margin-top:-4px;padding-top:4px}   /* Tippfläche nicht über den (jetzt nahen) Block darüber */
 .rechts.eng .pk{min-height:40px;padding-top:3px;padding-bottom:3px}
 .rechts.eng .pk>svg{width:28px;height:28px}
-.rechts.eng .sa-z{min-height:44px;margin-bottom:4px} .rechts.eng .sa-z>a{padding-top:0;padding-bottom:0} .rechts.eng .sa-ico{width:28px;height:28px}
+.rechts.eng .sa-k{margin-bottom:4px;padding-top:3px;padding-bottom:5px} .rechts.eng .sa-z{min-height:44px} .rechts.eng .sa-z>a{padding-top:0;padding-bottom:0} .rechts.eng .sa-ico{width:28px;height:28px}
+.rechts.eng .sa-ki{margin-top:3px} .rechts.eng .sa-ki>div{padding-top:3px;padding-bottom:3px}
 @container (max-width:280px){
   .zr-a{grid-template-columns:minmax(0,1fr) auto;padding-right:2px}
   .zr-n{grid-column:1;grid-row:1} .zr-i{grid-column:2;grid-row:1}
@@ -324,8 +411,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #bus-alt{margin-bottom:10px;padding-bottom:4px;border-bottom:1px solid var(--rand)}
 #bus-alt h3 small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
 /* Homeoffice-Auswahl der Partnerin (Fokus Fr h Uhr bis Mo h Uhr und Seite „Dienst“): je Tag Büro · Homeoffice · frei · krank */
-.wahl{margin-top:12px;background:linear-gradient(160deg,#2a2150,var(--k2) 70%);border-radius:18px;padding:14px 16px;box-shadow:inset 0 0 0 1px #6a58c7}
-:root[data-theme="tag"] .wahl{background:linear-gradient(160deg,#41395f,var(--k2) 70%)}
+.wahl{margin-top:12px;background:linear-gradient(160deg,rgba(88,70,180,.55),var(--k2) 70%);border-radius:18px;padding:14px 16px;box-shadow:inset 0 0 0 1px #6a58c7}
 .wahl .k{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
 .wahl .k b{font-size:1.15rem} .wahl .k span{color:#cdbfff;font-size:.8rem}
 .wt{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px}
@@ -393,7 +479,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 /* Luftfeuchte der Räume (Übersicht „Zuhause“ und Raumkarten auf „Steuern“), nach dem angezeigten (gerundeten) Wert: unter 60 % grüner
    Schimmer wie die passende S4-Kachel, ab 60 % orange wie die verspätete, ab 70 % rot wie die ausgefallene; die Zahl in der Signalfarbe.
    Ohne Feuchtewert neutral. Orange etwas schwächer gemischt als bei der S4 (10 %), damit die Zahl auch in den Tagfarben ≥ 4,5:1 hat. */
-.zr.fe-ok,.room.fe-ok{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}
+.room.fe-ok{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}   /* Übersicht (.zr): ruhiges Glas, nur die Zahl grün */
 .zr.fe-wa,.room.fe-wa{background:color-mix(in srgb,var(--wa) 10%,var(--k2));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wa) 70%,transparent)}
 .zr.fe-ba,.room.fe-ba{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 60%,transparent)}
 .zr.fe-ok .zr-h,.room.fe-ok .sub{color:var(--ok)} .zr.fe-wa .zr-h,.room.fe-wa .sub{color:var(--wa)} .zr.fe-ba .zr-h,.room.fe-ba .sub{color:var(--ba)}
@@ -454,7 +540,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 /* Dienst heute (Situationszeile): Punkt gelb = Dienst, lila = frei/krank, grau = gesperrt, blau = Änd; antippen = Seite „Dienst“ */
 .pill.dd.work i{background:var(--gelb)} .pill.dd.free i,.pill.dd.krank i{background:var(--lila)} .pill.dd.closed i{background:var(--mu)} .pill.dd.sonder i{background:var(--ac)}
 .pill.dd.weg-ok{border-color:var(--ok)} .pill.dd.weg-warn{border-color:var(--wa)} .pill.dd.weg-bad{border-color:var(--ba);color:var(--ba)}
-.pill.dd.aend::after{content:"";position:absolute;top:-3px;right:-2px;width:11px;height:11px;border-radius:50%;background:var(--ba);border:2px solid var(--rechts)}
+.pill.dd.aend::after{content:"";position:absolute;top:-3px;right:-2px;width:11px;height:11px;border-radius:50%;background:var(--ba);border:2px solid #141826}
 #duty-days.pausiert .pt::before{content:"⏸\FE0E";margin-right:6px;color:var(--gelb);font-weight:800}
 
 /* ---------- Filter-Chips, Marken ---------- */
@@ -588,7 +674,6 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .s4-f{margin-top:14px;padding-top:10px;border-top:1px solid var(--rand);color:var(--mu);font-size:.76rem;line-height:1.4}
 .s4-c-ok{--c:var(--ok)} .s4-c-mg{--c:var(--gelb)} .s4-c-og{--c:#ffa05a} .s4-c-sp{--c:#ff7a45} .s4-c-kurz{--c:var(--ba)}
 .s4-c-aus{--c:#7b8798} .s4-c-oe{--c:#b8c0cc}
-:root[data-theme="tag"] .s4-c-sp{--c:#ff9a6a} :root[data-theme="tag"] .s4-c-og{--c:#ffb070}
 @container (max-width:420px){.s4-k{gap:8px}.s4-kz{padding:10px 11px}.s4-kz b{font-size:1.7rem}.s4-split-t{flex-direction:column}
   .s4-r{grid-template-columns:22px minmax(0,1fr) 54px minmax(28px,max-content)}.s4-anz{margin-left:0}}
 /* sehr schmal (kleine Handys): Zusätze der Legende in eigener Zeile, Ursachen dürfen drei Zeilen haben */
@@ -871,6 +956,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sa-b.go{background:var(--sa);color:#0d1320}
 .sa-b.leise{background:none;color:var(--mu2);box-shadow:inset 0 0 0 1px var(--rand);font-weight:500}
 .sa-b:active{transform:scale(.97)} .sa-b:disabled{opacity:.45;cursor:default;transform:none}
+.sa-b.go:disabled{background:var(--k3);color:var(--ink);opacity:.6}   /* türkis mit dunkler Schrift wäre ausgegraut kaum lesbar */
 .sa-hw{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;order:3}   /* im Statusblock: an der Wand unter Zustand und Knopf, am Handy darüber (unten) */
 .sa-hw:empty{display:none}
 .sa-hw span{font:600 .74rem var(--f);padding:4px 10px;border-radius:999px;background:var(--k2);color:var(--mu2)}
@@ -960,10 +1046,10 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .wlan small{color:#5b6778;font-size:.8rem}
 /* Besuch beenden: PIN-Feld über der Seite (app.js besuchEndeAuf / besuchBeenden) */
 .be{position:fixed;inset:0;z-index:57;display:grid;place-items:center;padding:20px;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.be-in{display:grid;gap:12px;width:min(100%,400px);background:var(--k2);color:var(--ink);border-radius:20px;padding:20px 20px 16px;box-shadow:0 20px 60px rgba(0,0,0,.5),inset 0 0 0 1px var(--rand);animation:grrIn .3s cubic-bezier(.3,1.4,.5,1)}
+.be-in{display:grid;gap:12px;width:min(100%,400px);background:var(--fest2);color:var(--ink);border-radius:20px;padding:20px 20px 16px;box-shadow:0 20px 60px rgba(0,0,0,.5),inset 0 0 0 1px var(--rand);animation:grrIn .3s cubic-bezier(.3,1.4,.5,1)}
 .be-t{font:800 1.3rem/1.15 var(--f)}
 .be-h{margin:0;color:var(--mu2);font-size:.88rem;line-height:1.35}
-.be-in input{min-height:46px;font-size:1.05rem;background:var(--k);width:100%}
+.be-in input{min-height:46px;font-size:1.05rem;background:var(--fest);width:100%}
 .be-err{min-height:1.2em;font-size:.86rem;font-weight:600;color:var(--ba);line-height:1.35}
 .be-kn{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .be-kn button{min-height:44px}
@@ -1074,9 +1160,9 @@ html.nz-offen .crest img{box-shadow:0 0 0 3px var(--nz-a),0 0 0 7px rgba(242,169
 .nz-nacht[data-lang] .nz-n-t{font-size:1.18rem;line-height:1.4}
 /* Schreiben: Popover mit Pfeil am ✎-Knopf, Notizblock-Blatt, 20 Segmente als Zeichenzähler */
 .nz-schreib{position:fixed;inset:0;z-index:58;background:var(--scrim);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
-.nz-s-box{position:absolute;width:min(480px,calc(100vw - 24px));padding:18px 18px 16px;border-radius:20px;background:var(--k);color:var(--ink);font-family:var(--f);
+.nz-s-box{position:absolute;width:min(480px,calc(100vw - 24px));padding:18px 18px 16px;border-radius:20px;background:var(--fest);color:var(--ink);font-family:var(--f);
   box-shadow:0 0 0 1px rgba(255,255,255,.08),0 24px 60px -12px rgba(0,0,0,.65)}
-.nz-s-box::before{content:"";position:absolute;top:-8px;left:var(--pfeil,50%);width:18px;height:18px;margin-left:-9px;background:var(--k);border-radius:4px 0 0 0;transform:rotate(45deg)}
+.nz-s-box::before{content:"";position:absolute;top:-8px;left:var(--pfeil,50%);width:18px;height:18px;margin-left:-9px;background:var(--fest);border-radius:4px 0 0 0;transform:rotate(45deg)}
 .nz-s-box.mitte::before{display:none}
 .nz-s-kopf{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .nz-s-kopf h2{flex:1;font:800 1.15rem var(--f)}
@@ -1102,8 +1188,8 @@ html.nz-offen .crest img{box-shadow:0 0 0 3px var(--nz-a),0 0 0 7px rgba(242,169
 .nz-von{display:inline-flex;gap:10px}
 .nz-von button{width:40px;height:40px;border-radius:50%;border:0;cursor:pointer;font:800 1rem var(--f);color:#fff;background:var(--nz-x);opacity:.32}
 .nz-von button.y{background:var(--nz-y)}
-.nz-von button.an{opacity:1;box-shadow:0 0 0 3px var(--k),0 0 0 5.5px var(--nz-x)}
-.nz-von button.y.an{box-shadow:0 0 0 3px var(--k),0 0 0 5.5px var(--nz-y)}
+.nz-von button.an{opacity:1;box-shadow:0 0 0 3px var(--fest),0 0 0 5.5px var(--nz-x)}
+.nz-von button.y.an{box-shadow:0 0 0 3px var(--fest),0 0 0 5.5px var(--nz-y)}
 .nz-s-reihe small{color:var(--mu);font-size:.78rem}
 .nz-s-fuss{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:16px}
 .nz-s-fuss small{flex:1;font-size:.76rem;line-height:1.3;color:var(--mu)}
@@ -1179,7 +1265,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 @media (max-width:699px){
   .app{display:block}
   .nav{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;flex-direction:row;justify-content:space-between;gap:2px;
-    padding:4px max(4px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px));border-right:0;border-top:1px solid var(--nav-rand)}
+    padding:4px max(4px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px));border-right:0;border-top:1px solid var(--nav-rand);background:rgba(11,14,24,.94)}
   .nav .crest{display:none}
   .nav a{flex:1 1 0;width:auto;min-width:0;min-height:52px;padding:5px 0 4px;border-radius:12px;font-size:.56rem}
   .nav a svg{width:22px;height:22px}
@@ -1188,6 +1274,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .seite{padding:14px 12px 18px;gap:12px}
   .seite>h2{font-size:1.3rem}
   .mitte{padding:14px 12px}
+  .wxk{order:5;margin:0;padding:12px 0 0;border-bottom:0;border-top:1px solid var(--rand)}
   .rechts{border-left:0;border-top:1px solid var(--nav-rand);padding:16px 12px}
   #nz{padding:12px 12px 0}
   .warnung{margin:12px 12px 0}
@@ -1316,9 +1403,11 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <div class="warnung" id="sa-band" role="alert" hidden></div>
     <div id="nz" hidden></div>
 
-    <!-- ÜBERSICHT: Mitte = Fokus, Kacheln, Zeitleiste (heute) mit Tageskarten (morgen, übermorgen) · rechts = Uhr, Lage, Hinweise, Wetter, Zuhause -->
+    <!-- ÜBERSICHT: Mitte = Wetterleiste, Fokus, Kacheln, Zeitleiste (heute) mit Tageskarten (morgen, übermorgen) · rechts = Uhr, Lage, Hinweise, Zuhause -->
     <section class="seite s-start" data-seite="start" aria-label="Übersicht">
       <div class="mitte">
+        <!-- Wetterleiste (app.js wxKurzZeigen): jetzt, Stunden, Sonnenlauf, Wind/Luft/Pollen – antippen → Seite „Wetter“ -->
+        <a class="wxk" id="wx-kurz" href="#wetter" aria-label="Wetter Aubing – antippen für Stunden und 7 Tage"><div class="empty">Lade Wetter…</div></a>
         <!-- Lüftungsband: ein Raum ab 65 % Luftfeuchte (weg erst unter 63 %), ab 70 % rot; Aufbau wie das Unwetterband. Steht über dem
              Fokus der Mitte: dort blättert die Zeitleiste – die rechte Spalte (ohne Blättern) verliert keine Höhe -->
         <div class="warnung lueft" id="lueft" role="status" hidden></div>
@@ -1329,7 +1418,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <div class="tage2" id="tageskarten" aria-label="Morgen und übermorgen" hidden></div>
         </div>
       </div>
-      <aside class="rechts" aria-label="Uhr, Wetter und Zuhause">
+      <aside class="rechts" aria-label="Uhr und Zuhause">
         <div>
           <!-- neben der Uhr: Gäste-WLAN, solange Besuch im Kalender steht oder der Besuchsmodus an ist (app.js gastWlanZeigen) -->
           <div class="uhr-z"><div class="uhr" id="clock">--:--</div>
@@ -1350,7 +1439,6 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <a class="pill" id="pill-rain" href="#wetter" hidden><i></i></a>
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
         </div>
-        <a class="wxk" id="wx-kurz" href="#wetter" aria-label="Wetter Aubing – antippen für Stunden und 7 Tage"><h3>Wetter Aubing</h3><div class="empty">Lade Wetter…</div></a>
         <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span><a class="zh-k" id="zuhause-l" href="#steuern" aria-label="Licht und Notizen – antippen zum Steuern" hidden></a></h3>
           <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Steuern“, mit Rückgängig); die Bilder kommen von dort (app.js) -->
           <div class="zh-pet" id="zuhause-pet" hidden>
@@ -1359,7 +1447,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           </div>
           <!-- Räume: je Zeile Name · Ist · Feuchte · − Soll + (regeln wie auf „Steuern“, app.js raeumeHTML/heatTipp) -->
           <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
-          <!-- Saugroboter: eine Zeile (Zustand, Akku, letzte Reinigung, ▶ bzw. ⏸/⌂), antippen → „Steuern“ (app.js saZeileHTML) -->
+          <!-- Saugroboter „Robby“: Karte (Zustand, Akku, Knöpfe, zuletzt/Automatik bzw. laufende Reinigung, Modus und Räume), antippen → „Steuern“ (app.js saKarteHTML) -->
           <div id="zuhause-s" hidden></div>
           <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
           <a class="zh" id="zuhause-h" href="#steuern" hidden><span class="breit">Heizung<b>Passwort unter „Steuern“</b></span></a>

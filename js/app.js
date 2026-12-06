@@ -1188,18 +1188,51 @@ function saKnopf(k,text){
   return text?`<button type="button" class="sa-b ${kl}" data-sa="${k}"${saBusy?" disabled":""}>${ico}${esc(k==="station"?"Station":l)}</button>`
     :`<button type="button" class="${kl}" data-sa="${k}" aria-label="${esc(l)}"${saBusy?" disabled":""}>${ico}</button>`;
 }
-// Zeile in „Zuhause“ (Übersicht); leer = ausblenden. Höchstens zwei Zeilen (Titel, Unterzeile), voller Text in title/aria-label.
-function saZeileHTML(){
+// Karte „Robby“ in „Zuhause“ (Übersicht); leer = ausblenden. Kopf: Symbol, „Robby · Zustand“ und Unterzeile (Hinweis, Akku) – je
+// einzeilig (saZeilePassen), voller Text in title/aria-label, antippen → Kasten auf „Steuern“; rechts die Knöpfe. Darunter zwei
+// Felder: in Ruhe „zuletzt“ (wann, Dauer, Fläche) und „Automatik“ (nächster Start nur mit PIN-Daten – die Zeiten verraten, wann
+// ihr weg seid), unterwegs „bisher“ (Dauer, Fläche, seit) und die Räume. Solange ein Start möglich ist, stehen Modus und Räume zum
+// Antippen darunter (dieselbe Auswahl wie im Kasten auf „Steuern“); mit gewählten Räumen startet ▶ nur diese.
+// Fehler: was kaputt ist, steht groß im Band über dem Fokus (saBand) – die Karte zeigt nur „Fehler“ und den Akku.
+function saKarteHTML(){
   if(!saZeigen()||!saData)return "";
-  const s0=saSicht(saData,Date.now()), nb=t=>t.replace(/\u00a0/g," ");
-  // Fehler: was kaputt ist, steht groß im Band über dem Fokus (saBand, gleiche Bedingung wie hier „err“) – die Zeile zeigt nur
-  // „Fehler“ und den Akku, nicht den Text ein zweites Mal (voll in title und aria-label)
-  const s=s0.kl==="err"?{...s0,titel:"Saugroboter · Fehler",titelK:"Fehler",teile:s0.teile.slice(1)}:s0;
-  const voll=nb(s0.titel+(s0.unterT?" – "+s0.unterT:"")), lab=nb(`Saugroboter: ${s0.titel.replace(/^Saugroboter · /,"")}${s0.unterT?", "+s0.unterT:""} – antippen für Steuern`);
-  const t=s.titelK?`<span class="l">${esc(s.titel)}</span><span class="k">${esc(s.titelK)}</span>`:esc(s.titel);
-  const u=s.teile.map((x,i)=>`<span class="t"${i&&x.w?` data-w="${x.w}"`:""}>${i?" · ":""}${x.h}</span>`).join("");   // das erste Stück bleibt immer
-  return `<div class="sa-z ${s.kl}"><a href="#sauger" title="${esc(voll)}" aria-label="${esc(lab)}">${saIco(s.kl==="err")}<span class="sa-tx"><b>${t}</b>${u?`<small>${u}</small>`:""}</span></a>`
-    +(s.kn.length?`<span class="sa-kz">${s.kn.map(k=>saKnopf(k,false)).join("")}</span>`:"")+`</div>`;
+  const d=saData, jetzt=Date.now(), s=saSicht(d,jetzt), z=d.zustand, nb=t=>t.replace(/ /g," "), err=s.kl==="err";
+  // Titel: „Robby“, bei Fehler/offline/abgemeldet mit dem Zustand dahinter (Kurzform: nur der Zustand). Unterzeile: Hinweis
+  // (orange), Zustand, Akku – was in den Feldern darunter steht (zuletzt, seit, Räume, Plan), steht hier nicht noch einmal
+  const sonder=err||d.verloren||!s.da, kurz=err?"Fehler":sonder?s.titelK:"", titel=sonder?"Robby · "+kurz:"Robby";
+  const autoL=s.lauf&&d.lauf?.auto&&z.art!=="rueck";
+  const teile=(err?s.teile.slice(1):sonder?s.teile:[s.teile.find(x=>/^<b>/.test(x.h)),{h:esc(z.text),t:z.text,w:2},d.akku!=null?s.teile.find(x=>/sa-akku/.test(x.h)):null]).filter(Boolean);
+  const voll=nb("Saugroboter: "+s.titel.replace(/^Saugroboter · /,"")+(s.unterT?" – "+s.unterT:"")), lab=nb(`Saugroboter: ${s.titel.replace(/^Saugroboter · /,"")}${s.unterT?", "+s.unterT:""} – antippen für Steuern`);
+  const u=teile.map((x,i)=>`<span class="t"${i&&x.w?` data-w="${x.w}"`:""}>${i?" · ":""}${x.h}</span>`).join("");
+  // Start: mit gewählten Räumen nur diese (wie „Räume saugen“ auf „Steuern“), sonst alles
+  const st=saStartbar(d), sel=st?saRaeume.filter(id=>d.raeume.some(r=>r.id===id)):[];
+  const kn=s.kn.map(k=>{
+    if(k!=="start"||!st)return saKnopf(k,false);
+    const v=saVerb(saModusBody().modus||z.modus), t=sel.length?(sel.length===1?"1 Raum":sel.length+" Räume"):"Start";
+    return `<button type="button" class="go txt" data-sa="${sel.length?"raeume":"start"}" aria-label="${esc(sel.length?`${t} ${v}`:"Alles "+v)}"${saBusy?" disabled":""}>${SA_PLAY}<span>${esc(t)}</span></button>`;}).join("");
+  let h=`<div class="sa-k ${s.kl}"><div class="sa-z"><a href="#sauger" title="${esc(voll)}" aria-label="${esc(lab)}">${saIco(err)}<span class="sa-tx"><b>${kurz?`<span class="l">${esc(titel)}</span><span class="k">${esc(kurz)}</span>`:esc(titel)}</b>${u?`<small>${u}</small>`:""}</span></a>`
+    +(kn?`<span class="sa-kz">${kn}</span>`:"")+`</div>`;
+  if(s.da&&!err&&!d.verloren){
+    const F=(b,t,kl)=>`<div${kl?` class="${kl}"`:""} title="${esc(nb(b+" – "+t))}"><b>${esc(b)}</b>${esc(t)}</div>`, mehr=x=>[x?.dauer?saDauer(x.dauer):"",x?.flaeche?saQm(x.flaeche):""].filter(Boolean).join(" · ");
+    let f="";
+    if(s.lauf){
+      const m=mehr(d.lauf), seit=d.lauf?.seit?"seit "+fmtT(d.lauf.seit):"", r=d.lauf?.raeume||[];
+      if(m||seit)f+=F(m||seit,m&&seit?"bisher · "+seit:m?"bisher":"unterwegs");
+      if(z.art!=="rueck"&&d.lauf)f+=F(r.length?r.join(", "):"alle Räume",(r.length===1?"Raum":"Räume")+(autoL?" · Automatik":""));
+    }else{
+      const a=d.automatik, plan=!besuch&&!!privData&&a.an&&!a.ruht&&a.geplant&&a.geplant.von-jetzt<20*3600e3?a.geplant:null, m=mehr(d.letzte);
+      f+=d.letzte?F(saWann(d.letzte.ende),"zuletzt"+(m?" · "+m:"")):F("noch keine","Reinigung bekannt");
+      f+=plan?F(saWann(plan.von),"Automatik geplant","auto"):!a.an?F("aus","Automatik"):besuch||a.ruht==="Besuch"?F("ruht","Automatik · Besuch")
+        :privData&&a.ruht&&a.geplant?F("wartet","Automatik · "+a.ruht):F("an","Automatik"+(privData?" · kein Start geplant":""));
+    }
+    if(f)h+=`<div class="sa-ki">${f}</div>`;
+    if(st){
+      const cur=z.modus, m=saWahl.modus??(SA_MODI.some(x=>x[0]===cur)?cur:""), dis=saBusy?" disabled":"";
+      h+=`<div class="sa-kc"><h4>Reinigen</h4><div role="group" aria-label="Modus">${SA_MODI.map(([k,t])=>`<button type="button" data-sa="modus-w" data-m="${k}" aria-pressed="${k===m}"${dis}>${t}</button>`).join("")}</div>`
+        +(d.raeume.length?`<h4>Räume</h4><div role="group" aria-label="Räume"><button type="button" data-sa="raum-alle" aria-pressed="${!sel.length}"${dis}>Alle</button>${d.raeume.map(r=>`<button type="button" data-sa="raum" data-id="${r.id}" aria-pressed="${sel.includes(r.id)}"${dis}>${esc(r.name)}</button>`).join("")}</div>`:"")+`</div>`;
+    }
+  }
+  return h+`</div>`;
 }
 // Zeile: Passt der Titel bzw. die Unterzeile nicht in eine Zeile, erst Entbehrliches weglassen (.weg, nach data-w), dann die
 // Kurzform (.kurz) mit allem und wieder ohne Entbehrliches; reicht auch das nicht, kürzt die Auslassung „…“. Alles im selben
@@ -1347,7 +1380,9 @@ function saKlick(b){
   else if(a==="weiter")saBefehl("/weiter",{},"Saugroboter macht weiter");
   else if(a==="station")saBefehl("/station",{},"Saugroboter fährt zur Station");
   else if(a==="quittieren")saBefehl("/quittieren",{},"Fehler quittiert");
-  else if(a==="raum"){const id=+b.dataset.id;saRaeume=saRaeume.includes(id)?saRaeume.filter(x=>x!==id):[...saRaeume,id];saKasten();}
+  else if(a==="raum"){const id=+b.dataset.id;saRaeume=saRaeume.includes(id)?saRaeume.filter(x=>x!==id):[...saRaeume,id];saKasten();if(uebBereit)zuhauseZeigen();}
+  else if(a==="raum-alle"){saRaeume=[];saKasten();if(uebBereit)zuhauseZeigen();}   // Karte der Übersicht: „Alle“ = keine Auswahl
+  else if(a==="modus-w"){if(SA_MODI.some(x=>x[0]===b.dataset.m)){saWahl.modus=b.dataset.m;saKasten();if(uebBereit)zuhauseZeigen();}}
   else if(a==="raeume"){
     const ids=saRaeume.filter(id=>d.raeume.some(r=>r.id===id));if(!ids.length||!saStartbar(d))return;
     const namen=ids.map(id=>d.raeume.find(r=>r.id===id).name), mb=saModusBody(), v=saVerb(mb.modus||d.zustand.modus);
@@ -1362,7 +1397,7 @@ function saKlick(b){
 }
 binde(document,"click",e=>{const b=e.target.closest?.("button[data-sa]");if(b&&!b.disabled)saKlick(b);});
 binde(document,"change",e=>{const s=e.target.closest?.("select[data-sa]");if(!s)return;const a=s.dataset.sa;
-  if(a==="modus"){saWahl.modus=s.value||null;saKasten();}
+  if(a==="modus"){saWahl.modus=s.value||null;saKasten();if(uebBereit)zuhauseZeigen();}
   else if(a==="leistung"){saWahl.leistung=s.value||null;saKasten();}
   else if(a==="auto-ab"&&/^\d\d:\d\d$/.test(s.value))saAutoSetzen({ab:s.value});});
 // Automatik ändern: sofort zeigen, 0,7 s nach der letzten Änderung speichern; an → Zeitfenster gleich senden, aus → Plan leeren
@@ -1729,6 +1764,13 @@ function sonneMerken(){
   const heute=berlinDay(), m={}, ok=t=>typeof t==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(t);
   d.time.forEach((t,i)=>{if(typeof t==="string"&&t>=heute&&ok(d.sunrise[i])&&ok(d.sunset[i])){const a=berlinMs(t,d.sunrise[i].slice(11,16)),u=berlinMs(t,d.sunset[i].slice(11,16));if(a<u)m[t]=[a,u];}});
   if(Object.keys(m).length)store.set("sonne",m);
+  himmelMerken();
+}
+// Trübes Wetter (bedeckt, Nebel, Niederschlag: Wettercode 3 und ab 45) macht den Himmel grau – gemerkt für js/skin.js (gilt 2 h),
+// das danach den Himmel neu setzt
+function himmelMerken(){
+  const k=wxRoh?.c?.weather_code;
+  if(Number.isFinite(k))store.set("himmel",{t:Date.now(),grau:k===3||k>=45});
   if(typeof themaSetzen==="function")themaSetzen();
 }
 // heutige Sonnenzeiten als "HH:MM" (aus dem Wetter, sonst gemerkt/gerechnet über js/skin.js)
@@ -1763,7 +1805,7 @@ function showWeek(){
         +(mm!=null?`<small>${mm>=0.1?z(mm)+" mm":"trocken"}</small>`:"")+(d.wind_speed_10m_max?`<small class="${g>=45?"sturm":""}">${g>=45?`Böen ${g}`:`Wind ${w}`}</small>`:"")+`</div>`;}).join("")+`</div>`
     +(lc?`<div class="ww-luft">Luft jetzt: <b>LQI ${Math.round(lc.european_aqi)} · ${LUFT_ST[luftStufe(lc.european_aqi)][1]}</b> · Feinstaub ${lr(lc.pm2_5)} · Ozon ${lr(lc.ozone)} · Stickstoffdioxid ${lr(lc.nitrogen_dioxide)} µg/m³</div>`:"");
 }
-setInterval(()=>{showSun();if(typeof themaSetzen==="function")themaSetzen();},60000);   // Tageslicht-Leiste und Tag/Nacht-Farben minütlich
+setInterval(()=>{showSun();wxKurzZeigen();if(typeof themaSetzen==="function")themaSetzen();},60000);   // Tageslicht-Leiste und Tag/Nacht-Farben minütlich
 // Die Stundenwerte der Wetterquelle für Niederschlag gelten für die Stunde VOR ihrer Zeitmarke: Der Wert bei 14:00
 // beschreibt 13–14 Uhr. regenAb(h,i) ist deshalb die Regenwahrscheinlichkeit der Stunde, die bei h.time[i] beginnt.
 const regenAb=(h,i)=>h.precipitation_probability?.[i+1]||0;
@@ -1826,29 +1868,47 @@ function wxSatz(){
 }
 const wxAltTxt=()=>wxRoh&&Date.now()-wxOk>30*60000?`<small class="wx-alt"> · Stand ${fmtT(wxOk)}</small>`:"";
 const wxFehlTxt=()=>`Wetter ${wxOk?"seit "+fmtT(wxOk)+" Uhr nicht abrufbar":"gerade nicht abrufbar"}, neuer Versuch läuft.`;
-// Chips: Wind, Luft, Pollen, Sonne (kompakt in der rechten Spalte)
-function wxChips(c){
-  const ch=[];
-  if(c.wind_speed_10m!=null){const g=Math.round(c.wind_gusts_10m||0);ch.push(`<span class="${g>=50?"wa":""}">Wind ${Math.round(c.wind_speed_10m)} km/h ${windRicht(c)} · Böen ${g}</span>`);}
-  const lc=luftAktuell();if(lc){const k=luftStufe(lc.european_aqi);ch.push(`<span class="${k>=3?"rot":k===2?"wa":""}">Luft ${LUFT_ST[k][1]}</span>`);}
-  const t=pollen?.tage?.[berlinDay()];
-  if(t){const hit=Object.entries(t).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).slice(0,2);ch.push(`<span class="${hit.some(x=>x[1]>=2.5)?"wa":""}">Pollen ${hit.length?esc(hit.map(x=>x[0]).join(", ")):"keine"}</span>`);}
-  const z=sonnenZeiten();if(z)ch.push(`<span>☀ ${esc(z.auf)}–${esc(z.unter)}</span>`);
-  return `<div class="wx-chips">${ch.join("")}</div>`;
+// Wetterleiste oben auf der Übersicht (über dem Fokus): links Symbol, Temperatur, Satz, Höchst-/Tiefstwert, Kurzsatz · Mitte
+// 6 Zeitpunkte im 2-Stunden-Abstand mit Regen-% · rechts Sonnenlauf und Wind/Böen, Luft, Pollen. Antippen → Seite „Wetter“.
+const WX_AUF='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18M6 18a6 6 0 0 1 12 0M12 3v6M9 6l3-3 3 3"/></svg>',
+  WX_UNTER='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18M6 18a6 6 0 0 1 12 0M12 9V3M9 6l3 3 3-3"/></svg>',
+  WX_I={wind:'<path d="M3 9h10.5a2.5 2.5 0 1 0-2.4-3.2M3 13h15a2.6 2.6 0 1 1-2.5 3.4M3 17h7"/>',
+    luft:'<path d="M12 21c4-2 7-5.5 7-10V6l-7-3-7 3v5c0 4.5 3 8 7 10Z"/><path d="M9 12l2 2 4-4"/>',
+    pollen:'<circle cx="12" cy="9" r="2.2"/><path d="M12 6.8V3.5M14.2 9h3.3M12 11.2v3.3M9.8 9H6.5M12 14.5V21M12 18c-2.5 0-4-1.2-4.5-3M12 18c2.5 0 4-1.2 4.5-3"/>'};
+// Sonnenlauf: Aufgang – Linie mit Marke „jetzt“ – Untergang; vor Sonnenaufgang dieselbe Zeile ohne Marke, nach Sonnenuntergang
+// der nächste Aufgang
+function wxSonneHTML(){
+  const z=sonnenZeiten();if(!z)return "";
+  const h=berlinDay(), t1=berlinMs(h,z.auf), t2=berlinMs(h,z.unter), n=Date.now(), tit=`Sonnenaufgang ${z.auf}, Sonnenuntergang ${z.unter}`;
+  if(n>=t2)return `<div class="wx-sonne nacht" title="${esc(tit)}"><span class="bahn"></span><span>${WX_AUF}Sonnenaufgang ${esc(z.morgen||z.auf)}</span><span class="bahn"></span></div>`;
+  const pr=n<t1?0:Math.min(100,(n-t1)/(t2-t1)*100).toFixed(1);
+  return `<div class="wx-sonne${n<t1?" vor":""}" title="${esc(tit)}"><span>${WX_AUF}${esc(z.auf)}</span><span class="bahn"><i style="width:${pr}%"></i>${n<t1?"":`<u style="left:${pr}%"></u>`}</span><span>${WX_UNTER}${esc(z.unter)}</span></div>`;
 }
-// kompakt (rechte Spalte der Übersicht): Temperatur, Satz, Chips, 6 Zeitpunkte im 2-Stunden-Abstand
+// Wind (mit Böen, ab 50 km/h orange), Luft (mäßig orange, ab schlecht rot), Pollen (die zwei stärksten, ab mittlerer Belastung orange)
+function wxFaktenHTML(c){
+  const F=(kl,svg,w,l,t)=>`<div class="${kl}" title="${esc(t)}"><svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><span><b>${esc(w)}</b>${esc(l)}</span></div>`, f=[];
+  if(c.wind_speed_10m!=null){const g=Math.round(c.wind_gusts_10m||0), w=`${Math.round(c.wind_speed_10m)} km/h ${windRicht(c)}`;f.push(F(g>=50?"wa":"",WX_I.wind,w,`Böen ${g}`,`Wind ${w}, Böen ${g} km/h`));}
+  const lc=luftAktuell();if(lc){const k=luftStufe(lc.european_aqi);f.push(F(k>=3?"rot":k===2?"wa":"",WX_I.luft,LUFT_ST[k][1],"Luft",`Luft ${LUFT_ST[k][1]}`));}
+  const t=pollen?.tage?.[berlinDay()];
+  if(t){const hit=Object.entries(t).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).slice(0,2), w=hit.length?hit.map(x=>x[0]).join(", "):"keine";f.push(F(hit.some(x=>x[1]>=2.5)?"wa":"",WX_I.pollen,w,"Pollen",`Pollen: ${w}`));}
+  return f.length?`<div class="wx-fakten">${f.join("")}</div>`:"";
+}
 function wxKurzZeigen(){
   const el=$("#wx-kurz");if(!el)return;
   let h;
-  if(!wxRoh)h=`<h3>Wetter Aubing</h3><div class="empty">${esc(wxFehlTxt())}</div>`;
+  if(!wxRoh)h=`<div class="empty">${esc(wxFehlTxt())}</div>`;
   else{
-    const {c,h:hh,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), pp=v=>v>=10?`${v} %`:"";
+    const {c,h:hh,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), pp=v=>v>=10?`${v} %`:"";
     const std=[];for(let i=iNow+1;i<hh.time.length&&std.length<6;i+=2)std.push(`<div>${+hh.time[i].slice(11,13)}<b>${Math.round(hh.temperature_2m[i])}°</b><u>${pp(regenAb(hh,i))}</u></div>`);
-    const hm=dy.time[0]?`heute ${Math.round(dy.temperature_2m_max[0])}° / ${Math.round(dy.temperature_2m_min[0])}°`:"";
-    h=`<h3>Wetter Aubing${wxAltTxt()}</h3><div class="wx-jetzt"><span class="wx-g">${Math.round(c.temperature_2m)}°</span><div><b>${esc(s?.t||WMO[c.weather_code]||"")}</b><small>${esc([hm,s?.s].filter(Boolean).join(" · "))}</small></div></div>`
-      +wxChips(c)+(std.length?`<div class="std">${std.join("")}</div>`:"");
+    const mx=dy.time[0]?Math.round(dy.temperature_2m_max[0]):null, mn=dy.time[0]?Math.round(dy.temperature_2m_min[0]):null;
+    const hm=mx!=null?`<small title="heute höchstens ${mx}°, mindestens ${mn}°"><span aria-hidden="true">↑</span> ${mx}° <span aria-hidden="true">↓</span> ${mn}°</small>`:"";
+    const alt=Date.now()-wxOk>30*60000?`<small class="wx-alt">Stand ${fmtT(wxOk)}</small>`:"";
+    h=`<div class="wxl"><div class="wx-k1">${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<span class="wx-g">${Math.round(c.temperature_2m)}°</span>`
+      +`<span class="wx-l"><b>${esc(s?.t||WMO[c.weather_code]||"")}</b>${hm}${s?.s?`<small>${esc(s.s)}</small>`:""}${alt}</span></div>`
+      +`<div class="wx-m">${std.length?`<div class="std">${std.join("")}</div>`:""}</div>`
+      +`<div class="wx-r">${wxSonneHTML()}${wxFaktenHTML(c)}</div></div>`;
   }
-  if(el._html!==h){el.innerHTML=h;el._html=h;}
+  if(el._html!==h){el.innerHTML=h;el._html=h;if(uebBereit)try{zlRand();}catch{}}   // die Leiste kann ihre Höhe ändern (Ausfall, Kurzsatz)
 }
 // Seite „Wetter“: jetzt (groß), Wind, Luft, Pollen, Tageslicht, 12 Stunden – die 7 Tage zeichnet showWeek
 function wxSeiteZeigen(){
@@ -4028,7 +4088,7 @@ function zuhauseZeigen(){
   const hm=$("#heat-msg"), hf=$("#zuhause-f"), fehler=heizPw&&hm&&!hm.hidden?hm.textContent.replace(/\s+/g," ").trim():"";
   if(hf){hf.hidden=!fehler;if(hf.textContent!==fehler)hf.textContent=fehler;}
   // Saugroboter: eine Zeile unter den Räumen (auch im Besuchsmodus)
-  const sz=$("#zuhause-s");let sh="";try{sh=saZeileHTML();}catch(e){console.warn("Saugroboter:",e&&e.message);}
+  const sz=$("#zuhause-s");let sh="";try{sh=saKarteHTML();}catch(e){console.warn("Saugroboter:",e&&e.message);}
   if(sz){if(sz.hidden!==!sh)sz.hidden=!sh;if(sz._html!==sh){sz.innerHTML=sh;sz._html=sh;}}
   if(lichtData&&lichtPw){const an=lichtData.bereiche.filter(b=>b.an&&!LICHT_AUSBLENDEN.includes(b.name.trim().toLowerCase()));
     // Anzahl statt Raumname (ein Name passt nicht in das kleine Feld); die Namen stehen im title
@@ -4064,11 +4124,14 @@ function lueftZeigen(){
   if(el.hidden!==!h)el.hidden=!h;
   if(neu&&uebBereit)zlRand();   // Band kam, ging oder wurde länger: Platz unten neu prüfen
 }
-// Sicherheitsnetz Wand: Die rechte Spalte soll ohne Blättern passen. Erst ohne „eng“ messen, nur wenn sie dann überläuft, „eng“
-// setzen (beides im selben Durchlauf, also ohne Flackern). Unsichtbar (andere Seite): nichts ändern.
+// Sicherheitsnetz Wand: Die rechte Spalte soll ohne Blättern passen. Erst ohne Hilfen messen; läuft sie über, zuerst „knapp“
+// (Modus und Räume der Robby-Karte fallen weg), reicht das nicht, zusätzlich „eng“ (alles rückt zusammen) – im selben Durchlauf,
+// also ohne Flackern. Unsichtbar (andere Seite): nichts ändern.
 function rechtsEng(){
   const re=$(".rechts");if(!re||!re.clientHeight)return;
-  re.classList.remove("eng");if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
+  re.classList.remove("knapp","eng");
+  if(re.scrollHeight>re.clientHeight+1)re.classList.add("knapp");   // 1. Stufe: Modus und Räume der Robby-Karte weglassen (stehen auf „Steuern“)
+  if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
   saZeilePassen();   // „eng“ ändert die Breite für den Text der Saugroboter-Zeile (kleineres Symbol)
 }
 // Pille „Regen ab 13:00 · 70 %“ rechts: nur, wenn der Beginn nicht schon in der Zeitleiste steht (heute, unter den 12 Einträgen)
