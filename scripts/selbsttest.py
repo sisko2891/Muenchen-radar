@@ -223,17 +223,6 @@ def db_pruefen(t, seite, dienste, herkunft, jetzt):
         else "S4-Zähler bekommt keine Echtzeit der DB (Reserve) mehr" if not echt else "S4-Zähler bekommt den Fahrplan der DB (Reserve) nicht mehr")
 
 
-def aubing_pruefen(t, seite, jetzt):
-    """Reiter „Aubing & Freiham“: Der Schritt läuft im Abgleich mit continue-on-error (ein Ausfall färbt den Lauf nicht
-    rot). Schreibt er data/aubing.json noch? Über 12 h alt (wie der Hinweis im Reiter; nachts ruht der Abgleich ca. 8 h)."""
-    c, _, d = holen(seite + "data/aubing.json")
-    j = json_von(d) if c == 200 else None
-    stand = j.get("stand") if isinstance(j, dict) else None
-    ok = isinstance(stand, (int, float)) and not isinstance(stand, bool) and isinstance(j.get("eintraege"), list) \
-        and jetzt.timestamp() * 1000 - stand < 12 * 3600e3
-    t.p("aubing", ok, "Aubing & Freiham: Meldungen werden abgeglichen" if ok else "Aubing & Freiham: Abgleich der Meldungen steht")
-
-
 def main():
     jetzt = datetime.now(timezone.utc)
     if os.environ.get("SELBSTTEST_ANLASS") == "zeitplan" and OUT.exists():
@@ -251,7 +240,6 @@ def main():
     dienste_pruefen(t, dienste, herkunft, jetzt)
     fahrplan_pruefen(t, seite, dienste, herkunft, jetzt)
     db_pruefen(t, seite, dienste, herkunft, jetzt)
-    aubing_pruefen(t, seite, jetzt)
     ok = all(p["ok"] for p in t.punkte)
     if os.environ.get("GITHUB_OUTPUT"):   # nur ein echter Test bewertet den Lauf (ein übersprungener meldet nichts doppelt)
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:

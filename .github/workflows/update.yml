@@ -150,11 +150,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: python scripts/fetch_germering.py
-      - name: Aubing & Freiham (Überschriften aus dem Viertel)
-        id: aubing
-        continue-on-error: true
-        timeout-minutes: 10
-        run: python scripts/fetch_aubing.py
 
       # ---------- private Daten: nur verschlüsselt in den geschützten Speicher, nichts davon ins Projekt oder Protokoll ----------
 
@@ -165,7 +160,7 @@ jobs:
         run: |
           # geänderte öffentliche Daten
           # nur die Dateien, die dieser Abgleich schreibt – Adressdateien der Dienste, Soll-Fahrplan und Selbsttest nie
-          for f in events events-seen ferien pollen kino kino-germering aubing aubing-merk; do [ -f "data/$f.json" ] && git add "data/$f.json"; done
+          for f in events events-seen ferien pollen kino kino-germering; do [ -f "data/$f.json" ] && git add "data/$f.json"; done
           # Sicherung: Verschlüsselte private Dateien werden nie (wieder) ins Projekt aufgenommen
           if git diff --cached --name-only --diff-filter=AM | grep -q '\.enc\.json$'; then echo "::error::private Datei würde ins Projekt gelangen – abgebrochen"; exit 1; fi
           # Schreibschlüssel nur für diesen Schritt (nicht in der git-Einstellung für alle anderen Schritte)
@@ -180,7 +175,6 @@ jobs:
           cp -r index.html js lib img data fonts _site/
           find _site -name '*.enc.json' -delete     # private Ablagen gehören nie auf die öffentliche Seite
           rm -f _site/data/events-seen.json         # Merkliste des Abgleichs: braucht die Seite nicht
-          rm -f _site/data/aubing-merk.json         # ebenso der Merkzettel der Aubing-Quellen
           python3 - <<'PY'
           # Skripte mit Prüfsumme adressieren: Seite und Skript passen so immer zusammen (kein veralteter Zwischenspeicher),
           # und die stündliche Versionsprüfung der Seite erkennt auch geänderte Skripte.
@@ -198,8 +192,8 @@ jobs:
           path: _site
       # Ferien, Pollen und Kinopreise sind Beiwerk: Ein Ausfall färbt den Lauf nicht rot, soll aber nicht unbemerkt bleiben.
       - name: Hinweis auf ausgefallene Nebenquellen
-        if: always() && (steps.ferien.outcome == 'failure' || steps.pollen.outcome == 'failure' || steps.kino.outcome == 'failure' || steps.germering.outcome == 'failure' || steps.aubing.outcome == 'failure')
-        run: echo "::warning::Nebenquelle ausgefallen – Ferien ${{ steps.ferien.outcome }}, Pollen ${{ steps.pollen.outcome }}, Kinopreise ${{ steps.kino.outcome }}, Kino Germering ${{ steps.germering.outcome }}, Aubing ${{ steps.aubing.outcome }}. Die Seite zeigt dafür den bisherigen Stand."
+        if: always() && (steps.ferien.outcome == 'failure' || steps.pollen.outcome == 'failure' || steps.kino.outcome == 'failure' || steps.germering.outcome == 'failure')
+        run: echo "::warning::Nebenquelle ausgefallen – Ferien ${{ steps.ferien.outcome }}, Pollen ${{ steps.pollen.outcome }}, Kinopreise ${{ steps.kino.outcome }}, Kino Germering ${{ steps.germering.outcome }}. Die Seite zeigt dafür den bisherigen Stand."
 
       - name: Gescheiterte Abrufe melden
         if: always() && (steps.events.outcome == 'failure' || steps.privat.outcome == 'failure' || steps.kalender.outcome == 'failure' || steps.speichern.outputs.fehler == '1')

@@ -1574,7 +1574,7 @@ const feiertag=d=>feiertageJahr(+d.slice(0,4))[d]||null;
 function schulfrei(d){const y=+d.slice(0,4);const t=new Date(Date.UTC(y,10,22));while(t.getUTCDay()!==3)t.setUTCDate(t.getUTCDate()-1);return d===t.toISOString().slice(0,10)?"Buß- und Bettag":null;}
 let ferien=[];
 const ferienAm=d=>(ferien.find(f=>f.von<=d&&d<=f.bis)||{}).name||null;
-function loadFerien(){getJSON("data/ferien.json").then(x=>{ferien=(Array.isArray(x?.ferien)?x.ferien:[]).filter(f=>f&&typeof f.von==="string"&&typeof f.bis==="string");if(calData)renderCal();if(seite==="dienst")dienstZeigen();ferienZeigen();}).catch(()=>{});}
+function loadFerien(){getJSON("data/ferien.json").then(x=>{ferien=(Array.isArray(x?.ferien)?x.ferien:[]).filter(f=>f&&typeof f.von==="string"&&typeof f.bis==="string");if(calData)renderCal();if(seite==="dienst")dienstZeigen();}).catch(()=>{});}
 loadFerien();
 setInterval(loadCal,60*60000);
 setInterval(()=>{if(calData)renderCal();},60000);
@@ -2399,65 +2399,6 @@ function renderFilms(){
 }
 document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.onclick=()=>{cinema=b.dataset.c;store.set("cinema",cinema);loadCinema(cinema);});
 
-/* ---------- Aubing & Freiham: Überschriften aus dem Viertel (data/aubing.json, vom Datenabgleich etwa alle 2–3 h) ---------- */
-// abNeuAb: Stand der Daten, die beim letzten Öffnen der Seite zu sehen waren (null: noch offen, wird beim Zeichnen gesetzt)
-let abDaten=null, abFehler=null, abGeholt=0, abFilter=store.get("aubingFilter",""), abNeuAb=null, abMerken=false;
-if(!["","nachrichten","blaulicht","rathaus"].includes(abFilter))abFilter="";
-const AB_K={nachrichten:"Nachrichten",blaulicht:"Blaulicht",rathaus:"Rathaus"};
-// Datum einer Meldung → Zeitpunkt (reines Datum: 12 Uhr)
-const abMs=d=>typeof d!=="string"?NaN:/^\d{4}-\d{2}-\d{2}$/.test(d)?Date.parse(d+"T12:00:00"):Date.parse(d);
-function abZeit(d){
-  const t=abMs(d);if(!Number.isFinite(t))return "";
-  const nurTag=/^\d{4}-\d{2}-\d{2}$/.test(d), tag=nurTag?d:dayKey(d), heute=berlinDay(), diff=Math.round((Date.parse(heute)-Date.parse(tag))/864e5);
-  if(!nurTag&&diff===0&&t<=Date.now()){const m=Math.round((Date.now()-t)/60000);return m<60?(m<=1?"gerade":`vor ${m} min`):`vor ${Math.round(m/60)} h`;}
-  if(diff===0)return "heute";if(diff===1)return "gestern";
-  const wt=new Date(tag+"T12:00:00Z").toLocaleDateString("de-DE",{weekday:"short",timeZone:"UTC"}).replace(".","");
-  if(diff>1&&diff<7)return wt;
-  return (diff<0?wt+" ":"")+tag.slice(8,10)+"."+tag.slice(5,7)+".";
-}
-async function loadAubing(){
-  try{const d=await getJSON("data/aubing.json");if(!d||!Array.isArray(d.eintraege))throw new Error("unerwartete Antwort");abDaten=d;abFehler=null;abGeholt=Date.now();}
-  catch(e){abFehler=errTxt(e);}
-  renderAubing();
-}
-function renderAubing(){
-  const liste=$("#af-liste"), fuss=$("#af-fuss");if(!liste||!fuss)return;
-  document.querySelectorAll("#af-filter .chip").forEach(c=>c.setAttribute("aria-pressed",String(c.dataset.k===abFilter)));
-  if(!abDaten){liste.innerHTML=`<div class="empty">${abFehler?"Meldungen gerade nicht abrufbar ("+esc(abFehler)+").":"Lade…"}</div>`;fuss.textContent="";return;}
-  // neueste zuerst: Zeitpunkt der Meldung, höchstens der Zeitpunkt, an dem sie zuerst auftauchte (angekündigte Termine nicht ganz oben)
-  const sk=e=>{const t=abMs(e.d), s=Number.isFinite(e.s)?e.s:NaN;return Number.isFinite(t)&&Number.isFinite(s)?Math.min(t,s):Number.isFinite(t)?t:Number.isFinite(s)?s:0;};
-  const ok=abDaten.eintraege.filter(e=>e&&typeof e.t==="string"&&typeof e.u==="string"&&/^https:\/\//.test(e.u)&&Object.hasOwn(AB_K,e.k));
-  const l=ok.filter(e=>!abFilter||e.k===abFilter).sort((a,b)=>sk(b)-sk(a)).slice(0,40);
-  // „NEU“: zuerst aufgetaucht nach dem Stand, der beim letzten Öffnen zu sehen war (beim ersten Mal: die letzten 24 h)
-  const sichtbar=seite==="aubing";
-  if(abNeuAb===null&&sichtbar){const g=store.get("aubingGesehenStand",null);abNeuAb=Number.isFinite(g)&&g>0?g:(Number.isFinite(abDaten.stand)?abDaten.stand:Date.now())-24*3600000;}
-  // gemerkt wird der Stand, der beim Öffnen zu sehen war – was danach bei offenem Reiter nachkommt, bleibt beim nächsten Mal NEU
-  if(sichtbar&&abMerken&&Number.isFinite(abDaten.stand)){store.set("aubingGesehenStand",abDaten.stand);abMerken=false;}
-  const neuAb=abNeuAb===null?Infinity:abNeuAb;
-  liste.innerHTML=l.length?l.map(e=>{
-    const neu=Number.isFinite(e.s)&&e.s>neuAb;
-    const auch=(Array.isArray(e.a)?e.a:[]).filter(x=>x&&typeof x.q==="string"&&typeof x.u==="string"&&/^https:\/\//.test(x.u)).slice(0,3);
-    return `<div class="af-i"><span class="af-k ${e.k}">${AB_K[e.k]}</span><a class="af-t" href="${esc(e.u)}" target="_blank" rel="noopener noreferrer">${esc(e.t)}${e.p===true?'<span class="af-plus" title="Bezahlartikel">PLUS</span>':""}${neu?'<span class="af-neu">NEU</span>':""}</a><span class="af-z">${esc(abZeit(e.d))}</span><span class="af-q">${esc(typeof e.q==="string"?e.q:"")}${auch.length?" · auch bei "+auch.map(x=>`<a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(x.q)}</a>`).join(", "):""}</span></div>`;
-  }).join(""):`<div class="empty">${ok.length?"Keine Meldungen in dieser Auswahl.":"Zurzeit keine Meldungen."}</div>`;
-  // Fuß: Stand, gestörte Quellen (letzter Abruf mit Fehler und seit über 2 Abständen, mindestens 6 h, kein fehlerfreier),
-  // stehender Abgleich (über 12 h – nachts ruht er bis zu etwa 8 h)
-  const qs=Array.isArray(abDaten.quellen)?abDaten.quellen.filter(q=>q&&typeof q.n==="string"&&q.fehler&&
-    (!Number.isFinite(q.ok)||Date.now()-q.ok>Math.max(2*(Number.isFinite(q.iv)?q.iv:3600)*1000,6*3600000))):[];
-  const stand=Number.isFinite(abDaten.stand)?abDaten.stand:0, alt=stand&&Date.now()-stand>12*3600000;
-  fuss.innerHTML=["Nur Überschriften mit Link zur Quelle",stand?`Stand ${alt?fmtD(stand)+" ":""}${fmtT(stand)}`:"",
-    alt?"<b>⚠ Abgleich steht</b>":"",abFehler?`<b>⚠ nicht neu geladen</b> (${esc(abFehler)})`:"",
-    ...qs.map(q=>`<b>⚠ ${esc(q.n)}: Abruf gestört</b>${Number.isFinite(q.ok)?` (zuletzt vollständig ${Date.now()-q.ok>20*3600000?fmtD(q.ok)+" ":""}${fmtT(q.ok)})`:""}`)].filter(Boolean).join(" · ");
-}
-// Reiter geöffnet: „NEU“ gilt gegenüber dem beim letzten Mal gezeigten Stand (wird beim nächsten Zeichnen festgelegt)
-function aubingAuf(){
-  abNeuAb=null;abMerken=true;
-  if(!abDaten||Date.now()-abGeholt>30*60000)loadAubing();else renderAubing();
-}
-// Zeitangaben („vor 5 min“, „heute“) aktuell halten, solange der Reiter zu sehen ist
-const abSichtbar=()=>abDaten&&!document.hidden&&seite==="aubing";
-setInterval(()=>{if(abSichtbar())renderAubing();},60000);
-document.addEventListener("visibilitychange",()=>{if(abSichtbar())renderAubing();});
-binde("#af-filter","click",e=>{const c=e.target.closest(".chip");if(!c)return;abFilter=c.dataset.k||"";store.set("aubingFilter",abFilter);renderAubing();});
 
 renderKw();loadEvents();
 // beide Kinos im Hintergrund laden, damit die Merkliste Filme findet
@@ -2466,7 +2407,7 @@ loadCinemas();loadKinoPreise();
 
 /* ---------- Dauerbetrieb (iPad an der Wand) ---------- */
 // Events, Kino, Pollen und Ferien stündlich neu laden; fehlgeschlagene Abrufe behalten die alten Daten
-setInterval(()=>{loadEvents();loadCinemas();loadKinoPreise();loadPollen();loadFerien();loadAubing();},60*60000);
+setInterval(()=>{loadEvents();loadCinemas();loadKinoPreise();loadPollen();loadFerien();},60*60000);
 // Uhrzeit-Wechsel: nach Mitternacht Kino-Tag neu wählen
 let lastDay=dayKey(new Date().toISOString());
 setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDay=d;day=null;renderFilms();renderHits();}},60000);
@@ -4142,24 +4083,11 @@ function uebersichtZeigen(){
   if(L)for(const f of [fokusZeigen,zeitleisteZeigen,tageskartenZeigen,regenPille])try{f(L);}catch(e){console.warn("Übersicht:",e&&e.message);}
   try{zuhauseZeigen();}catch(e){console.warn("Übersicht:",e&&e.message);}
 }
-// Seite „Aubing“, rechts: nächste Schulferien (data/ferien.json) und Feiertage in Bayern
-function ferienZeigen(){
-  const el=$("#af-termine");if(!el)return;
-  const heute=berlinDay(), kurz=d=>d.slice(8,10)+"."+d.slice(5,7)+".", tage=d=>Math.round((Date.parse(d+"T12:00:00Z")-Date.parse(heute+"T12:00:00Z"))/864e5);
-  const tag=d=>new Date(d+"T12:00:00Z").toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"UTC"});
-  const fe=ferien.filter(f=>f.bis>=heute).sort((a,b)=>a.von<b.von?-1:1)[0];
-  let h=`<h3>Schulferien Bayern</h3>`;
-  if(fe){const n=tage(fe.von);h+=`<div class="ft-gross">${esc(kurz(fe.von))}–${esc(kurz(fe.bis))}</div><div class="muted">${esc(fe.name||"Ferien")} · ${n<=0?"laufen gerade":n===1?"ab morgen":`in ${n} Tagen`}</div>`;}
-  else h+=`<div class="empty">Keine kommenden Ferien bekannt.</div>`;
-  const ft=[];for(let i=0,d=heute;i<400&&ft.length<4;i++,d=dnPlus(d,1)){const n=feiertag(d);if(n)ft.push([d,n]);}
-  h+=`<h3 class="abst">Feiertage</h3>`+ft.map(([d,n])=>`<div class="li"><b>${esc(tag(d))}</b><small>${esc(n)}${tage(d)<=31?` · in ${tage(d)} ${tage(d)===1?"Tag":"Tagen"}`:""}</small></div>`).join("");
-  if(el._html!==h){el.innerHTML=h;el._html=h;}
-}
 
 /* ---------- Seiten (Symbolleiste, Hash-Router) ----------
-   #start (Übersicht) · #dienst · #s4 · #freizeit · #aubing · #wetter · #steuern; alte Adressen #live → #s4, #kino/#events → #freizeit.
+   #start (Übersicht) · #dienst · #s4 · #freizeit · #wetter · #steuern; alte Adressen #live → #s4, #kino/#events → #freizeit.
    Nur diese Werte gelten (Unbekanntes → Übersicht). Nach 2 min ohne Bedienung geht es zurück zur Übersicht. */
-const SEITEN=["start","dienst","s4","freizeit","aubing","wetter","steuern"], SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit",sauger:"steuern"};   // #sauger: Kasten auf „Steuern“
+const SEITEN=["start","dienst","s4","freizeit","wetter","steuern"], SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit",sauger:"steuern",aubing:"start"};   // #sauger: Kasten auf „Steuern“; #aubing: Reiter entfernt
 function zeige(p){if(!SEITEN.includes(p))p="start";if(location.hash!=="#"+p)location.hash=p;else route();}
 function route(){
   const h=location.hash.slice(1), p=SEITEN.includes(h)?h:Object.hasOwn(SEITE_ALT,h)?SEITE_ALT[h]:"start";   // nur eigene Einträge (nicht „constructor“ o. Ä.)
@@ -4171,7 +4099,7 @@ function route(){
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
   if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();if(vorher==="steuern")saEinZu();saBand();warnungOrt();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte)
   if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
-  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),aubing:()=>{aubingAuf();ferienZeigen();},wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();}}[p];
+  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="events")$("#ev-box")?.scrollIntoView({block:"start"});
   if(h==="sauger")$("#sauger")?.scrollIntoView({block:"start"});
