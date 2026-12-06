@@ -121,7 +121,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .box .abst{margin-top:16px}
 .kopf{display:flex;justify-content:space-between;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-bottom:8px}
 .kopf h3{margin:0}
-.box.alarm{box-shadow:0 0 0 2px var(--ba)}
+.box.alarm{box-shadow:inset 0 0 0 2px var(--ba),0 10px 30px -18px rgba(0,0,0,.6)}   /* Rahmen innen: außen schnitte ihn die blätternde Spalte an drei Seiten ab */
 .warnung{margin:12px 24px 0;padding:10px 14px;border-radius:14px;background:var(--stoer);box-shadow:inset 3px 0 0 var(--ba);color:var(--stoer-ink);font-weight:600}
 
 /* ---------- Übersicht: Mitte (Fokus, Kacheln, Zeitleiste) und rechte Spalte ---------- */
@@ -230,6 +230,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .wx-l{min-width:0}
 .wx-l b{display:block;font-size:.98rem;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wx-l small{display:block;font-size:.76rem;line-height:1.25;color:var(--mu2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wx-alt{font-weight:600;font-size:.9em;color:var(--wa);letter-spacing:0;text-transform:none;white-space:nowrap}   /* „Stand 14:05“ bei altem Wetter */
 .wx-l small.wx-alt{color:var(--wa);font-weight:600}
 .wx-m{min-width:0;padding:0 10px;margin:0 12px;border-left:1px solid var(--rand);border-right:1px solid var(--rand)}
 .std{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;font-size:.74rem;color:var(--mu)}
@@ -245,7 +246,6 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .wx-sonne.nacht{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);color:var(--mu)}
 .wx-sonne.nacht .bahn{height:1px}
 .wx-fakten{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px}
-.wx-fakten:only-child{margin-top:0}
 .wx-fakten>div{display:flex;align-items:center;gap:5px;min-width:0}
 .wx-fakten svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--mu2);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .wx-fakten span{min-width:0;font-size:.64rem;color:var(--mu);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -345,6 +345,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .sa-kz button svg{width:18px;height:18px}
 .sa-kz button.go{background:var(--sa);color:#0d1320}
 .sa-kz button:active{transform:scale(.96)} .sa-kz button:disabled{opacity:.45;cursor:default}
+.sa-kz button.go:disabled{background:var(--k3);color:var(--ink)}
 /* Karte „Robby“ (app.js saKarteHTML): Kopf wie die frühere Zeile, darunter zwei Felder (zuletzt | Automatik bzw. bisher | Räume)
    und – solange ein Start möglich ist – Modus und Räume zum Antippen. Türkis = läuft, rot = Fehler, orange = Wartung/Hinweis,
    lila = Automatik geplant. Wird die rechte Spalte zu hoch, fallen zuerst Modus und Räume weg (.rechts.knapp, app.js rechtsEng). */
@@ -366,11 +367,12 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .sa-kc{margin-right:2px}
 .sa-kc h4{font:700 .62rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:9px 0 5px}
 .sa-kc>div{display:flex;flex-wrap:wrap;gap:6px 5px}
-.sa-kc button{min-height:36px;max-width:100%;padding:0 10px;border:0;border-radius:999px;background:rgba(255,255,255,.075);color:var(--mu2);font:500 .74rem var(--f);
+.sa-kc button{min-height:40px;max-width:100%;padding:0 10px;border:0;border-radius:999px;background:rgba(255,255,255,.075);color:var(--mu2);font:500 .74rem var(--f);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;touch-action:manipulation}
-.sa-kc button[aria-pressed="true"]{background:color-mix(in srgb,var(--sa) 22%,transparent);color:var(--sa);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sa) 55%,transparent)}
+.sa-kc button[aria-pressed="true"]{background:color-mix(in srgb,var(--sa) 22%,transparent);color:var(--sa);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sa) 55%,transparent)}
 .sa-kc button:active{transform:scale(.97)} .sa-kc button:disabled{opacity:.45;cursor:default}
 .rechts.knapp .sa-kc{display:none}
+@media (min-width:1000px) and (min-height:600px){.sa-kc button{min-height:36px}}   /* Wand: Spalte ohne Blättern – 40 px drängten die Auswahl bei 6 Räumen hinaus */
 /* Sicherheitsnetz (app.js rechtsEng): Passt die rechte Spalte der Wand trotzdem nicht ohne Blättern (Fenster-Hinweis, Unwetter-
    oder Notizband, Notizzettel, 6 Räume), rückt sie enger zusammen. Uhr und Wetter bleiben gleich groß, Tippflächen ≥ 40 px. */
 .rechts.eng{gap:4px;padding-top:calc(14px + var(--sy,0px));padding-bottom:8px}
@@ -478,14 +480,14 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .lueft.knapp small{display:none}
 /* Luftfeuchte der Räume (Übersicht „Zuhause“ und Raumkarten auf „Steuern“), nach dem angezeigten (gerundeten) Wert: unter 60 % grüner
    Schimmer wie die passende S4-Kachel, ab 60 % orange wie die verspätete, ab 70 % rot wie die ausgefallene; die Zahl in der Signalfarbe.
-   Ohne Feuchtewert neutral. Orange etwas schwächer gemischt als bei der S4 (10 %), damit die Zahl auch in den Tagfarben ≥ 4,5:1 hat. */
+   Ohne Feuchtewert neutral. Orange etwas schwächer gemischt als bei der S4 (10 %), damit die Zahl auch vor hellem Himmel ≥ 4,5:1 hat. */
 .room.fe-ok{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}   /* Übersicht (.zr): ruhiges Glas, nur die Zahl grün */
 .zr.fe-wa,.room.fe-wa{background:color-mix(in srgb,var(--wa) 10%,var(--k2));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wa) 70%,transparent)}
 .zr.fe-ba,.room.fe-ba{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 60%,transparent)}
 .zr.fe-ok .zr-h,.room.fe-ok .sub{color:var(--ok)} .zr.fe-wa .zr-h,.room.fe-wa .sub{color:var(--wa)} .zr.fe-ba .zr-h,.room.fe-ba .sub{color:var(--ba)}
 .zr:is(.fe-wa,.fe-ba) .zr-h,.room:is(.fe-wa,.fe-ba) .sub{font-weight:600}
 .zr-h svg{color:inherit}
-/* in den getönten Räumen: helleres Grau und aufgehellte Hinweisfarben, damit aller Text auch in den Tagfarben ≥ 4,5:1 hat */
+/* in den getönten Räumen: helleres Grau und aufgehellte Hinweisfarben, damit aller Text auch vor hellem Himmel ≥ 4,5:1 hat */
 .zr:is(.fe-ok,.fe-wa,.fe-ba).aus :is(.zr-i,.zr-n,.zr-s),.zr:is(.fe-ok,.fe-wa,.fe-ba) .zr-st.fr,.room:is(.fe-ok,.fe-wa,.fe-ba) .nm{color:var(--mu2)}
 .zr:is(.fe-ok,.fe-wa,.fe-ba) :is(.zr-st.ab,.zr-st.neu),.zr:is(.fe-ok,.fe-wa,.fe-ba).neu .zr-s{color:color-mix(in srgb,var(--ac) 65%,var(--ink))}
 .zr:is(.fe-ok,.fe-wa,.fe-ba) .zr-st.fe{color:color-mix(in srgb,#6aa8ff 60%,var(--ink))}

@@ -1196,7 +1196,7 @@ function saKnopf(k,text){
 // Fehler: was kaputt ist, steht groß im Band über dem Fokus (saBand) – die Karte zeigt nur „Fehler“ und den Akku.
 function saKarteHTML(){
   if(!saZeigen()||!saData)return "";
-  const d=saData, jetzt=Date.now(), s=saSicht(d,jetzt), z=d.zustand, nb=t=>t.replace(/ /g," "), err=s.kl==="err";
+  const d=saData, jetzt=Date.now(), s=saSicht(d,jetzt), z=d.zustand, nb=t=>t.replace(/\u00a0/g," "), err=s.kl==="err";
   // Titel: „Robby“, bei Fehler/offline/abgemeldet mit dem Zustand dahinter (Kurzform: nur der Zustand). Unterzeile: Hinweis
   // (orange), Zustand, Akku – was in den Feldern darunter steht (zuletzt, seit, Räume, Plan), steht hier nicht noch einmal
   const sonder=err||d.verloren||!s.da, kurz=err?"Fehler":sonder?s.titelK:"", titel=sonder?"Robby · "+kurz:"Robby";
@@ -1209,7 +1209,7 @@ function saKarteHTML(){
   const kn=s.kn.map(k=>{
     if(k!=="start"||!st)return saKnopf(k,false);
     const v=saVerb(saModusBody().modus||z.modus), t=sel.length?(sel.length===1?"1 Raum":sel.length+" Räume"):"Start";
-    return `<button type="button" class="go txt" data-sa="${sel.length?"raeume":"start"}" aria-label="${esc(sel.length?`${t} ${v}`:"Alles "+v)}"${saBusy?" disabled":""}>${SA_PLAY}<span>${esc(t)}</span></button>`;}).join("");
+    return `<button type="button" class="go txt" data-sa="${sel.length?"raeume":"start"}" aria-label="${esc(sel.length?`${t} ${v}`:"Start: alles "+v)}"${saBusy?" disabled":""}>${SA_PLAY}<span>${esc(t)}</span></button>`;}).join("");
   let h=`<div class="sa-k ${s.kl}"><div class="sa-z"><a href="#sauger" title="${esc(voll)}" aria-label="${esc(lab)}">${saIco(err)}<span class="sa-tx"><b>${kurz?`<span class="l">${esc(titel)}</span><span class="k">${esc(kurz)}</span>`:esc(titel)}</b>${u?`<small>${u}</small>`:""}</span></a>`
     +(kn?`<span class="sa-kz">${kn}</span>`:"")+`</div>`;
   if(s.da&&!err&&!d.verloren){
@@ -1220,9 +1220,9 @@ function saKarteHTML(){
       if(m||seit)f+=F(m||seit,m&&seit?"bisher · "+seit:m?"bisher":"unterwegs");
       if(z.art!=="rueck"&&d.lauf)f+=F(r.length?r.join(", "):"alle Räume",(r.length===1?"Raum":"Räume")+(autoL?" · Automatik":""));
     }else{
-      const a=d.automatik, plan=!besuch&&!!privData&&a.an&&!a.ruht&&a.geplant&&a.geplant.von-jetzt<20*3600e3?a.geplant:null, m=mehr(d.letzte);
+      const a=d.automatik, plan=!besuch&&!!privData&&a.an&&!a.ruht&&a.geplant?a.geplant:null, bald=plan&&plan.von-jetzt<20*3600e3, m=mehr(d.letzte);
       f+=d.letzte?F(saWann(d.letzte.ende),"zuletzt"+(m?" · "+m:"")):F("noch keine","Reinigung bekannt");
-      f+=plan?F(saWann(plan.von),"Automatik geplant","auto"):!a.an?F("aus","Automatik"):besuch||a.ruht==="Besuch"?F("ruht","Automatik · Besuch")
+      f+=plan?F(saWann(plan.von),"Automatik geplant",bald?"auto":""):!a.an?F("aus","Automatik"):besuch||a.ruht==="Besuch"?F("ruht","Automatik · Besuch")
         :privData&&a.ruht&&a.geplant?F("wartet","Automatik · "+a.ruht):F("an","Automatik"+(privData?" · kein Start geplant":""));
     }
     if(f)h+=`<div class="sa-ki">${f}</div>`;
@@ -1233,6 +1233,13 @@ function saKarteHTML(){
     }
   }
   return h+`</div>`;
+}
+// Auswahl geändert: beide Ansichten neu zeichnen und den Fokus auf demselben Knopf halten (Tastatur: sonst fiele er auf die Seite zurück)
+function saNeu(b){
+  const hatte=document.activeElement===b, box=b.closest("#zuhause-s,#sauger"),
+    q=`[data-sa="${b.dataset.sa}"]`+(b.dataset.id?`[data-id="${b.dataset.id}"]`:"")+(b.dataset.m?`[data-m="${b.dataset.m}"]`:"");
+  saKasten();if(uebBereit)zuhauseZeigen();
+  if(hatte&&box&&!b.isConnected)box.querySelector(q)?.focus({preventScroll:true});
 }
 // Zeile: Passt der Titel bzw. die Unterzeile nicht in eine Zeile, erst Entbehrliches weglassen (.weg, nach data-w), dann die
 // Kurzform (.kurz) mit allem und wieder ohne Entbehrliches; reicht auch das nicht, kürzt die Auslassung „…“. Alles im selben
@@ -1380,9 +1387,9 @@ function saKlick(b){
   else if(a==="weiter")saBefehl("/weiter",{},"Saugroboter macht weiter");
   else if(a==="station")saBefehl("/station",{},"Saugroboter fährt zur Station");
   else if(a==="quittieren")saBefehl("/quittieren",{},"Fehler quittiert");
-  else if(a==="raum"){const id=+b.dataset.id;saRaeume=saRaeume.includes(id)?saRaeume.filter(x=>x!==id):[...saRaeume,id];saKasten();if(uebBereit)zuhauseZeigen();}
-  else if(a==="raum-alle"){saRaeume=[];saKasten();if(uebBereit)zuhauseZeigen();}   // Karte der Übersicht: „Alle“ = keine Auswahl
-  else if(a==="modus-w"){if(SA_MODI.some(x=>x[0]===b.dataset.m)){saWahl.modus=b.dataset.m;saKasten();if(uebBereit)zuhauseZeigen();}}
+  else if(a==="raum"){const id=+b.dataset.id;saRaeume=saRaeume.includes(id)?saRaeume.filter(x=>x!==id):[...saRaeume,id];saNeu(b);}
+  else if(a==="raum-alle"){saRaeume=[];saNeu(b);}   // Karte der Übersicht: „Alle“ = keine Auswahl
+  else if(a==="modus-w"){if(SA_MODI.some(x=>x[0]===b.dataset.m)){saWahl.modus=b.dataset.m;saNeu(b);}}
   else if(a==="raeume"){
     const ids=saRaeume.filter(id=>d.raeume.some(r=>r.id===id));if(!ids.length||!saStartbar(d))return;
     const namen=ids.map(id=>d.raeume.find(r=>r.id===id).name), mb=saModusBody(), v=saVerb(mb.modus||d.zustand.modus);
@@ -1747,7 +1754,7 @@ function windHTML(c){
     <span>${Math.round(c.wind_speed_10m)} km/h <small>aus ${dir} · Böen ${gust}</small></span></span>`;
 }
 const ico=(code,day,label)=>`<svg role="img" aria-label="${esc(label||"")}"><use href="#i-${wxIcon(code,day)}"/></svg>`;
-// Sonnenauf- und -untergang gehören zur Grundabfrage (auch die einfache Rückfall-Abfrage liefert sie): Daraus kommen die Tag-/Nachtfarben
+// Sonnenauf- und -untergang gehören zur Grundabfrage (auch die einfache Rückfall-Abfrage liefert sie): Daraus kommt der Himmel (Morgen, Tag, Abend, Nacht)
 const WX_URL="https://api.open-meteo.com/v1/forecast?latitude=48.15&longitude=11.41&current=temperature_2m,apparent_temperature,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day&timezone=Europe%2FBerlin&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset";
 // wxRoh: letzte vollständige Antwort {d,c,h,iNow} – Abruf (loadWx) und Darstellung (wxZeigen) sind getrennt
 let wxDaily=null, wxRoh=null;
@@ -1760,11 +1767,13 @@ const SONNE='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12"
 // Sonnenzeiten aus dem Wetter für heute und die nächsten Tage merken (ms) – js/skin.js setzt damit beim nächsten Start
 // sofort die richtigen Farben; fehlen sie, rechnet skin.js selbst
 function sonneMerken(){
-  const d=wxDaily;if(!d||!Array.isArray(d.time)||!Array.isArray(d.sunrise)||!Array.isArray(d.sunset))return;
-  const heute=berlinDay(), m={}, ok=t=>typeof t==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(t);
-  d.time.forEach((t,i)=>{if(typeof t==="string"&&t>=heute&&ok(d.sunrise[i])&&ok(d.sunset[i])){const a=berlinMs(t,d.sunrise[i].slice(11,16)),u=berlinMs(t,d.sunset[i].slice(11,16));if(a<u)m[t]=[a,u];}});
-  if(Object.keys(m).length)store.set("sonne",m);
-  himmelMerken();
+  const d=wxDaily;
+  if(d&&Array.isArray(d.time)&&Array.isArray(d.sunrise)&&Array.isArray(d.sunset)){
+    const heute=berlinDay(), m={}, ok=t=>typeof t==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(t);
+    d.time.forEach((t,i)=>{if(typeof t==="string"&&t>=heute&&ok(d.sunrise[i])&&ok(d.sunset[i])){const a=berlinMs(t,d.sunrise[i].slice(11,16)),u=berlinMs(t,d.sunset[i].slice(11,16));if(a<u)m[t]=[a,u];}});
+    if(Object.keys(m).length)store.set("sonne",m);
+  }
+  himmelMerken();   // auch ohne Sonnenzeiten: grauer Himmel bei trübem Wetter
 }
 // Trübes Wetter (bedeckt, Nebel, Niederschlag: Wettercode 3 und ab 45) macht den Himmel grau – gemerkt für js/skin.js (gilt 2 h),
 // das danach den Himmel neu setzt
@@ -1805,7 +1814,8 @@ function showWeek(){
         +(mm!=null?`<small>${mm>=0.1?z(mm)+" mm":"trocken"}</small>`:"")+(d.wind_speed_10m_max?`<small class="${g>=45?"sturm":""}">${g>=45?`Böen ${g}`:`Wind ${w}`}</small>`:"")+`</div>`;}).join("")+`</div>`
     +(lc?`<div class="ww-luft">Luft jetzt: <b>LQI ${Math.round(lc.european_aqi)} · ${LUFT_ST[luftStufe(lc.european_aqi)][1]}</b> · Feinstaub ${lr(lc.pm2_5)} · Ozon ${lr(lc.ozone)} · Stickstoffdioxid ${lr(lc.nitrogen_dioxide)} µg/m³</div>`:"");
 }
-setInterval(()=>{showSun();wxKurzZeigen();if(typeof themaSetzen==="function")themaSetzen();},60000);   // Tageslicht-Leiste und Tag/Nacht-Farben minütlich
+// Himmel, Tageslicht-Leiste und Wetterleiste minütlich – jedes für sich, ein Fehler in einem hält die anderen nicht auf
+setInterval(()=>{for(const f of [typeof themaSetzen==="function"?themaSetzen:null,showSun,wxKurzZeigen])try{if(f)f();}catch(e){console.warn("Minutentakt:",e&&e.message);}},60000);
 // Die Stundenwerte der Wetterquelle für Niederschlag gelten für die Stunde VOR ihrer Zeitmarke: Der Wert bei 14:00
 // beschreibt 13–14 Uhr. regenAb(h,i) ist deshalb die Regenwahrscheinlichkeit der Stunde, die bei h.time[i] beginnt.
 const regenAb=(h,i)=>h.precipitation_probability?.[i+1]||0;
@@ -1882,7 +1892,7 @@ function wxSonneHTML(){
   const h=berlinDay(), t1=berlinMs(h,z.auf), t2=berlinMs(h,z.unter), n=Date.now(), tit=`Sonnenaufgang ${z.auf}, Sonnenuntergang ${z.unter}`;
   if(n>=t2)return `<div class="wx-sonne nacht" title="${esc(tit)}"><span class="bahn"></span><span>${WX_AUF}Sonnenaufgang ${esc(z.morgen||z.auf)}</span><span class="bahn"></span></div>`;
   const pr=n<t1?0:Math.min(100,(n-t1)/(t2-t1)*100).toFixed(1);
-  return `<div class="wx-sonne${n<t1?" vor":""}" title="${esc(tit)}"><span>${WX_AUF}${esc(z.auf)}</span><span class="bahn"><i style="width:${pr}%"></i>${n<t1?"":`<u style="left:${pr}%"></u>`}</span><span>${WX_UNTER}${esc(z.unter)}</span></div>`;
+  return `<div class="wx-sonne" title="${esc(tit)}"><span>${WX_AUF}${esc(z.auf)}</span><span class="bahn"><i style="width:${pr}%"></i>${n<t1?"":`<u style="left:${pr}%"></u>`}</span><span>${WX_UNTER}${esc(z.unter)}</span></div>`;
 }
 // Wind (mit Böen, ab 50 km/h orange), Luft (mäßig orange, ab schlecht rot), Pollen (die zwei stärksten, ab mittlerer Belastung orange)
 function wxFaktenHTML(c){
@@ -2054,6 +2064,7 @@ function showDepStatus(){
   if(!a){const st=s4Stoerung(depsFrisch()?stadtZuege():[],msgs,null);
     if(st)a={l:st.meldung||st.aus?"rot":"gelb",t:st.meldung?"Störung: "+st.grund:st.grund,s:st.text!==st.grund?st.text:""};}
   document.querySelector(".board-deps")?.classList.toggle("alarm",a?.l==="rot");
+  if(p&&a?.l==="rot")p.classList.remove("ok");   // roter Hinweis darunter: „pünktlich“ bleibt stehen, aber nicht grün
   if(el){el.hidden=!a;
     if(a){el.className="dep-alarm"+(a.l==="gelb"?" gelb":"");el.innerHTML=`<span>${esc(a.t)}${a.s?`<small>${esc(a.s)}</small>`:""}</span>`;}}
   if(uebBereit)uebersichtZeigen();   // Fokus und Zeitleiste der Übersicht zeigen dieselben Züge und Hinweise
@@ -3566,7 +3577,7 @@ function tageskartenZeigen(L){
 // unter 150 px zeigt das Lüftungsband nur seinen Titel (.knapp, einzeilig – der Hinweis entfällt). Erst ohne „knapp“ messen, im selben
 // Durchlauf entscheiden (ohne Flackern). Am Handy blättert die Seite: dort ist unten immer genug Platz.
 function lueftKnapp(){
-  const el=$("#lueft"), u=document.querySelector(".mitte .unten"), KNAPP=150, KOMPAKT=260;if(!u)return;   // ohne Bänder ~566 px
+  const el=$("#lueft"), u=document.querySelector(".mitte .unten"), KNAPP=150, KOMPAKT=260;if(!u)return;   // ohne Bänder ~465 px (unter der Wetterleiste)
   const mi=u.parentElement;if(!mi.clientHeight)return;   // andere Seite sichtbar: nichts ändern
   const wand=getComputedStyle(mi).overflowY==="hidden";   // nur an der Wand hat die Mitte eine feste Höhe (index.html)
   mi.classList.remove("knapp");el?.classList.remove("knapp");
@@ -4087,7 +4098,7 @@ function zuhauseZeigen(){
   // Störung der Heizung (wie auf „Steuern“ im Hinweis über den Räumen): kurz, antippen → „Steuern“
   const hm=$("#heat-msg"), hf=$("#zuhause-f"), fehler=heizPw&&hm&&!hm.hidden?hm.textContent.replace(/\s+/g," ").trim():"";
   if(hf){hf.hidden=!fehler;if(hf.textContent!==fehler)hf.textContent=fehler;}
-  // Saugroboter: eine Zeile unter den Räumen (auch im Besuchsmodus)
+  // Saugroboter: Karte unter den Räumen (auch im Besuchsmodus)
   const sz=$("#zuhause-s");let sh="";try{sh=saKarteHTML();}catch(e){console.warn("Saugroboter:",e&&e.message);}
   if(sz){if(sz.hidden!==!sh)sz.hidden=!sh;if(sz._html!==sh){sz.innerHTML=sh;sz._html=sh;}}
   if(lichtData&&lichtPw){const an=lichtData.bereiche.filter(b=>b.an&&!LICHT_AUSBLENDEN.includes(b.name.trim().toLowerCase()));
@@ -4177,6 +4188,9 @@ setInterval(()=>{
   if(dnWahl&&!dnWahl.busy&&Date.now()-lastTouch>=120000){dienstZu();abrufZeigen();}
   if(offen("besuch-ende")&&!besuchPruefe&&Date.now()-lastTouch>=120000)besuchEndeZu();   // PIN-Feld „Besuch beenden“ nicht offen stehen lassen
   if(offen("sa-frage")&&Date.now()-lastTouch>=120000)saFrageZu();   // Rückfrage des Saugroboters ebenso
+  // … und eine liegen gebliebene Auswahl (Räume, Modus, Saugkraft) gilt nicht für den Nächsten weiter
+  if((saRaeume.length||saWahl.modus!=null||saWahl.leistung!=null)&&!saBusy&&Date.now()-lastTouch>=120000){
+    saRaeume=[];saWahl={modus:null,leistung:null};try{saKasten();if(uebBereit)zuhauseZeigen();}catch{}}
   const ae=document.activeElement;
   if(ae&&Date.now()-lastTouch>=120000&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)
     &&!((ae.tagName==="TEXTAREA"||/^(text|password|search|email|url|tel|number)$/.test(ae.type))&&ae.value))ae.blur();
