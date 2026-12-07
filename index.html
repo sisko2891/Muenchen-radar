@@ -93,7 +93,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 /* ---------- Gerüst: Symbolleiste links, Seiten rechts daneben ---------- */
 .app{display:grid;grid-template-columns:76px minmax(0,1fr);min-height:100vh;min-height:100dvh}
 .nav{position:sticky;top:0;height:100vh;height:100dvh;z-index:40;display:flex;flex-direction:column;align-items:center;gap:6px;
-  padding:calc(14px + env(safe-area-inset-top,0px) + var(--sy,0px)) 0 14px;background:var(--nav);border-right:1px solid var(--nav-rand)}
+  padding:calc(14px + env(safe-area-inset-top,0px) + var(--oben,0px) + var(--sy,0px)) 0 14px;background:var(--nav);border-right:1px solid var(--nav-rand)}
 .nav a{width:62px;min-height:52px;padding:6px 0 5px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
   color:var(--mu);text-decoration:none;font:600 .6rem/1.1 var(--f);letter-spacing:.01em}
 .nav a svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -107,7 +107,10 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .crest{position:relative;flex:none;width:48px;height:48px;margin:4px 0 12px;border:0;background:none;padding:0;cursor:pointer}
 .crest img{width:48px;height:48px;border-radius:50%;object-fit:cover;display:block;border:2px solid #0b0e18;box-shadow:0 0 0 2px #e0a100}
 .crest .crown{position:absolute;width:24px;height:17px;left:-6px;top:-10px;transform:rotate(-22deg);filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.35))}
-.haupt{min-width:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}   /* iPad als Web-App: Inhalt unter der Statusleiste beginnen */
+.haupt{min-width:0;display:flex;flex-direction:column;padding-top:calc(env(safe-area-inset-top,0px) + var(--oben,0px))}   /* iPad als Web-App: Inhalt unter der Statusleiste beginnen */
+/* iPad: Die Statusleiste liegt weichgezeichnet über dem oberen Rand und reicht tiefer als der gemeldete Abstand – dort (nur iOS, ab
+   Tablet-Breite) beginnt alles 16 px tiefer, sonst steht die Wetterleiste halb im Verlauf. Handys (untere Leiste) bleiben wie bisher. */
+@supports (-webkit-touch-callout:none){@media (min-width:700px){:root{--oben:16px}}}
 /* --sx/--sy: Einbrennschutz – der Inhalt wandert alle 2 min um 1 px (die Breite bleibt gleich) */
 .seite{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
   padding:calc(20px + var(--sy,0px)) calc(24px - var(--sx,0px)) 20px calc(24px + var(--sx,0px))}

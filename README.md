@@ -80,6 +80,10 @@ Aufbau: `index.html` (Gerüst und Gestaltung), `js/app.js` (Programm der Seite),
 - Nachtanzeige hh:mm–hh:mm (endet schon N min vor dem Losfahren, wenn ein Dienst ansteht), Antippen zeigt 2 min die volle Seite.
 - Einbrennschutz: Die Seite wandert alle 2 min um 1 px (Bereich 7 × 6 px), die Nachtanzeige etwas weiter.
 
+## Offene Ideen (zurückgestellt)
+
+Haushalts-Rad: „Später“-Knopf (Aufgabe 1–3 Tage verschieben) · Gieß-Abstände im Sommer automatisch kürzer, dazu eine Dünge-Erinnerung · Fälliges bevorzugt am freien Tag dessen zeigen, der dran ist · morgen Fälliges in der Tageskarte „Morgen“ · Wartung des Saugroboters (Filter, Bürste) als Aufgabe einreihen.
+
 ## Secrets (Settings → Secrets and variables → Actions)
 
 | Secret | Wofür |
