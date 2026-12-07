@@ -407,6 +407,43 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl .e:is(.hl,.st) .u{left:-74px;top:6px} .zl .e:is(.hl,.st)::before{left:-11px;top:12px}
 .zl .e.aus b{color:var(--ba);text-decoration:line-through} .zl .e.aus .u{color:var(--ba);text-decoration:line-through} .zl .e.aus small{color:var(--ba)}
 .zl .e.lila b{color:var(--lila)} .zl .e.lila::before{border-color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
+/* Haushalts-Rad (app.js hh…): fällige Aufgaben oben in der Zeitleiste (✓ hakt ab), Kasten auf „Steuern“, Fenster „Aufgabe“ */
+.hh-ring{width:22px;height:22px;flex:none;transform:rotate(-90deg)}
+.hh-ring circle{fill:none;stroke-width:3.2}
+.hh-ring .g{stroke:color-mix(in srgb,var(--ink) 16%,transparent)} .hh-ring .v{stroke:var(--ok);stroke-linecap:round}
+.wa .hh-ring .v{stroke:var(--wa)} .ba .hh-ring .v{stroke:var(--ba)}
+.hh-f{font-weight:600} .wa .hh-f{color:var(--wa)} .ba .hh-f{color:var(--ba)}
+.zl .e.hh{display:flex;align-items:center;gap:8px;padding:1px 0}
+.zl .e.hh::before{border-color:var(--wa)} .zl .e.hh.ba::before{border-color:var(--ba)}
+.hh-t{flex:1;min-width:0;min-height:44px;padding:2px 0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.hh-t b{display:flex;align-items:center;gap:8px;font-weight:600} .hh-t b span{min-width:0;overflow-wrap:anywhere}
+.hh-t small{display:block;color:var(--mu);font-size:.8rem} .hh-t small svg.wer{width:1.25em;height:1.25em;vertical-align:-.28em;margin-right:2px}
+.hh-ok{flex:none;width:44px;height:44px;border:0;border-radius:14px;background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--mu2);font:700 1.15rem var(--f);cursor:pointer}
+.wa>.hh-ok,.ba>.hh-ok{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ok) 50%,transparent)}
+.hh-ok:active{transform:scale(.94)} .hh-ok:disabled{opacity:.45;cursor:default}
+.zh-k .hhk b{color:var(--wa)}
+.hh-l{display:grid;gap:6px}
+.hh-z{display:flex;align-items:center;gap:10px;padding:5px 8px 5px 10px;border-radius:14px;background:var(--k2)}
+.hh-z.wa{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wa) 55%,transparent)} .hh-z.ba{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 55%,transparent)}
+.hh-z .hh-ring{width:28px;height:28px}
+.hh-leer{margin:2px 0}
+.hh-fuss{margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--mu);font-size:.78rem}
+.hh-fuss button{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--k3);color:var(--ink);font:700 .85rem var(--f);cursor:pointer}
+.be-in.hh-in{width:min(100%,460px);max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);overflow:auto;gap:10px}
+.hh-hinweis{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.92rem;line-height:1.4;max-height:38vh;overflow:auto;padding:10px 12px;border-radius:12px;background:var(--fest)}
+.hh-link{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:44px;color:var(--ac);font-weight:600;text-decoration:none} .hh-link small{color:var(--mu);font-weight:400}
+.hh-in label,.hh-lab{display:block;margin-top:4px;font:700 .66rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3)}
+.hh-ch{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hh-ch button{display:inline-flex;align-items:center;gap:3px;min-height:42px;padding:0 13px;border:0;border-radius:999px;background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--mu2);font:600 .84rem var(--f);cursor:pointer}
+.hh-ch button[aria-pressed="true"]{background:color-mix(in srgb,var(--sa) 22%,transparent);color:var(--sa);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sa) 55%,transparent)}
+.hh-ch button svg.wer{width:1.25em;height:1.25em}
+.hh-ch .hh-tg{display:inline-flex;align-items:center;gap:6px;color:var(--mu2);font-size:.88rem}
+.be-in.hh-in .hh-tg input{width:64px;min-height:42px;text-align:center;flex:none}
+.be-in.hh-in input[type=date]{width:auto;min-height:42px;font:inherit;padding:4px 10px;border:1px solid var(--rand);border-radius:10px;color:var(--ink);flex:none}
+.hh-in textarea{font:inherit;width:100%;min-height:72px;padding:8px 12px;border:1px solid var(--rand);border-radius:10px;background:var(--fest);color:var(--ink);resize:vertical}
+.hh-in .hh-li{margin-right:auto;border-color:transparent} .hh-in .hh-weg{color:var(--ba)}
+/* „Speichern“ bleibt unten im Fenster stehen, auch wenn der Inhalt blättert (Handy, Wand mit Tastatur) */
+.hh-in .be-kn{position:sticky;bottom:-16px;margin-bottom:-16px;padding:10px 0 16px;background:var(--fest2);flex-wrap:nowrap} .hh-in .be-kn button{padding:0 13px;white-space:nowrap}
 .s4b{display:inline-block;font:800 .62rem/1 var(--f);background:#e2384a;color:#fff;border-radius:4px;padding:3px 5px;margin-right:7px;vertical-align:2px}
 .bus-z{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:12px;padding:8px 12px;border-radius:12px;background:var(--k2);color:var(--ink);text-decoration:none;font-size:.9rem}
 .bus-z>b{color:var(--wa)} .bus-z small{color:var(--mu)}
@@ -1356,6 +1393,32 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <p class="be-h" id="sa-frage-h"></p>
   <div class="be-kn"><button type="button" class="be-nein" id="sa-frage-nein">Abbrechen</button><button type="button" class="btn" id="sa-frage-ja">Ja</button></div>
 </div></div>
+<div class="be" id="hh-info" role="dialog" aria-modal="true" aria-labelledby="hh-info-t" hidden><div class="be-in hh-in">
+  <div class="be-t" id="hh-info-t"></div>
+  <p class="be-h" id="hh-info-s"></p>
+  <div class="hh-hinweis" id="hh-info-h" hidden></div>
+  <a class="hh-link" id="hh-info-l" target="_blank" rel="noopener noreferrer" hidden>Für Bilder hier tippen ›<small id="hh-info-lh"></small></a>
+  <div class="be-kn"><button type="button" class="be-nein hh-li" id="hh-info-ed">Ändern</button><button type="button" class="be-nein" id="hh-info-zu">Schließen</button><button type="button" class="btn" id="hh-info-ok">✓ Erledigt</button></div>
+</div></div>
+<div class="be" id="hh-ed" role="dialog" aria-modal="true" aria-labelledby="hh-ed-t" hidden><form class="be-in hh-in" id="hh-ed-f" novalidate autocomplete="off">
+  <div class="be-t" id="hh-ed-t">Aufgabe</div>
+  <label for="hh-name">Was</label>
+  <input type="text" id="hh-name" maxlength="60" placeholder="z. B. Bettwäsche wechseln" enterkeyhint="done">
+  <span class="hh-lab" id="hh-tage-l">Wie oft</span>
+  <div class="hh-ch" id="hh-tage-ch" role="group" aria-labelledby="hh-tage-l"></div>
+  <span class="hh-lab" id="hh-wer-l">Wer</span>
+  <div class="hh-ch" id="hh-wer-ch" role="group" aria-labelledby="hh-wer-l"></div>
+  <span class="hh-lab" id="hh-dran-l" hidden>Als Nächstes dran</span>
+  <div class="hh-ch" id="hh-dran-ch" role="group" aria-labelledby="hh-dran-l" hidden></div>
+  <span class="hh-lab" id="hh-zul-l">Zuletzt erledigt</span>
+  <div class="hh-ch" id="hh-zul-ch" role="group" aria-labelledby="hh-zul-l"></div>
+  <label for="hh-hinweis">Hinweis (optional)</label>
+  <textarea id="hh-hinweis" maxlength="800" rows="4"></textarea>
+  <label for="hh-link">Link, z. B. zu Bildern (optional)</label>
+  <input type="text" id="hh-link" inputmode="url" maxlength="300" placeholder="https://…" autocapitalize="off" spellcheck="false">
+  <div class="be-err" id="hh-ed-err" role="status" aria-live="polite"></div>
+  <div class="be-kn"><button type="button" class="be-nein hh-li hh-weg" id="hh-ed-weg" hidden>Löschen</button><button type="button" class="be-nein" id="hh-ed-ab">Abbrechen</button><button type="submit" class="btn" id="hh-ed-ok">Speichern</button></div>
+</form></div>
 <div class="toast" id="toast" hidden><span id="toast-t"></span><button type="button" id="toast-undo">Rückgängig</button></div>
 <div id="night" hidden aria-hidden="true"><div class="nt"><div class="nt-clock" id="nt-clock"></div><div class="nt-date" id="nt-date"></div><div class="nz-nacht" id="nz-nacht" hidden></div><div class="nt-rows" id="nt-rows"></div><div class="nt-hint">Antippen für 2 Minuten volle Ansicht</div></div></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1610,6 +1673,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <span class="err" id="licht-err"></span>
           </form>
           <div id="licht-list" class="lamps"></div>
+        </section>
+        <!-- Haushalts-Rad: wiederkehrende Aufgaben (im Lichtdienst, mit dem Licht-Passwort); Inhalt aus app.js (hhKasten) -->
+        <section class="box" id="haushalt" aria-label="Haushalt" hidden>
+          <div class="kopf"><h3>Haushalt</h3><span class="muted" id="hh-zahl"></span></div>
+          <div class="hh-l" id="hh-l"></div>
+          <div class="hh-fuss"><span>Zeile antippen: Hinweis und ändern</span><button type="button" id="hh-neu" aria-haspopup="dialog">＋ Aufgabe</button></div>
         </section>
         <!-- Saugroboter (Roborock, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (saKasten); ohne Einrichtung nur die leise Zeile -->
         <button type="button" class="sa-einr" id="sa-einr" data-sa="einr" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="15" r="5" fill="currentColor"/><path d="M12 31h24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Saugroboter einrichten</button>

@@ -286,6 +286,7 @@ export class LichtState {
         case "/kater": return json(req, 200, req.method === "POST" ? await this.katerSet(body) : await this.kater());
         case "/wlan": return json(req, 200, this.wlan());
         case "/notiz": return json(req, 200, req.method === "POST" ? await this.notizSet(body) : { notizen: await this.notizen() });
+        case "/haushalt": return json(req, 200, { haushalt: req.method === "POST" ? await this.hhSet(body) : await this.haushalt() });
         default: return json(req, 404, { error: "unbekannt" });
       }
     } catch (e) {
@@ -383,7 +384,53 @@ export class LichtState {
     // wlan: nur die Angabe, ob Gäste-WLAN-Daten hinterlegt sind (die Daten selbst gibt nur /wlan heraus)
     // notizen: die Notizen an der Wand kommen mit derselben Abfrage mit (kein zusätzlicher Abruf der Seite)
     return { futter: (await this.s.get("k:futter")) || null, klo: (await this.s.get("k:klo")) || null, wlan: !!(this.env.WLAN_NAME && this.env.WLAN_PASS),
-      notizen: await this.notizen() };
+      notizen: await this.notizen(), haushalt: await this.haushalt() };
+  }
+
+  // ---------- Haushalt: wiederkehrende Aufgaben ----------
+  // Höchstens 30. Gespeichert wird nur, was die Seite anzeigt: { id, name, tage: Abstand in Tagen, wer: "du"|"sie"|"ab" (abwechselnd)|"",
+  // dran: "du"|"sie" (nur bei „ab“), zuletzt: Zeitpunkt (ms) oder null = noch nie, hinweis, link (https) } – dazu intern
+  // vor: {zuletzt, dran, t} für „Rückgängig“ (10 min), das nicht mit hinausgeht.
+  async hhAlle() { const l = await this.s.get("hh"); return Array.isArray(l) ? l : []; }
+  async haushalt() { return (await this.hhAlle()).map(({ vor, ...a }) => a); }
+  hhSet(body) { const p = this.nzKette.then(() => this.hhAendern(body)); this.nzKette = p.catch(() => {}); return p; }   // nacheinander, wie die Notizen
+  async hhAendern(b = {}) {
+    const now = Date.now(), liste = await this.hhAlle(), aktion = b.aktion;
+    const finde = () => { const a = typeof b.id === "string" && /^[0-9a-f]{12}$/.test(b.id) ? liste.find(x => x.id === b.id) : null; if (!a) throw err("Aufgabe fehlt", 404); return a; };
+    if (aktion === "neu" || aktion === "aendern") {
+      const name = String(b.name ?? "").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();
+      if (!name.replace(/[\p{Cf}\p{Z}\p{M}\s\u115F\u1160\u3164\uFFA0\u2800]/gu, "")) throw err("Name fehlt", 400);
+      if ([...name].length > 60) throw err("Name: höchstens 60 Zeichen", 400);
+      if (!Number.isInteger(b.tage) || b.tage < 1 || b.tage > 400) throw err("Abstand: 1 bis 400 Tage", 400);
+      const wer = b.wer ?? "";
+      if (!["", "du", "sie", "ab"].includes(wer)) throw err("wer: du, sie, ab oder leer", 400);
+      const dran = wer === "ab" ? (b.dran === "sie" ? "sie" : "du") : null;
+      const zuletzt = b.zuletzt ?? null;
+      if (zuletzt !== null && !(Number.isFinite(zuletzt) && zuletzt <= now + 60e3 && zuletzt >= now - 800 * 864e5)) throw err("Zeitpunkt ungültig", 400);
+      // Hinweis: Zeilenumbrüche bleiben, andere Steuerzeichen nicht
+      const hinweis = String(b.hinweis ?? "").replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n]/gu, " ").replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+      if ([...hinweis].length > 800) throw err("Hinweis: höchstens 800 Zeichen", 400);
+      const link = String(b.link ?? "").trim();
+      if (link && !(link.length <= 300 && /^https:\/\/[^\s<>"'`\\]+$/.test(link) && URL.canParse(link))) throw err("Link: nur eine https-Adresse", 400);
+      const felder = { name, tage: b.tage, wer, dran, zuletzt, hinweis, link };
+      if (aktion === "neu") {
+        if (liste.length >= 30) throw err("Höchstens 30 Aufgaben", 409);
+        liste.push({ id: crypto.randomUUID().replace(/-/g, "").slice(0, 12), ...felder });
+      } else { const a = finde(); delete a.vor; Object.assign(a, felder); }
+    } else if (aktion === "erledigt") {
+      const a = finde();
+      a.vor = { zuletzt: a.zuletzt ?? null, dran: a.dran ?? null, t: now };
+      a.zuletzt = now;
+      if (a.wer === "ab") a.dran = a.dran === "du" ? "sie" : "du";   // abwechselnd: der andere ist als Nächstes dran
+    } else if (aktion === "zurueck") {
+      const a = finde();
+      if (!a.vor || now - a.vor.t > 10 * 60e3) throw err("nichts zum Zurücknehmen", 409);
+      a.zuletzt = a.vor.zuletzt; a.dran = a.vor.dran; delete a.vor;
+    } else if (aktion === "loeschen") {
+      liste.splice(liste.indexOf(finde()), 1);
+    } else throw err("unbekannt", 400);
+    await this.s.put("hh", liste);
+    return liste.map(({ vor, ...a }) => a);
   }
 
   // ---------- Notizen an der Wand ----------
