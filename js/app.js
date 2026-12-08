@@ -928,8 +928,8 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadHeat()
 
 /* ---------- Licht (Philips Hue, eigener Dienst und eigenes Passwort) ---------- */
 const LICHT_KEY="lichtPass";
-const LICHT_AUSBLENDEN=["badezimmer","balkon","flur"];   // Bereiche, die im Licht-Feld nicht angezeigt werden
-const LICHT_REIHENFOLGE=["küche","wohnzimmer","arbeitszimmer","schlafzimmer","wohnung"]; // weitere Bereiche danach
+const LICHT_AUSBLENDEN=["badezimmer","balkon","flur","wohnung"];   // Bereiche, die im Licht-Feld nicht angezeigt und bei „Licht N an“ nicht gezählt werden („Alles aus“ schaltet sie mit)
+const LICHT_REIHENFOLGE=["küche","wohnzimmer","arbeitszimmer","schlafzimmer"]; // weitere Bereiche danach
 let lichtUrl=null, lichtData=null, lichtBusy={}, lichtPoll=null, lichtSeq=0;   // lichtSeq: zählt Eingaben – ein Abruf von davor ist überholt
 const BULB='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 async function lichtCall(path,body){
