@@ -170,7 +170,6 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl .e.jetzt::before{background:var(--zl);box-shadow:0 0 0 5px color-mix(in srgb,var(--zl) 22%,transparent),0 0 18px 2px color-mix(in srgb,var(--zl) 55%,transparent)}
 .zl .e b{font-weight:600}
 .zl .e small{display:block;color:var(--mu);font-size:.8rem}
-.zl .e.rot b{color:var(--ba)}
 .zl-tag{font:600 .68rem var(--f);font-style:normal;padding:1px 7px;border-radius:999px;background:var(--tag-bg);color:var(--tag-ink);margin-left:6px;vertical-align:1px}
 /* Unten in der Mitte: Zeitleiste (nur heute) und daneben die Tageskarten morgen/übermorgen – auf der Wand rechts untereinander,
    iPad hochkant darunter nebeneinander, am Handy darunter untereinander. Kopf der Karte → Wetter, Rest → Dienst. */
@@ -423,7 +422,6 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .kachel.hl.wa{background:color-mix(in srgb,var(--wa) 12%,var(--k2));box-shadow:inset 0 0 0 1px var(--wa)}
 .kachel.aus{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 45%,transparent)}
 .kachel.pin{box-shadow:inset 0 0 0 1px var(--rand)} .kachel.pin b{color:var(--ac)}
-.kachel.ho b{color:var(--ok)} .kachel.fr b{color:var(--lila)}
 .kachel b.rot{color:var(--ba)}
 .zl .e.hl,.zl .e.st{border-radius:10px;padding:6px 10px;margin:2px 0 4px -10px}
 .zl .e.hl{background:var(--nav-an)}
@@ -563,7 +561,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .hh-in .hh-li{margin-right:auto;border-color:transparent} .hh-in .hh-weg{color:var(--ba)}
 /* „Speichern“ bleibt unten im Fenster stehen, auch wenn der Inhalt blättert (Handy, Wand mit Tastatur) */
 .hh-in .be-kn{position:sticky;bottom:-16px;margin-bottom:-16px;padding:10px 0 16px;background:var(--fest2);flex-wrap:nowrap} .hh-in .be-kn button{padding:0 13px;white-space:nowrap}
-.s4b{display:inline-block;font:800 .62rem/1 var(--f);background:#e2384a;color:#fff;border-radius:4px;padding:3px 5px;margin-right:7px;vertical-align:2px}
+.s4b{display:inline-block;font:800 .62rem/1 var(--f);background:#dc3044;color:#fff;border-radius:4px;padding:3px 5px;margin-right:7px;vertical-align:2px}
 .bus-z{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:12px;padding:8px 12px;border-radius:12px;background:var(--k2);color:var(--ink);text-decoration:none;font-size:.9rem}
 .bus-z>b{color:var(--wa)} .bus-z small{color:var(--mu)}
 .line.l-bus{background:#00586a}
@@ -586,7 +584,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .wt .opt .fx{cursor:default}
 .wt .opt .qu{font-size:.7rem;color:var(--mu2);text-align:center}
 .wt>div.u{box-shadow:inset 0 0 0 1px #9a8af0}
-.wt>div.ur,.wt>div.vorbei{opacity:.6}
+.wt>div.ur,.wt>div.vorbei{opacity:.68}
 .wt .kz{display:none}
 .wahl .tipp{margin-top:8px;font-size:.76rem;color:#cdbfff}
 #ho-wahl{background:none;padding:0}
@@ -594,7 +592,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #ho-wahl .kopf h3 small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
 #ho-wahl .wahl{margin-top:10px}
 .ho-st{font-size:.78rem;color:var(--mu)} .ho-st.err{color:var(--ba);font-weight:700}
-.dn-sie{font-size:.74rem;color:var(--mu)} .dn-sie.s-H{color:var(--ok)} .dn-sie.s-U,.dn-sie.s-F,.dn-sie.s-K{color:var(--lila)}
+.dn-sie{font-size:.74rem;color:var(--mu2)} .dn-sie.s-H{color:var(--ok)} .dn-sie.s-U,.dn-sie.s-F,.dn-sie.s-K{color:var(--lila)}
 /* Absenkung auf 18 °C (Seite „Steuern“) */
 .abb{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--ac) 12%,var(--k2));box-shadow:inset 3px 0 0 var(--ac)}
 .abb>span{flex:1 1 200px;min-width:0} .abb b{display:block} .abb small{display:block;color:var(--mu2);font-size:.8rem}
@@ -712,7 +710,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .dep{display:grid;grid-template-columns:3rem minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--rand)}
 .dep:first-child{border-top:0}
 .line{display:inline-block;min-width:2.6rem;text-align:center;padding:4px 6px;border-radius:6px;font:700 .8rem/1 var(--f);background:#2e7d32;color:#fff}
-.line.l-S4{background:#e2384a}
+.line.l-S4{background:#dc3044}
 .dest{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:1.02rem}
 .dest small{display:block;color:var(--mu);font-weight:400;white-space:normal;font-size:.78rem}
 .min{text-align:right;font:300 1.8rem/1.05 var(--f);letter-spacing:-.01em;white-space:nowrap}
@@ -783,7 +781,6 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .s4-vt .p{font-weight:700;font-size:.92rem;text-align:right}
 .s4-vt-sum{margin-top:8px;padding-top:8px;border-top:1px solid var(--rand)}
 .s4-vt-sum .l{font-weight:700}
-.s4-hr{margin:8px 0 0;color:var(--mu);font-size:.76rem;line-height:1.35}
 .s4-vt .l.s4-aus-l small{display:block;margin:2px 0 0;white-space:normal}
 .s4-vt-np{margin-top:6px;padding-top:6px}
 .s4-vt-np .l small{font-weight:500}
@@ -806,7 +803,6 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .s4-info-t p{margin:0 0 10px;font-size:.88rem;line-height:1.45}
 .s4-info-t p b{font-weight:700}
 .s4-info-t p+h3{margin-top:16px}
-.s4-abgl{margin:20px 0 0;padding:10px 12px;border-radius:12px;background:var(--k2);font-size:.82rem;line-height:1.4}
 .s4-r{display:grid;grid-template-columns:22px minmax(0,1fr) 86px minmax(30px,max-content);gap:9px;align-items:center;padding:4px 0;font-size:.88rem;line-height:1.2}
 .s4-r i{font:700 .72rem var(--f);font-style:normal;color:var(--mu);width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--k2)}
 .s4-r:nth-child(-n+3) i{background:var(--gelb);color:#2a1c00}
@@ -828,7 +824,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .s4-wv-t{margin:6px 0 0;font-size:.8rem}
 .s4-f{margin-top:14px;padding-top:10px;border-top:1px solid var(--rand);color:var(--mu);font-size:.76rem;line-height:1.4}
 .s4-c-ok{--c:var(--ok)} .s4-c-mg{--c:var(--gelb)} .s4-c-og{--c:#ffa05a} .s4-c-sp{--c:#ff7a45} .s4-c-kurz{--c:var(--ba)}
-.s4-c-aus{--c:#7b8798} .s4-c-oe{--c:#b8c0cc}
+.s4-c-aus{--c:#7b8798}
 @container (max-width:420px){.s4-k{gap:8px}.s4-kz{padding:10px 11px}.s4-kz b{font-size:1.7rem}.s4-split-t{flex-direction:column}
   .s4-r{grid-template-columns:22px minmax(0,1fr) 54px minmax(28px,max-content)}.s4-anz{margin-left:0}}
 /* sehr schmal (kleine Handys): Zusätze der Legende in eigener Zeile, Ursachen dürfen drei Zeilen haben */
@@ -847,7 +843,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .dn-tag.heute{background:var(--nav-an);box-shadow:inset 0 0 0 1.5px var(--ac)}
 .dn-d{display:grid;line-height:1.15;padding-top:1px}
 .dn-d b{font:800 .95rem var(--f)}
-.dn-d small{font-size:.72rem;color:var(--mu);white-space:nowrap}
+.dn-d small{font-size:.72rem;color:var(--mu2);white-space:nowrap}
 .dn-tag.we .dn-d b,.dn-tag.ft .dn-d b,.dn-tag.heute .dn-d b{color:var(--ac)}
 .dn-ft{font:700 .74rem var(--f);color:var(--ac)}
 .dn-sf{font:700 .74rem var(--f);color:var(--ok)}
@@ -1111,7 +1107,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sa-b.go{background:var(--sa);color:#0d1320}
 .sa-b.leise{background:none;color:var(--mu2);box-shadow:inset 0 0 0 1px var(--rand);font-weight:500}
 .sa-b:active{transform:scale(.97)} .sa-b:disabled{opacity:.45;cursor:default;transform:none}
-.sa-b.go:disabled{background:var(--k3);color:var(--ink);opacity:.6}   /* türkis mit dunkler Schrift wäre ausgegraut kaum lesbar */
+.sa-b.go:disabled{background:var(--k3);color:var(--ink);opacity:.8}   /* türkis mit dunkler Schrift wäre ausgegraut kaum lesbar */
 .sa-hw{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;order:3}   /* im Statusblock: an der Wand unter Zustand und Knopf, am Handy darüber (unten) */
 .sa-hw:empty{display:none}
 .sa-hw span{font:600 .74rem var(--f);padding:4px 10px;border-radius:999px;background:var(--k2);color:var(--mu2)}
@@ -1242,7 +1238,7 @@ html.abgemeldet body>*:not(.abgemeldet){display:none!important}
      html.nz-offen    neu, unbestätigt → Spruchband oben + Lichtkante am Bildschirmrand + Bernstein-Ring am Wappen
      html.nz-gelesen  nach „Gelesen“   → ruhiger Zettel in der Hinweiszeile der Übersicht
    ============================================================ */
-:root{--nz-a:#f2a900;--nz-a2:#ffc93c;--nz-honig:#ffdb73;--nz-creme:#fff4cf;--nz-tinte:#2a1c00;--nz-braun:#7a5200;--nz-y:#17a34a;--nz-x:#3b82f6}
+:root{--nz-a:#f2a900;--nz-a2:#ffc93c;--nz-tinte:#2a1c00;--nz-braun:#7a5200;--nz-y:#17a34a;--nz-x:#3b82f6}
 @keyframes nzAtmen{0%,100%{opacity:.42}50%{opacity:1}}
 .nz-wer{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--nz-y);color:#fff;font:800 .72rem/1 var(--f);letter-spacing:0;text-transform:none}
 .nz-wer.x{background:var(--nz-x)}

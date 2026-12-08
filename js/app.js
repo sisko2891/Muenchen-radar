@@ -114,7 +114,7 @@ function besuchRaeumen(){
   privData=null;privHolen.t=0;privFrisch=0;dnPause=undefined;dnWahl=null;dnFehler="";
   hoGen++;hoDaten=null;hoGeladen=false;hoStand=null;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;hoFrisch=0;hoNeu=false;hoHinweis="";hoStatus="";hoFehler="";encMerk=null;
   namenRaeumen();   // Vornamen: aus Seite, Feldern und Zustand
-  wegInfo=null;wegShift=null;wegArrive=null;wegFehler=null;wegStatus="";
+  wegInfo=null;wegShift=null;wegFehler=null;wegStatus="";
   for(const id of ["dn-inhalt","dn-konto","dn-abruf","dn-fuss","dn-stand","ho-wahl","nt-rows","fokus","fokus-kacheln","zeitleiste","tageskarten","werwo"]){
     const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}
   const kn=$("#duty-days");if(kn){delete kn.dataset.today;delete kn.dataset.label;const pt=kn.querySelector(".pt");if(pt)pt.textContent="";}
@@ -289,7 +289,6 @@ const dnKrank=e=>!!e&&/^(?:k|o\s*\(\s*k\s*\))$/i.test(String(e.name||"").trim())
 const dnName=e=>/^o$/i.test((e.name||"").trim())?"frei":dnKrank(e)?"krank":(e.name||"").trim();   // Kürzel "O" aus dem Dienstplan bedeutet dienstfrei
 // Einträge, die als Dienst gelten: alle außer denen an Tagen mit „K“ (dort entfällt auch ein geplanter Dienst mit Uhrzeit)
 function dnGilt(ein){const l=(Array.isArray(ein)?ein:[]).filter(e=>e&&typeof e==="object"), k=new Set(l.filter(dnKrank).map(e=>e.d));return k.size?l.filter(e=>!k.has(e.d)):l;}
-const krankAm=(priv,d)=>(Array.isArray(priv?.eintraege)?priv.eintraege:[]).some(e=>e&&e.d===d&&dnKrank(e));
 const dnKurz=(t,n)=>t.length>n?t.slice(0,n-1).trimEnd()+"…":t;
 const dnAend=e=>!e.von&&!e.gesperrt&&/^änd/i.test((e.name||"").trim());
 function dayInfo(d){
@@ -299,15 +298,6 @@ function dayInfo(d){
   const aend=kr.length?[]:es.filter(dnAend);
   return {es,zeit,zu,aend,kr,art:kr.length?"krank":zeit.length?"work":zu.length?"closed":aend.length?"sonder":es.length?"free":"none",bem:(g?.bem||"").trim(),alt:(g?.bemAlt||"").trim(),seit:+g?.bemSeit||0,
     krBem:[...new Set(kr.map(e=>(e.bem||"").trim()).filter(Boolean))].join(" · ")};
-}
-function dayText(d){
-  const i=dayInfo(d);
-  if(!i.es.length)return "kein Eintrag";
-  if(i.art==="krank")return "krank";
-  const t=i.zeit.map(e=>`${e.von}–${e.bis}${e.ueber?"⁺¹":""}`);
-  if(i.zu.length)t.push("gesperrt"+(i.bem?" · "+dnKurz(i.bem,28):""));
-  for(const e of i.aend)t.push(dnName(e)+((e.bem||"").trim()?" · "+dnKurz(e.bem.trim(),28):""));
-  return t.length?t.join(" · "):([...new Set(i.es.map(dnName).filter(Boolean))].join(" · ")||"frei");
 }
 // jüngste Änderung an der Bemerkung eines kommenden gesperrten oder „Änd“-Tages (0 = keine; Tage mit „K“ zählen nicht)
 function dienstNeu(){const h=berlinDay();return Math.max(0,...dnGilt(dienstDaten()?.eintraege).filter(e=>(e.gesperrt||dnAend(e))&&e.d>=h).map(e=>+e.bemSeit||0));}
@@ -522,8 +512,7 @@ binde("#dienste","change",e=>{
   if(pv)pv.textContent=/^\d{4}-\d{2}-\d{2}$/.test(v)?`Abruf wieder ab ${dnTagLang(v)}`:"Bitte ein Datum wählen";
   f?.remove();el._html=abrufHTML();
 });
-// Die Dienste stehen auf der Seite „Dienst“: dienstAuf() öffnet sie (für ältere Aufrufer), der Router ruft dienstSeite()
-function dienstAuf(){zeige("dienst");}
+// Die Dienste stehen auf der Seite „Dienst“: der Router ruft dienstSeite()
 function dienstSeite(){
   hoSeiteZeigen();
   if(!dienstDaten())return;
@@ -1640,7 +1629,7 @@ setInterval(()=>{if(privData)renderDuty();},60000);
 
 /* ---------- Arbeitsweg (eigener Dienst; Adressen nur dort als Secrets) ---------- */
 const WEG_KEY="wegPass", WEG_VORLAUF=0;      // Ankunft N min vor Dienstbeginn
-let wegUrl=null, wegInfo=null, wegShift=null, wegArrive=null, wegStatus="", wegCheckAt=0, wegCheckOk=false, wegFehler=null;
+let wegUrl=null, wegInfo=null, wegShift=null, wegStatus="", wegCheckAt=0, wegCheckOk=false, wegFehler=null;
 function setWegStatus(t){if(t!==wegStatus){wegStatus=t;if(privData)renderDuty();}}
 const wegTag=d=>d.toLocaleString("de-DE",{weekday:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"});
 const WEG_FENSTER=60;                          // Anzeige ab 60 min vor der Ankunft bis zur Ankunft
@@ -1672,14 +1661,14 @@ async function loadWeg(){
     if(wegUrl&&privData)renderDuty();}
   const pass=store.get(WEG_KEY,"");
   // ohne Dienste (auch: Besuchsmodus, der während einer Abfrage eingeschaltet wurde) nichts von Dienst und Losfahrzeit stehen lassen
-  const ohne=()=>{wegInfo=null;wegShift=null;wegArrive=null;wegFehler=null;if(besuch)wegStatus="";wegShow();};
+  const ohne=()=>{wegInfo=null;wegShift=null;wegFehler=null;if(besuch)wegStatus="";wegShow();};
   if(!wegUrl||!pass||!dienstDaten())return ohne();
   const ns=nextShift();
   if(!ns){wegInfo=null;setWegStatus("🚗 Fahrzeit: kein Dienst mit Uhrzeit in Sicht");wegShow();return;}
   const arrive=new Date(ns.start.getTime()-WEG_VORLAUF*60e3), ab=new Date(arrive.getTime()-WEG_FENSTER*60e3);
   const imFenster=Date.now()>=ab.getTime()&&Date.now()<arrive.getTime();
   if(!imFenster){
-    wegInfo=null;wegShift=null;wegArrive=null;wegFehler=null;wegShow();
+    wegInfo=null;wegShift=null;wegFehler=null;wegShow();
     // prüfen, ob der Dienst grundsätzlich funktioniert (Adressen, Schlüssel): bis es einmal geklappt hat, höchstens alle 10 min
     if(!wegCheckOk){
       if(Date.now()-wegCheckAt<10*60e3)return;
@@ -1690,7 +1679,7 @@ async function loadWeg(){
     return;
   }
   let info;
-  try{info=await wegAbfrage(arrive,pass);if(!dienstDaten())return ohne();wegInfo=info;wegShift=ns;wegArrive=arrive;wegFehler=null;wegCheckOk=true;setWegStatus(`🚗 Fahrzeit aktiv bis ${wegTag(arrive)}`);}
+  try{info=await wegAbfrage(arrive,pass);if(!dienstDaten())return ohne();wegInfo=info;wegShift=ns;wegFehler=null;wegCheckOk=true;setWegStatus(`🚗 Fahrzeit aktiv bis ${wegTag(arrive)}`);}
   catch(e){if(!dienstDaten())return ohne();wegInfo=null;wegFehler="🚗 Fahrzeit-Fehler – Details in der Liste";setWegStatus("🚗 Fahrzeit-Fehler: "+errTxt(e));}
   wegShow();
 }
@@ -2912,7 +2901,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)keepAwake(
 addEventListener("pointerdown",keepAwake,{passive:true});
 
 /* ---------- Lage: Situationslogik für Fokus, Kacheln, Leiste „Wer ist wo“ und Zeitleiste der Übersicht ----------
-   Reine Funktionen (kein Seitenzugriff, mit festen Werten prüfbar): sieTag, dienstListe, naechsterDienst, wegZeiten, s4Stoerung,
+   Reine Funktionen (kein Seitenzugriff, mit festen Werten prüfbar): sieTag, dienstListe, wegZeiten, s4Stoerung,
    lageBerechnen(jetzt, daten) → {art, fokus (null: nichts steht an), kacheln, wahl, bus, zeitleiste, werwo}. lageDaten(jetzt) sammelt dafür den Stand
    der Seite – im Besuchsmodus ohne alles Private (Dienste, Termine, Homeoffice, Urlaub, Absenkung, ihr Status).
    Vorrang: DU_LOS (mit SIE_S4 = BEIDE) · SIE_S4 · HO_FRAGE · ABEND · TAG. */
@@ -2996,7 +2985,6 @@ function dienstListe(priv){
   return dnGilt(priv?.eintraege).filter(e=>e&&typeof e.d==="string"&&/^\d{4}-\d\d-\d\d$/.test(e.d)&&hm.test(e.von||"")&&hm.test(e.bis||"")&&!e.gesperrt)
     .map(e=>({e,d:e.d,a:berlinMs(e.d,e.von),b:berlinMs(e.ueber||e.bis<=e.von?dnPlus(e.d,1):e.d,e.bis)})).filter(s=>s.b>s.a).sort((x,y)=>x.a-y.a);
 }
-const naechsterDienst=(jetzt,priv)=>dienstListe(priv).find(s=>s.a>jetzt)||null;
 const dienstArt=s=>{const h=+s.e.von.slice(0,2);return h>=3&&h<11?"Frühdienst":h>=11&&h<18?"Spätdienst":"Nachtdienst";};
 // Ankunft WEG_VORLAUF vor Beginn; Fahrzeit live vom Arbeitsweg-Dienst (nur 60 min vor der Ankunft), sonst die zuletzt
 // gemessene, ohne Messung WEG_SCHAETZ. Heimkehr = Dienstende + Fahrzeit.
@@ -3225,9 +3213,8 @@ function lageBerechnen(jetzt,q){
   if(!fokus&&!ruhig){
     art="TAG";
     fokus=alsNaechstes();
-    if(!fokus&&mitPriv)ruhig=true;
-    else if(!fokus){
-      // ohne PIN und im Besuchsmodus: Wetter-Satz wie bisher („Heute trocken bis 14 Uhr“; Substantive wie „Regen“ bleiben groß)
+    if(!fokus&&!mitPriv){
+      // mit PIN bleibt der Fokus leer (ruhiger Tag); ohne PIN und im Besuchsmodus: Wetter-Satz wie bisher („Heute trocken bis 14 Uhr“; Substantive wie „Regen“ bleiben groß)
       const s=q.wx&&q.wx.satz, kl=x=>x&&/^(Trocken|Klar|Überwiegend|Teils|Bedeckt|Leichter|Starker|Gefrierender|Heftige)(?![\wäöüß])/.test(x)?x.charAt(0).toLowerCase()+x.slice(1):x;
       fokus={lab:[WT_LANG[wd],ftH].filter(Boolean).join(" · "),kl:"",ziel:"wetter",
         titel:s?`Heute **${kl(s.t)}**`:`**${WT_LANG[wd]}**, ${new Date(jetzt).toLocaleDateString("de-DE",{day:"numeric",month:"long",timeZone:"Europe/Berlin"})}`,
@@ -4412,7 +4399,7 @@ async function muBlattLaden(melden){
 }
 function muBlattZeigen(){
   const s=$("#mu-s"), i=$("#mu-s-i"), z=$("#mu-s-ziel");if(!s||!i||!z||!muBlatt)return;
-  let h="", zh="";
+  let h, zh="";
   const r=muRaum;
   if(!r)h='<p class="muted">Lädt …</p>';
   else if(!r.liste.length)h='<p class="muted">Keine Räume gefunden.</p>';
