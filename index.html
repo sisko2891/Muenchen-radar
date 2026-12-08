@@ -410,6 +410,70 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl .e:is(.hl,.st) .u{left:-74px;top:6px} .zl .e:is(.hl,.st)::before{left:-11px;top:12px}
 .zl .e.aus b{color:var(--ba);text-decoration:line-through} .zl .e.aus .u{color:var(--ba);text-decoration:line-through} .zl .e.aus small{color:var(--ba)}
 .zl .e.lila b{color:var(--lila)} .zl .e.lila::before{border-color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
+/* Musik (Sonos; app.js mu…): große Ansicht über allem (unter Dialogen und der Nachtanzeige), Kachel in der Kachelreihe, Kasten auf „Steuern“ */
+.mu-g{position:fixed;inset:0;z-index:48;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:#fff;font-family:var(--f);overflow:hidden;background:#090b16;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.mu-g .hg{position:absolute;inset:-80px;background:center/cover no-repeat;filter:blur(70px) saturate(1.3);opacity:.75}
+.mu-g .hg2{position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,8,18,.6),rgba(6,8,18,.4) 40%,rgba(6,8,18,.8))}
+.mu-g>*{position:relative}
+.mu-kopf{display:flex;align-items:center;gap:18px;padding:calc(22px + env(safe-area-inset-top,0px) + var(--oben,0px) + var(--sy,0px)) 34px 0}
+.mu-kopf .uhr{font:300 2.6rem/1 var(--f);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.mu-kopf .info{min-width:0;font:500 .95rem/1.35 var(--f);color:rgba(255,255,255,.84)}
+.mu-kopf .info>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-kopf .info b{font-weight:700;color:#fff} .mu-kopf .info>b.wa,.mu-kopf .info .wa{color:#ffb86b} .mu-kopf .info>b.rot{color:#ff9a9a}
+.mu-kopf .zu{margin-left:auto;flex:none;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font:600 .85rem var(--f);cursor:pointer}
+.mu-mitte{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:54px;padding:0 70px;min-height:0;transform:translate(calc(var(--sx,0px)*4),calc(var(--sy,0px)*4))}
+.mu-c{position:relative;display:block;flex:none;overflow:hidden;background:linear-gradient(135deg,#27315f,#7a3fb0 60%,#e0825c)}
+.mu-c::before{content:"♪";position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.85);font-size:1.6em;line-height:1}
+.mu-c img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block} .mu-c img:not([src]){display:none}
+.mu-cover{width:min(430px,38vw,52vh);aspect-ratio:1;border-radius:26px;font-size:5rem;box-shadow:0 40px 90px -20px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.12)}
+.mu-wo{display:inline-flex;align-items:center;gap:10px;max-width:100%;font:700 .72rem var(--f);letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.8)}
+.mu-wo i{flex:none;width:9px;height:9px;border-radius:50%;background:#6fe0cf;box-shadow:0 0 0 5px rgba(111,224,207,.22)}
+.mu-wo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-g[data-z="pause"] .mu-wo i{background:#ffb86b;box-shadow:0 0 0 5px rgba(255,184,107,.22)}
+.mu-titel{margin:14px 0 6px;font:300 3.6rem/1.08 var(--f);font-size:clamp(1.7rem,4.4vw,3.6rem);letter-spacing:-.02em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:break-word}
+.mu-von{font:600 1.5rem/1.2 var(--f);font-size:clamp(1.05rem,2.2vw,1.5rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-album{margin-top:4px;font:400 1.05rem var(--f);color:rgba(255,255,255,.74);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-von:empty,.mu-album:empty{display:none}
+.mu-lauf{margin-top:30px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;font:500 .85rem var(--f);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.82)}
+.mu-lauf .b{height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden} .mu-lauf .b i{display:block;height:100%;width:0;background:#fff;border-radius:3px;transition:width 1s linear}
+.mu-kn{margin-top:24px;display:flex;align-items:center;gap:18px;flex-wrap:wrap;cursor:default}
+.mu-kn button{display:grid;place-items:center;flex:none;width:64px;height:64px;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font:400 1.9rem/1 var(--f);cursor:pointer;touch-action:manipulation}
+.mu-kn button.haupt{width:84px;height:84px;background:#fff;color:#0d1320}
+.mu-kn svg{width:28px;height:28px;fill:currentColor} .mu-kn .haupt svg{width:34px;height:34px}
+.mu-kn.busy button{opacity:.55}
+.mu-laut{margin-left:18px;display:inline-flex;align-items:center;gap:6px;padding:4px;border-radius:999px;background:rgba(255,255,255,.1)}
+.mu-laut button{width:56px;height:56px;background:rgba(255,255,255,.14)}
+.mu-laut b{min-width:3.2ch;text-align:center;font:600 1.15rem var(--f);font-variant-numeric:tabular-nums}
+.mu-meld{margin-top:14px;font:600 .9rem var(--f);color:#ffb86b}
+.mu-fuss{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:0 34px calc(22px + env(safe-area-inset-bottom,0px));font:500 .85rem var(--f);color:rgba(255,255,255,.72)}
+.mu-fuss span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mu-fuss span:first-child{flex:none}
+.mu-fuss b{color:#fff;font-weight:600}
+@media (max-width:699px),(max-height:520px){
+  .mu-kopf{padding-left:18px;padding-right:18px;gap:12px} .mu-kopf .uhr{font-size:1.9rem} .mu-kopf .info{font-size:.82rem}
+  .mu-mitte{gap:22px;padding:0 22px} .mu-lauf{margin-top:16px} .mu-kn{margin-top:14px;gap:12px}
+  .mu-kn button{width:54px;height:54px} .mu-kn button.haupt{width:66px;height:66px} .mu-laut{margin-left:4px} .mu-laut button{width:48px;height:48px}
+  .mu-fuss{padding-left:18px;padding-right:18px} .mu-fuss span:first-child{display:none}
+}
+@media (max-width:699px) and (orientation:portrait){
+  .mu-mitte{grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;text-align:center}
+  .mu-mitte>div:last-child{width:100%;min-width:0} .mu-cover{width:min(62vw,36vh)} .mu-kn{justify-content:center}
+}
+.kachel.mu-k{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;padding:10px 12px;cursor:pointer}
+.mu-k .mu-c{width:64px;height:64px;border-radius:12px;font-size:1.3rem;box-shadow:0 8px 20px -8px rgba(0,0,0,.6)}
+.mu-k .t{display:block;min-width:0}
+.kachel.mu-k .t small.wo{display:flex;align-items:center;gap:6px;color:var(--mu);font-size:.72rem}
+.mu-k .wo i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--sa,#35b8a6)} .mu-k.pause .wo i{background:var(--wa)}
+.mu-k .wo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kachel.mu-k .t b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:600 1rem/1.2 var(--f);margin:2px 0;overflow-wrap:break-word}
+.mu-k .t em{display:block;font-style:normal;color:var(--mu2,var(--mu));font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@container (max-width:150px){.mu-k .mu-c{display:none}}
+.mu-box{display:grid;gap:10px} .mu-box p{margin:0}
+.mu-b{justify-self:start;min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--k3);color:var(--ink);font:700 .88rem var(--f);cursor:pointer}
+.mu-b.leise{min-height:40px;padding:0 14px;font-weight:600;font-size:.8rem}
+.mu-jetzt{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;width:100%;padding:8px;border:0;border-radius:14px;background:var(--k3);color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+.mu-jetzt .mu-c{width:52px;height:52px;border-radius:10px;font-size:1.1rem}
+.mu-jetzt b{display:block;font:600 .95rem/1.25 var(--f);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mu-jetzt small{display:block;color:var(--mu);font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-fz{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--mu);font-size:.78rem}
 /* Haushalts-Rad (app.js hh…): fällige Aufgaben oben in der Zeitleiste (✓ hakt ab), Kasten auf „Steuern“, Fenster „Aufgabe“ */
 .hh-ring{width:22px;height:22px;flex:none;transform:rotate(-90deg)}
 .hh-ring circle{fill:none;stroke-width:3.2}
@@ -1422,6 +1486,19 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <div class="be-err" id="hh-ed-err" role="status" aria-live="polite"></div>
   <div class="be-kn"><button type="button" class="be-nein hh-li hh-weg" id="hh-ed-weg" hidden>Löschen</button><button type="button" class="be-nein" id="hh-ed-ab">Abbrechen</button><button type="submit" class="btn" id="hh-ed-ok">Speichern</button></div>
 </form></div>
+<!-- Musik (Sonos): große Ansicht über allem; Inhalt aus app.js (mu…). Ein Tipp irgendwo (außer auf die Knöpfe) macht sie klein -->
+<div class="mu-g" id="mu-g" role="dialog" aria-label="Musik" hidden>
+  <div class="hg" id="mu-hg"></div><div class="hg2"></div>
+  <div class="mu-kopf"><span class="uhr" id="mu-uhr"></span><span class="info" id="mu-info"></span><button type="button" class="zu" data-mu="zu">Übersicht ›</button></div>
+  <div class="mu-mitte"><span class="mu-c mu-cover"><img data-mu-bild alt=""></span><div>
+    <span class="mu-wo"><i></i><span id="mu-wo-t"></span></span>
+    <div class="mu-titel" id="mu-titel"></div><div class="mu-von" id="mu-von"></div><div class="mu-album" id="mu-album"></div>
+    <div class="mu-lauf" id="mu-lauf" hidden><span id="mu-pos"></span><span class="b"><i id="mu-balken"></i></span><span id="mu-dauer"></span></div>
+    <div class="mu-kn" id="mu-kn"></div>
+    <div class="mu-meld" id="mu-meld" role="status" hidden></div>
+  </div></div>
+  <div class="mu-fuss"><span>Irgendwo tippen: zurück zur Übersicht</span><span id="mu-next"></span></div>
+</div>
 <div class="toast" id="toast" hidden><span id="toast-t"></span><button type="button" id="toast-undo">Rückgängig</button></div>
 <div id="night" hidden aria-hidden="true"><div class="nt"><div class="nt-clock" id="nt-clock"></div><div class="nt-date" id="nt-date"></div><div class="nz-nacht" id="nz-nacht" hidden></div><div class="nt-rows" id="nt-rows"></div><div class="nt-hint">Antippen für 2 Minuten volle Ansicht</div></div></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1682,6 +1759,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <div class="kopf"><h3>Haushalt</h3><span class="muted" id="hh-zahl"></span></div>
           <div class="hh-l" id="hh-l"></div>
           <div class="hh-fuss"><span>Zeile antippen: Hinweis und ändern</span><button type="button" id="hh-neu" aria-haspopup="dialog">＋ Aufgabe</button></div>
+        </section>
+        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
+        <section class="box" id="musik" aria-label="Musik" hidden>
+          <div class="kopf"><h3>Musik</h3><span class="muted">Sonos</span></div>
+          <div class="mu-box" id="mu-box"></div>
+          <div id="mu-msg" class="heat-msg" hidden></div>
         </section>
         <!-- Saugroboter (Roborock, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (saKasten); ohne Einrichtung nur die leise Zeile -->
         <button type="button" class="sa-einr" id="sa-einr" data-sa="einr" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="15" r="5" fill="currentColor"/><path d="M12 31h24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Saugroboter einrichten</button>

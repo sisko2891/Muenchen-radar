@@ -1,0 +1,29 @@
+name = "katzingers-musik"
+main = "index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "MUSIK"
+class_name = "MusikState"
+
+# Das Passwort (dasselbe wie beim Licht) prüft der Licht-Dienst: Bindung an seinen Speicher-Dienst, dort liegen LICHT_PASS und die
+# Bremse für Fehlversuche – ein Passwortwechsel braucht nur den Ablauf „Licht-Dienst veröffentlichen“
+[[durable_objects.bindings]]
+name = "LICHT"
+class_name = "LichtState"
+script_name = "katzingers-licht"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MusikState"]
+
+# Kein Zeitgeber: Sonos wird nur gefragt, solange die Seite offen ist.
+# Nur allgemeine Meldungen des Dienstes aufbewahren; die einzelnen Anfragen (Adresse, Kopfzeilen) werden bewusst NICHT
+# mitgeschrieben. Zugangsdaten, Titel und Raumnamen gelangen nie in ein Protokoll.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false

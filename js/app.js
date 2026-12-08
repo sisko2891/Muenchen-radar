@@ -65,12 +65,12 @@ function abgemeldetZeigen(){
   try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);namenRaeumen();}catch{}
   // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN – vor dem Neuzeichnen
   // (renderDuty zeichnet die Übersicht neu; mit noch vorhandenen Daten stünden die Räume sonst wieder da)
-  try{heatData=null;lichtData=null;petData=null;nzListe=[];hhListe=[];hhImport=null;hhInfoZu();hhEdZu();wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();saData=null;saEin=null;saFrageZu();}catch{}
+  try{heatData=null;lichtData=null;petData=null;nzListe=[];hhListe=[];hhImport=null;hhInfoZu();hhEdZu();wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();saData=null;saEin=null;saFrageZu();muData=null;muBild={h:"",url:"",laedt:""};muVerbStop();muAlles();}catch{}
   try{privData=null;calData=null;renderDuty();renderCal();}catch{}   // Dienste und Termine aus der Seite nehmen
   for(const id of ["dn-inhalt","dn-konto","dn-abruf"]){const el=document.getElementById(id);if(el){el.innerHTML="";el._html="";}}   // auch die Übersicht
   for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss",
     "fokus","fokus-kacheln","zeitleiste","tageskarten","zuhause-l","zuhause-r","zuhause-f","zuhause-ab","zuhause-pet","ho-wahl","ab-band","lage-t","lueft",
-    "zuhause-s","hh-l","hh-zahl","sa-band","sa-oben","sa-bed","sa-wa","sa-au","sa-fuss","sa-stamp"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
+    "zuhause-s","hh-l","hh-zahl","mu-box","mu-msg","mu-titel","mu-von","mu-album","mu-info","mu-next","mu-wo-t","sa-band","sa-oben","sa-bed","sa-wa","sa-au","sa-fuss","sa-stamp"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
   for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";
   document.querySelectorAll("img[src^='data:'],img[src^='blob:']").forEach(i=>i.removeAttribute("src"));   // Bild des Hausherrn
   const m=document.createElement("div");m.className="abgemeldet";m.textContent="Dieses Gerät ist abgemeldet – die Seite lädt gleich neu.";
@@ -3552,8 +3552,10 @@ function fokusZeigen(L){
   // Unterzeile mit Auszeichnung (^^…^^ orange, z. B. „+2 min“); fremde Texte darin sind mit rein() bereinigt
   // „Du morgen“/„Sie morgen“: Symbol + „morgen“ (x.wer, x.ow); mit Symbol/Name darf die Zeile 3 Zeilen nehmen (.mn, index.html):
   // „[du]Alex · nächster Dienst“ bricht in schmalen Kacheln in 3 Zeilen um
-  const kh=L.kacheln.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("");
-  if(k._html!==kh){k.innerHTML=kh;k._html=kh;}
+  // läuft Musik, steht sie als letzte Kachel da – bei drei Kacheln statt der dritten (die PIN-Kachel bleibt)
+  const mk=muKachelHTML(), kl=mk&&L.kacheln.length>2?(L.kacheln[2].pin?[L.kacheln[0],L.kacheln[2]]:L.kacheln.slice(0,2)):L.kacheln;
+  const kh=kl.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("")+mk;
+  if(k._html!==kh){k.innerHTML=kh;k._html=kh;if(mk)muBilderSetzen();}
   // Situationszeile: „[du] frei · [sie] Büro“ (Symbole statt der Wörter); ganz als Text im aria-label
   const z=$("#lage-t");if(z){z.hidden=!L.zeile;
     const zh=(L.zeileT||[]).map(x=>(x.wer?werMit(x.wer,L.namen)+" ":"")+esc(x.t)).join(' <span class="tr">·</span>\u00a0');   // bricht vor dem Punkt um, nicht dahinter
@@ -4194,6 +4196,226 @@ function uebersichtZeigen(){
   try{zuhauseZeigen();}catch(e){console.warn("Übersicht:",e&&e.message);}
 }
 
+/* ---------- Musik (Sonos) ----------
+   Eigener Dienst (musik/, mit dem Licht-Passwort) meldet, was gerade über Sonos läuft. Startet Musik, erscheint sie auf dem
+   Tablet von selbst groß über allem (auch im Besuchsmodus; nicht nachts, nicht auf dem Handy, nicht bei Fernsehton); ein Tipp
+   macht sie klein – dann steht sie als Kachel in der Kachelreihe (statt der dritten Kachel), ein Tipp auf die Kachel zeigt sie
+   wieder groß. Bei Pause oder Ende schließt sich die große Ansicht von selbst. Warnungen (S4, Unwetter) schließen sie nicht:
+   die wichtigste Zeile der Übersicht steht oben in der großen Ansicht mit.
+   Weggetippt wird je Gerät und je Hören gemerkt („seit“ vom Dienst): ein neuer Titel holt die große Ansicht nicht zurück,
+   ein neuer Start nach über 1 min Ruhe schon. Das Titelbild holt der Dienst (die Seite lädt keine fremden Adressen). */
+var muUrl=null, muData=null, muEmpfang=0, muLaedt=false, muFehl=0, muTimer=null, muGross=false, muHand=false, muBild={h:"",url:"",laedt:""},
+  muBusy="", muMeldT=null, muVerbPoll=null, muUhr=null, muKachelAlt="";
+const MU_KLEIN="muKlein", MU_SCHRITT=3;
+const MU_SVG={zurueck:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM20 5.5v13L10 12z"/></svg>',weiter:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM4 5.5v13L14 12z"/></svg>',
+  pause:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>',spielen:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4.8v14.4L19.5 12z"/></svg>'};
+const muText=(v,max=160)=>typeof v==="string"?v.slice(0,max):"";
+// Antwort des Dienstes prüfen und auf das Nötige kürzen; alles Unerwartete gilt als Störung
+function muGut(d){
+  if(!d||typeof d!=="object"||typeof d.verbunden!=="boolean")throw new Error("unerwartete Antwort");
+  if(!d.verbunden)return {verbunden:false,eingerichtet:d.eingerichtet===true,verloren:d.verloren===true,zustand:"aus"};
+  const z=["spielt","pause"].includes(d.zustand)?d.zustand:"aus";
+  if(z==="aus")return {verbunden:true,zustand:"aus"};
+  const zahl=v=>Number.isFinite(v)&&v>=0?v:0, k=d.kann&&typeof d.kann==="object"?d.kann:{}, n=d.naechstes&&typeof d.naechstes==="object"?d.naechstes:null;
+  return {verbunden:true,zustand:z,jetzt:zahl(d.jetzt),seit:zahl(d.seit),zuletzt:zahl(d.zuletzt),raum:muText(d.raum,60),art:["musik","radio","eingang"].includes(d.art)?d.art:"musik",
+    titel:muText(d.titel)||"Musik",von:muText(d.von),album:muText(d.album),dienst:muText(d.dienst,40),dauer:zahl(d.dauer),pos:zahl(d.pos),posZeit:zahl(d.posZeit),
+    laut:Number.isFinite(d.laut)?Math.max(0,Math.min(100,Math.round(d.laut))):null,stumm:d.stumm===true,
+    kann:{pause:k.pause!==false,weiter:k.weiter===true,zurueck:k.zurueck===true,laut:k.laut===true&&Number.isFinite(d.laut)},
+    bild:/^[0-9a-f]{16}$/.test(d.bild||"")?d.bild:"",naechstes:n&&muText(n.titel)?{titel:muText(n.titel),von:muText(n.von)}:null};
+}
+async function muCall(pfad,body){
+  const r=await fetchT(muUrl+pfad,{method:body?"POST":"GET",cache:"no-store",
+    headers:{"X-Castle-Pass":store.get(LICHT_KEY,""),"X-Castle-Geraet":GERAET,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined},15000);
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;throw e;}
+  return d;
+}
+async function muUrlHolen(){
+  if(muUrl===null){try{muUrl=dienstAdresse((await getJSON("data/musik.json")).url);}catch(e){muUrl=e?.message==="404"?"":null;}}   // offline: später erneut
+  return muUrl;
+}
+const muBereit=()=>!!muUrl&&!!store.get(LICHT_KEY,"")&&!abgemeldet;
+const muLaeuft=()=>muBereit()&&!!muData&&muData.verbunden&&muData.zustand!=="aus";
+const muNacht=()=>{const n=$("#night");return !!n&&!n.hidden;};
+// Abfragetakt: beim Spielen 5 s, sonst 15 s; in der Nachtanzeige und ohne Zugang 1 min; nicht verbunden 5 min.
+// Ein verdecktes Fenster fragt nicht (muLaden), ohne eingerichteten Dienst (keine Adresse) endet der Takt.
+function muTakt(){
+  clearTimeout(muTimer);
+  if(muUrl==="")return;
+  const ms=!muBereit()||muNacht()?60e3:!muData?30e3:muData.zustand==="spielt"?5e3:!muData.verbunden?5*60e3:15e3;
+  muTimer=setTimeout(muLaden,ms);
+}
+async function muLaden(){
+  if(muLaedt)return;
+  if(document.hidden||abgemeldet){muTakt();return;}
+  muLaedt=true;
+  try{
+    await muUrlHolen();
+    if(muBereit()){
+      try{const d=muGut(await muCall("/status"));if(!abgemeldet){muData=d;muEmpfang=Date.now();muFehl=0;}}
+      catch(e){if(e.status===401||e.status===429||++muFehl>=3)muData=null;}   // drei Aussetzer in Folge: nichts mehr zeigen
+    }else muData=null;
+  }finally{muLaedt=false;}
+  muAlles();muTakt();
+}
+function muAlles(){
+  try{muAuto();muGrossZeigen();muKasten();
+    const k=muKachelHTML();if(k!==muKachelAlt){muKachelAlt=k;if(uebBereit)fokusZeigen();}
+    if(muLaeuft()&&muData.bild)muBildHolen(muData.bild);
+    muBilderSetzen();}
+  catch(e){console.warn("Musik:",e&&e.message);}
+}
+// Groß von selbst: nur wenn gerade gespielt wird, dieses Hören hier noch nicht weggetippt wurde, auf dem Tablet/Rechner
+// (ab 700 px), nicht nachts und nicht mitten in einer Bedienung (20 s Ruhe, kein Eingabefeld). Zu von selbst: bei Pause/Ende.
+function muAuto(){
+  const d=muData, an=muLaeuft();
+  if(muGross){
+    if(!an||muNacht()||(d.zustand!=="spielt"&&!muHand))muZu(false);
+    else if(d.zustand==="spielt")muHand=false;
+    return;
+  }
+  if(!an||d.zustand!=="spielt"||!d.seit||store.get(MU_KLEIN,0)===d.seit)return;
+  if(innerWidth<700||isNight()||muNacht()||Date.now()-lastTouch<20e3||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||""))return;
+  muAuf(false);
+}
+function muAuf(hand){
+  const g=$("#mu-g");if(!g||!muLaeuft())return;
+  muGross=true;muHand=!!hand&&muData.zustand!=="spielt";g.hidden=false;   // „von Hand“ zählt nur für die pausierte Ansicht (sie bliebe sonst nicht offen)
+  clearInterval(muUhr);muUhr=setInterval(muLauf,1000);
+  muGrossZeigen();muBilderSetzen();
+}
+// merken=true: von Hand weggetippt – dieses Hören kommt hier nicht von selbst wieder
+function muZu(merken){
+  const g=$("#mu-g");if(g)g.hidden=true;
+  if(merken&&muData&&muData.seit)store.set(MU_KLEIN,muData.seit);
+  muGross=false;muHand=false;clearInterval(muUhr);muUhr=null;
+}
+const muZeit=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");};
+// Position jetzt: Stand des Dienstes + seither vergangene Zeit (nur beim Spielen)
+function muPos(){
+  const d=muData;if(!d)return 0;
+  let p=d.pos;if(d.zustand==="spielt")p+=Math.max(0,d.jetzt-d.posZeit)+(Date.now()-muEmpfang);
+  return d.dauer?Math.min(p,d.dauer):p;
+}
+function muLauf(){
+  if(!muGross)return;
+  setzT("#mu-uhr",new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}));
+  const d=muData, l=$("#mu-lauf");if(!d||!l)return;
+  const da=d.dauer>0;if(l.hidden===da)l.hidden=!da;
+  if(da){const p=muPos();setzT("#mu-pos",muZeit(p));setzT("#mu-dauer",muZeit(d.dauer));const b=$("#mu-balken");if(b)b.style.width=(100*p/d.dauer).toFixed(1)+"%";}
+}
+function muGrossZeigen(){
+  const g=$("#mu-g");if(!g)return;
+  if(!muGross||!muLaeuft()){if(muGross||!g.hidden)muZu(false);return;}
+  const d=muData, sp=d.zustand==="spielt";
+  g.dataset.z=d.zustand;
+  setzT("#mu-wo-t",(sp?(d.art==="radio"?"Radio":d.art==="eingang"?"Eingang":"läuft"):"pausiert")+" · "+d.raum+(d.dienst?" · "+d.dienst:""));
+  setzT("#mu-titel",d.titel);setzT("#mu-von",d.von);setzT("#mu-album",d.album&&d.album!==d.titel?d.album:"");
+  const kn=$("#mu-kn");
+  if(kn){
+    const h=(d.kann.zurueck?`<button type="button" data-mu="zurueck" aria-label="Voriger Titel">${MU_SVG.zurueck}</button>`:"")
+      +(sp&&!d.kann.pause?"":`<button type="button" class="haupt" data-mu="pp" aria-label="${sp?"Pause":"Weiter spielen"}">${sp?MU_SVG.pause:MU_SVG.spielen}</button>`)
+      +(d.kann.weiter?`<button type="button" data-mu="weiter" aria-label="Nächster Titel">${MU_SVG.weiter}</button>`:"")
+      +(d.kann.laut?`<span class="mu-laut" role="group" aria-label="Lautstärke"><button type="button" data-mu="leiser" aria-label="Leiser">−</button><b aria-live="polite">${d.stumm?"stumm":d.laut}</b><button type="button" data-mu="lauter" aria-label="Lauter">+</button></span>`:"");
+    if(kn._html!==h){kn.innerHTML=h;kn._html=h;}
+    kn.classList.toggle("busy",!!muBusy);
+  }
+  const nx=$("#mu-next");if(nx){const h=d.naechstes?`Als Nächstes: <b>${esc(d.naechstes.titel)}</b>${d.naechstes.von?" · "+esc(d.naechstes.von):""}`:"";if(nx._html!==h){nx.innerHTML=h;nx._html=h;}}
+  // die wichtigste Zeile der Übersicht (auch eine Warnung) steht oben mit
+  const inf=$("#mu-info");
+  if(inf){let h="";try{const fo=uebBereit?lageJetzt().fokus:null;if(fo)h=`<b class="${["wa","rot"].includes(fo.kl)?fo.kl:""}">${fett(fo.titel)}</b>${fo.sub?"<span>"+fett(fo.sub)+"</span>":""}`;}catch{}
+    if(inf._html!==h){inf.innerHTML=h;inf._html=h;}}
+  muLauf();
+}
+// Titelbild: vom Dienst (mit Passwort) holen und als data:-Adresse einsetzen – die Seite lädt nichts von fremden Adressen
+async function muBildHolen(h){
+  if(!h||muBild.h===h||muBild.laedt===h||!muBereit())return;
+  muBild.laedt=h;
+  let url="";
+  try{
+    const r=await fetchT(muUrl+"/bild?h="+h,{headers:{"X-Castle-Pass":store.get(LICHT_KEY,""),"X-Castle-Geraet":GERAET}},15000);
+    if(r.ok){const b=await r.blob();
+      if(/^image\/(jpeg|png|webp|gif)$/.test(b.type)&&b.size>0&&b.size<=2.1e6)
+        url=await new Promise((ok,nein)=>{const f=new FileReader();f.onload=()=>ok(String(f.result));f.onerror=()=>nein(new Error("Bild"));f.readAsDataURL(b);});}
+  }catch{}
+  if(muBild.laedt!==h)return;
+  muBild={h,url:abgemeldet?"":url,laedt:""};muBilderSetzen();   // ohne Bild bleibt der Platzhalter (kein neuer Versuch für diesen Titel)
+}
+function muBilderSetzen(){
+  const u=muLaeuft()&&muData.bild&&muBild.h===muData.bild?muBild.url:"";
+  document.querySelectorAll("img[data-mu-bild]").forEach(i=>{if((i.getAttribute("src")||"")!==u){if(u)i.src=u;else i.removeAttribute("src");}});
+  const hg=$("#mu-hg");if(hg&&hg._u!==u){hg._u=u;hg.style.backgroundImage=u?`url("${u}")`:"";}
+}
+function muKachelHTML(){
+  if(!muLaeuft())return "";
+  const d=muData, sp=d.zustand==="spielt";
+  return `<a class="kachel mu-k${sp?"":" pause"}" href="#start" data-mu="auf" role="button" aria-label="Musik groß zeigen: ${esc(d.titel)}${d.von?" – "+esc(d.von):""}"><span class="mu-c"><img data-mu-bild alt=""></span><span class="t"><small class="wo"><i></i><span>${sp?"Musik":"pausiert"} · ${esc(d.raum)}</span></small><b>${esc(d.titel)}</b>${d.von?`<em>${esc(d.von)}</em>`:""}</span></a>`;
+}
+function muMeld(t){
+  const m=$("#mu-meld");if(!m)return;
+  clearTimeout(muMeldT);m.textContent=t||"";m.hidden=!t;
+  if(t)muMeldT=setTimeout(()=>muMeld(""),5000);
+}
+async function muBefehl(was){
+  if(muBusy||!muLaeuft())return;
+  const body=was==="lauter"?{was:"laut",um:MU_SCHRITT}:was==="leiser"?{was:"laut",um:-MU_SCHRITT}:was==="pp"?{was:muData.zustand==="spielt"?"pause":"spielen"}:was==="weiter"||was==="zurueck"?{was}:null;
+  if(!body)return;
+  muBusy=was;muGrossZeigen();
+  try{const d=muGut(await muCall("/befehl",body));if(!abgemeldet){muData=d;muEmpfang=Date.now();muFehl=0;}muMeld("");}
+  catch(e){muMeld([409,503].includes(e.status)&&e.message?e.message:"Das hat gerade nicht geklappt");}
+  finally{muBusy="";muAlles();muTakt();}
+}
+// Kasten auf „Steuern“: Verbinden (einmalig, nicht im Besuchsmodus), sonst was gerade läuft
+function muMsg(h){const m=$("#mu-msg");if(!m)return;m.hidden=!h;m.innerHTML=h||"";}
+function muKasten(){
+  const box=$("#musik"), l=$("#mu-box");if(!box||!l)return;
+  const d=muData, an=muBereit()&&!!d&&(d.verbunden||!besuch);
+  if(box.hidden!==!an)box.hidden=!an;
+  if(!an){if(l._html){l.innerHTML="";l._html="";}muMsg("");return;}
+  let h;
+  if(!d.verbunden)h=d.eingerichtet
+    ?`<p class="muted">${d.verloren?"Die Freigabe bei Sonos gilt nicht mehr – bitte neu verbinden.":"Zeigt auf dem Tablet groß an, was über Sonos läuft."}</p><button type="button" class="mu-b" data-mu="verbinden">Mit Sonos verbinden</button>`
+    :'<p class="muted">Noch nicht eingerichtet: Es fehlen die beiden Sonos-Schlüssel (siehe README, „Musik“).</p>';
+  else h=(muLaeuft()
+      ?`<button type="button" class="mu-jetzt" data-mu="auf" aria-label="Musik groß zeigen"><span class="mu-c"><img data-mu-bild alt=""></span><span class="t"><b>${esc(d.titel)}</b><small>${esc([d.von,d.raum,d.zustand==="pause"?"pausiert":""].filter(Boolean).join(" · "))}</small></span></button>`
+      :'<p class="muted">Gerade läuft nichts.</p>')
+    +(besuch?"":'<div class="mu-fz"><span>Sonos verbunden</span><button type="button" class="mu-b leise" data-mu="trennen">Trennen</button></div>');
+  if(l._html!==h){l.innerHTML=h;l._html=h;}
+}
+function muVerbStop(){clearInterval(muVerbPoll);muVerbPoll=null;}
+async function muVerbinden(){
+  if(besuch||!muBereit())return;
+  try{const d=await muCall("/verbinden",{});
+    if(!/^https:\/\/api\.sonos\.com\//.test(String(d.link||"")))throw new Error("unerwartete Antwort");
+    muMsg(`1. <a href="${esc(d.link)}" target="_blank" rel="noopener noreferrer">Bei Sonos anmelden und zustimmen</a> (10 Minuten gültig).<br>2. Danach hierher zurück, die Verbindung wird automatisch erkannt.`);
+    muVerbStop();const bis=Date.now()+10*60e3;
+    muVerbPoll=setInterval(async()=>{
+      if(Date.now()>bis||abgemeldet){muVerbStop();muMsg("");return;}
+      try{const s=muGut(await muCall("/status"));if(s.verbunden){muVerbStop();muMsg("");muData=s;muEmpfang=Date.now();muAlles();muTakt();}}catch{}
+    },5000);
+  }catch(e){muMsg(esc(e.message||"Fehler"));}
+}
+function muTrennen(){
+  if(besuch)return;
+  saFragen("Sonos trennen?","Die Musik wird dann nicht mehr angezeigt, bis du neu verbindest.","Trennen",async()=>{
+    try{await muCall("/trennen",{});muData={verbunden:false,eingerichtet:true,verloren:false,zustand:"aus"};muBild={h:"",url:"",laedt:""};}catch(e){toast(e.message||"Das hat nicht geklappt");}
+    muAlles();muTakt();});
+}
+document.addEventListener("click",e=>{
+  const t=e.target.closest("[data-mu]");
+  if(t){const w=t.dataset.mu;
+    if(w==="auf"){e.preventDefault();muAuf(true);}
+    else if(w==="zu")muZu(true);
+    else if(w==="verbinden")muVerbinden();
+    else if(w==="trennen")muTrennen();
+    else muBefehl(w);
+    return;}
+  if(muGross&&e.target.closest("#mu-g"))muZu(true);   // irgendwo getippt: klein
+});
+addEventListener("keydown",e=>{if(e.key==="Escape"&&muGross)muZu(true);});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)muLaden();});
+setTimeout(muLaden,2500);
+
 /* ---------- Haushalts-Rad: wiederkehrende Aufgaben ----------
    Liegen im Lichtdienst (hinter dem Licht-Passwort, /haushalt) und kommen mit der Futter/Klo-Abfrage mit – gleicher Stand auf
    allen Geräten, nichts davon steht im öffentlichen Code. Jede Aufgabe: Name, Abstand in Tagen, wer (du/sie/abwechselnd/egal),
@@ -4392,7 +4614,7 @@ function route(){
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
   if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="steuern")saEinZu();saBand();warnungOrt();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte)
   if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
-  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();hhKasten();if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();}}[p];
+  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();hhKasten();muKasten();if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="events")$("#ev-box")?.scrollIntoView({block:"start"});
   if(h==="sauger")$("#sauger")?.scrollIntoView({block:"start"});
@@ -4409,6 +4631,7 @@ setInterval(()=>{
   if(offen("besuch-ende")&&!besuchPruefe&&Date.now()-lastTouch>=120000)besuchEndeZu();   // PIN-Feld „Besuch beenden“ nicht offen stehen lassen
   if(offen("sa-frage")&&Date.now()-lastTouch>=120000)saFrageZu();   // Rückfrage des Saugroboters ebenso
   if(offen("hh-info")&&Date.now()-lastTouch>=120000)hhInfoZu();   // Hinweis zu einer Aufgabe im Haushalt
+  if(muGross&&muHand&&Date.now()-lastTouch>=120000)muZu(false);   // von Hand geöffnete Musik-Ansicht (pausiert) nicht stehen lassen
   // … und eine liegen gebliebene Auswahl (Räume, Modus, Saugkraft) gilt nicht für den Nächsten weiter
   if((saRaeume.length||saWahl.modus!=null||saWahl.leistung!=null)&&!saBusy&&Date.now()-lastTouch>=120000){
     saRaeume=[];saWahl={modus:null,leistung:null};try{saKasten();if(uebBereit)zuhauseZeigen();}catch{}}
