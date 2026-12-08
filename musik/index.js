@@ -1,5 +1,5 @@
 // Katzingers Castle – Musik (Sonos): was gerade läuft, für die Anzeige auf der Seite, dazu Pause / weiter / Lautstärke,
-// Zufall / Wiederholen / Spulen, Räume (wählen, zusammenschalten, Lautstärke je Raum) und Favoriten starten.
+// Zufall / Wiederholen / Spulen und Räume (wählen, zusammenschalten, Lautstärke je Raum).
 // Eigener Cloudflare-Dienst; die Seite fragt ihn mit dem Licht-Passwort ab (Kopfzeile X-Castle-Pass). Das Passwort prüft der
 // Licht-Dienst selbst (Bindung LICHT an seinen Speicher-Dienst, Weg /check): LICHT_PASS liegt nur dort, Fehlversuche zählen
 // dort gemeinsam mit denen am Licht.
@@ -124,7 +124,6 @@ export class MusikState extends DurableObject {
       switch (url.pathname) {
         case "/status": return json(req, 200, await this.k.status());
         case "/raeume": return json(req, 200, await this.k.raeume());
-        case "/favoriten": return json(req, 200, await this.k.favoriten());
         case "/befehl": return json(req, 200, await nurPost(() => this.k.befehl(body)));
         case "/verbinden": return json(req, 200, await nurPost(() => this.k.verbinden(url.origin)));
         case "/trennen": return json(req, 200, await nurPost(() => this.k.trennen()));

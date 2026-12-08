@@ -502,23 +502,15 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .mu-jetzt b{display:block;font:600 .95rem/1.25 var(--f);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mu-jetzt small{display:block;color:var(--mu);font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mu-fz{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--mu);font-size:.78rem}
 .mu-wahl{display:flex;gap:8px;flex-wrap:wrap}
-/* Fenster „Favoriten / Räume“: über der großen Ansicht, unter der Nachtanzeige und den Dialogen */
+/* Fenster „Räume“: über der großen Ansicht, unter der Nachtanzeige und den Dialogen */
 .mu-s{position:fixed;inset:0;z-index:49;display:grid;place-items:center;padding:20px;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .mu-s-k{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;gap:12px;width:min(100%,640px);max-height:min(100%,660px);background:var(--fest2);color:var(--ink);border-radius:20px;padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.5),inset 0 0 0 1px var(--rand)}
-.mu-s-kopf{display:flex;align-items:center;gap:10px}
-.mu-tabs{display:inline-flex;padding:4px;border-radius:999px;background:var(--fest)}
-.mu-tabs button{min-height:44px;padding:0 20px;border:0;border-radius:999px;background:none;color:var(--mu2);font:700 .9rem var(--f);cursor:pointer}
-.mu-tabs button[aria-selected="true"]{background:var(--sel);color:var(--sel-ink)}
+.mu-s-kopf{display:flex;align-items:center;gap:10px} .mu-s-t{font:700 1.05rem var(--f);padding-left:4px}
 .mu-s-kopf .zu{margin-left:auto;flex:none;width:44px;height:44px;border:0;border-radius:50%;background:var(--fest);color:var(--ink);font:400 1.5rem/1 var(--f);cursor:pointer}
 .mu-s-ziel{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:44px;font-size:.9rem;color:var(--mu2)} .mu-s-ziel b{color:var(--ink)} .mu-s-ziel:empty{display:none}
 .mu-link{flex:none;min-height:44px;padding:0 10px;border:0;background:none;color:var(--ac);font:600 .86rem var(--f);text-decoration:underline;cursor:pointer}
 .mu-s-i{min-height:140px;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain} .mu-s-i p{margin:0}
 .mu-s-i.busy{opacity:.55;pointer-events:none}
-.mu-favs{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
-.mu-fav{display:grid;gap:6px;align-content:start;padding:8px;border:0;border-radius:14px;background:var(--fest);color:var(--ink);text-align:left;font:inherit;cursor:pointer;min-width:0}
-.mu-fav .mu-c{width:100%;aspect-ratio:1;border-radius:10px;font-size:1.6rem}
-.mu-fav b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto;font:600 .88rem/1.2 var(--f)}
-.mu-fav small{color:var(--mu);font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mu-raeume{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .mu-raum{display:flex;align-items:center;gap:8px;min-height:60px;padding:6px 8px;border-radius:14px;background:var(--fest)}
 .mu-raum.dabei{box-shadow:inset 0 0 0 2px var(--sa)}
@@ -531,7 +523,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .mu-rl button{width:44px;height:44px;padding:0;border:0;border-radius:50%;background:var(--k3);color:var(--ink);font:400 1.4rem/1 var(--f);cursor:pointer;touch-action:manipulation}
 .mu-rl b{min-width:5.4ch;text-align:center;font:600 .95rem var(--f);font-variant-numeric:tabular-nums}
 .mu-s-meld{font:600 .86rem var(--f);color:var(--wa)}
-@media (max-width:480px){.mu-s{padding:10px} .mu-s-k{padding:12px} .mu-raum{gap:4px;padding:6px 4px} .mu-rl b{min-width:4.6ch;font-size:.86rem} .mu-link{padding:0 6px} .mu-tabs button{padding:0 14px} .mu-favs{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}}
+@media (max-width:480px){.mu-s{padding:10px} .mu-s-k{padding:12px} .mu-raum{gap:4px;padding:6px 4px} .mu-rl b{min-width:4.6ch;font-size:.86rem} .mu-link{padding:0 6px}}
 /* Haushalts-Rad (app.js hh…): fällige Aufgaben oben in der Zeitleiste (✓ hakt ab), Kasten auf „Steuern“, Fenster „Aufgabe“ */
 .hh-ring{width:22px;height:22px;flex:none;transform:rotate(-90deg)}
 .hh-ring circle{fill:none;stroke-width:3.2}
@@ -1553,8 +1545,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   </div></div>
   <div class="mu-fuss"><span>Irgendwo tippen: zurück zur Übersicht</span><span id="mu-next"></span></div>
 </div>
-<div class="mu-s" id="mu-s" hidden><div class="mu-s-k" role="dialog" aria-label="Musik: Favoriten und Räume">
-  <div class="mu-s-kopf"><div class="mu-tabs" role="tablist"><button type="button" role="tab" data-mu="blatt-fav">Favoriten</button><button type="button" role="tab" data-mu="blatt-raum">Räume</button></div><button type="button" class="zu" data-mu="blatt-zu" aria-label="Schließen">×</button></div>
+<div class="mu-s" id="mu-s" hidden><div class="mu-s-k" role="dialog" aria-label="Musik: Räume">
+  <div class="mu-s-kopf"><b class="mu-s-t">Räume</b><button type="button" class="zu" data-mu="blatt-zu" aria-label="Schließen">×</button></div>
   <div class="mu-s-ziel" id="mu-s-ziel"></div>
   <div class="mu-s-i" id="mu-s-i"></div>
   <div class="mu-s-meld" id="mu-s-meld" role="status" hidden></div>

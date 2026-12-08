@@ -65,7 +65,7 @@ function abgemeldetZeigen(){
   try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);namenRaeumen();}catch{}
   // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN – vor dem Neuzeichnen
   // (renderDuty zeichnet die Übersicht neu; mit noch vorhandenen Daten stünden die Räume sonst wieder da)
-  try{heatData=null;lichtData=null;petData=null;nzListe=[];hhListe=[];hhImport=null;hhInfoZu();hhEdZu();wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();saData=null;saEin=null;saFrageZu();muData=null;muBild={h:"",url:"",laedt:""};muFav=null;muRaum=null;muFavBild.clear();muBlattZu();muVerbStop();muAlles();}catch{}
+  try{heatData=null;lichtData=null;petData=null;nzListe=[];hhListe=[];hhImport=null;hhInfoZu();hhEdZu();wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();saData=null;saEin=null;saFrageZu();muData=null;muBild={h:"",url:"",laedt:""};muRaum=null;muBlattZu();muVerbStop();muAlles();}catch{}
   try{privData=null;calData=null;renderDuty();renderCal();}catch{}   // Dienste und Termine aus der Seite nehmen
   for(const id of ["dn-inhalt","dn-konto","dn-abruf"]){const el=document.getElementById(id);if(el){el.innerHTML="";el._html="";}}   // auch die Übersicht
   for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss",
@@ -4192,11 +4192,11 @@ function uebersichtZeigen(){
    Weggetippt wird je Gerät und je Hören gemerkt („seit“ vom Dienst): ein neuer Titel holt die große Ansicht nicht zurück,
    ein neuer Start nach über 1 min Ruhe schon. Das Titelbild holt der Dienst (die Seite lädt keine fremden Adressen).
    Bedienung in der großen Ansicht: Pause, Titel vor/zurück, Lautstärke, Zufall, Wiederholen, Spulen (Tipp auf den Balken).
-   „Favoriten“ und „Räume“ öffnen ein Fenster (auch von „Steuern“ aus): Favorit aus der Sonos-App starten; Raum wählen,
-   Räume zusammenschalten oder trennen, Lautstärke je Raum. */
+   „Räume“ öffnet ein Fenster (auch von „Steuern“ aus): Räume zusammenschalten oder trennen, Lautstärke je Raum, zu einem
+   Raum mit anderer Musik wechseln. */
 var muUrl=null, muData=null, muEmpfang=0, muLaedt=false, muFehl=0, muTimer=null, muGross=false, muHand=false, muBild={h:"",url:"",laedt:""},
   muBusy="", muMeldT=null, muVerbPoll=null, muUhr=null, muKachelAlt="",
-  muBlatt="", muFav=null, muRaum=null, muSBusy="", muSTimer=null, muSMeldT=null, muFavBild=new Map(), muFbLaeuft=0, muStartBis=0;
+  muBlatt=false, muRaum=null, muSBusy="", muSTimer=null, muSMeldT=null;
 const MU_KLEIN="muKlein", MU_SCHRITT=3;
 const MU_SVG={zurueck:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM20 5.5v13L10 12z"/></svg>',weiter:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM4 5.5v13L14 12z"/></svg>',
   pause:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>',spielen:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4.8v14.4L19.5 12z"/></svg>',
@@ -4269,10 +4269,9 @@ function muAuto(){
     else if(d.zustand==="spielt")muHand=false;
     return;
   }
-  const eben=Date.now()<muStartBis;   // eben hier einen Favoriten gestartet: gleich groß zeigen (ohne die 20 s Ruhe, auch wenn dieses Hören weggetippt war)
-  if(!an||d.zustand!=="spielt"||!d.seit||(!eben&&store.get(MU_KLEIN,0)===d.seit))return;
-  if(innerWidth<700||isNight()||muNacht()||muBlatt||(!eben&&Date.now()-lastTouch<20e3)||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||""))return;
-  muStartBis=0;muAuf(false);
+  if(!an||d.zustand!=="spielt"||!d.seit||store.get(MU_KLEIN,0)===d.seit)return;
+  if(innerWidth<700||isNight()||muNacht()||muBlatt||Date.now()-lastTouch<20e3||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||""))return;
+  muAuf(false);
 }
 function muAuf(hand){
   const g=$("#mu-g");if(!g||!muLaeuft())return;
@@ -4321,7 +4320,7 @@ function muGrossZeigen(){
     const wt={aus:"aus",alle:"alle Titel",eins:"dieser Titel"}[d.wieder];
     const h=(d.kann.zufall?`<button type="button" class="rund${d.zufall?" an":""}" data-mu="zufall" aria-pressed="${d.zufall}" aria-label="Zufällige Reihenfolge">${MU_SVG.zufall}</button>`:"")
       +(d.kann.wieder?`<button type="button" class="rund${d.wieder!=="aus"?" an":""}" data-mu="wieder" aria-pressed="${d.wieder!=="aus"}" aria-label="Wiederholen: ${wt}">${MU_SVG.wieder}${d.wieder==="eins"?"<i>1</i>":""}</button>`:"")
-      +'<button type="button" data-mu="blatt-fav">Favoriten</button><button type="button" data-mu="blatt-raum">Räume</button>';
+      +'<button type="button" data-mu="blatt-raum">Räume</button>';
     if(mm._html!==h){mm.innerHTML=h;mm._html=h;}
     mm.classList.toggle("busy",!!muBusy);
   }
@@ -4382,13 +4381,8 @@ function muSpulen(e,t){
   muBefehl("spulen",{was:"spulen",auf:Math.round(d.dauer*Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)))});
 }
 
-// ---------- Favoriten und Räume: ein Fenster über allem (aus der großen Ansicht und von „Steuern“)
+// ---------- Räume: ein Fenster über allem (aus der großen Ansicht und von „Steuern“)
 const muId=v=>typeof v==="string"&&v.length>0&&v.length<=200;
-function muFavGut(d){
-  if(!d||typeof d!=="object"||!Array.isArray(d.favoriten))throw new Error("unerwartete Antwort");
-  return {ziel:muText(d.ziel,60),liste:d.favoriten.filter(f=>f&&muId(f.id)&&muText(f.name)).slice(0,40)
-    .map(f=>({id:f.id,name:muText(f.name,80),dienst:muText(f.dienst,40),bild:/^[0-9a-f]{16}$/.test(f.bild||"")?f.bild:""}))};
-}
 function muRaumGut(d){
   if(!d||typeof d!=="object"||!Array.isArray(d.raeume))throw new Error("unerwartete Antwort");
   return {ziel:muText(d.ziel,60),laeuft:d.laeuft===true,liste:d.raeume.filter(r=>r&&muId(r.id)).slice(0,16)
@@ -4400,74 +4394,39 @@ function muSMeld(t){
   clearTimeout(muSMeldT);m.textContent=t||"";m.hidden=!t;
   if(t)muSMeldT=setTimeout(()=>muSMeld(""),6000);
 }
-function muBlattAuf(was){
+function muBlattAuf(){
   const s=$("#mu-s");if(!s||!muBereit()||!muData||!muData.verbunden||muNacht())return;
-  muBlatt=was==="raum"?"raum":"fav";s.hidden=false;muSMeld("");muBlattZeigen();muBlattLaden(true);
-  clearInterval(muSTimer);muSTimer=setInterval(()=>{if(muBlatt==="raum"&&!document.hidden)muBlattLaden(false);},10e3);   // Räume: alle 10 s frisch, solange offen
+  muBlatt=true;s.hidden=false;muSMeld("");muBlattZeigen();muBlattLaden(true);
+  clearInterval(muSTimer);muSTimer=setInterval(()=>{if(muBlatt&&!document.hidden)muBlattLaden(false);},10e3);   // alle 10 s frisch, solange offen
 }
-function muBlattZu(){const s=$("#mu-s");if(s)s.hidden=true;muBlatt="";clearInterval(muSTimer);muSTimer=null;}
+function muBlattZu(){const s=$("#mu-s");if(s)s.hidden=true;muBlatt=false;clearInterval(muSTimer);muSTimer=null;}
 async function muBlattLaden(melden){
-  const was=muBlatt;if(!was||muSBusy)return;
-  try{
-    if(was==="fav"){const d=muFavGut(await muCall("/favoriten"));if(abgemeldet)return;muFav=d;}
-    else{const d=muRaumGut(await muCall("/raeume"));if(abgemeldet||muSBusy)return;muRaum=d;}
-  }catch(e){if(melden)muSMeld(muFehlerText(e));}
-  if(muBlatt===was)muBlattZeigen();
+  if(!muBlatt||muSBusy)return;
+  try{const d=muRaumGut(await muCall("/raeume"));if(abgemeldet||muSBusy)return;muRaum=d;}
+  catch(e){if(melden)muSMeld(muFehlerText(e));}
+  if(muBlatt)muBlattZeigen();
 }
 function muBlattZeigen(){
   const s=$("#mu-s"), i=$("#mu-s-i"), z=$("#mu-s-ziel");if(!s||!i||!z||!muBlatt)return;
-  document.querySelectorAll("#mu-s [role=tab]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.mu==="blatt-"+muBlatt)));
   let h="", zh="";
-  if(muBlatt==="fav"){
-    const f=muFav;
-    if(!f)h='<p class="muted">Lädt …</p>';
-    else if(!f.liste.length)h='<p class="muted">Keine Favoriten gefunden. Favoriten legst du in der Sonos-App an („Mein Sonos“).</p>';
-    else h='<div class="mu-favs">'+f.liste.map(x=>`<button type="button" class="mu-fav" data-mu="fav" data-id="${esc(x.id)}"><span class="mu-c"><img data-mu-fb="${x.bild}" alt=""></span><b>${esc(x.name)}</b>${x.dienst?`<small>${esc(x.dienst)}</small>`:""}</button>`).join("")+'</div>';
-    if(f&&f.ziel)zh=`<span>Startet in <b>${esc(f.ziel)}</b></span><button type="button" class="mu-link" data-mu="blatt-raum">ändern</button>`;
-  }else{
-    const r=muRaum;
-    if(!r)h='<p class="muted">Lädt …</p>';
-    else if(!r.liste.length)h='<p class="muted">Keine Räume gefunden.</p>';
-    else{
-      const n=r.liste.filter(x=>x.dabei).length;
-      h='<div class="mu-raeume">'+r.liste.map(x=>{
-        const weg=x.lage==="weg", id=esc(x.id), nm=esc(x.name);
-        const sub=x.dabei?(r.laeuft?"spielt mit":"gewählt"):{spielt:"spielt etwas anderes",pause:"pausiert",tv:"Fernsehton",aus:"still",weg:"nicht erreichbar"}[x.lage];
-        return `<div class="mu-raum${x.dabei?" dabei":""}"><button type="button" class="mu-r-h" data-mu="raum-um" data-id="${id}" role="checkbox" aria-checked="${x.dabei}" aria-label="${nm}: ${x.dabei?"aus der Gruppe nehmen":"dazuschalten"}"${weg||(x.dabei&&n<2)?" disabled":""}><i></i></button>`
-          +`<span class="t"><b>${nm}</b><small>${sub}</small></span>`
-          +(!x.dabei&&!weg?`<button type="button" class="mu-link" data-mu="raum-ziel" data-id="${id}" aria-label="${nm} ${["spielt","pause"].includes(x.lage)?"anzeigen":"wählen"}">${["spielt","pause"].includes(x.lage)?"anzeigen":"wählen"}</button>`:"")
-          +(x.laut!==null?`<span class="mu-rl" role="group" aria-label="Lautstärke ${nm}"><button type="button" data-mu="raum-leiser" data-id="${id}" aria-label="${nm} leiser">−</button><b>${x.stumm?"stumm":x.laut}</b><button type="button" data-mu="raum-lauter" data-id="${id}" aria-label="${nm} lauter">+</button></span>`:"")
-          +"</div>";}).join("")+'</div>';
-    }
-    if(r&&r.ziel)zh=r.laeuft?`<span>Musik spielt in <b>${esc(r.ziel)}</b></span>`:`<span>Gewählt: <b>${esc(r.ziel)}</b> – hier starten Favoriten</span>`;
+  const r=muRaum;
+  if(!r)h='<p class="muted">Lädt …</p>';
+  else if(!r.liste.length)h='<p class="muted">Keine Räume gefunden.</p>';
+  else{
+    const n=r.liste.filter(x=>x.dabei).length;
+    h='<div class="mu-raeume">'+r.liste.map(x=>{
+      const weg=x.lage==="weg", id=esc(x.id), nm=esc(x.name);
+      const sub=x.dabei?(r.laeuft?"spielt mit":"gewählt"):{spielt:"spielt etwas anderes",pause:"pausiert",tv:"Fernsehton",aus:"still",weg:"nicht erreichbar"}[x.lage];
+      return `<div class="mu-raum${x.dabei?" dabei":""}"><button type="button" class="mu-r-h" data-mu="raum-um" data-id="${id}" role="checkbox" aria-checked="${x.dabei}" aria-label="${nm}: ${x.dabei?"aus der Gruppe nehmen":"dazuschalten"}"${weg||(x.dabei&&n<2)?" disabled":""}><i></i></button>`
+        +`<span class="t"><b>${nm}</b><small>${sub}</small></span>`
+        +(!x.dabei&&["spielt","pause"].includes(x.lage)?`<button type="button" class="mu-link" data-mu="raum-ziel" data-id="${id}" aria-label="${nm} anzeigen">anzeigen</button>`:"")
+        +(x.laut!==null?`<span class="mu-rl" role="group" aria-label="Lautstärke ${nm}"><button type="button" data-mu="raum-leiser" data-id="${id}" aria-label="${nm} leiser">−</button><b>${x.stumm?"stumm":x.laut}</b><button type="button" data-mu="raum-lauter" data-id="${id}" aria-label="${nm} lauter">+</button></span>`:"")
+        +"</div>";}).join("")+'</div>';
   }
+  if(r&&r.ziel)zh=r.laeuft?`<span>Musik spielt in <b>${esc(r.ziel)}</b></span>`:`<span>Gewählt: <b>${esc(r.ziel)}</b></span>`;
   if(i._html!==h){i.innerHTML=h;i._html=h;}
   if(z._html!==zh){z.innerHTML=zh;z._html=zh;}
   i.classList.toggle("busy",!!muSBusy);
-  muFavBilder();
-}
-// Bilder der Favoriten: höchstens drei gleichzeitig holen, verkleinert merken (bis zum Neuladen der Seite)
-function muKlein(url){
-  if(!url)return Promise.resolve("");
-  return new Promise(ok=>{
-    const i=new Image();
-    i.onload=()=>{try{
-      const f=Math.min(1,200/Math.max(i.naturalWidth,i.naturalHeight,1)), c=document.createElement("canvas");
-      c.width=Math.max(1,Math.round(i.naturalWidth*f));c.height=Math.max(1,Math.round(i.naturalHeight*f));
-      c.getContext("2d").drawImage(i,0,0,c.width,c.height);
-      ok(/^data:image\/(png|gif)/.test(url)?c.toDataURL("image/png"):c.toDataURL("image/jpeg",.82));
-    }catch{ok("");}};
-    i.onerror=()=>ok("");i.src=url;});
-}
-function muFavBilder(){
-  document.querySelectorAll("img[data-mu-fb]").forEach(i=>{const u=muFavBild.get(i.dataset.muFb)||"";if((i.getAttribute("src")||"")!==u){if(u)i.src=u;else i.removeAttribute("src");}});
-  if(muBlatt!=="fav"||!muFav||!muBereit())return;
-  for(const f of muFav.liste){
-    if(muFbLaeuft>=3)break;
-    if(!f.bild||muFavBild.has(f.bild))continue;
-    muFavBild.set(f.bild,"");muFbLaeuft++;
-    muBildLaden(f.bild).then(muKlein).then(u=>{if(!abgemeldet)muFavBild.set(f.bild,u);}).catch(()=>{}).finally(()=>{muFbLaeuft--;muFavBilder();});
-  }
 }
 async function muSBefehl(body,danach){
   if(muSBusy||!muBereit())return;
@@ -4476,20 +4435,12 @@ async function muSBefehl(body,danach){
   catch(e){muSMeld(muFehlerText(e));}
   finally{muSBusy="";muBlattZeigen();}
 }
-function muFavStart(id){
-  if(!muFav||!muFav.liste.some(f=>f.id===id))return;
-  muSBefehl({was:"favorit",id},d=>{
-    const st=muGut(d);muData=st;muEmpfang=Date.now();muFehl=0;muStartBis=Date.now()+25e3;
-    muBlattZu();muAlles();muTakt();
-    if(st.zustand!=="spielt"){toast("Startet …");setTimeout(muLaden,2000);setTimeout(muLaden,5000);}   // Sonos braucht manchmal einen Moment
-  });
-}
 function muRaumBefehl(w,id){
   const r=muRaum&&muRaum.liste.find(x=>x.id===id);if(!r)return;
   const body=w==="raum-um"?{was:r.dabei?"raumWeg":"raumDazu",raum:id}:w==="raum-ziel"?{was:"ziel",raum:id}:{was:"raumLaut",raum:id,um:w==="raum-lauter"?MU_SCHRITT:-MU_SCHRITT};
   muSBefehl(body,d=>{muRaum=muRaumGut(d);if(body.was!=="raumLaut")muLaden();});   // Gruppe geändert: die Anzeige gleich nachziehen
 }
-// Kasten auf „Steuern“: Verbinden (einmalig, nicht im Besuchsmodus), sonst was gerade läuft, dazu Favoriten und Räume
+// Kasten auf „Steuern“: Verbinden (einmalig, nicht im Besuchsmodus), sonst was gerade läuft, dazu „Räume“
 function muMsg(h){const m=$("#mu-msg");if(!m)return;m.hidden=!h;m.innerHTML=h||"";}
 function muKasten(){
   const box=$("#musik"), l=$("#mu-box");if(!box||!l)return;
@@ -4503,7 +4454,7 @@ function muKasten(){
   else h=(muLaeuft()
       ?`<button type="button" class="mu-jetzt" data-mu="auf" aria-label="Musik groß zeigen"><span class="mu-c"><img data-mu-bild alt=""></span><span class="t"><b>${esc(d.titel)}</b><small>${esc([d.von,d.raum,d.zustand==="pause"?"pausiert":""].filter(Boolean).join(" · "))}</small></span></button>`
       :'<p class="muted">Gerade läuft nichts.</p>')
-    +'<div class="mu-wahl"><button type="button" class="mu-b" data-mu="blatt-fav">Favoriten</button><button type="button" class="mu-b" data-mu="blatt-raum">Räume</button></div>'
+    +'<div class="mu-wahl"><button type="button" class="mu-b" data-mu="blatt-raum">Räume</button></div>'
     +(besuch?"":'<div class="mu-fz"><span>Sonos verbunden</span><button type="button" class="mu-b leise" data-mu="trennen">Trennen</button></div>');
   if(l._html!==h){l.innerHTML=h;l._html=h;}
 }
@@ -4533,9 +4484,8 @@ document.addEventListener("click",e=>{
     else if(w==="zu")muZu(true);
     else if(w==="verbinden")muVerbinden();
     else if(w==="trennen")muTrennen();
-    else if(w==="blatt-fav"||w==="blatt-raum"){e.preventDefault();muBlattAuf(w.slice(6));}
+    else if(w==="blatt-raum"){e.preventDefault();muBlattAuf();}
     else if(w==="blatt-zu")muBlattZu();
-    else if(w==="fav")muFavStart(t.dataset.id||"");
     else if(w.startsWith("raum-"))muRaumBefehl(w,t.dataset.id||"");
     else if(w==="spulen")muSpulen(e,t);
     else muBefehl(w);
@@ -4763,7 +4713,7 @@ setInterval(()=>{
   if(offen("sa-frage")&&Date.now()-lastTouch>=120000)saFrageZu();   // Rückfrage des Saugroboters ebenso
   if(offen("hh-info")&&Date.now()-lastTouch>=120000)hhInfoZu();   // Hinweis zu einer Aufgabe im Haushalt
   if(muGross&&muHand&&Date.now()-lastTouch>=120000)muZu(false);   // von Hand geöffnete Musik-Ansicht (pausiert) nicht stehen lassen
-  if(muBlatt&&!muSBusy&&Date.now()-lastTouch>=120000)muBlattZu();   // Fenster „Favoriten / Räume“ ebenso
+  if(muBlatt&&!muSBusy&&Date.now()-lastTouch>=120000)muBlattZu();   // Fenster „Räume“ ebenso
   // … und eine liegen gebliebene Auswahl (Räume, Modus, Saugkraft) gilt nicht für den Nächsten weiter
   if((saRaeume.length||saWahl.modus!=null||saWahl.leistung!=null)&&!saBusy&&Date.now()-lastTouch>=120000){
     saRaeume=[];saWahl={modus:null,leistung:null};try{saKasten();if(uebBereit)zuhauseZeigen();}catch{}}

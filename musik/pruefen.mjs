@@ -50,8 +50,6 @@ function welt() {
     gruppen: [{ id: "G1:1", name: "Wohnzimmer", playbackState: "PLAYBACK_STATE_IDLE", coordinatorId: "P1", playerIds: ["P1"] }, { id: "G2:1", name: "Küche", playbackState: "PLAYBACK_STATE_IDLE", coordinatorId: "P2", playerIds: ["P2"] }],
     spieler: [{ id: "P1", name: "Wohnzimmer" }, { id: "P2", name: "Küche" }, { id: "P3", name: "Bad" }],
     rlaut: { P1: { volume: 24, muted: false, fixed: false }, P2: { volume: 10, muted: false, fixed: false }, P3: { volume: 15, muted: true, fixed: false } },
-    favoriten: [{ id: "7", name: "Radio Beispiel", service: { name: "Radiodienst" }, imageUrl: "https://bilder.example.com/fav7.png" }, { id: "12", name: "Abendliste", description: "Liste", service: { name: "Musikdienst" }, images: [{ url: "https://bilder.example.com/fav12.jpg" }] },
-      { id: "13", name: "Ohne Bild", imageUrl: "http://192.168.1.20:1400/getaa?f" }, { id: "", name: "kaputt" }, { name: "auch kaputt" }],
     umbau: 1,
     lage: { "G1:1": { playbackState: "PLAYBACK_STATE_IDLE", positionMillis: 0, playModes: { repeat: false, repeatOne: false, shuffle: false, crossfade: false }, availablePlaybackActions: { canPause: true, canSkip: true, canSkipToPrevious: true, canSeek: true, canShuffle: true, canRepeat: true } } },
     meta: { "G1:1": META, "G2:1": RADIO },
@@ -79,7 +77,6 @@ function welt() {
       let x;
       if (pf === "/households") return antwort(200, { households: w.haushalte });
       if ((x = pf.match(/^\/households\/([^/]+)\/groups$/))) return x[1] === "Sonos_H1" ? antwort(200, { groups: w.gruppen, players: w.spieler }) : antwort(404, { errorCode: "ERROR_RESOURCE_GONE" });
-      if (pf === "/households/Sonos_H1/favorites") return antwort(200, { version: "v1", items: w.favoriten });
       if ((x = pf.match(/^\/players\/([^/]+)\/playerVolume$/))) {
         const v = w.rlaut[x[1]];
         if (!v) return antwort(404, { errorCode: "ERROR_RESOURCE_GONE" });
@@ -95,12 +92,6 @@ function welt() {
         if (rest === "groupVolume" && m === "GET") return antwort(200, w.laut[g]);
         if (rest === "groupVolume" && m === "POST") { w.laut[g].volume = JSON.parse(o.body).volume; w.befehle.push("laut " + w.laut[g].volume); return antwort(200, {}); }
         if (rest === "groupVolume/mute" && m === "POST") { w.laut[g].muted = JSON.parse(o.body).muted; w.befehle.push("stumm " + w.laut[g].muted); return antwort(200, {}); }
-        if (rest === "favorites" && m === "POST") {
-          const b = JSON.parse(o.body); w.befehle.push("favorit " + g + " " + JSON.stringify(b));
-          if (!w.favoriten.some(f => f.id === b.favoriteId)) return antwort(400, { errorCode: "ERROR_INVALID_OBJECT_ID" });
-          if (b.playOnCompletion && !w.favLangsam) w.spiel(g, "PLAYING", 0);
-          return antwort(200, {});
-        }
         if (rest === "groups/modifyGroupMembers" && m === "POST") {
           // wie bei Sonos: erst dazu, dann weg; geht der führende Raum, bekommt die Gruppe eine neue Kennung
           const b = JSON.parse(o.body), gr = w.gruppen.find(y => y.id === g); w.befehle.push("umbau " + g + " " + JSON.stringify(b));
@@ -505,7 +496,7 @@ async function verbunden() {
   eq("anderer Raum gewählt: Anzeige wechselt", (await v.k.status()).raum, "Küche");
   v.uhr += 11 * 60e3;
   eq("… und bleibt nach Ablauf der Wahl dort", (await v.k.status()).raum, "Küche");
-  // Wahl eines stillen Raums: die Anzeige bleibt bei der Musik, Ziel für Favoriten ist der gewählte Raum
+  // Wahl eines stillen Raums: die Anzeige bleibt bei der Musik, die Räume-Liste bezieht sich auf den gewählten Raum
   const u = await verbunden();
   u.spiel("G1:1", "PLAYING"); u.uhr += 10000; await u.k.status();
   r = await u.k.befehl({ was: "ziel", raum: "P2" });
@@ -527,56 +518,14 @@ async function verbunden() {
   eq("… wirklich keine", b.anfragen.length, vor);
 }
 
-// ---------- Favoriten
+// ---------- Favoriten gibt es nicht mehr: weder Befehl noch Bild
 {
-  const w = await verbunden();
-  let n = w.seit(), f = await w.k.favoriten();
-  eq("Favoriten", f, { ziel: "Wohnzimmer", favoriten: [
-    { id: "7", name: "Radio Beispiel", dienst: "Radiodienst", bild: kennung("https://bilder.example.com/fav7.png") },
-    { id: "12", name: "Abendliste", dienst: "Musikdienst", bild: kennung("https://bilder.example.com/fav12.jpg") },
-    { id: "13", name: "Ohne Bild", dienst: "", bild: "" }] });
-  eq("Favoriten: keine Adresse in der Antwort", JSON.stringify(f).includes("example.com"), false);
-  n = w.seit(); w.uhr += 60000; await w.k.favoriten();
-  eq("Favoriten: 5 min gemerkt", n().filter(a => a.endsWith("/favorites")), []);
-  w.uhr += 5 * 60e3; n = w.seit(); await w.k.favoriten();
-  eq("Favoriten: danach neu", n().filter(a => a.endsWith("/favorites")).length, 1);
-  // Bild eines Favoriten: gleiche Regeln, nicht gemerkt
-  w.bild = { status: 200, art: "image/png", daten: new Uint8Array([137, 80, 78, 71]) };
-  n = w.seit(); const b = await w.k.bild(f.favoriten[0].bild);
-  eq("Favoriten-Bild", [b.art, n()], ["image/png", ["GET https://bilder.example.com/fav7.png"]]);
-  await wirft("Favoriten-Bild: unbekannte Kennung", () => w.k.bild("0123456789abcdef"), 404);
-  // Start in Ruhe: im zuletzt gewählten Raum
-  await wirft("Favorit unbekannt", () => w.k.befehl({ was: "favorit", id: "99" }), 400);
-  for (const id of ["", null, 7, {}]) await wirft("Favorit: ungültige Kennung " + JSON.stringify(id), () => w.k.befehl({ was: "favorit", id }), 400);
-  let s = await w.k.befehl({ was: "favorit", id: "12" });
-  eq("Favorit gestartet", [w.befehle.at(-1), s.zustand, s.raum], ['favorit G1:1 {"favoriteId":"12","playOnCompletion":true,"action":"REPLACE"}', "spielt", "Wohnzimmer"]);
-  // Musik läuft im Wohnzimmer, Küche gewählt: der Favorit startet in der Küche, die Anzeige folgt
-  await w.k.befehl({ was: "ziel", raum: "P2" });
-  eq("Favoriten: Ziel ist der gewählte Raum", (await w.k.favoriten()).ziel, "Küche");
-  w.meta["G2:1"] = META; w.laut["G2:1"] = { volume: 20, muted: false, fixed: false };
-  s = await w.k.befehl({ was: "favorit", id: "7" });
-  eq("Favorit im gewählten Raum", [w.befehle.at(-1).slice(0, 12), s.zustand, s.raum], ["favorit G2:1", "spielt", "Küche"]);
-  // ohne vorher geholte Liste (Dienst neu gestartet): die Liste wird nachgeholt
-  w.k = w.neu(); n = w.seit();
-  s = await w.k.befehl({ was: "favorit", id: "12" });
-  eq("Favorit nach Neustart des Dienstes", [n().filter(a => a.endsWith("/favorites")).length, s.zustand], [2, "spielt"]);
-  // Sonos braucht länger: erst „aus“, der nächste Abruf zeigt die Musik
-  const v = await verbunden(); v.favLangsam = true;
-  s = await v.k.befehl({ was: "favorit", id: "12" });
-  eq("Favorit startet verzögert: noch aus", s.zustand, "aus");
-  v.spiel("G1:1", "PLAYING"); v.uhr += 9000;
-  eq("… dann gezeigt", (await v.k.status()).zustand, "spielt");
-  // auf der Soundbar mit Fernsehton: der Favorit ersetzt ihn
-  const t = await verbunden();
-  t.meta["G1:1"] = { container: { name: "TV Audio", type: "linein.homeTheater.hdmi" } }; t.spiel("G1:1", "PLAYING"); t.uhr += 10000; await t.k.status();
-  t.meta["G1:1"] = META;
-  s = await t.k.befehl({ was: "favorit", id: "12" });
-  eq("Favorit statt Fernsehton", [s.zustand, s.titel], ["spielt", "Nordlicht über Aubing"]);
-  const w0 = welt();
-  await wirft("Favoriten ohne Zugang", () => w0.k.favoriten(), 409);
-  // mehr als 40 Favoriten: gekürzt
-  const g = await verbunden(); g.favoriten = Array.from({ length: 60 }, (_, i) => ({ id: "f" + i, name: "Favorit " + i }));
-  eq("Favoriten: höchstens 40", (await g.k.favoriten()).favoriten.length, 40);
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING"); w.uhr += 10000; await w.k.status();
+  const n = w.seit();
+  await wirft("Befehl „favorit“ ist unbekannt", () => w.k.befehl({ was: "favorit", id: "7" }), 400);
+  eq("… und fragt Sonos nicht", n().filter(a => /favorites/.test(a)), []);
+  eq("keine Funktion „favoriten“ mehr", typeof w.k.favoriten, "undefined");
+  await wirft("Bild: unbekannte Kennung", () => w.k.bild("0123456789abcdef"), 404);
 }
 
 console.log(`Musik-Dienst: ${ok} Prüfungen in Ordnung, ${fehl} Fehler`);
