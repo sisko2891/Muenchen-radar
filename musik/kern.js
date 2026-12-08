@@ -19,6 +19,10 @@ const BREMSE_MIN = 60e3, BREMSE_MAX = 10 * 60e3;   // Sonos bremst (429): 1 min 
 const ALT_OK = 30e3;       // bei einem Aussetzer so lange den letzten Stand weiter ausgeben
 const BILD_MAX = 2e6, BILD_ARTEN = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const LAUT_SCHRITT = 5;    // Lautstärke nur in kleinen Schritten (kein Sprung auf 100)
+const WAHL_MS = 10 * 60e3; // ein von Hand gewählter Raum geht so lange vor (danach wieder: was spielt)
+const LISTE_KURZ = 3e3;    // für Räume und Befehle darf die Gruppenliste höchstens so alt sein
+const RAUM_LAUT_MS = 8e3;  // Lautstärke je Raum
+const FAV_MS = 5 * 60e3, FAV_MAX = 40, RAUM_MAX = 16;
 const TEXT_MAX = 160;
 
 export const err = (msg, code, extra) => Object.assign(new Error(msg), { code, ...(extra ? { extra } : {}) });
@@ -79,8 +83,8 @@ export class Musik {
     this.leer();
   }
   leer() {
-    this.m = { gid: "", raum: "", zustand: "aus", zeit: 0, gruppenZeit: 0, meta: null, metaGid: "", metaZeit: 0, pos: 0, posZeit: 0, kann: null, laut: null, stumm: false, fest: false, lautZeit: 0, gut: 0 };
-    this.liste = []; this.tv = new Map(); this.sitzung = null; this.gesichert = 0; this.bremseBis = 0; this.bremse = 0; this.laeuft = null; this.bildPuffer = null;
+    this.m = { gid: "", raum: "", zustand: "aus", zeit: 0, gruppenZeit: 0, meta: null, metaGid: "", metaZeit: 0, pos: 0, posZeit: 0, kann: null, modus: null, laut: null, stumm: false, fest: false, lautZeit: 0, gut: 0 };
+    this.liste = []; this.spieler = []; this.rlaut = new Map(); this.fav = null; this.ziel = null; this.tv = new Map(); this.sitzung = null; this.gesichert = 0; this.bremseBis = 0; this.bremse = 0; this.laeuft = null; this.bildPuffer = null;
   }
   eingerichtet() { return !!(this.env.SONOS_KEY && this.env.SONOS_SECRET); }
 
@@ -102,14 +106,14 @@ export class Musik {
     if (!code) return ["Anmeldung abgebrochen", "Sonos hat keine Freigabe erteilt."];
     try { await this.tokenAnfrage({ grant_type: "authorization_code", code, redirect_uri: st.redirect }); }
     catch { return ["Verbindung fehlgeschlagen", "Sonos hat die Anmeldung nicht angenommen. Bitte auf der Seite noch einmal „Mit Sonos verbinden“ tippen."]; }
-    for (const k of ["haushalt", "sitzung", "verloren"]) await this.s.delete(k);
+    for (const k of ["haushalt", "sitzung", "verloren", "ziel"]) await this.s.delete(k);
     this.leer();
     try { await this.haushalt(); }
     catch (e) { if (e.code === 409) return ["Kein Sonos-System gefunden", "In diesem Sonos-Konto ist kein System eingerichtet."]; }
     return ["Sonos verbunden ✓", "Du kannst dieses Fenster schließen und zur Seite zurückkehren."];
   }
   async trennen() {
-    for (const k of ["access", "refresh", "haushalt", "sitzung", "state", "verloren"]) await this.s.delete(k);
+    for (const k of ["access", "refresh", "haushalt", "sitzung", "state", "verloren", "ziel"]) await this.s.delete(k);
     this.leer();
     return { ok: true };
   }
@@ -205,19 +209,52 @@ export class Musik {
       if (e.code === 410) await this.s.delete("haushalt");   // System neu eingerichtet: Kennung beim nächsten Abruf neu holen
       throw e;
     }
+    const kurz = x => typeof x === "string" && !!x && x.length < 100;
     this.liste = (Array.isArray(d.groups) ? d.groups : []).filter(g => g && typeof g.id === "string" && g.id && g.id.length < 200)
-      .map(g => ({ id: g.id, name: text(g.name, 60), z: zustand(g.playbackState) }));
+      .map(g => ({ id: g.id, name: text(g.name, 60), z: zustand(g.playbackState), pids: (Array.isArray(g.playerIds) ? g.playerIds : []).filter(kurz) }));
+    this.spieler = (Array.isArray(d.players) ? d.players : []).filter(p => p && kurz(p.id)).slice(0, RAUM_MAX).map(p => ({ id: p.id, name: text(p.name, 60) || "Raum" }));
     this.m.gruppenZeit = this.jetzt();
     await this.waehlen();
   }
+  // Gruppenliste höchstens „alt“ ms alt – nie gleichzeitig mit einer laufenden Abfrage
+  async listeFrisch(alt) {
+    if (this.laeuft) await this.laeuft.catch(() => {});
+    if (this.jetzt() - this.m.gruppenZeit < alt) return;
+    if (this.bremseBis > this.jetzt()) throw err("Sonos bremst gerade", 503);
+    if (!this.laeuft) this.laeuft = this.gruppen().finally(() => { this.laeuft = null; });
+    await this.laeuft;
+  }
+  // Der von Hand gewählte Raum (Kennung des Lautsprechers – die der Gruppe ändert sich beim Zusammenschalten)
+  async zielLesen() {
+    if (!this.ziel) {
+      const z = await this.s.get("ziel");
+      this.ziel = z && typeof z === "object" && typeof z.pid === "string" ? { pid: z.pid, zeit: Number(z.zeit) || 0 } : { pid: "", zeit: 0 };
+    }
+    return this.ziel;
+  }
+  async zielSetzen(pid) { this.ziel = { pid, zeit: this.jetzt() }; await this.s.put("ziel", { ...this.ziel }); }
+  // Die Gruppe, auf die sich Räume und Favoriten beziehen: der eben (10 min) von Hand gewählte Raum, sonst was gezeigt wird,
+  // sonst das Jüngere aus „zuletzt gewählt“ und „zuletzt hier gespielt“, sonst die erste Gruppe
+  async zielGruppe() {
+    const z = await this.zielLesen(), s = await this.sitzungLesen(), now = this.jetzt();
+    const gz = z.pid ? this.liste.find(x => x.pids.includes(z.pid)) : null;
+    if (gz && now - z.zeit < WAHL_MS) return gz;
+    const gm = this.m.gid ? this.liste.find(x => x.id === this.m.gid) : null;
+    if (gm) return gm;
+    const gs = s.gid ? this.liste.find(x => x.id === s.gid) : null;
+    return (z.zeit >= s.zuletzt ? gz || gs : gs || gz) || this.liste[0] || null;
+  }
   // Gruppe aus der zuletzt geholten Liste wählen: Was spielt, geht vor (die bisherige Gruppe zuerst); pausiert zählt nur die
   // Gruppe, die zuletzt hier gespielt hat. Gruppen mit Fernsehton (Soundbar bei laufendem Fernseher meldet „spielt“) bleiben
-  // außen vor – sonst verdeckte der Fernseher die Musik in einem anderen Raum.
+  // außen vor – sonst verdeckte der Fernseher die Musik in einem anderen Raum. Ein eben von Hand gewählter Raum geht vor,
+  // solange dort etwas spielt oder pausiert ist.
   async waehlen() {
     const m = this.m, now = this.jetzt();
     const bisher = m.gid || (await this.sitzungLesen()).gid || "";
     const spielt = this.liste.filter(g => g.z === "spielt" && !((this.tv.get(g.id) ?? -Infinity) > now - TV_MS));
-    const g = spielt.find(x => x.id === bisher) || spielt[0] || this.liste.find(x => x.id === bisher && x.z === "pause" && !this.tv.has(x.id)) || null;
+    const z = await this.zielLesen(), gz = z.pid && now - z.zeit < WAHL_MS ? this.liste.find(x => x.pids.includes(z.pid)) : null;
+    const wahl = gz && (spielt.includes(gz) || (gz.z === "pause" && !this.tv.has(gz.id))) ? gz : null;
+    const g = wahl || spielt.find(x => x.id === bisher) || spielt[0] || this.liste.find(x => x.id === bisher && x.z === "pause" && !this.tv.has(x.id)) || null;
     if (!g) { m.gid = ""; m.raum = ""; m.zustand = "aus"; return; }
     if (g.id !== m.gid) { m.metaZeit = 0; m.lautZeit = 0; m.zeit = 0; }
     m.gid = g.id; m.raum = g.name; m.zustand = g.z;
@@ -230,7 +267,7 @@ export class Musik {
     const g = encodeURIComponent(m.gid), nurMeta = this.tv.has(m.gid), spielt = m.zustand === "spielt" && !nurMeta;
     const ende = m.meta?.dauer && spielt && m.metaGid === m.gid ? m.posZeit + (m.meta.dauer - m.pos) : Infinity;
     const brauche = {
-      lage: spielt && (zwang || now - m.zeit >= SPIEL_MS),
+      lage: (spielt && (zwang || now - m.zeit >= SPIEL_MS)) || (m.zustand === "pause" && !nurMeta && !m.modus),   // in der Pause nur einmal (nach einem Neustart des Dienstes)
       meta: nurMeta || m.metaGid !== m.gid || !m.meta || (spielt && (zwang || now - m.metaZeit >= META_MS || now >= ende)),
       laut: spielt && (zwang || now - m.lautZeit >= LAUT_MS),
     };
@@ -245,7 +282,9 @@ export class Musik {
         m.zustand = zustand(lage.playbackState); m.zeit = now;
         m.pos = Number.isFinite(lage.positionMillis) && lage.positionMillis >= 0 ? Math.round(lage.positionMillis) : 0; m.posZeit = now;
         const a = lage.availablePlaybackActions || {};
-        m.kann = { pause: a.canPause !== false, weiter: a.canSkip !== false, zurueck: a.canSkipToPrevious !== false };
+        m.kann = { pause: a.canPause !== false, weiter: a.canSkip !== false, zurueck: a.canSkipToPrevious !== false, spulen: a.canSeek !== false, zufall: a.canShuffle !== false, wieder: a.canRepeat !== false };
+        const pm = lage.playModes || {};
+        m.modus = { zufall: pm.shuffle === true, wieder: pm.repeatOne === true ? "eins" : pm.repeat === true ? "alle" : "aus" };
       }
       if (meta) {
         m.meta = titelAus(meta); m.metaGid = m.gid; m.metaZeit = now;
@@ -302,23 +341,29 @@ export class Musik {
     if (z === "pause" && !(s.zuletzt && now - s.zuletzt < PAUSE_ZEIGEN)) z = "aus";
     const alt = this.bremseBis > now || (m.gut && now - m.gut > ALT_OK);
     if (z === "aus") return { verbunden: true, zustand: "aus", jetzt: now, ...(alt ? { alt: true } : {}) };
+    const lied = t.art === "musik", k = m.kann || {};
     return {
       verbunden: true, zustand: z, jetzt: now, seit: s.seit, zuletzt: s.zuletzt,
       raum: m.raum, art: t.art, titel: t.titel, von: t.von, album: t.album, dienst: t.dienst,
       dauer: t.dauer, pos: Math.min(m.pos, t.dauer || m.pos), posZeit: m.posZeit,
       laut: m.fest ? null : m.laut, stumm: m.stumm,
-      kann: { pause: m.kann?.pause !== false, weiter: m.kann?.weiter !== false && t.art === "musik", zurueck: m.kann?.zurueck !== false && t.art === "musik", laut: !m.fest && m.laut !== null },
+      kann: { pause: k.pause !== false, weiter: k.weiter !== false && lied, zurueck: k.zurueck !== false && lied, laut: !m.fest && m.laut !== null,
+        spulen: k.spulen !== false && lied && t.dauer > 0, zufall: k.zufall !== false && lied, wieder: k.wieder !== false && lied },
+      zufall: m.modus?.zufall === true, wieder: m.modus?.wieder || "aus",
       bild: t.bildUrl ? kennung(t.bildUrl) : "",
       naechstes: t.naechstes,
       ...(alt ? { alt: true } : {}),
     };
   }
 
-  // ---------- Bedienung: Pause, weiter spielen, nächster/voriger Titel, Lautstärke in kleinen Schritten
+  // ---------- Bedienung: Pause, weiter spielen, nächster/voriger Titel, Lautstärke in kleinen Schritten, Zufall, Wiederholen,
+  // Spulen; dazu Räume (wählen, zusammenschalten, trennen, Lautstärke je Raum) und Favoriten starten
   async befehl(body) {
     if (!(await this.s.get("refresh"))) throw err("Sonos nicht verbunden", 409);
     const was = body?.was, m = this.m;
-    if (!["pause", "spielen", "weiter", "zurueck", "laut"].includes(was)) throw err("unbekannter Befehl", 400);
+    if (["ziel", "raumDazu", "raumWeg", "raumLaut"].includes(was)) return this.raumBefehl(was, body);
+    if (was === "favorit") return this.favorit(body);
+    if (!["pause", "spielen", "weiter", "zurueck", "laut", "zufall", "wieder", "spulen"].includes(was)) throw err("unbekannter Befehl", 400);
     if (!m.gid || !m.meta || m.meta.art === "tv") { await this.frisch(true); }
     if (!m.gid || !m.meta || m.meta.art === "tv") throw err("Gerade läuft nichts", 409);
     if (this.bremseBis > this.jetzt()) throw err("Sonos bremst gerade", 503);
@@ -336,8 +381,21 @@ export class Musik {
         if (v.muted === true && um > 0) await this.api("POST", `/groups/${g}/groupVolume/mute`, { muted: false }).catch(() => {});
         return this.sicht();
       }
-      const weg = { pause: "pause", spielen: "play", weiter: "skipToNextTrack", zurueck: "skipToPreviousTrack" }[was];
-      await this.api("POST", `/groups/${g}/playback/${weg}`);
+      if (was === "zufall" || was === "wieder" || was === "spulen") {
+        if (m.meta.art !== "musik" || !m.modus) throw err("Das geht bei diesem Titel nicht", 409);
+        if (was === "spulen") {
+          const auf = body.auf;
+          if (!Number.isInteger(auf) || auf < 0 || !(m.meta.dauer > 0) || auf > m.meta.dauer) throw err("Spulen: Stelle ungültig", 400);
+          await this.api("POST", `/groups/${g}/playback/seek`, { positionMillis: Math.min(auf, Math.max(0, m.meta.dauer - 1000)) });
+        } else {
+          const w = { aus: "alle", alle: "eins", eins: "aus" }[m.modus.wieder] || "alle";
+          await this.api("POST", `/groups/${g}/playback/playMode`, { playModes: was === "zufall" ? { shuffle: !m.modus.zufall } : { repeat: w === "alle", repeatOne: w === "eins" } });
+          if (was === "zufall") m.modus.zufall = !m.modus.zufall; else m.modus.wieder = w;   // gilt, bis der nächste Abruf es bestätigt (in der Pause fragt der Dienst den Zustand nicht ab)
+        }
+      } else {
+        const weg = { pause: "pause", spielen: "play", weiter: "skipToNextTrack", zurueck: "skipToPreviousTrack" }[was];
+        await this.api("POST", `/groups/${g}/playback/${weg}`);
+      }
     } catch (e) {
       if (e.code === 410) { m.gid = ""; m.zustand = "aus"; m.gruppenZeit = 0; throw err("Die Gruppe hat sich geändert – bitte noch einmal", 409); }
       throw e;
@@ -346,18 +404,140 @@ export class Musik {
     await this.warte(was === "pause" || was === "spielen" ? 350 : 700);
     if (this.laeuft) await this.laeuft.catch(() => {});   // eine gerade laufende Abfrage kennt den Befehl noch nicht
     m.zeit = 0; m.metaZeit = 0;
-    if (was === "pause") m.zustand = "pause"; else m.zustand = "spielt";
+    if (was === "pause") m.zustand = "pause"; else if (["spielen", "weiter", "zurueck"].includes(was)) m.zustand = "spielt";
+    if (was === "spulen") { m.pos = body.auf; m.posZeit = this.jetzt(); }
     await this.frisch(true);
     return this.sicht();
   }
 
-  // ---------- Titelbild: Der Dienst holt nur die Adresse, die Sonos selbst zum laufenden Titel genannt hat (die Seite nennt
+  // ---------- Räume: alle Lautsprecher mit Lautstärke; „dabei“ = gehört zur Ziel-Gruppe (siehe zielGruppe)
+  async raeume() {
+    if (!(await this.s.get("refresh"))) throw err("Sonos nicht verbunden", 409);
+    await this.listeFrisch(LISTE_KURZ);
+    const now = this.jetzt();
+    await Promise.all(this.spieler.filter(p => !(now - (this.rlaut.get(p.id)?.zeit ?? -Infinity) < RAUM_LAUT_MS)).map(async p => {
+      try {
+        const v = await this.api("GET", `/players/${encodeURIComponent(p.id)}/playerVolume`);
+        this.rlaut.set(p.id, { laut: Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume))) : null, stumm: v.muted === true, fest: v.fixed === true, zeit: now });
+      } catch (e) { if (e.code === 503) throw e; }   // ein Raum ohne Antwort: ohne Lautstärke zeigen
+    }));
+    return this.raeumeSicht();
+  }
+  async raeumeSicht() {
+    const z = await this.zielGruppe();
+    return {
+      ziel: z ? z.name : "", laeuft: !!z && z.id === this.m.gid && this.m.zustand !== "aus",
+      raeume: this.spieler.map(p => {
+        const g = this.liste.find(x => x.pids.includes(p.id)), v = this.rlaut.get(p.id);
+        return { id: p.id, name: p.name, dabei: !!z && !!g && g.id === z.id, lage: g ? (this.tv.has(g.id) ? "tv" : g.z) : "weg",
+          laut: v && !v.fest ? v.laut : null, stumm: !!v && v.stumm };
+      }),
+    };
+  }
+  async raumBefehl(was, body) {
+    if (this.bremseBis > this.jetzt()) throw err("Sonos bremst gerade", 503);
+    await this.listeFrisch(LISTE_KURZ);
+    const pid = body.raum, m = this.m, now = this.jetzt();
+    if (typeof pid !== "string" || !this.spieler.some(x => x.id === pid)) throw err("Raum unbekannt", 400);
+    const p = encodeURIComponent(pid);
+    if (was === "raumLaut") {
+      const um = body.um;
+      if (!Number.isInteger(um) || um === 0 || Math.abs(um) > LAUT_SCHRITT) throw err("Lautstärke: nur kleine Schritte", 400);
+      const v = await this.api("GET", `/players/${p}/playerVolume`);
+      if (v.fixed === true) throw err("Lautstärke ist fest eingestellt", 409);
+      if (!Number.isFinite(v.volume)) throw err("Sonos antwortet nicht wie erwartet", 502);
+      const neu = Math.max(0, Math.min(100, Math.round(v.volume) + um)), auf = v.muted === true && um > 0;
+      await this.api("POST", `/players/${p}/playerVolume`, { volume: neu, ...(auf ? { muted: false } : {}) });
+      this.rlaut.set(pid, { laut: neu, stumm: v.muted === true && !auf, fest: false, zeit: now });
+      m.lautZeit = 0;   // die Lautstärke der Gruppe hat sich damit auch geändert
+      return this.raeumeSicht();
+    }
+    const eigene = this.liste.find(x => x.pids.includes(pid));
+    if (was === "ziel") {
+      if (!eigene) throw err("Raum gerade nicht erreichbar", 409);
+      await this.zielSetzen(pid);
+      if (eigene.z !== "aus" && !this.tv.has(eigene.id)) {   // dort läuft oder pausiert etwas: die Anzeige folgt
+        const s = await this.sitzungLesen();
+        s.gid = eigene.id; if (!s.seit) s.seit = now; if (eigene.z === "pause") s.zuletzt = now;
+        await this.s.put("sitzung", { ...s });
+      }
+      if (this.laeuft) await this.laeuft.catch(() => {});   // eine gerade laufende Abfrage kennt die Wahl noch nicht
+      await this.frisch(true);
+      return this.raeumeSicht();
+    }
+    const z = await this.zielGruppe();
+    if (!z) throw err("Kein Raum gewählt", 409);
+    const drin = z.pids.includes(pid);
+    if (was === "raumDazu" ? drin : !drin) return this.raeumeSicht();   // ist schon so
+    if (was === "raumWeg" && z.pids.length < 2) throw err("Ein Raum muss bleiben", 409);
+    let r;
+    try { r = await this.api("POST", `/groups/${encodeURIComponent(z.id)}/groups/modifyGroupMembers`, was === "raumDazu" ? { playerIdsToAdd: [pid] } : { playerIdsToRemove: [pid] }); }
+    catch (e) {
+      if (e.code === 410) { m.gruppenZeit = 0; throw err("Die Gruppe hat sich geändert – bitte noch einmal", 409); }
+      throw e;
+    }
+    // Die Gruppe kann danach eine neue Kennung haben (etwa wenn der führende Raum geht): Ziel und Anzeige ziehen mit
+    await this.zielSetzen(was === "raumWeg" ? z.pids.find(x => x !== pid) : z.pids[0] || pid);
+    const neuId = typeof r.group?.id === "string" && r.group.id && r.group.id.length < 200 ? r.group.id : "";
+    if (neuId && neuId !== z.id) {
+      const s = await this.sitzungLesen();
+      if (s.gid === z.id) { s.gid = neuId; await this.s.put("sitzung", { ...s }); }
+      if (m.gid === z.id) { m.gid = neuId; if (m.metaGid === z.id) m.metaGid = neuId; }
+    }
+    await this.warte(800);
+    m.gruppenZeit = 0; m.lautZeit = 0;
+    await this.listeFrisch(0);
+    return this.raeumeSicht();
+  }
+
+  // ---------- Favoriten (aus der Sonos-App, „Mein Sonos“): Liste 5 min gemerkt; Start in der Ziel-Gruppe
+  async favoriten() {
+    if (!(await this.s.get("refresh"))) throw err("Sonos nicht verbunden", 409);
+    const now = this.jetzt();
+    if (!this.fav || now - this.fav.zeit >= FAV_MS) {
+      if (this.bremseBis > now) throw err("Sonos bremst gerade", 503);
+      const d = await this.api("GET", `/households/${encodeURIComponent(await this.haushalt())}/favorites`);
+      this.fav = { zeit: now, liste: (Array.isArray(d.items) ? d.items : []).filter(x => x && typeof x.id === "string" && x.id && x.id.length <= 100 && text(x.name)).slice(0, FAV_MAX)
+        .map(x => ({ id: x.id, name: text(x.name, 80), dienst: text(x.service?.name, 40), bildUrl: bildAdresse(x.imageUrl) || bildAdresse(x.images?.[0]?.url) })) };
+    }
+    await this.listeFrisch(GRUPPEN_MS).catch(() => {});   // nur für den Namen des Ziels
+    const z = await this.zielGruppe();
+    return { ziel: z ? z.name : "", favoriten: this.fav.liste.map(f => ({ id: f.id, name: f.name, dienst: f.dienst, bild: f.bildUrl ? kennung(f.bildUrl) : "" })) };
+  }
+  async favorit(body) {
+    if (this.bremseBis > this.jetzt()) throw err("Sonos bremst gerade", 503);
+    const id = body.id, m = this.m;
+    if (typeof id !== "string" || !id) throw err("Favorit unbekannt", 400);
+    if (!this.fav) await this.favoriten();
+    if (!this.fav.liste.some(f => f.id === id)) throw err("Favorit unbekannt", 400);   // nur, was Sonos selbst genannt hat
+    await this.listeFrisch(LISTE_KURZ);
+    const z = await this.zielGruppe();
+    if (!z) throw err("Kein Raum gefunden", 409);
+    try { await this.api("POST", `/groups/${encodeURIComponent(z.id)}/favorites`, { favoriteId: id, playOnCompletion: true, action: "REPLACE" }); }
+    catch (e) {
+      if (e.code === 410) { m.gruppenZeit = 0; throw err("Die Gruppe hat sich geändert – bitte noch einmal", 409); }
+      throw e;
+    }
+    // die Anzeige folgt diesem Raum
+    if (z.pids[0]) await this.zielSetzen(z.pids[0]);
+    const s = await this.sitzungLesen();
+    if (s.gid !== z.id) { s.gid = z.id; await this.s.put("sitzung", { ...s }); }
+    this.tv.delete(z.id);
+    await this.warte(1200);
+    if (this.laeuft) await this.laeuft.catch(() => {});
+    m.zeit = 0; m.metaZeit = 0; m.lautZeit = 0;
+    await this.frisch(true);
+    return this.sicht();
+  }
+
+  // ---------- Bilder: Der Dienst holt nur Adressen, die Sonos selbst genannt hat – zum laufenden Titel oder zu einem Favoriten (die Seite nennt
   // nur deren Kennung) – https, nur Bildformate, höchstens 2 MB, Weiterleitung nur einmal und nur wieder auf eine solche Adresse
   async bild(h) {
-    const t = this.m.meta;
-    if (!h || !t || !t.bildUrl || kennung(t.bildUrl) !== h) throw err("kein Bild", 404);
+    const t = this.m.meta, titel = !!h && !!t && !!t.bildUrl && kennung(t.bildUrl) === h;
+    const f = !h || titel ? null : this.fav?.liste.find(x => x.bildUrl && kennung(x.bildUrl) === h);   // Bilder der Favoriten: gleiche Regeln
+    if (!titel && !f) throw err("kein Bild", 404);
     if (this.bildPuffer && this.bildPuffer.h === h) return this.bildPuffer;
-    let u = t.bildUrl, r;
+    let u = titel ? t.bildUrl : f.bildUrl, r;
     for (let i = 0; i < 2; i++) {
       try { r = await this.hole(u, { redirect: "manual", signal: AbortSignal.timeout(WEB_ZEIT), headers: { Accept: BILD_ARTEN.join(", ") } }); }
       catch { throw err("Bild nicht erreichbar", 502); }
@@ -386,7 +566,8 @@ export class Musik {
     if (!n) throw err("kein Bild", 404);
     const daten = new Uint8Array(n); let o = 0;
     for (const x of teile) { daten.set(x, o); o += x.byteLength; }
-    this.bildPuffer = { h, art, daten };
-    return this.bildPuffer;
+    const b = { h, art, daten };
+    if (titel) this.bildPuffer = b;   // gemerkt wird nur das Bild des laufenden Titels (die Seite merkt sich die übrigen)
+    return b;
   }
 }

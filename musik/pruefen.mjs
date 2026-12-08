@@ -47,8 +47,13 @@ function welt() {
     uhr: 1_800_000_000_000, anfragen: [], speicher: new Map(),
     tokenNr: 0, tokenOk: true, grund: "invalid_grant", gueltig: new Set(), status429: false, netzAus: false,
     haushalte: [{ id: "Sonos_H1" }],
-    gruppen: [{ id: "G1:1", name: "Wohnzimmer", playbackState: "PLAYBACK_STATE_IDLE" }, { id: "G2:1", name: "Küche", playbackState: "PLAYBACK_STATE_IDLE" }],
-    lage: { "G1:1": { playbackState: "PLAYBACK_STATE_IDLE", positionMillis: 0, availablePlaybackActions: { canPause: true, canSkip: true, canSkipToPrevious: true } } },
+    gruppen: [{ id: "G1:1", name: "Wohnzimmer", playbackState: "PLAYBACK_STATE_IDLE", coordinatorId: "P1", playerIds: ["P1"] }, { id: "G2:1", name: "Küche", playbackState: "PLAYBACK_STATE_IDLE", coordinatorId: "P2", playerIds: ["P2"] }],
+    spieler: [{ id: "P1", name: "Wohnzimmer" }, { id: "P2", name: "Küche" }, { id: "P3", name: "Bad" }],
+    rlaut: { P1: { volume: 24, muted: false, fixed: false }, P2: { volume: 10, muted: false, fixed: false }, P3: { volume: 15, muted: true, fixed: false } },
+    favoriten: [{ id: "7", name: "Radio Beispiel", service: { name: "Radiodienst" }, imageUrl: "https://bilder.example.com/fav7.png" }, { id: "12", name: "Abendliste", description: "Liste", service: { name: "Musikdienst" }, images: [{ url: "https://bilder.example.com/fav12.jpg" }] },
+      { id: "13", name: "Ohne Bild", imageUrl: "http://192.168.1.20:1400/getaa?f" }, { id: "", name: "kaputt" }, { name: "auch kaputt" }],
+    umbau: 1,
+    lage: { "G1:1": { playbackState: "PLAYBACK_STATE_IDLE", positionMillis: 0, playModes: { repeat: false, repeatOne: false, shuffle: false, crossfade: false }, availablePlaybackActions: { canPause: true, canSkip: true, canSkipToPrevious: true, canSeek: true, canShuffle: true, canRepeat: true } } },
     meta: { "G1:1": META, "G2:1": RADIO },
     laut: { "G1:1": { volume: 24, muted: false, fixed: false }, "G2:1": { volume: 10, muted: false, fixed: false } },
     befehle: [], bild: { status: 200, art: "image/jpeg", daten: new Uint8Array([255, 216, 255, 1, 2, 3]) },
@@ -73,7 +78,15 @@ function welt() {
       const pf = decodeURIComponent(url.pathname.slice("/control/api/v1".length));
       let x;
       if (pf === "/households") return antwort(200, { households: w.haushalte });
-      if ((x = pf.match(/^\/households\/([^/]+)\/groups$/))) return x[1] === "Sonos_H1" ? antwort(200, { groups: w.gruppen, players: [] }) : antwort(404, { errorCode: "ERROR_RESOURCE_GONE" });
+      if ((x = pf.match(/^\/households\/([^/]+)\/groups$/))) return x[1] === "Sonos_H1" ? antwort(200, { groups: w.gruppen, players: w.spieler }) : antwort(404, { errorCode: "ERROR_RESOURCE_GONE" });
+      if (pf === "/households/Sonos_H1/favorites") return antwort(200, { version: "v1", items: w.favoriten });
+      if ((x = pf.match(/^\/players\/([^/]+)\/playerVolume$/))) {
+        const v = w.rlaut[x[1]];
+        if (!v) return antwort(404, { errorCode: "ERROR_RESOURCE_GONE" });
+        if (m === "GET") return antwort(200, v);
+        const b = JSON.parse(o.body); v.volume = b.volume; if ("muted" in b) v.muted = b.muted;
+        w.befehle.push("raum " + x[1] + " " + v.volume + ("muted" in b ? " stumm " + b.muted : "")); return antwort(200, {});
+      }
       if ((x = pf.match(/^\/groups\/([^/]+)\/(.+)$/))) {
         const g = x[1], rest = x[2];
         if (!w.gruppen.some(y => y.id === g)) return antwort(410, { errorCode: "ERROR_RESOURCE_GONE" });
@@ -82,6 +95,42 @@ function welt() {
         if (rest === "groupVolume" && m === "GET") return antwort(200, w.laut[g]);
         if (rest === "groupVolume" && m === "POST") { w.laut[g].volume = JSON.parse(o.body).volume; w.befehle.push("laut " + w.laut[g].volume); return antwort(200, {}); }
         if (rest === "groupVolume/mute" && m === "POST") { w.laut[g].muted = JSON.parse(o.body).muted; w.befehle.push("stumm " + w.laut[g].muted); return antwort(200, {}); }
+        if (rest === "favorites" && m === "POST") {
+          const b = JSON.parse(o.body); w.befehle.push("favorit " + g + " " + JSON.stringify(b));
+          if (!w.favoriten.some(f => f.id === b.favoriteId)) return antwort(400, { errorCode: "ERROR_INVALID_OBJECT_ID" });
+          if (b.playOnCompletion && !w.favLangsam) w.spiel(g, "PLAYING", 0);
+          return antwort(200, {});
+        }
+        if (rest === "groups/modifyGroupMembers" && m === "POST") {
+          // wie bei Sonos: erst dazu, dann weg; geht der führende Raum, bekommt die Gruppe eine neue Kennung
+          const b = JSON.parse(o.body), gr = w.gruppen.find(y => y.id === g); w.befehle.push("umbau " + g + " " + JSON.stringify(b));
+          for (const pid of b.playerIdsToAdd || []) {
+            for (const y of w.gruppen) y.playerIds = y.playerIds.filter(q => q !== pid);
+            gr.playerIds.push(pid);
+          }
+          for (const pid of b.playerIdsToRemove || []) {
+            gr.playerIds = gr.playerIds.filter(q => q !== pid);
+            w.gruppen.push({ id: "GN" + ++w.umbau + ":1", name: w.spieler.find(q => q.id === pid).name, playbackState: "PLAYBACK_STATE_IDLE", coordinatorId: pid, playerIds: [pid] });
+            if (gr.coordinatorId === pid) {
+              const neu = "GN" + ++w.umbau + ":1";
+              for (const k of ["lage", "meta", "laut"]) { w[k][neu] = w[k][gr.id]; }
+              gr.id = neu; gr.coordinatorId = gr.playerIds[0];
+            }
+          }
+          w.gruppen = w.gruppen.filter(y => y.playerIds.length);
+          gr.name = w.spieler.find(q => q.id === gr.coordinatorId).name + (gr.playerIds.length > 1 ? " + " + (gr.playerIds.length - 1) : "");
+          return antwort(200, { group: { id: gr.id, name: gr.name, coordinatorId: gr.coordinatorId, playerIds: gr.playerIds } });
+        }
+        if (rest === "playback/playMode" && m === "POST") {
+          const b = JSON.parse(o.body); w.befehle.push("modus " + JSON.stringify(b.playModes));
+          w.lage[g].playModes = { ...w.lage[g].playModes, ...b.playModes };
+          return antwort(200, {});
+        }
+        if (rest === "playback/seek" && m === "POST") {
+          const b = JSON.parse(o.body); w.befehle.push("spulen " + b.positionMillis);
+          w.lage[g].positionMillis = b.positionMillis;
+          return antwort(200, {});
+        }
         if (m === "POST" && /^playback\//.test(rest)) {
           w.befehle.push(rest.slice(9));
           if (rest === "playback/pause") w.spiel(g, "PAUSED"); else if (rest === "playback/play") w.spiel(g, "PLAYING");
@@ -96,7 +145,7 @@ function welt() {
   };
   w.spiel = (g, z, pos) => {
     w.gruppen.find(y => y.id === g).playbackState = "PLAYBACK_STATE_" + z;
-    w.lage[g] = { ...(w.lage[g] || { availablePlaybackActions: {} }), playbackState: "PLAYBACK_STATE_" + z, positionMillis: pos ?? w.lage[g]?.positionMillis ?? 0 };
+    w.lage[g] = { ...(w.lage[g] || { availablePlaybackActions: {}, playModes: {} }), playbackState: "PLAYBACK_STATE_" + z, positionMillis: pos ?? w.lage[g]?.positionMillis ?? 0 };
   };
   const sp = { get: async k => (w.speicher.has(k) ? structuredClone(w.speicher.get(k)) : undefined), put: async (k, v) => { w.speicher.set(k, structuredClone(v)); }, delete: async k => w.speicher.delete(k) };
   w.neu = (env = { SONOS_KEY: "schluessel", SONOS_SECRET: "geheim" }) => new Musik({ speicher: sp, env, hole: w.hole, jetzt: () => w.uhr, warte: async () => {} });
@@ -156,7 +205,7 @@ async function verbunden() {
   w.spiel("G1:1", "PLAYING", 84000); w.uhr += 9000; n = w.seit();
   const t0 = w.uhr, s = await w.k.status();
   eq("Start", s, { verbunden: true, zustand: "spielt", jetzt: t0, seit: t0, zuletzt: t0, raum: "Wohnzimmer", art: "musik", titel: "Nordlicht über Aubing", von: "Die Kartografen", album: "Atlas der Nächte", dienst: "Musikdienst",
-    dauer: 221000, pos: 84000, posZeit: t0, laut: 24, stumm: false, kann: { pause: true, weiter: true, zurueck: true, laut: true }, bild: kennung("https://bilder.example.com/cover1.jpg"), naechstes: { titel: "Gleis ohne Ende", von: "Die Kartografen" } });
+    dauer: 221000, pos: 84000, posZeit: t0, laut: 24, stumm: false, kann: { pause: true, weiter: true, zurueck: true, laut: true, spulen: true, zufall: true, wieder: true }, zufall: false, wieder: "aus", bild: kennung("https://bilder.example.com/cover1.jpg"), naechstes: { titel: "Gleis ohne Ende", von: "Die Kartografen" } });
   eq("Start: Liste + drei Einzelheiten", n().sort(), ["GET /groups/G1:1/groupVolume", "GET /groups/G1:1/playback", "GET /groups/G1:1/playbackMetadata", "GET /households/Sonos_H1/groups"]);
   eq("Sitzung gespeichert", w.speicher.get("sitzung"), { seit: t0, zuletzt: t0, gid: "G1:1" });
   eq("Antwort ohne Bild-Adresse", JSON.stringify(s).includes("example.com"), false);
@@ -360,6 +409,174 @@ async function verbunden() {
   await pruef("Bild: Weiterleitung auf http", { status: 302, ziel: "http://cdn.example.org/a.png" });
   const x = await verbunden(); x.bild = { status: 302, ziel: "https://cdn.example.org/a.png" }; x.spiel("G1:1", "PLAYING"); x.uhr += 10000;
   eq("Bild: eine Weiterleitung auf https ist erlaubt", (await x.k.bild((await x.k.status()).bild)).art, "image/png");
+}
+
+// ---------- Zufall, Wiederholen, Spulen
+{
+  const w = await verbunden();
+  w.spiel("G1:1", "PLAYING", 1000); w.uhr += 10000; await w.k.status();
+  let s = await w.k.befehl({ was: "zufall" });
+  eq("Zufall an", [w.befehle.at(-1), s.zufall, s.zustand], ['modus {"shuffle":true}', true, "spielt"]);
+  s = await w.k.befehl({ was: "zufall" });
+  eq("Zufall aus", [w.befehle.at(-1), s.zufall], ['modus {"shuffle":false}', false]);
+  s = await w.k.befehl({ was: "wieder" });
+  eq("Wiederholen: alle", [w.befehle.at(-1), s.wieder], ['modus {"repeat":true,"repeatOne":false}', "alle"]);
+  s = await w.k.befehl({ was: "wieder" });
+  eq("Wiederholen: einen Titel", [w.befehle.at(-1), s.wieder], ['modus {"repeat":false,"repeatOne":true}', "eins"]);
+  s = await w.k.befehl({ was: "wieder" });
+  eq("Wiederholen: aus", [w.befehle.at(-1), s.wieder], ['modus {"repeat":false,"repeatOne":false}', "aus"]);
+  s = await w.k.befehl({ was: "spulen", auf: 120000 });
+  eq("Spulen", [w.befehle.at(-1), s.pos, s.posZeit, s.zustand], ["spulen 120000", 120000, w.uhr, "spielt"]);
+  s = await w.k.befehl({ was: "spulen", auf: 221000 });
+  eq("Spulen ans Ende: kurz davor", w.befehle.at(-1), "spulen 220000");
+  for (const auf of [-1, 221001, 1.5, "5", null]) await wirft("Spulen: ungültige Stelle " + auf, () => w.k.befehl({ was: "spulen", auf }), 400);
+  // in der Pause: Zustand bleibt Pause; nach einem Neustart des Dienstes wird der Modus einmal geholt
+  await w.k.befehl({ was: "pause" });
+  s = await w.k.befehl({ was: "zufall" });
+  eq("Zufall in der Pause: bleibt pausiert", [s.zustand, s.zufall], ["pause", true]);
+  w.k = w.neu(); w.uhr += 20000;
+  let n = w.seit(); s = await w.k.status();
+  eq("nach Neustart in der Pause: Modus bekannt", [s.zustand, s.zufall, n().filter(a => a.endsWith("/playback")).length], ["pause", true, 1]);
+  n = w.seit(); w.uhr += 9000; await w.k.status();
+  eq("… danach in der Pause kein Zustand mehr geholt", n().filter(a => a.endsWith("/playback")).length, 0);
+  // Radio: weder Zufall noch Spulen
+  const r = await verbunden(); r.spiel("G2:1", "PLAYING"); r.uhr += 10000;
+  s = await r.k.status();
+  eq("Radio: kein Zufall, kein Wiederholen, kein Spulen", [s.kann.zufall, s.kann.wieder, s.kann.spulen], [false, false, false]);
+  await wirft("Radio: Zufall abgelehnt", () => r.k.befehl({ was: "zufall" }), 409);
+  await wirft("Radio: Spulen abgelehnt", () => r.k.befehl({ was: "spulen", auf: 1000 }), 409);
+  // Sonos erlaubt es nicht
+  const v = await verbunden(); v.lage["G1:1"].availablePlaybackActions = { canSeek: false, canShuffle: false, canRepeat: false }; v.spiel("G1:1", "PLAYING"); v.uhr += 10000;
+  s = await v.k.status();
+  eq("laut Sonos nicht möglich", [s.kann.zufall, s.kann.wieder, s.kann.spulen], [false, false, false]);
+}
+
+// ---------- Räume
+{
+  const w = await verbunden();
+  let n = w.seit(), r = await w.k.raeume();
+  eq("Räume in Ruhe", r, { ziel: "Wohnzimmer", laeuft: false, raeume: [
+    { id: "P1", name: "Wohnzimmer", dabei: true, lage: "aus", laut: 24, stumm: false }, { id: "P2", name: "Küche", dabei: false, lage: "aus", laut: 10, stumm: false }, { id: "P3", name: "Bad", dabei: false, lage: "weg", laut: 15, stumm: true }] });
+  eq("Räume: Liste + Lautstärke je Raum", n().sort(), ["GET /households/Sonos_H1/groups", "GET /players/P1/playerVolume", "GET /players/P2/playerVolume", "GET /players/P3/playerVolume"]);
+  n = w.seit(); w.uhr += 2000; await w.k.raeume();
+  eq("Räume: nach 2 s nichts Neues", n(), []);
+  w.uhr += 7000; n = w.seit(); await w.k.raeume();
+  eq("Räume: nach 9 s alles neu", n().length, 4);
+  // Lautstärke je Raum
+  r = await w.k.befehl({ was: "raumLaut", raum: "P2", um: 3 });
+  eq("Raum lauter", [w.befehle.at(-1), r.raeume[1].laut], ["raum P2 13", 13]);
+  r = await w.k.befehl({ was: "raumLaut", raum: "P3", um: 2 });
+  eq("Raum lauter hebt stumm auf", [w.befehle.at(-1), r.raeume[2].laut, r.raeume[2].stumm], ["raum P3 17 stumm false", 17, false]);
+  for (const um of [6, 0, "2", null]) await wirft("Raum: nur kleine Schritte " + um, () => w.k.befehl({ was: "raumLaut", raum: "P1", um }), 400);
+  for (const raum of ["P9", "", null, 5, "../groups/G1:1"]) await wirft("Raum unbekannt: " + raum, () => w.k.befehl({ was: "raumLaut", raum, um: 1 }), 400);
+  w.rlaut.P1.fixed = true;
+  await wirft("Raum mit fester Lautstärke", () => w.k.befehl({ was: "raumLaut", raum: "P1", um: 1 }), 409);
+  w.uhr += 9000; r = await w.k.raeume();
+  eq("feste Lautstärke: ohne Wert", r.raeume[0].laut, null);
+  w.rlaut.P1.fixed = false;
+  // Raum wählen
+  r = await w.k.befehl({ was: "ziel", raum: "P2" });
+  eq("Raum gewählt", [r.ziel, r.raeume.map(x => x.dabei)], ["Küche", [false, true, false]]);
+  eq("Wahl gespeichert", w.speicher.get("ziel"), { pid: "P2", zeit: w.uhr });
+  await wirft("Raum ohne Gruppe wählen", () => w.k.befehl({ was: "ziel", raum: "P3" }), 409);
+  // zusammenschalten und trennen
+  r = await w.k.befehl({ was: "raumDazu", raum: "P1" });
+  eq("Raum dazu", [w.befehle.at(-1), r.ziel, r.raeume.map(x => x.dabei)], ['umbau G2:1 {"playerIdsToAdd":["P1"]}', "Küche + 1", [true, true, false]]);
+  n = w.seit(); await w.k.befehl({ was: "raumDazu", raum: "P1" });
+  eq("Raum dazu, ist schon dabei: kein Befehl", n().filter(a => a.startsWith("POST")), []);
+  r = await w.k.befehl({ was: "raumWeg", raum: "P1" });
+  eq("Raum weg", [w.befehle.at(-1), r.ziel, r.raeume.map(x => x.dabei)], ['umbau G2:1 {"playerIdsToRemove":["P1"]}', "Küche", [false, true, false]]);
+  await wirft("letzter Raum bleibt", () => w.k.befehl({ was: "raumWeg", raum: "P2" }), 409);
+  // läuft Musik, zieht die Anzeige mit, wenn die Gruppe eine neue Kennung bekommt (führender Raum geht)
+  w.meta["G2:1"] = META; w.laut["G2:1"] = { volume: 20, muted: false, fixed: false }; w.spiel("G2:1", "PLAYING", 5000); w.uhr += 10000;
+  let s = await w.k.status();
+  eq("Musik in der Küche", [s.raum, s.titel], ["Küche", "Nordlicht über Aubing"]);
+  await w.k.befehl({ was: "raumDazu", raum: "P1" });
+  r = await w.k.befehl({ was: "raumWeg", raum: "P2" });
+  eq("führender Raum geht: Musik bleibt im anderen", [r.ziel, r.laeuft, r.raeume.map(x => x.dabei)], ["Wohnzimmer", true, [true, false, false]]);
+  s = await w.k.status();
+  eq("Anzeige folgt der neuen Gruppe", [s.zustand, s.raum, s.titel], ["spielt", "Wohnzimmer", "Nordlicht über Aubing"]);
+  // Wahl eines anderen spielenden Raums: die Anzeige wechselt und bleibt dort
+  const v = await verbunden();
+  v.spiel("G1:1", "PLAYING"); v.spiel("G2:1", "PLAYING"); v.uhr += 10000;
+  eq("zwei Räume spielen: der erste", (await v.k.status()).raum, "Wohnzimmer");
+  r = await v.k.befehl({ was: "ziel", raum: "P2" });
+  eq("anderer Raum gewählt: Liste", [r.ziel, r.laeuft, r.raeume.map(x => x.lage)], ["Küche", true, ["spielt", "spielt", "weg"]]);
+  eq("anderer Raum gewählt: Anzeige wechselt", (await v.k.status()).raum, "Küche");
+  v.uhr += 11 * 60e3;
+  eq("… und bleibt nach Ablauf der Wahl dort", (await v.k.status()).raum, "Küche");
+  // Wahl eines stillen Raums: die Anzeige bleibt bei der Musik, Ziel für Favoriten ist der gewählte Raum
+  const u = await verbunden();
+  u.spiel("G1:1", "PLAYING"); u.uhr += 10000; await u.k.status();
+  r = await u.k.befehl({ was: "ziel", raum: "P2" });
+  eq("stiller Raum gewählt", [r.ziel, r.laeuft, (await u.k.status()).raum], ["Küche", false, "Wohnzimmer"]);
+  u.uhr += 11 * 60e3; await u.k.status();
+  eq("nach 10 min gilt wieder, was spielt", (await u.k.raeume()).ziel, "Wohnzimmer");
+  // Fernsehton wird in der Liste gekennzeichnet
+  const t = await verbunden();
+  t.meta["G1:1"] = { container: { name: "TV Audio", type: "linein.homeTheater.hdmi" } }; t.spiel("G1:1", "PLAYING"); t.uhr += 10000; await t.k.status();
+  eq("Fernsehton in der Liste", (await t.k.raeume()).raeume[0].lage, "tv");
+  // ohne Zugang, Bremse
+  const w0 = welt();
+  await wirft("Räume ohne Zugang", () => w0.k.raeume(), 409);
+  await wirft("Raumbefehl ohne Zugang", () => w0.k.befehl({ was: "ziel", raum: "P1" }), 409);
+  const b = await verbunden(); await b.k.status(); b.status429 = true; b.uhr += 10000;
+  await wirft("Räume: Bremse", () => b.k.raeume(), 503);
+  const vor = b.anfragen.length;
+  await wirft("Räume: in der Bremse keine Anfrage", () => b.k.befehl({ was: "raumLaut", raum: "P1", um: 1 }), 503);
+  eq("… wirklich keine", b.anfragen.length, vor);
+}
+
+// ---------- Favoriten
+{
+  const w = await verbunden();
+  let n = w.seit(), f = await w.k.favoriten();
+  eq("Favoriten", f, { ziel: "Wohnzimmer", favoriten: [
+    { id: "7", name: "Radio Beispiel", dienst: "Radiodienst", bild: kennung("https://bilder.example.com/fav7.png") },
+    { id: "12", name: "Abendliste", dienst: "Musikdienst", bild: kennung("https://bilder.example.com/fav12.jpg") },
+    { id: "13", name: "Ohne Bild", dienst: "", bild: "" }] });
+  eq("Favoriten: keine Adresse in der Antwort", JSON.stringify(f).includes("example.com"), false);
+  n = w.seit(); w.uhr += 60000; await w.k.favoriten();
+  eq("Favoriten: 5 min gemerkt", n().filter(a => a.endsWith("/favorites")), []);
+  w.uhr += 5 * 60e3; n = w.seit(); await w.k.favoriten();
+  eq("Favoriten: danach neu", n().filter(a => a.endsWith("/favorites")).length, 1);
+  // Bild eines Favoriten: gleiche Regeln, nicht gemerkt
+  w.bild = { status: 200, art: "image/png", daten: new Uint8Array([137, 80, 78, 71]) };
+  n = w.seit(); const b = await w.k.bild(f.favoriten[0].bild);
+  eq("Favoriten-Bild", [b.art, n()], ["image/png", ["GET https://bilder.example.com/fav7.png"]]);
+  await wirft("Favoriten-Bild: unbekannte Kennung", () => w.k.bild("0123456789abcdef"), 404);
+  // Start in Ruhe: im zuletzt gewählten Raum
+  await wirft("Favorit unbekannt", () => w.k.befehl({ was: "favorit", id: "99" }), 400);
+  for (const id of ["", null, 7, {}]) await wirft("Favorit: ungültige Kennung " + JSON.stringify(id), () => w.k.befehl({ was: "favorit", id }), 400);
+  let s = await w.k.befehl({ was: "favorit", id: "12" });
+  eq("Favorit gestartet", [w.befehle.at(-1), s.zustand, s.raum], ['favorit G1:1 {"favoriteId":"12","playOnCompletion":true,"action":"REPLACE"}', "spielt", "Wohnzimmer"]);
+  // Musik läuft im Wohnzimmer, Küche gewählt: der Favorit startet in der Küche, die Anzeige folgt
+  await w.k.befehl({ was: "ziel", raum: "P2" });
+  eq("Favoriten: Ziel ist der gewählte Raum", (await w.k.favoriten()).ziel, "Küche");
+  w.meta["G2:1"] = META; w.laut["G2:1"] = { volume: 20, muted: false, fixed: false };
+  s = await w.k.befehl({ was: "favorit", id: "7" });
+  eq("Favorit im gewählten Raum", [w.befehle.at(-1).slice(0, 12), s.zustand, s.raum], ["favorit G2:1", "spielt", "Küche"]);
+  // ohne vorher geholte Liste (Dienst neu gestartet): die Liste wird nachgeholt
+  w.k = w.neu(); n = w.seit();
+  s = await w.k.befehl({ was: "favorit", id: "12" });
+  eq("Favorit nach Neustart des Dienstes", [n().filter(a => a.endsWith("/favorites")).length, s.zustand], [2, "spielt"]);
+  // Sonos braucht länger: erst „aus“, der nächste Abruf zeigt die Musik
+  const v = await verbunden(); v.favLangsam = true;
+  s = await v.k.befehl({ was: "favorit", id: "12" });
+  eq("Favorit startet verzögert: noch aus", s.zustand, "aus");
+  v.spiel("G1:1", "PLAYING"); v.uhr += 9000;
+  eq("… dann gezeigt", (await v.k.status()).zustand, "spielt");
+  // auf der Soundbar mit Fernsehton: der Favorit ersetzt ihn
+  const t = await verbunden();
+  t.meta["G1:1"] = { container: { name: "TV Audio", type: "linein.homeTheater.hdmi" } }; t.spiel("G1:1", "PLAYING"); t.uhr += 10000; await t.k.status();
+  t.meta["G1:1"] = META;
+  s = await t.k.befehl({ was: "favorit", id: "12" });
+  eq("Favorit statt Fernsehton", [s.zustand, s.titel], ["spielt", "Nordlicht über Aubing"]);
+  const w0 = welt();
+  await wirft("Favoriten ohne Zugang", () => w0.k.favoriten(), 409);
+  // mehr als 40 Favoriten: gekürzt
+  const g = await verbunden(); g.favoriten = Array.from({ length: 60 }, (_, i) => ({ id: "f" + i, name: "Favorit " + i }));
+  eq("Favoriten: höchstens 40", (await g.k.favoriten()).favoriten.length, 40);
 }
 
 console.log(`Musik-Dienst: ${ok} Prüfungen in Ordnung, ${fehl} Fehler`);
