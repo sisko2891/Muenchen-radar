@@ -3251,7 +3251,8 @@ function lageBerechnen(jetzt,q){
       // Nachtdienst vom Vortag, der erst an diesem Tag endet (über Mitternacht)
       const nv=ds.length?null:dl.find(s=>s.d<d&&s.b>t0)||null;
       let x;
-      if(es.some(dnKrank))x={k:"fr",w:"krank",s:i?[]:[duBis(d,"krank").trim()]};
+      // da = den ganzen Tag zu Hause (krank, frei, Urlaub …) – für den grünen Schimmer „beide zu Hause“
+      if(es.some(dnKrank))x={k:"fr",w:"krank",da:true,s:i?[]:[duBis(d,"krank").trim()]};
       else if(ds.length||nv){
         // heute: der Dienst, der noch läuft oder kommt, sonst der letzte
         const s=nv||(i?ds[0]:ds.find(y=>y.b>jetzt)||ds[ds.length-1]), w=wegZeiten(s,q.weg), zeit=`${s.e.von}–${s.e.bis}`;
@@ -3267,12 +3268,14 @@ function lageBerechnen(jetzt,q){
       else if(es.some(dnAend)){const b=rein(es.find(dnAend).bem||"").trim();x={k:"aend",w:"geändert",s:[b?dnKurz(b,28):"siehe Dienstplan"]};}
       else{
         const nm=[...new Set(es.map(e=>rein(dnName(e)).trim()).filter(Boolean))].filter(n=>n!=="frei").join(" · ");
-        if(nm)x={k:"",w:dnKurz(nm,18),s:[]};
+        if(nm)x={k:"",w:dnKurz(nm,18),da:true,s:[]};   // Eintrag ohne Uhrzeit (z. B. Urlaub): dienstfrei
         else if(!es.length&&d>planEnde)x={k:"blass",w:"–",s:["kein Plan"]};
-        else x={k:"fr",w:"frei",s:i?[]:[duBis(d,"frei").trim()]};
+        else x={k:"fr",w:"frei",da:true,s:i?[]:[duBis(d,"frei").trim()]};
       }
       x.s=x.s.filter(Boolean);du.push(x);
       const st=sieTag(d,qs);
+      // beide zu Hause: du krank/frei/Urlaub, sie alles außer Büro (Homeoffice zählt mit)
+      tage[i].beide=!!x.da&&st.k!=="B";
       sie.push({k:{B:"",H:"ho",WE:"blass"}[st.k]??"fr",w:SIE_TXT[st.k],
         s:st.k==="B"&&!i&&min<hmMin(SIE_ZURUECK)?["zurück ~"+SIE_ZURUECK]:st.k==="FT"?[rein(st.txt)]:[]});
     }
@@ -3544,11 +3547,12 @@ function werwoZeigen(L){
   if(W){
     // lange Wörter dürfen in schmalen Spalten an der Fuge trennen („Home-office“)
     const wort=w=>esc(w).replace("Homeoffice","Home&shy;office").replace("Wochenende","Wochen&shy;ende");
-    const zelle=(x,t)=>`<span class="ws-z ${x.k||""}${t.heute?" h":""}"><b>${wort(x.w)}</b>${x.s.map(y=>`<small>${esc(y)}</small>`).join("")}</span>`;
-    h=`<span class="ws-k"></span>`+W.tage.map(t=>`<span class="ws-k${t.heute?" h":""}"${t.ft?` title="${esc(t.ft)}"`:""}>${t.name?esc(t.name)+" ":""}${esc(t.tag)}</span>`).join("");
+    const zelle=(x,t)=>`<span class="ws-z ${x.k||""}${t.heute?" h":""}${t.beide?" gf":""}"><b>${wort(x.w)}</b>${x.s.map(y=>`<small>${esc(y)}</small>`).join("")}</span>`;
+    h=`<span class="ws-k"></span>`+W.tage.map(t=>`<span class="ws-k${t.heute?" h":""}${t.beide?" gf":""}"${t.ft||t.beide?` title="${esc([t.ft,t.beide?"beide zu Hause":""].filter(Boolean).join(" · "))}"`:""}>${t.name?esc(t.name)+" ":""}${esc(t.tag)}</span>`).join("");
     for(const w of ["du","sie"])h+=`<span class="ws-l">${werMit(w,L.namen)}</span>`+W[w].map((x,i)=>zelle(x,W.tage[i])).join("");
     const satz=w=>(L.namen?.[w]||w)+": "+W[w].map((x,i)=>`${W.tage[i].name||W.tage[i].tag} ${[x.w,...x.s].join(" ")}`).join(", ");
-    h=`<a class="ws" href="#dienst" aria-label="${esc(`Wer ist wo – ${satz("du")}; ${satz("sie")} – antippen für Dienst`)}">${h}</a>`;
+    const gf=W.tage.filter(t=>t.beide).map(t=>t.name||t.tag).join(", ");
+    h=`<a class="ws" href="#dienst" aria-label="${esc(`Wer ist wo – ${satz("du")}; ${satz("sie")}${gf?`; beide zu Hause: ${gf}`:""} – antippen für Dienst`)}">${h}</a>`;
   }
   if(el.hidden!==!h)el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
