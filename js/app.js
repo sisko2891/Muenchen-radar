@@ -305,7 +305,8 @@ function dienstNeu(){const h=berlinDay();return Math.max(0,...dnGilt(dienstDaten
 function dienstFeldLeeren(kn){
   kn.classList.remove("pausiert","aend","work","free","closed","sonder","krank");kn.dataset.today="";
   const pt=kn.querySelector(".pt");if(pt)pt.textContent="";const st=$("#dn-stand");if(st)st.textContent="";
-  for(const id of ["dn-inhalt","dn-konto","dn-abruf","dn-fuss"]){const el=document.getElementById(id);if(el&&el._html!==""){el.innerHTML="";el._html="";}}   // auch die (verborgene) Übersicht
+  for(const id of ["dn-inhalt","dn-konto","dn-abruf","dn-fuss"]){const el=document.getElementById(id);if(el&&el._html!==""){el.innerHTML="";el._html="";}
+    if(el&&id!=="dn-inhalt")el.hidden=true;}   // auch die (verborgene) Übersicht; geleerte Felder lassen keinen leeren Streifen stehen
 }
 // Hinweis auf der Dienst-Seite statt der Dienste (gesperrt, Besuch, Speicher nicht erreichbar); leer = Dienste zeigen
 function dnSperre(text,pin){
