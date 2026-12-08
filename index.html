@@ -305,9 +305,6 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zuhause a.zh{color:inherit;text-decoration:none}
 /* Licht und Notiz: klein rechts in der Kopfzeile „Zuhause“ (antippen → „Steuern“); die Tippfläche reicht nach oben und unten
    in den freien Rand, ohne die Zeile höher zu machen. Passt es neben der Absenkung nicht, rutschen sie rechts in eine 2. Zeile. */
-.zh-k{display:flex;gap:5px;margin:-8px 0 -6px auto;padding:8px 0 6px 8px;color:inherit;text-decoration:none;font:500 .7rem/1.25 var(--f);letter-spacing:0;text-transform:none}
-.zh-k span{padding:1px 7px;border-radius:999px;background:var(--k2);color:var(--mu);white-space:nowrap}
-.zh-k b{font-weight:600;color:var(--ink)}
 /* Futter und Klo auf der Übersicht: große Kacheln mit Napf und Katzenklo; antippen stellt zurück (wie auf „Steuern“) */
 .zh-pet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:6px}
 .pk{position:relative;display:flex;align-items:center;gap:9px;min-width:0;min-height:50px;padding:5px 10px;border:0;border-radius:14px;background:var(--k2);box-shadow:var(--glas);
@@ -406,7 +403,6 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .rechts.eng .zh-r{gap:0;border-radius:12px;overflow:hidden} .rechts.eng .zr{border-radius:0}   /* Räume wieder in einem Kasten */
 .rechts.eng h3{margin-bottom:4px}
 .rechts.eng .lage{margin-top:4px}
-.rechts.eng .zh-k{margin-top:-4px;padding-top:4px}   /* Tippfläche nicht über den (jetzt nahen) Block darüber */
 .rechts.eng .pk{min-height:40px;padding-top:3px;padding-bottom:3px}
 .rechts.eng .pk>svg{width:28px;height:28px}
 .rechts.eng .sa-k{margin-bottom:4px;padding-top:3px;padding-bottom:5px} .rechts.eng .sa-z{min-height:44px} .rechts.eng .sa-z>a{padding-top:0;padding-bottom:0} .rechts.eng .sa-ico{width:28px;height:28px}
@@ -421,6 +417,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #fokus .sub .wa,.zl .wa{color:var(--wa)}
 .kachel.hl.wa{background:color-mix(in srgb,var(--wa) 12%,var(--k2));box-shadow:inset 0 0 0 1px var(--wa)}
 .kachel.aus{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 45%,transparent)}
+.kachel.gf{background:linear-gradient(rgba(64,150,108,.25),rgba(64,150,108,.25)),var(--k2)}   /* „Gemeinsam frei“: grüner Schimmer wie in der Leiste */
 .kachel.pin{box-shadow:inset 0 0 0 1px var(--rand)} .kachel.pin b{color:var(--ac)}
 .kachel b.rot{color:var(--ba)}
 .zl .e.hl,.zl .e.st{border-radius:10px;padding:6px 10px;margin:2px 0 4px -10px}
@@ -538,7 +535,6 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .hh-ok{flex:none;width:44px;height:44px;border:0;border-radius:14px;background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--mu2);font:700 1.15rem var(--f);cursor:pointer}
 .wa>.hh-ok,.ba>.hh-ok{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ok) 50%,transparent)}
 .hh-ok:active{transform:scale(.94)} .hh-ok:disabled{opacity:.45;cursor:default}
-.zh-k .hhk b{color:var(--wa)}
 .hh-l{display:grid;gap:6px}
 .hh-z{display:flex;align-items:center;gap:10px;padding:5px 8px 5px 10px;border-radius:14px;background:var(--k2)}
 .hh-z.wa{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wa) 55%,transparent)} .hh-z.ba{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 55%,transparent)}
@@ -1636,7 +1632,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <a class="pill" id="pill-rain" href="#wetter" hidden><i></i></a>
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
         </div>
-        <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span><a class="zh-k" id="zuhause-l" href="#steuern" aria-label="Haushalt – antippen zum Steuern" hidden></a></h3>
+        <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span></h3>
           <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Steuern“, mit Rückgängig); die Bilder kommen von dort (app.js) -->
           <div class="zh-pet" id="zuhause-pet" hidden>
             <button type="button" class="pk" data-art="futter" aria-label="Futter – antippen: jetzt gefüttert"><span>Futter<b>–</b></span></button>

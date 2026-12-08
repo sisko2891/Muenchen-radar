@@ -69,7 +69,7 @@ function abgemeldetZeigen(){
   try{privData=null;calData=null;renderDuty();renderCal();}catch{}   // Dienste und Termine aus der Seite nehmen
   for(const id of ["dn-inhalt","dn-konto","dn-abruf"]){const el=document.getElementById(id);if(el){el.innerHTML="";el._html="";}}   // auch die Übersicht
   for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss",
-    "fokus","fokus-kacheln","zeitleiste","tageskarten","zuhause-l","zuhause-r","zuhause-f","zuhause-ab","zuhause-pet","ho-wahl","ab-band","werwo","nav-licht","lueft",
+    "fokus","fokus-kacheln","zeitleiste","tageskarten","zuhause-r","zuhause-f","zuhause-ab","zuhause-pet","ho-wahl","ab-band","werwo","nav-licht","lueft",
     "zuhause-s","hh-l","hh-zahl","mu-box","mu-msg","mu-s-i","mu-s-ziel","mu-titel","mu-von","mu-album","mu-info","mu-next","mu-wo-t","sa-band","sa-oben","sa-bed","sa-wa","sa-au","sa-fuss","sa-stamp"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
   for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";
   document.querySelectorAll("img[src^='data:'],img[src^='blob:']").forEach(i=>i.removeAttribute("src"));   // Bild des Hausherrn
@@ -3087,6 +3087,12 @@ function lageBerechnen(jetzt,q){
   const busListe=st&&Array.isArray(q.bus)?q.bus.filter(x=>x&&Array.isArray(x.ab)&&x.ab.length).map(x=>({linie:x.linie,halt:x.halt,ziel:x.ab[0].ziel,t:x.ab[0].t,weitere:x.ab.slice(1,3).map(d=>d.t)})):null;
   const pinKachel=q.pin?{o:"Dienste & Homeoffice",w:"PIN",u:"antippen zum Freischalten",ziel:"dienst",kl:"pin",pin:true}:null;
 
+  // den ganzen Tag zu Hause? du: krank, frei, Urlaub (Eintrag ohne Uhrzeit) – nicht bei Dienst (auch Nachtdienst vom Vortag), gesperrt,
+  // „Änd“ oder jenseits des Plans; beide: dazu sie nicht im Büro (Homeoffice zählt mit). Für den grünen Schimmer und die Kachel.
+  const duDa=d=>{const es=ein.filter(e=>e.d===d);if(es.some(dnKrank))return true;
+    const t0=berlinMs(d,"00:00");if(dl.some(s=>s.d===d||(s.d<d&&s.b>t0)))return false;
+    return !es.some(e=>e.gesperrt||dnAend(e))&&(es.length>0||d<=planEnde);};
+  const beideDa=d=>mitPriv&&duDa(d)&&sieTag(d,qs).k!=="B";
   let art="TAG", fokus, kacheln=[], wahl=null, bus=null;
   // ---- 1. DU_LOS / BEIDE
   if(duLos){
@@ -3162,6 +3168,13 @@ function lageBerechnen(jetzt,q){
   // nächster Dienst nur, wenn er nicht schon in der Leiste „Wer ist wo“ steht (heute und 4 Tage) – z. B. nach dem Urlaub
   const kFern=()=>{if(!naechster||naechster.d<=dnPlus(heute,WW_TAGE-1))return null;
     return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};};
+  // nächster gemeinsamer freier Tag – nur, wenn in der Leiste „Wer ist wo“ (heute und 4 Tage) keiner liegt; gesucht wird, so weit
+  // der Dienstplan reicht (ohne Homeoffice-Auswahl gilt an Werktagen Büro)
+  const kGemeinsam=()=>{if(!mitPriv)return null;
+    for(let i=0;i<WW_TAGE;i++)if(beideDa(dnPlus(heute,i)))return null;
+    for(let i=WW_TAGE;i<=60;i++){const d=dnPlus(heute,i);if(d>planEnde)break;
+      if(beideDa(d))return {o:"Gemeinsam frei",w:tagKurz(d),u:`in ${i} Tagen`,kl:"gf",ziel:"dienst"};}
+    return null;};
   if(art==="DU_LOS"){const x=kTipp();if(x)kacheln.push(x);}
   let tippZl=null;   // TAG: Tipp, der in den drei Kacheln keinen Platz hat – steht dann in der Zeitleiste
   // „Als Nächstes“ mit Countdown: der früheste Zeitpunkt von heute (Losfahren, Feierabend, Termin, Merkliste); null, wenn heute
@@ -3207,7 +3220,7 @@ function lageBerechnen(jetzt,q){
       titel:q.wx?.morgen?`Morgen **${q.wx.morgen.max}° / ${q.wx.morgen.min}°**`:"Morgen",sub:q.wx?.morgen?(q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken"):""};
     // hier nur die PIN-Kachel (ohne PIN), ein ferner nächster Dienst und ein Tipp für heute (kein Treffer der Merkliste – die
     // stehen in der Zeitleiste), außer der Fokus zeigt schon das Kino
-    kacheln=[pinKachel,kFern(),kino[0]?null:kTipp()].filter(Boolean);
+    kacheln=[pinKachel,kFern(),kGemeinsam(),kino[0]?null:kTipp()].filter(Boolean).slice(0,3);
   }
   // ---- 5. TAG: „Als Nächstes“ mit Countdown; Wetter steht oben, wer wo ist, in der Leiste
   if(!fokus&&!ruhig){
@@ -3220,7 +3233,7 @@ function lageBerechnen(jetzt,q){
         titel:s?`Heute **${kl(s.t)}**`:`**${WT_LANG[wd]}**, ${new Date(jetzt).toLocaleDateString("de-DE",{day:"numeric",month:"long",timeZone:"Europe/Berlin"})}`,
         sub:[s&&s.s&&s.s!=="trocken"?s.s:"",q.wx&&q.wx.heute?`heute ${q.wx.heute.max}° / ${q.wx.heute.min}°`:""].filter(Boolean).join(" · ")};
     }
-    const kli=[pinKachel,kS4(),kFern(),kTipp()].filter(Boolean);
+    const kli=[pinKachel,kS4(),kFern(),kGemeinsam(),kTipp()].filter(Boolean);
     kacheln=kli.slice(0,3);
     const tp=kli.slice(3).find(x=>x.o==="Tipp heute");if(tp)tippZl=evs.find(x=>x&&!x.hit)||null;
   }
@@ -3238,8 +3251,7 @@ function lageBerechnen(jetzt,q){
       // Nachtdienst vom Vortag, der erst an diesem Tag endet (über Mitternacht)
       const nv=ds.length?null:dl.find(s=>s.d<d&&s.b>t0)||null;
       let x;
-      // da = den ganzen Tag zu Hause (krank, frei, Urlaub …) – für den grünen Schimmer „beide zu Hause“
-      if(es.some(dnKrank))x={k:"fr",w:"krank",da:true,s:i?[]:[duBis(d,"krank").trim()]};
+      if(es.some(dnKrank))x={k:"fr",w:"krank",s:i?[]:[duBis(d,"krank").trim()]};
       else if(ds.length||nv){
         // heute: der Dienst, der noch läuft oder kommt, sonst der letzte
         const s=nv||(i?ds[0]:ds.find(y=>y.b>jetzt)||ds[ds.length-1]), w=wegZeiten(s,q.weg), zeit=`${s.e.von}–${s.e.bis}`;
@@ -3255,14 +3267,14 @@ function lageBerechnen(jetzt,q){
       else if(es.some(dnAend)){const b=rein(es.find(dnAend).bem||"").trim();x={k:"aend",w:"geändert",s:[b?dnKurz(b,28):"siehe Dienstplan"]};}
       else{
         const nm=[...new Set(es.map(e=>rein(dnName(e)).trim()).filter(Boolean))].filter(n=>n!=="frei").join(" · ");
-        if(nm)x={k:"",w:dnKurz(nm,18),da:true,s:[]};   // Eintrag ohne Uhrzeit (z. B. Urlaub): dienstfrei
+        if(nm)x={k:"",w:dnKurz(nm,18),s:[]};   // Eintrag ohne Uhrzeit (z. B. Urlaub): dienstfrei
         else if(!es.length&&d>planEnde)x={k:"blass",w:"–",s:["kein Plan"]};
-        else x={k:"fr",w:"frei",da:true,s:i?[]:[duBis(d,"frei").trim()]};
+        else x={k:"fr",w:"frei",s:i?[]:[duBis(d,"frei").trim()]};
       }
       x.s=x.s.filter(Boolean);du.push(x);
       const st=sieTag(d,qs);
-      // beide zu Hause: du krank/frei/Urlaub, sie alles außer Büro (Homeoffice zählt mit)
-      tage[i].beide=!!x.da&&st.k!=="B";
+      // beide zu Hause (beideDa): grüner Schimmer über die Spalte
+      tage[i].beide=beideDa(d);
       sie.push({k:{B:"",H:"ho",WE:"blass"}[st.k]??"fr",w:SIE_TXT[st.k],
         s:st.k==="B"&&!i&&min<hmMin(SIE_ZURUECK)?["zurück ~"+SIE_ZURUECK]:st.k==="FT"?[rein(st.txt)]:[]});
     }
@@ -4087,8 +4099,8 @@ function raeumeHTML(heizPw){
   return h;
 }
 function zuhauseZeigen(){
-  const box=$("#zuhause"), l=$("#zuhause-l"), rz=$("#zuhause-r");if(!box||!l||!rz)return;
-  const t=[], heizPw=!!store.get(HEAT_KEY,""), lichtPw=!!store.get(LICHT_KEY,"");
+  const box=$("#zuhause"), rz=$("#zuhause-r");if(!box||!rz)return;
+  const heizPw=!!store.get(HEAT_KEY,""), lichtPw=!!store.get(LICHT_KEY,"");
   const pz=$("#zuhause-pet"), petOk=!!(pz&&lichtUrl&&lichtPw&&petData);
   if(pz){pz.hidden=!petOk;
     if(petOk)for(const b of pz.querySelectorAll(".pk")){
@@ -4120,12 +4132,10 @@ function zuhauseZeigen(){
     if((nl.getAttribute("title")||"")!==lt){if(lt)nl.title=lt;else nl.removeAttribute("title");}
     if((na.getAttribute("aria-label")||"")!==la){if(la)na.setAttribute("aria-label",la);else na.removeAttribute("aria-label");}
   }
-  if(hhAktiv()){const n=hhSortiert(hhListe,Date.now()).filter(x=>x.s.rest<=0).length;if(n)t.push(`<span class="hhk">Haushalt <b>${n}</b></span>`);}
   // laufende Absenkung (beide außer Haus) – mit PIN und im Besuchsmodus (der gesendete Plan läuft weiter) – klein neben der Überschrift
   const ab=besuch||privData?absenkAnzeige():null, abEl=$("#zuhause-ab"), abT=ab?.aktiv?`abgesenkt 18° bis ${fmtT(ab.aktiv.bis)}`:"";
   if(abEl){abEl.hidden=!abT;if(abEl.textContent!==abT)abEl.textContent=abT;}
-  box.hidden=!t.length&&!petOk&&!rh&&!fehler&&!ohnePw&&!sh;l.hidden=!t.length;
-  const h=t.join("");if(l._html!==h){l.innerHTML=h;l._html=h;}
+  box.hidden=!petOk&&!rh&&!fehler&&!ohnePw&&!sh;
   lueftZeigen();gastWlanZeigen();
   rechtsEng();
 }
