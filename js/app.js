@@ -12,7 +12,7 @@ const safeUrl = u => /^https?:\/\//i.test(String(u ?? "")) ? String(u) : "#";
 const fmtT = ms => new Date(ms).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"});
 const fmtD = ms => new Date(ms).toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"Europe/Berlin"});
 let abgemeldet=false;   // nach „Dieses Gerät abmelden“ schreibt bis zum Neuladen nichts mehr auf das Gerät (auch kein noch laufender Abruf)
-// Besuchsmodus (Seite „Steuern“, Übersicht oben rechts): blendet alles zur Arbeit aus – deine Dienste, ihr Arbeitsstatus, Urlaub. Beim
+// Besuchsmodus (Seite „Haushalt“, Übersicht oben rechts): blendet alles zur Arbeit aus – deine Dienste, ihr Arbeitsstatus, Urlaub. Beim
 // Einschalten verschwinden Dienst-PIN und alles, was nur mit ihr zu lesen ist, vom Gerät (BESUCH_PRIV, BESUCH_ZUGANG); beendet wird
 // er nur mit der Dienst-PIN. Solange er an ist, schreibt nichts davon wieder auf das Gerät (auch kein noch laufender Abruf).
 let besuch=false;
@@ -70,7 +70,7 @@ const offen=id=>{const e=document.getElementById(id);return !!e&&!e.hidden;};   
 const setzT=(sel,v)=>{const e=$(sel);if(e&&e.textContent!==v)e.textContent=v;};
 var seite="start", uebBereit=false;   // gezeigte Seite (Router weiter unten) · Übersicht erst zeichnen, wenn das Skript ganz geladen ist
 
-/* ---------- Dieses Gerät (Seite „Steuern“): Besuchsmodus und Abmelden ---------- */
+/* ---------- Dieses Gerät (Seite „Haushalt“): Besuchsmodus und Abmelden ---------- */
 // „Dieses Gerät abmelden“: entfernt PIN, Passwörter und die gemerkten privaten Daten von diesem Gerät (Einstellungen wie
 // Kino oder Merkliste bleiben). Zweimal tippen, damit ein versehentlicher Tipper am Wand-Display nichts löscht.
 const GERAET_ZUGANG=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang"];
@@ -117,8 +117,8 @@ addEventListener("storage",e=>{
   if(e.key===PIN_KEY&&e.newValue===null&&localStorage.getItem("besuch")==="true")return;
   if(e.key===null||(GERAET_ZUGANG.includes(e.key)&&e.newValue===null&&e.oldValue!==null))abgemeldetZeigen();});
 function abmeldenZurueck(){abmeldenBis=0;const b=$("#sp-ab");if(!b)return;b.classList.remove("sicher");const t=b.querySelector("b");if(t)t.textContent="Gerät abmelden";}
-/* Besuchsmodus: Einschalten mit einem Tipp (Seite „Steuern“, „Besuch – Privates ausblenden“), Beenden nur mit der Dienst-PIN
-   (Knopf „Besuch · beenden“ oben rechts auf der Übersicht bzw. derselbe Knopf auf „Steuern“ → PIN-Feld).
+/* Besuchsmodus: Einschalten mit einem Tipp (Seite „Haushalt“, „Besuch – Privates ausblenden“), Beenden nur mit der Dienst-PIN
+   (Knopf „Besuch · beenden“ oben rechts auf der Übersicht bzw. derselbe Knopf auf „Haushalt“ → PIN-Feld).
    Einschalten: Eine noch nicht gespeicherte Homeoffice-Auswahl bzw. eingegebene Namen werden zuerst gespeichert (Versuche starten
    höchstens BESUCH_WARTE lang; ein schon gesendetes Speichern wird bis BESUCH_HART abgewartet), sonst verworfen – der Hinweis
    nennt, was davon betroffen war.
@@ -352,7 +352,7 @@ function renderDuty(){
   try{hoSeiteZeigen();}catch{}   // Homeoffice-Auswahl (Seite „Dienst“): nur mit PIN, nicht im Besuchsmodus
   try{busPruefen();}catch{}   // Bus-Alternative hängt an PIN und Besuchsmodus: gleich nach dem Entschlüsseln prüfen
   const pill=$("#pill-duty"), kn=$("#duty-days");if(!pill||!kn)return;
-  if(besuch){pill.hidden=kn.hidden=true;dnSperre("Besuchsmodus: Dienste und Homeoffice sind ausgeblendet – beenden mit der Dienst-PIN („Besuch · beenden“ oben rechts auf der Übersicht oder unter „Steuern“).");dienstZu();dienstFeldLeeren(kn);return;}   // Besuch: kein Dienst-Feld, auch keine PIN-Abfrage
+  if(besuch){pill.hidden=kn.hidden=true;dnSperre("Besuchsmodus: Dienste und Homeoffice sind ausgeblendet – beenden mit der Dienst-PIN („Besuch · beenden“ oben rechts auf der Übersicht oder unter „Haushalt“).");dienstZu();dienstFeldLeeren(kn);return;}   // Besuch: kein Dienst-Feld, auch keine PIN-Abfrage
   if(!privDa&&!privData){pill.hidden=kn.hidden=true;dnSperre("Dienste gerade nicht erreichbar – neuer Versuch läuft.");dienstZu();dienstFeldLeeren(kn);return;}
   if(!privData){pill.hidden=false;pill.className="pill duty lock";pill.innerHTML="<i></i>Privat · PIN";kn.hidden=true;
     dnSperre("Dienste, Stundenkonto und Fahrzeit sind mit der PIN geschützt.",true);dienstZu();dienstFeldLeeren(kn);return;}
@@ -389,7 +389,7 @@ function dnKW(d){const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()+3-
 const dnTM=d=>d.slice(8,10)+"."+d.slice(5,7)+".";
 function dnTagHTML(d,today,night){
   const i=dayInfo(d), dt=new Date(d+"T12:00:00Z"), wd=dt.toLocaleDateString("de-DE",{weekday:"short",timeZone:"UTC"}).replace(".","");
-  // Feiertag (Bayern), schulfreier Tag und Schulferien – wie im Kalender
+  // Feiertag (Bayern), schulfreier Tag und Schulferien
   const ft=feiertag(d), sf=schulfrei(d), fe0=ferienAm(d), fe=fe0&&fe0!==sf?fe0:null;
   const z=[];
   if(ft)z.push(`<span class="dn-ft">Feiertag · ${esc(ft)}</span>`);else if(sf)z.push(`<span class="dn-sf">schulfrei · ${esc(sf)}</span>`);
@@ -1065,9 +1065,10 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadLicht(
    Der Dienst spricht mit der Roborock-Cloud und hält den Zugang; die Seite fragt ihn mit dem Licht-Passwort ab. Adresse aus
    data/sauger.json (schreibt der Ablauf „Saugroboter-Dienst veröffentlichen“) – fehlt sie, bleibt alles ausgeblendet.
    - Übersicht, „Zuhause“ unter den Räumen: eine Zeile (Zustand, Akku, letzte Reinigung, ▶ bzw. ⏸/⌂); der Text führt zum Kasten
-     auf „Steuern“ (#sauger). Fehler zusätzlich als Band oben (wie Unwetter). Türkis läuft, rot Fehler, orange Wartung, lila Automatik.
-   - „Steuern“: Zustand und Knöpfe, Räume aus der Raumliste des Roboters (keine Karte), Modus und Saugleistung, Wartung (antippen =
-     zurücksetzen, mit Rückfrage), Automatik. Nicht eingerichtet: nur die leise Zeile „Saugroboter einrichten“ (E-Mail → Code).
+     auf „Robby“ (#robby). Fehler zusätzlich als Band oben (wie Unwetter). Türkis läuft, rot Fehler, orange Wartung, lila Automatik.
+   - Seite „Robby“: links Zustand und Knöpfe, Räume aus der Raumliste des Roboters (keine Karte), Modus und Saugleistung; rechts
+     Automatik, Wartung (antippen = zurücksetzen, mit Rückfrage) und das Konto. Nicht eingerichtet: nur die leise Zeile
+     „Saugroboter einrichten“ (E-Mail → Code); ohne Dienst bzw. Licht-Passwort ein Hinweis.
    - Abruf jede Minute, solange die Seite sichtbar ist; nachts alle 5 min, nach einem Befehl 2 min lang alle 15 s (der Dienst hält
      den Stand selbst kurz vor). Nicht erreichbar: der letzte Stand bleibt, nach 15 min grau.
    - Automatik (Dienst, auch ohne offene Seite): Zeitfenster „beide außer Haus“ = der Absenkplan der Heizung (absenkSenden →
@@ -1230,9 +1231,9 @@ function saKarteHTML(){
   const sonder=err||d.verloren||!s.da, kurz=err?"Fehler":sonder?s.titelK:"", titel=sonder?"Robby · "+kurz:"Robby";
   const autoL=s.lauf&&d.lauf?.auto&&z.art!=="rueck";
   const teile=(err?s.teile.slice(1):sonder?s.teile:[s.teile.find(x=>/^<b>/.test(x.h)),{h:esc(z.text),t:z.text,w:2},d.akku!=null?s.teile.find(x=>/sa-akku/.test(x.h)):null]).filter(Boolean);
-  const voll=nb("Saugroboter: "+s.titel.replace(/^Saugroboter · /,"")+(s.unterT?" – "+s.unterT:"")), lab=nb(`Saugroboter: ${s.titel.replace(/^Saugroboter · /,"")}${s.unterT?", "+s.unterT:""} – antippen für Steuern`);
+  const voll=nb("Saugroboter: "+s.titel.replace(/^Saugroboter · /,"")+(s.unterT?" – "+s.unterT:"")), lab=nb(`Saugroboter: ${s.titel.replace(/^Saugroboter · /,"")}${s.unterT?", "+s.unterT:""} – antippen für Robby`);
   const u=teile.map((x,i)=>`<span class="t"${i&&x.w?` data-w="${x.w}"`:""}>${i?" · ":""}${x.h}</span>`).join("");
-  // Start: mit gewählten Räumen nur diese (wie „Räume saugen“ auf „Steuern“), sonst alles
+  // Start: mit gewählten Räumen nur diese (wie „Räume saugen“ auf „Robby“), sonst alles
   const st=saStartbar(d), sel=st?saRaeume.filter(id=>d.raeume.some(r=>r.id===id)):[];
   const kn=s.kn.map(k=>{
     if(k!=="start"||!st)return saKnopf(k,false);
@@ -1259,7 +1260,7 @@ function saKarteHTML(){
 }
 // Auswahl geändert: beide Ansichten neu zeichnen und den Fokus auf demselben Knopf halten (Tastatur: sonst fiele er auf die Seite zurück)
 function saNeu(b){
-  const hatte=document.activeElement===b, box=b.closest("#zuhause-s,#sauger"),
+  const hatte=document.activeElement===b, box=b.closest("#zuhause-s,.s-robby"),
     q=`[data-sa="${b.dataset.sa}"]`+(b.dataset.id?`[data-id="${b.dataset.id}"]`:"")+(b.dataset.m?`[data-m="${b.dataset.m}"]`:"");
   saKasten();if(uebBereit)zuhauseZeigen();
   if(hatte&&box&&!b.isConnected)box.querySelector(q)?.focus({preventScroll:true});
@@ -1285,7 +1286,7 @@ document.fonts?.ready?.then(()=>saZeilePassen()).catch(()=>{});
 function saBand(){
   const el=$("#sa-band");if(!el)return;
   const d=saZeigen()&&saFrisch()&&saData.erreichbar&&!saData.verloren?saData:null, f=d?.fehler;
-  const h=f?`<a class="warn-a" href="#sauger"><span><b>Saugroboter: ${esc(f.text)}</b> <small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Steuern</small></span></a>`:"";
+  const h=f?`<a class="warn-a" href="#sauger"><span><b>Saugroboter: ${esc(f.text)}</b> <small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Robby</small></span></a>`:"";
   const ort=seite==="start"?$("#lueft"):$("#nz");
   let neu=el._html!==h;
   if(ort&&el.nextElementSibling!==ort){ort.before(el);if(h)neu=true;}   // versteckt umziehen ändert nichts am Aufbau
@@ -1305,9 +1306,11 @@ function saModusBody(){
 const saModusText=b=>b.modus?` (${SA_MODI.find(x=>x[0]===b.modus)[1]}${b.leistung?", "+SA_LEISTUNG.find(x=>x[0]===b.leistung)[1]:""})`:"";
 // Startbar: in der Station oder stehend, ohne Fehler, erreichbar
 const saStartbar=d=>!!d&&d.erreichbar&&!d.verloren&&!d.fehler&&Date.now()-saStand<15*60e3&&["station","steht"].includes(d.zustand.art)&&!d.zustand.auftrag;   // offener Auftrag: erst „Weiter“
-// Kasten auf „Steuern“
+// Seite „Robby“: links Zustand, Knöpfe und Auswahl (#sauger), rechts Automatik, Wartung und Konto (je ein Kasten, leer ausgeblendet)
 function saKasten(){
   const box=$("#sauger"), ein=$("#sa-einr");if(!box)return;
+  const leer=$("#sa-leer"), lt=abgemeldet?"":!saUrl?"Kein Saugroboter-Dienst eingerichtet.":!store.get(LICHT_KEY,"")?"Robby braucht das Licht-Passwort – unter „Steuern“ → Licht eingeben.":"";
+  if(leer){leer.hidden=!lt;setzT("#sa-leer",lt);}
   // Besuchsmodus: Einrichten, Neu anmelden und „Zugang löschen“ erst nach dem Beenden mit der Dienst-PIN; eine offene Einrichtung schließt
   if(besuch&&saEin&&!saEin.busy){saEin=null;for(const id of ["sa-mail","sa-code"]){const i=document.getElementById(id);if(i)i.value="";}setzT("#sa-ein-err","");}
   const da=!!saUrl&&!!store.get(LICHT_KEY,"")&&!abgemeldet;
@@ -1366,6 +1369,8 @@ function saKasten(){
   }
   saSetz("sa-au",h);
   saSetz("sa-fuss",d?`<div class="sa-fuss"><span>Roborock-Konto ${esc(d.konto||"verbunden")}</span>${besuch?"":`<button type="button" class="sa-b leise" data-sa="abmelden"${dis}>Zugang löschen</button>`}</div>`:"");
+  // rechte Spalte: je Teil ein Kasten – ohne Inhalt fällt er weg
+  for(const id of ["sa-au","sa-wa","sa-fuss"]){const b=document.getElementById(id+"-box"), c=document.getElementById(id);if(b&&c&&b.hidden!==c.hidden)b.hidden=c.hidden;}
 }
 function saZeichnen(){
   try{saKasten();}catch(e){console.warn("Saugroboter:",e&&e.message);}
@@ -1548,47 +1553,23 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now(
 /* ---------- Termine (TimeTree, eigenes Passwort) ---------- */
 const CAL_KEY="kalenderPass";
 let calDa=false, calData=null;
-function calDayLabel(d,k){const dt=new Date(d+"T12:00:00");return {top:k===0?"Heute":k===1?"Morgen":dt.toLocaleDateString("de-DE",{weekday:"short"}),num:dt.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"})};}
+/* Auf „Dienst“ steht der Kasten „Kalender“ nur, wenn etwas zu tun ist: Passwort eingeben, Stand älter als 12 h (der Abgleich
+   mit TimeTree klappt offenbar nicht) oder Kalender-Passwort zu schwach. Die Termine selbst stehen auf der Übersicht („Heute“,
+   „Nächste Tage“). */
 function renderCal(){
   const box=$("#cal");
-  if(uebBereit)uebersichtZeigen();   // die Zeitleiste zeigt dieselben Termine
-  if(!box||!$("#cal-list"))return;
-  if(!calDa&&!calData){box.hidden=true;return;}   // Besuch: Termine bleiben (ohne Urlaub und ohne Dienste)
-  box.hidden=false;
-  if(!calData){$("#cal-form").hidden=false;$("#cal-list").innerHTML='<div class="empty">Termine sind mit einem eigenen Passwort geschützt.</div>';$("#cal-list")._html="";$("#cal-stamp").textContent="";return;}
-  $("#cal-form").hidden=true;
-  const now=nowHM(), today=berlinDay();
-  // nur Tage, die der letzte Abruf abdeckt (ab dem Abruftag CAL_ABRUF Tage)
-  const bis=new Date(new Date(calData.stand).getTime()+(CAL_ABRUF-1)*864e5).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"});
-  const days=[...Array(CAL_TAGE)].map((_,k)=>berlinDay(k)).filter((d,k)=>k<8||d<=bis);
-  const html=`<div class="cal-days">${days.map((d,k)=>{
-    const items=calData.termine.filter(t=>t.d<=d&&(t.bis_d||t.d)>=d&&!(!t.ganztag&&t.d<d&&t.bis_d===d&&t.bis==="00:00")&&!(besuch&&urlaubTitel(t)));
-    const gz=t=>t.ganztag||(t.d<d&&(t.bis_d||t.d)>d);   // ganztägig oder Zwischentag eines mehrtägigen Termins
-    const duty=dnGilt(dienstDaten()?.eintraege).filter(e=>e.d===d&&e.von);
-    // gesperrte Tage und „Änd“ ohne Uhrzeit (wie in der Dienstliste: „GESPERRT Schulung“) – sonst stünde dort „–“ wie frei.
-    // dayInfo liest dienstDaten(): im Besuchsmodus und ohne PIN leer
-    const di=dayInfo(d), dnTag=(art,bem,seit,kl="")=>({k:"0",h:`<div class="cal-it duty allday dn${seit?" neu":""}${kl}"><i style="background:var(--amber)"></i>${tm("Dienst","")}<span class="ti"><em>${esc(art)}</em> ${esc(bem||(seit?"Bemerkung entfernt":""))}</span></div>`});
-    // ganztägig zuerst, danach Dienste und Termine nach Uhrzeit gemischt
-    const tm=(lang,kurz)=>`<span class="tm"><span class="tl">${lang}</span><span class="ts">${kurz}</span></span>`;
-    const all=[...(di.art==="krank"?[dnTag("krank",di.krBem,0," kr")]:[]),...(di.zu.length?[dnTag("gesperrt",di.bem,di.seit)]:[]),...di.aend.map(e=>dnTag(dnName(e),(e.bem||"").trim(),+e.bemSeit)),
-      ...duty.map(e=>({k:"1"+e.von,h:`<div class="cal-it duty"><i style="background:var(--amber)"></i>${tm(esc(e.von)+"–"+esc(e.bis),esc(e.von))}<span class="ti">Dienst${e.bem?` (${esc(e.bem)})`:""}</span></div>`})),
-      ...items.map(t=>({k:gz(t)?"0":(t.d<d?"1 ":"1"+t.von),h:`<div class="cal-it ${gz(t)?"allday":""} ${d===today&&t.bis&&!t.ganztag&&t.bis<now&&t.bis_d===d?"past":""}"><i style="${/^#[0-9a-f]{6}$/i.test(t.farbe||"")?`background:${t.farbe}`:""}"></i>${gz(t)?tm("ganztägig",""):t.d<d?tm("bis "+esc(t.bis),"→"+esc(t.bis)):tm(esc(t.von)+(t.bis&&t.bis_d===t.d?"–"+esc(t.bis):""),esc(t.von))}<span class="ti">${esc(t.titel||"Termin")}</span></div>`}))];
-    const rows=all.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0).map(x=>x.h);
-    const l=calDayLabel(d,k);
-    const ft=feiertag(d), sf=schulfrei(d), fe0=ferienAm(d), fe=fe0&&fe0!==sf?fe0:null;
-    const extra=(ft?`<div class="cal-it allday ft"><i></i>${tm("Feiertag","")}<span class="ti">${esc(ft)}</span></div>`:"")+(sf&&!ft?`<div class="cal-it allday sf"><i></i>${tm("schulfrei","")}<span class="ti">${esc(sf)}</span></div>`:"");
-    return `<div class="cal-day ${k===0?"today":""} ${ft?"feiertag":""}"><div class="cal-dl">${esc(l.top)}<b>${esc(l.num)}</b>${fe?`<span class="hol" title="${esc(fe)}">Ferien</span>`:""}</div><div class="cal-items">${extra+rows.join("")||'<span class="muted">–</span>'}</div></div>`;
-  }).join("")}</div>`;
-  // Stand älter als 12 h: der Abgleich mit TimeTree klappt offenbar nicht – deutlich zeigen
-  const alt=Date.now()-Date.parse(calData.stand)>12*3600e3, st=$("#cal-stamp");
-  const pwSchwach=calData.pwSchwach===true;   // vom Abgleich, nur verschlüsselt
-  st.textContent=(alt?"⚠ ":"")+"Stand "+new Date(calData.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})+(pwSchwach?" · ⚠ Kalender-Passwort zu schwach – bitte ändern":"");
-  st.classList.toggle("alt",alt||pwSchwach);
-  // läuft jede Minute: nur bei Änderung neu aufbauen
-  const lst=$("#cal-list");if(lst._html!==html){lst.innerHTML=html;lst._html=html;}
+  if(uebBereit)uebersichtZeigen();   // „Heute“ und „Nächste Tage“ zeigen die Termine
+  if(!box)return;
+  const alt=!!calData&&Date.now()-Date.parse(calData.stand)>12*3600e3, schwach=calData?.pwSchwach===true;   // pwSchwach: vom Abgleich, nur verschlüsselt
+  const st=calData?"Stand "+new Date(calData.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"";
+  const t=!calData?"Die Termine sind mit einem eigenen Passwort geschützt – danach stehen sie auf der Übersicht."
+    :[alt?"⚠ Der Abgleich mit dem Kalender klappt gerade nicht – die Übersicht zeigt den letzten Stand.":"",schwach?"⚠ Kalender-Passwort zu schwach – bitte ändern.":""].filter(Boolean).join(" ");
+  const zeigen=calData?alt||schwach:calDa;
+  if(box.hidden!==!zeigen)box.hidden=!zeigen;
+  $("#cal-form").hidden=!!calData;
+  setzT("#cal-stamp",st);setzT("#cal-t",t);
+  $("#cal-t").classList.toggle("alt",!!calData);
 }
-// 14 Tage (soweit der letzte Abruf reicht – er holt CAL_ABRUF Tage ab dem Abruftag)
-const CAL_TAGE=14, CAL_ABRUF=16;
 // holt die Termine mit diesem Passwort und entschlüsselt sie; das Chiffrat wird für Netzaussetzer auf dem Gerät gemerkt
 async function calHolen(pw){
   const d=await datenHolen("kalender",pw);
@@ -2608,7 +2589,7 @@ function toast(text,undo){
   $("#toast-undo").hidden=!undo;$("#toast-undo").onclick=async()=>{$("#toast").hidden=true;try{await undo();}catch(e){toast("Rückgängig nicht gespeichert: "+errTxt(e));}};
   toastTimer=setTimeout(()=>{$("#toast").hidden=true;},10000);
 }
-// Ein Tipp auf Futter/Klo – auf „Steuern“ (.petb) und auf der Übersicht (.pk) derselbe Weg: Eintrag im Lichtdienst, Hinweis mit
+// Ein Tipp auf Futter/Klo – auf „Haushalt“ (.petb) und auf der Übersicht (.pk) derselbe Weg: Eintrag im Lichtdienst, Hinweis mit
 // „Rückgängig“; die Kachel der Übersicht blinkt danach kurz grün („jetzt“)
 const petBusy={};   // ein zweiter Tipp innerhalb von 3 s würde den Wert für „Rückgängig“ überschreiben (gilt für beide Knöpfe je Art)
 async function petTipp(b){
@@ -2621,7 +2602,7 @@ async function petTipp(b){
     toast(`${art==="futter"?"Gefüttert":"Klo gereinigt"} um ${fmtT(Date.now())}`,async()=>{petGen++;try{petData=await lichtCall("/kater",{art,zurueck:true});}finally{petGen++;}renderPet();});}
   catch(e){petGen++;toast("Nicht gespeichert: "+errTxt(e));}
 }
-// Übersicht: Napf und Katzenklo sind dieselben Bilder wie auf „Steuern“
+// Übersicht: Napf und Katzenklo sind dieselben Bilder wie auf „Haushalt“
 document.querySelectorAll(".pk").forEach(b=>{const s=document.querySelector(`.petb[data-art="${b.dataset.art}"] svg`);if(s&&!b.querySelector("svg"))b.prepend(s.cloneNode(true));});
 document.querySelectorAll(".petb,.pk").forEach(b=>b.onclick=()=>petTipp(b));
 setTimeout(loadPet,1200);setInterval(()=>{if(!document.hidden){renderPet();nzZeigen();}},30000);let petTick=0;setInterval(()=>{if(document.hidden)return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(!night||petTick++%3===0)loadPet();},2*60000);   // alle 2 min (nachts alle 6 min): Futter, Klo und Notizen
@@ -2854,7 +2835,7 @@ binde("#wlan","click",wlanZu);
 binde("#wlan-zeig","click",e=>{e.stopPropagation();$("#wlan-pw").hidden=false;$("#wlan-zeig").hidden=true;});
 binde("#wlan-pw","click",e=>e.stopPropagation());
 /* Gäste-WLAN auch auf der Übersicht (Knopf neben der Uhr), solange Besuch da ist: laut Kalender oder im Besuchsmodus. Gleiche
-   Funktion und gleicher Schutz wie die Kachel auf „Steuern“ (wlanZeigen: Zugangsdaten nur mit Licht-Passwort, erst beim Antippen
+   Funktion und gleicher Schutz wie die Kachel auf „Haushalt“ (wlanZeigen: Zugangsdaten nur mit Licht-Passwort, erst beim Antippen
    geholt) – der Knopf steht nur da, wenn im Lichtdienst ein Gäste-WLAN hinterlegt ist (petData.wlan).
    Besuch im Kalender: Termin mit „Besuch“ im Titel (Wortteil, Groß/Klein egal: „Besuch Oma“, „Besuch von …“, „Besuchswochenende“,
    „Familienbesuch“, „Oma besucht uns“) – gemeint ist Besuch zu Hause. Nicht, wenn man selbst irgendwohin geht: „Besuchsdienst“,
@@ -4121,9 +4102,9 @@ function warnungBerechnen(jetzt,alerts,wx){
   return {stufe:a.length?(a[0].stufe>=3?"rot":"orange"):glatt?"glatt":null,alerts:a.slice(0,2),glatt};
 }
 const dwdAktuell=()=>dwd&&Date.now()-dwdOk<3*3600e3?dwd:[];
-// Das Unwetterband steht direkt vor dem Fehlerband des Saugroboters – auf der Übersicht also in der Mitte (saBand): die rechte
-// Spalte (Uhr, Wetter, Zuhause, Saugroboter) verliert so keine Höhe; auf den anderen Seiten wie bisher über der ganzen Seite.
-// Beim Seitenwechsel zeichnet route() die Warnung neu (warnungZeigen): orange und Glätte wechseln dabei zwischen Band und Hinweis.
+// Warnungen stehen nur auf der Übersicht und auf „Wetter“ (die anderen Seiten bleiben frei – der Hinweis führt zu „Wetter“):
+// Übersicht: rot als Band direkt vor dem Fehlerband des Saugroboters in der Mitte (saBand; die rechte Spalte verliert so keine
+// Höhe), orange und Glätte kurz unter der Uhr · „Wetter“: oben mit dem ganzen Text. Beim Seitenwechsel zeichnet route() neu.
 function warnungOrt(){const el=$("#warnung"), sb=$("#sa-band");if(el&&sb&&el.nextElementSibling!==sb)sb.before(el);}
 const WARN_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>';
 function warnungZeigen(){
@@ -4135,7 +4116,7 @@ function warnungZeigen(){
   const L=w.alerts.map(a=>({b:a.titel,s:[wann(a),kurz(a.text)].filter(Boolean).join(" · "),k:wann(a)||"amtliche Warnung",t:a.text}));
   if(w.glatt)L.push({b:`Glätte möglich${w.glatt.t>jetzt+5*60e3?" ab "+fmtT(w.glatt.t):""}`,s:`um ${w.glatt.temp}° und Niederschlag – Wege, Brücken und Bahnsteige vorsichtig`,k:`um ${w.glatt.temp}° und Niederschlag`});
   const z=L.map(x=>`<span><b>${esc(x.b)}</b> <small${x.t?` title="${esc(x.t)}"`:""}>${esc(x.s)}</small></span>`);
-  const p=seite||"start", ort=!L.length?"":w.stufe==="rot"?"band":p==="start"?"uhr":p==="wetter"?"wetter":"band";
+  const p=seite||"start", ort=!L.length?"":p==="start"?(w.stufe==="rot"?"band":"uhr"):p==="wetter"?"wetter":"";
   const h=ort==="band"?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";
   warnungOrt();
   el.className="warnung"+(w.stufe?" "+w.stufe:"");el.hidden=!h;
@@ -4149,7 +4130,7 @@ function warnungZeigen(){
   // „Wetter“: oben auf der Seite, mit dem ganzen Text; ohne Hinweis dort „keine amtlichen Warnungen“ klein
   const ww=$("#wx-warn");
   if(ww){const hw=ort==="wetter"?`${WARN_SVG}<span>${z.join("")}</span><em>DWD · Open-Meteo</em>`:"";
-    ww.className="wx-warn"+(w.stufe==="orange"?" orange":"");
+    ww.className="wx-warn"+(w.stufe==="orange"?" orange":w.stufe==="rot"?" rot":"");
     if(ww.hidden!==!hw)ww.hidden=!hw;
     if(ww._html!==hw){ww.innerHTML=hw;ww._html=hw;}}
   if(uebBereit){rechtsEng();zlRand();}   // Band und Hinweis nehmen der rechten Spalte und unten in der Mitte Höhe
@@ -4163,7 +4144,7 @@ setTimeout(loadDwd,5000);
 setInterval(()=>{dwdTick++;const night=isNight()&&Date.now()>wakeUntil;if(!document.hidden&&(!night||dwdTick%3===0))loadDwd();else warnungZeigen();},10*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-dwdOk>10*60000)loadDwd();});
 /* „Zuhause“ (rechte Spalte der Übersicht):
-   - Futter und Klo als große Kacheln: antippen stellt direkt zurück (petTipp, wie auf „Steuern“, mit „Rückgängig“);
+   - Futter und Klo als große Kacheln: antippen stellt direkt zurück (petTipp, wie auf „Haushalt“, mit „Rückgängig“);
      orange ab PET_DUE, rot ab PET_GRR Stunden
    - je Raum eine Zeile „Name · Ist · Feuchte“ in einem Kasten, antippen → „Steuern“ (dort wird mit −/+ geregelt). Darunter klein,
      was auf „Steuern“ als Hinweis steht (Absenkung, Fenster-Pause, Fenster offen, lüften) bzw. die Rückmeldung einer Eingabe dort.
@@ -4287,7 +4268,7 @@ function uebersichtZeigen(){
    Weggetippt wird je Gerät und je Hören gemerkt („seit“ vom Dienst): ein neuer Titel holt die große Ansicht nicht zurück,
    ein neuer Start nach über 1 min Ruhe schon. Das Titelbild holt der Dienst (die Seite lädt keine fremden Adressen).
    Bedienung in der großen Ansicht: Pause, Titel vor/zurück, Lautstärke, Zufall, Wiederholen, Spulen (Tipp auf den Balken).
-   „Räume“ öffnet ein Fenster (auch von „Steuern“ aus): Räume zusammenschalten oder trennen, Lautstärke je Raum, zu einem
+   „Räume“ öffnet ein Fenster (auch von „Freizeit“ aus): Räume zusammenschalten oder trennen, Lautstärke je Raum, zu einem
    Raum mit anderer Musik wechseln. */
 var muUrl=null, muData=null, muEmpfang=0, muLaedt=false, muFehl=0, muTimer=null, muGross=false, muHand=false, muBild={h:"",url:"",laedt:""},
   muBusy="", muMeldT=null, muVerbPoll=null, muUhr=null, muKachelAlt="",
@@ -4536,7 +4517,7 @@ function muRaumBefehl(w,id){
   const body=w==="raum-um"?{was:r.dabei?"raumWeg":"raumDazu",raum:id}:w==="raum-ziel"?{was:"ziel",raum:id}:{was:"raumLaut",raum:id,um:w==="raum-lauter"?MU_SCHRITT:-MU_SCHRITT};
   muSBefehl(body,d=>{muRaum=muRaumGut(d);if(body.was!=="raumLaut")muLaden();});   // Gruppe geändert: die Anzeige gleich nachziehen
 }
-// Kasten auf „Steuern“: Verbinden (einmalig, nicht im Besuchsmodus), sonst was gerade läuft, dazu „Räume“
+// Kasten auf „Freizeit“: Verbinden (einmalig, nicht im Besuchsmodus), sonst was gerade läuft, dazu „Räume“
 function muMsg(h){const m=$("#mu-msg");if(!m)return;m.hidden=!h;m.innerHTML=h||"";}
 function muKasten(){
   const box=$("#musik"), l=$("#mu-box");if(!box||!l)return;
@@ -4598,7 +4579,7 @@ setTimeout(muLaden,2500);
    allen Geräten, nichts davon steht im öffentlichen Code. Jede Aufgabe: Name, Abstand in Tagen, wer (du/sie/abwechselnd/egal),
    zuletzt erledigt, dazu frei ein Hinweis und ein Link (z. B. zu Bildern). Fällig ist sie am Tag „zuletzt + Abstand“ (noch nie
    erledigt: heute). Fällige stehen oben in der Zeitleiste der Übersicht (✓ hakt ab, mit „Rückgängig“; Text antippen: Hinweis),
-   ihre Zahl neben „Zuhause“; alle stehen im Kasten „Haushalt“ auf „Steuern“. Auch im Besuchsmodus sichtbar. */
+   ihre Zahl neben „Zuhause“; alle stehen im Kasten „Aufgaben“ auf „Haushalt“. Auch im Besuchsmodus sichtbar. */
 const HH_MAX=30, HH_ZL=3, HH_TAGE=[[1,"täglich"],[3,"alle 3 Tage"],[7,"jede Woche"],[14,"alle 2 Wochen"],[28,"alle 4 Wochen"],[56,"alle 8 Wochen"],[91,"alle 3 Monate"]];
 const hhAktiv=()=>nzAktiv();
 // nur übernehmen, was die Seite anzeigen kann (Link: nur https)
@@ -4631,6 +4612,9 @@ const hhHaken=(id,name)=>`<button type="button" class="hh-ok" data-hh-ok="${esc(
 function hhKasten(){
   const box=$("#haushalt"), l=$("#hh-l");if(!box||!l)return;
   const an=hhAktiv();if(box.hidden!==!an)box.hidden=!an;
+  // Seite „Haushalt“ ohne Licht-Passwort: Hinweis, wo es hingehört (Dieses Gerät bleibt bedienbar)
+  const leer=$("#hh-leer"), lt=!an&&lichtUrl&&!store.get(LICHT_KEY,"")&&!abgemeldet?"Aufgaben, Futter und Klo brauchen das Licht-Passwort – unter „Steuern“ → Licht eingeben.":"";
+  if(leer){leer.hidden=!lt;setzT("#hh-leer",lt);}
   if(!an){if(l._html){l.innerHTML="";l._html="";}return;}
   const nm=namenSicht(), s=hhSortiert(hhListe,Date.now()), n=s.filter(x=>x.s.rest<=0).length;
   setzT("#hh-zahl",s.length?(n?n+" fällig":"nichts fällig"):"");
@@ -4777,9 +4761,10 @@ binde("#hh-ed-weg","click",hhEdLoeschen);
 addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(offen("hh-ed"))hhEdZu();else if(offen("hh-info"))hhInfoZu();});
 
 /* ---------- Seiten (Symbolleiste, Hash-Router) ----------
-   #start (Übersicht) · #dienst · #s4 · #freizeit · #wetter · #steuern; alte Adressen #live → #s4, #kino/#events → #freizeit.
+   #start (Übersicht) · #dienst · #steuern (Heizung, Licht) · #robby (Saugroboter) · #haushalt (Aufgaben, Katzen, Haus, dieses Gerät) ·
+   #freizeit (mit Musik) · #wetter · #s4; alte Adressen #live → #s4, #kino/#events → #freizeit, #sauger → #robby.
    Nur diese Werte gelten (Unbekanntes → Übersicht). Nach 2 min ohne Bedienung geht es zurück zur Übersicht. */
-const SEITEN=["start","dienst","s4","freizeit","wetter","steuern"], SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit",sauger:"steuern",haushalt:"steuern",aubing:"start"};   // #sauger: Kasten auf „Steuern“; #aubing: Reiter entfernt
+const SEITEN=["start","dienst","steuern","robby","haushalt","freizeit","wetter","s4"], SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit",sauger:"robby",aubing:"start"};   // #aubing: Reiter entfernt
 function zeige(p){if(!SEITEN.includes(p))p="start";if(location.hash!=="#"+p)location.hash=p;else route();}
 function route(){
   // „#haushalt=…“ (Link mit Aufgaben zum Übernehmen): merken, aus der Adresse nehmen, weiter als „#haushalt“
@@ -4791,13 +4776,13 @@ function route(){
   document.querySelectorAll("#nav a[data-p]").forEach(a=>a.setAttribute("aria-current",a.dataset.p===p?"page":"false"));
   if(vorher==="dienst"&&p!=="dienst")dienstZu();
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
-  if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="steuern")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte)
+  if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="robby")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte), Warnungen stehen nur auf Übersicht und „Wetter“
   if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
-  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();hhKasten();muKasten();if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();}}[p];
+  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();},
+    robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="events")$("#ev-box")?.scrollIntoView({block:"start"});
-  if(h==="sauger")$("#sauger")?.scrollIntoView({block:"start"});
-  if(h==="haushalt"){$("#haushalt")?.scrollIntoView({block:"start"});hhImportWeiter();}
+  if(h==="haushalt")hhImportWeiter();
 }
 addEventListener("hashchange",route);
 // Wand: nach 2 min ohne Bedienung zurück zur Übersicht (nicht während einer Eingabe, offener Notiz o. Ä. – siehe inBedienung)

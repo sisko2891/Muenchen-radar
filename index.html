@@ -123,6 +123,13 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .spalte{display:flex;flex-direction:column;gap:14px;min-width:0}
 .box{background:var(--k);border-radius:20px;padding:14px 16px;min-width:0;box-shadow:var(--glas)}
 .box.breit{grid-column:1/-1}
+/* Hinweis einer Seite, auf der ohne Passwort bzw. Dienst nichts zu bedienen ist (Robby, Haushalt; app.js saKasten, hhKasten) */
+.seite-leer{margin:0;padding:12px 16px;border-radius:14px;background:var(--k);box-shadow:var(--glas);color:var(--mu2);font-size:.9rem;line-height:1.4}
+/* Haushalt, rechte Spalte: Katzen · Haus · Dieses Gerät je als Kasten mit zwei Knöpfen nebeneinander; ohne sichtbaren Knopf fällt
+   der Kasten weg (z. B. Futter/Klo ohne Licht-Passwort) */
+.hb .haus{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hb:not(:has(>.haus>:not([hidden]))){display:none}
+.hb .petb{min-height:72px}
 .box h3,.h3{font:700 .7rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 8px}
 .box h3 small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
 .box .abst{margin-top:16px}
@@ -245,7 +252,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .uhr{font:200 4.4rem/1 var(--f);letter-spacing:-.02em}
 /* Gäste-WLAN neben der Uhr (bei Besuch laut Kalender oder im Besuchsmodus): dezent, von Weitem zu sehen, kostet keine Höhe
    (Symbol über der Aufschrift, 52 px hoch – die Uhrzeile ist auf der Wand 64 px hoch), Tippfläche ≥ 44 px; öffnet denselben
-   QR-Code wie „Gäste-WLAN“ auf „Steuern“ */
+   QR-Code wie „Gäste-WLAN“ auf „Haushalt“ */
 .uhr-z{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .gast-wlan{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none;min-width:64px;min-height:44px;height:52px;padding:4px 10px;
   border-radius:14px;cursor:pointer;touch-action:manipulation;border:1px solid color-mix(in srgb,var(--ac) 40%,var(--rand));background:color-mix(in srgb,var(--ac) 9%,var(--k2));
@@ -280,7 +287,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zuhause a.zh{color:inherit;text-decoration:none}
 /* Licht und Notiz: klein rechts in der Kopfzeile „Zuhause“ (antippen → „Steuern“); die Tippfläche reicht nach oben und unten
    in den freien Rand, ohne die Zeile höher zu machen. Passt es neben der Absenkung nicht, rutschen sie rechts in eine 2. Zeile. */
-/* Futter und Klo auf der Übersicht: große Kacheln mit Napf und Katzenklo; antippen stellt zurück (wie auf „Steuern“) */
+/* Futter und Klo auf der Übersicht: große Kacheln mit Napf und Katzenklo; antippen stellt zurück (wie auf „Haushalt“) */
 .zh-pet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:6px}
 .pk{position:relative;display:flex;align-items:center;gap:9px;min-width:0;min-height:50px;padding:5px 10px;border:0;border-radius:14px;background:var(--k2);box-shadow:var(--glas);
   color:var(--mu);font:500 .74rem/1.2 var(--f);text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -388,7 +395,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl .e.st b{color:var(--stoer-ink)} .zl .e.st small{color:var(--stoer-mu)}
 .zl .e.aus b{color:var(--ba);text-decoration:line-through} .zl .e.aus .u{color:var(--ba);text-decoration:line-through} .zl .e.aus small{color:var(--ba)}
 .zl .e.lila b{color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
-/* Musik (Sonos; app.js mu…): große Ansicht über allem (unter Dialogen und der Nachtanzeige), Kachel in der Kachelreihe, Kasten auf „Steuern“ */
+/* Musik (Sonos; app.js mu…): große Ansicht über allem (unter Dialogen und der Nachtanzeige), Kachel in der Kachelreihe, Kasten auf „Freizeit“ */
 .mu-g{position:fixed;inset:0;z-index:48;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:#fff;font-family:var(--f);overflow:hidden;background:#090b16;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 .mu-g .hg{position:absolute;inset:-80px;background:center/cover no-repeat;filter:blur(70px) saturate(1.3);opacity:.75}
 .mu-g .hg2{position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,8,18,.6),rgba(6,8,18,.4) 40%,rgba(6,8,18,.8))}
@@ -482,7 +489,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .mu-rl b{min-width:5.4ch;text-align:center;font:600 .95rem var(--f);font-variant-numeric:tabular-nums}
 .mu-s-meld{font:600 .86rem var(--f);color:var(--wa)}
 @media (max-width:480px){.mu-s{padding:10px} .mu-s-k{padding:12px} .mu-raum{gap:4px;padding:6px 4px} .mu-rl b{min-width:4.6ch;font-size:.86rem} .mu-link{padding:0 6px}}
-/* Haushalts-Rad (app.js hh…): fällige Aufgaben oben in der Zeitleiste (✓ hakt ab), Kasten auf „Steuern“, Fenster „Aufgabe“ */
+/* Haushalts-Rad (app.js hh…): fällige Aufgaben oben in der Zeitleiste (✓ hakt ab), Kasten „Aufgaben“ auf „Haushalt“, Fenster „Aufgabe“ */
 .hh-ring{width:22px;height:22px;flex:none;transform:rotate(-90deg)}
 .hh-ring circle{fill:none;stroke-width:3.2}
 .hh-ring .g{stroke:color-mix(in srgb,var(--ink) 16%,transparent)} .hh-ring .v{stroke:var(--ok);stroke-linecap:round}
@@ -876,35 +883,11 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .dn-abruf .ab-ja{background:var(--gelb);color:#2a1c00}
 .ab-fehler{margin-top:6px;color:var(--ba);font:600 .8rem var(--f)}
 
-/* ---------- Termine (TimeTree, verschlüsselt) ---------- */
+/* ---------- Kalender (TimeTree, verschlüsselt): auf „Dienst“ nur Passwort bzw. Hinweis – die Termine stehen auf der Übersicht ---------- */
 .cal-kopf{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}
 .cal-kopf h3{margin:0}
-#cal-stamp.alt{color:var(--ba);font-weight:700}
-#cal-form{margin-bottom:8px}
-#cal-list{container-type:inline-size;min-width:0}
-.cal-days{display:grid;grid-template-columns:minmax(0,1fr)}
-.cal-day{display:grid;grid-template-columns:4.4rem minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--rand);align-content:start}
-.cal-day:first-child{border-top:0;padding-top:2px}
-.cal-dl{font:600 .7rem/1.2 var(--f);text-transform:uppercase;letter-spacing:.09em;color:var(--mu);padding-top:3px}
-.cal-dl b{display:block;font:600 1rem var(--f);letter-spacing:0;color:var(--ink)}
-.cal-day.today{background:var(--nav-an);border-radius:12px;padding:9px 10px;margin-inline:-10px}
-.cal-day.today .cal-dl{color:var(--ac)}
-.cal-items{display:grid;gap:4px;min-width:0}
-.cal-it{display:grid;grid-template-columns:8px 5.6rem minmax(0,1fr);gap:9px;align-items:baseline;font-size:.93rem;line-height:1.32}
-.cal-it i{width:8px;height:8px;border-radius:50%;background:var(--mu);align-self:center}
-.cal-it .tm{font-size:.84rem;color:var(--mu);white-space:nowrap}
-.cal-it .ts{display:none}
-.cal-it .ti{min-width:0;overflow-wrap:break-word;font-weight:600}   /* lange Titel brechen um (nicht abschneiden) */
-.cal-it.duty .ti{color:var(--mu);font-weight:400}
-/* gesperrter Tag / „Änd“ aus dem Dienstplan: Kennzeichen wie in der Dienstliste („GESPERRT Schulung“), geändert rot */
-.cal-it.dn .ti em{font:700 .66rem var(--f);font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:var(--mu2);background:var(--k3);border-radius:6px;padding:1px 6px;margin-right:4px;vertical-align:1px}
-.cal-it.dn.neu .ti,.cal-it.dn.neu .ti em{color:var(--ba)}
-.cal-it.dn.kr .ti em{color:#0d1320;background:var(--lila)}
-.cal-it.past{opacity:.45}
-.cal-it.ft i{background:var(--ba)} .cal-it.sf i{background:var(--ok)}
-.cal-it.ft .ti,.cal-day.feiertag .cal-dl,.cal-day.feiertag .cal-dl b{color:var(--ba)}
-.hol{font:700 .6rem var(--f);text-transform:uppercase;letter-spacing:.06em;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok);margin-left:6px}
-@container (max-width:380px){.cal-day{grid-template-columns:3.9rem minmax(0,1fr)}.cal-it{grid-template-columns:8px 3rem minmax(0,1fr);gap:7px}.cal-it .tl{display:none}.cal-it .ts{display:inline}.cal-it.allday .tm{display:none}.cal-it.allday .ti{grid-column:2/-1}}
+#cal-t{margin:0 0 8px;font-size:.86rem}
+#cal-t.alt{color:var(--ba);font-weight:600;margin:0}
 
 /* ---------- Kino, Events, Merkliste, Neu angekündigt ---------- */
 .kino-wahl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
@@ -959,6 +942,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .wx-warn svg{width:22px;height:22px}
 .wx-warn>span{flex:1;min-width:0;display:grid;gap:4px} .wx-warn small{font-weight:400;color:#f3c9a3;font-size:.9rem}
 .wx-warn em{flex:none;font:500 .76rem var(--f);font-style:normal;color:var(--mu)}
+.wx-warn.rot{background:var(--stoer);color:var(--stoer-ink);box-shadow:inset 3px 0 0 var(--ba)} .wx-warn.rot small{color:var(--stoer-mu)} .wx-warn.rot svg{stroke:var(--ba)}   /* Unwetter (rot): wie das Band der Übersicht */
 /* vier Kacheln: jetzt (groß) · Wind · Sonne · Luft & Pollen (app.js wxSeiteZeigen, showSun, showLuft) */
 .wx-s{grid-column:1/-1;display:flex;flex-direction:column;gap:14px;min-width:0}
 .wk4{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.1fr);gap:12px}
@@ -1046,7 +1030,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .lamp:not(:has(select)) input[type=range]{grid-column:3/5}
 .lamp:not(.on) input[type=range]{opacity:.45}
 .lamp select{grid-column:4;grid-row:1/3;width:6.6rem;min-height:40px;font:600 .74rem var(--f);border:0;border-radius:9px;background:var(--k3);color:var(--ink);padding:3px 6px}
-/* Saugroboter (Seite „Steuern“, app.js saKasten): Zustand mit Knöpfen, Räume (Liste des Roboters, keine Karte), Modus und
+/* Saugroboter (Seite „Robby“, app.js saKasten): Zustand mit Knöpfen, Räume (Liste des Roboters, keine Karte), Modus und
    Saugleistung, Wartung, Automatik; Tippflächen ≥ 44 px. Ohne Einrichtung nur die leise Zeile „Saugroboter einrichten“. */
 .sauger{container-type:inline-size}
 .sa-oben{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px}
@@ -1114,6 +1098,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sa-plan b{color:var(--lila)} .sa-plan.ruht{background:var(--k2);box-shadow:inset 3px 0 0 var(--mu)} .sa-plan.ruht b{color:var(--ink)}
 .sa-fuss{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:16px;padding-top:10px;border-top:1px solid var(--rand);font-size:.78rem;color:var(--mu)}
 .sa-fuss .sa-b{margin-left:auto}
+.sa-konto .sa-fuss{margin-top:0;padding-top:0;border-top:0}   /* Seite „Robby“: das Konto steht im eigenen Kasten */
 .sa-einr{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px;border:0;background:none;color:var(--mu);font:500 .84rem var(--f);cursor:pointer;text-align:left;align-self:flex-start}
 .sa-einr svg{width:22px;height:22px;flex:none}
 .sa-form{display:grid;gap:10px;margin-top:4px}
@@ -1358,6 +1343,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 /* iPad hochkant und kleine Fenster: Unterseiten einspaltig untereinander, die ganze Seite blättert */
 @media (max-width:999px){
   .seite{grid-template-columns:minmax(0,1fr)}
+  /* Dienst: untereinander – die Homeoffice-Auswahl zuerst, dann Dienste, Namen, Kalender */
+  .s-dienst>h2{order:-2} .s-dienst>.dn-r{order:-1}
+  .s-dienst>.dn-r:not(:has(>:not([hidden]))){display:none}   /* ohne Auswahl keine leere Lücke */
   .s-start{grid-template-columns:minmax(0,1fr) 300px;min-height:100vh;min-height:100dvh}
   .uhr{font-size:3.4rem}
   .wk4{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1388,7 +1376,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .nav{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;flex-direction:row;justify-content:space-between;gap:2px;
     padding:4px max(4px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px));border-right:0;border-top:1px solid var(--nav-rand);background:rgba(11,14,24,.94)}
   .nav .crest{display:none}
-  .nav a{flex:1 1 0;width:auto;min-width:0;min-height:52px;padding:5px 0 4px;border-radius:12px;font-size:.56rem}
+  .nav a{flex:1 1 0;width:auto;min-width:0;min-height:52px;padding:5px 0 4px;border-radius:12px;font-size:.54rem;letter-spacing:-.01em}   /* acht Seiten: Beschriftung knapp */
   .nav a svg{width:22px;height:22px}
   .haupt{padding-top:env(safe-area-inset-top,0px);padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
   .seite,.s-start{grid-template-columns:minmax(0,1fr)}
@@ -1560,20 +1548,22 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <symbol id="i-klo" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="#15353a"/><g clip-path="url(#cl-klo)"><g transform="translate(3.2 4.6) scale(.78)"><path d="M10 9.2c0-1.6 1.8-2.4 3-1.4l7 5.5c2.6-.7 5.4-.7 8 0l7-5.5c1.2-1 3-.2 3 1.4V22c0 8.4-6.3 14-14 14s-14-5.6-14-14z" fill="#d6f6f3"/><path d="M13.2 12.6l4.3 3.3c-1.9.9-3.4 2.3-4.3 4z" fill="#a2e6e0"/><path d="M34.8 12.6l-4.3 3.3c1.9.9 3.4 2.3 4.3 4z" fill="#a2e6e0"/><ellipse cx="18.6" cy="23.6" rx="1.7" ry="2.2" fill="#15353a"/><ellipse cx="29.4" cy="23.6" rx="1.7" ry="2.2" fill="#15353a"/><path d="M22.5 27.2h3c.4 0 .6.5.3.8l-1.5 1.4a.4.4 0 0 1-.6 0l-1.5-1.4c-.3-.3-.1-.8.3-.8z" fill="#2aa39a"/></g><rect x="7.5" y="31.5" width="33" height="15" rx="4" fill="#5ad1c8"/><rect x="5.6" y="29.6" width="36.8" height="4.6" rx="2.3" fill="#a2e6e0"/><g fill="#1f756e"><circle cx="14" cy="38.6" r="1"/><circle cx="20" cy="40.4" r="1"/><circle cx="26.5" cy="38.4" r="1"/><circle cx="33" cy="40.2" r="1"/></g><path d="M39.2 8c.36 2.23 1.01 2.88 3.6 3.6c-2.59 .72-3.24 1.37-3.6 3.6c-.36-2.23-1.01-2.88-3.6-3.6c2.59-.72 3.24-1.37 3.6-3.6z" fill="#d6f6f3"/><path d="M42.6 17.5c.19 1.18 .53 1.52 1.9 1.9c-1.37 .38-1.71 .72-1.9 1.9c-.19-1.18-.53-1.52-1.9-1.9c1.37-.38 1.71-.72 1.9-1.9z" fill="#d6f6f3"/></g></symbol>
 </svg>
 <div class="app">
-  <!-- Symbolleiste: Wappen und die sieben Seiten (am Handy unten fest) -->
+  <!-- Symbolleiste: Wappen und die acht Seiten (am Handy unten fest) -->
   <nav class="nav" id="nav" aria-label="Seiten">
     <button type="button" class="crest" id="crest" aria-label="Zur Übersicht"><img src="img/burg.svg" alt="" width="48" height="48"><svg class="crown" viewBox="0 0 26 18" aria-hidden="true"><defs><linearGradient id="g-crown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#e0a100"/></linearGradient></defs><path d="M2 15 1 4.5l6.2 4.6L13 1.5l5.8 7.6L25 4.5 24 15Z" fill="url(#g-crown)" stroke="#9a6b00" stroke-width="1.2" stroke-linejoin="round"/><circle cx="13" cy="10.5" r="1.7" fill="#d9363e"/><circle cx="6.5" cy="12" r="1.1" fill="#3a7bd5"/><circle cx="19.5" cy="12" r="1.1" fill="#3a7bd5"/></svg></button>
     <a href="#start" data-p="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg>Übersicht</a>
     <a href="#dienst" data-p="dienst"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Dienst</a>
-    <a href="#s4" data-p="s4"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="13" rx="3.5"/><path d="M5 10.5h14M8 20.5l2-3.5M16 20.5l-2-3.5"/><circle cx="9" cy="13.6" r=".6"/><circle cx="15" cy="13.6" r=".6"/></svg>S4</a>
+    <a href="#steuern" data-p="steuern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18.5 7H20M4 17h3.5M12.5 17H20"/><circle cx="16.2" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>Steuern<span class="lb" id="nav-licht" hidden></span></a>
+    <a href="#robby" data-p="robby"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="8.4" r="1.7"/><path d="M7.2 14.6h9.6"/></svg>Robby</a>
+    <a href="#haushalt" data-p="haushalt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9.5 4.5V3.2h5v1.3"/><path d="m8.6 10.2 1.4 1.4 2.6-2.8M8.6 15.6l1.4 1.4 2.6-2.8M14.6 10.4h1.6M14.6 15.8h1.6"/></svg>Haushalt</a>
     <a href="#freizeit" data-p="freizeit" id="nav-freizeit"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 5v14M16.5 5v14M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4"/></svg>Freizeit</a>
     <a href="#wetter" data-p="wetter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.2 9.4 4.5 4.5 0 1 1 17.5 18.5Z"/></svg>Wetter</a>
-    <a href="#steuern" data-p="steuern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18.5 7H20M4 17h3.5M12.5 17H20"/><circle cx="16.2" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>Steuern<span class="lb" id="nav-licht" hidden></span></a>
+    <a href="#s4" data-p="s4"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="13" rx="3.5"/><path d="M5 10.5h14M8 20.5l2-3.5M16 20.5l-2-3.5"/><circle cx="9" cy="13.6" r=".6"/><circle cx="15" cy="13.6" r=".6"/></svg>S4</a>
   </nav>
 
   <main class="haupt" id="haupt">
     <div class="warnung" id="warnung" role="alert" hidden></div>
-    <!-- Saugroboter meldet einen Fehler (Roboter oder Station): Band wie die Störungen, antippen → Kasten auf „Steuern“ -->
+    <!-- Saugroboter meldet einen Fehler (Roboter oder Station): Band wie die Störungen, antippen → Seite „Robby“ -->
     <div class="warnung" id="sa-band" role="alert" hidden></div>
     <div id="nz" hidden></div>
 
@@ -1622,7 +1612,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
         </div>
         <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span></h3>
-          <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Steuern“, mit Rückgängig); die Bilder kommen von dort (app.js) -->
+          <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Haushalt“, mit Rückgängig); die Bilder kommen von dort (app.js) -->
           <div class="zh-pet" id="zuhause-pet" hidden>
             <button type="button" class="pk" data-art="futter" aria-label="Futter – antippen: jetzt gefüttert"><span>Futter<b>–</b></span></button>
             <button type="button" class="pk" data-art="klo" aria-label="Katzenklo – antippen: jetzt gereinigt"><span>Klo<b>–</b></span></button>
@@ -1638,11 +1628,13 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </aside>
     </section>
 
-    <!-- DIENST & KALENDER -->
-    <section class="seite s-dienst" data-seite="dienst" aria-label="Dienst und Kalender" hidden>
-      <h2>Dienst &amp; Kalender <small>nur mit PIN</small></h2>
-      <div class="spalte">
-        <div class="box" id="ho-wahl" hidden></div>
+    <!-- DIENST -->
+    <section class="seite s-dienst" data-seite="dienst" aria-label="Dienst" hidden>
+      <h2>Dienst <small>nur mit PIN</small></h2>
+      <!-- links die Dienste (Wochenliste, Stundenkonto, Abrufpause, Arbeitsweg), Namen und – nur wenn nötig – der Kalender
+           (Passwort, Hinweis; app.js renderCal) · rechts die Homeoffice-Auswahl. Die Termine stehen auf der Übersicht. Schmal (Handy,
+           Hochformat) steht alles untereinander, die Homeoffice-Auswahl zuerst (index.html .s-dienst) -->
+      <div class="spalte dn-l">
         <div class="box dienste" id="dienste"><div class="dn-in" id="dn-in">
           <div class="dn-kopf"><h3>Dienste</h3><span class="dn-stand" id="dn-stand"></span></div>
           <div class="dn-sperre" id="dn-sperre" hidden><p id="dn-sperre-t"></p>
@@ -1673,17 +1665,18 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <small class="namen-tipp">Statt „du“ und „sie“ in Übersicht und Dienstplan · je höchstens 20 Zeichen (Buchstaben, Leerzeichen, - und ') · verschlüsselt mit der Dienst-PIN, nur auf Geräten mit PIN, im Besuchsmodus ausgeblendet</small>
           </form>
         </details>
-      </div>
-      <div class="spalte">
-        <section class="box cal" id="cal" aria-label="Termine" hidden>
-          <div class="cal-kopf"><h3>Termine · 14 Tage</h3><span class="muted" id="cal-stamp"></span></div>
+        <section class="box kal" id="cal" aria-label="Kalender" hidden>
+          <div class="cal-kopf"><h3>Kalender</h3><span class="muted" id="cal-stamp"></span></div>
+          <p id="cal-t"></p>
           <form id="cal-form" class="row" hidden>
             <input type="password" id="cal-pass" placeholder="Kalender-Passwort" autocomplete="current-password" aria-label="Kalender-Passwort">
             <button class="btn" type="submit">Öffnen</button>
             <span class="err" id="cal-err"></span>
           </form>
-          <div id="cal-list"></div>
         </section>
+      </div>
+      <div class="spalte dn-r">
+        <div class="box" id="ho-wahl" hidden></div>
       </div>
     </section>
 
@@ -1723,6 +1716,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         <div id="films"><div class="empty">Lade Programm…</div></div>
       </div>
       <div class="spalte">
+        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort; steht über den Events): Inhalt aus app.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
+        <section class="box" id="musik" aria-label="Musik" hidden>
+          <div class="kopf"><h3>Musik</h3><span class="muted">Sonos</span></div>
+          <div class="mu-box" id="mu-box"></div>
+          <div id="mu-msg" class="heat-msg" hidden></div>
+        </section>
         <div class="box" id="ev-box">
           <h3>Events</h3>
           <div class="chips" id="ev-filter">
@@ -1767,9 +1766,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       <div class="box breit" id="wx-week" aria-label="Wetter der nächsten 7 Tage" hidden></div>
     </section>
 
-    <!-- STEUERN: Heizung, Licht, Haus (Futter, Klo, Notiz, WLAN, Besuch, Abmelden) -->
+    <!-- STEUERN: links die Heizung, rechts das Licht -->
     <section class="seite s-steuern" data-seite="steuern" aria-label="Steuern" hidden>
-      <h2>Steuern <small>Heizung, Licht und Saugroboter mit Passwort</small></h2>
+      <h2>Steuern <small>Heizung und Licht mit Passwort</small></h2>
       <section class="box heat" id="heat" aria-label="Heizung" hidden>
         <div class="kopf" id="heat-head"><h3>Heizung</h3><span class="muted" id="heat-stamp"></span></div>
         <div id="heat-msg" class="heat-msg" hidden></div>
@@ -1781,29 +1780,24 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         </form>
         <div class="heat-grid" id="heat-rooms"></div>
       </section>
+      <section class="box licht" id="licht" aria-label="Licht" hidden>
+        <div class="kopf" id="licht-head"><h3>Licht</h3><span class="row" style="gap:8px;flex-wrap:nowrap"><button class="rb sm" type="button" id="licht-aus" hidden>Alles aus</button><span class="muted" id="licht-stamp"></span></span></div>
+        <div id="licht-msg" class="heat-msg" hidden></div>
+        <form id="licht-form" class="row" hidden>
+          <input type="password" id="licht-pass" placeholder="Licht-Passwort" autocomplete="current-password" aria-label="Licht-Passwort">
+          <button class="btn" type="submit">Öffnen</button>
+          <span class="err" id="licht-err"></span>
+        </form>
+        <div id="licht-list" class="lamps"></div>
+      </section>
+    </section>
+
+    <!-- ROBBY: links Zustand mit Knöpfen, Räume, Modus und Leistung · rechts Automatik, Wartung und das Roborock-Konto
+         (app.js saKasten; ohne Dienst bzw. Licht-Passwort nur ein Hinweis) -->
+    <section class="seite s-robby" data-seite="robby" aria-label="Robby" hidden>
+      <h2>Robby <small>Saugroboter · mit dem Licht-Passwort</small></h2>
       <div class="spalte">
-        <section class="box licht" id="licht" aria-label="Licht" hidden>
-          <div class="kopf" id="licht-head"><h3>Licht</h3><span class="row" style="gap:8px;flex-wrap:nowrap"><button class="rb sm" type="button" id="licht-aus" hidden>Alles aus</button><span class="muted" id="licht-stamp"></span></span></div>
-          <div id="licht-msg" class="heat-msg" hidden></div>
-          <form id="licht-form" class="row" hidden>
-            <input type="password" id="licht-pass" placeholder="Licht-Passwort" autocomplete="current-password" aria-label="Licht-Passwort">
-            <button class="btn" type="submit">Öffnen</button>
-            <span class="err" id="licht-err"></span>
-          </form>
-          <div id="licht-list" class="lamps"></div>
-        </section>
-        <!-- Haushalts-Rad: wiederkehrende Aufgaben (im Lichtdienst, mit dem Licht-Passwort); Inhalt aus app.js (hhKasten) -->
-        <section class="box" id="haushalt" aria-label="Haushalt" hidden>
-          <div class="kopf"><h3>Haushalt</h3><span class="muted" id="hh-zahl"></span></div>
-          <div class="hh-l" id="hh-l"></div>
-          <div class="hh-fuss"><span>Zeile antippen: Hinweis und ändern</span><button type="button" id="hh-neu" aria-haspopup="dialog">＋ Aufgabe</button></div>
-        </section>
-        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
-        <section class="box" id="musik" aria-label="Musik" hidden>
-          <div class="kopf"><h3>Musik</h3><span class="muted">Sonos</span></div>
-          <div class="mu-box" id="mu-box"></div>
-          <div id="mu-msg" class="heat-msg" hidden></div>
-        </section>
+        <p class="seite-leer" id="sa-leer" hidden></p>
         <!-- Saugroboter (Roborock, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (saKasten); ohne Einrichtung nur die leise Zeile -->
         <button type="button" class="sa-einr" id="sa-einr" data-sa="einr" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="15" r="5" fill="currentColor"/><path d="M12 31h24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Saugroboter einrichten</button>
         <section class="box sauger" id="sauger" aria-label="Saugroboter" hidden>
@@ -1816,16 +1810,45 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           </form>
           <div id="sa-oben" hidden></div>
           <div id="sa-bed" hidden></div>
-          <div id="sa-wa" hidden></div>
-          <div id="sa-au" hidden></div>
-          <div id="sa-fuss" hidden></div>
         </section>
-        <section class="box" aria-label="Haus">
-          <h3>Haus</h3>
-          <div class="haus" id="haus">
+      </div>
+      <div class="spalte">
+        <section class="box sauger" id="sa-au-box" aria-label="Automatik" hidden><div id="sa-au" hidden></div></section>
+        <section class="box sauger" id="sa-wa-box" aria-label="Wartung" hidden><div id="sa-wa" hidden></div></section>
+        <section class="box sauger sa-konto" id="sa-fuss-box" aria-label="Roborock-Konto" hidden><div id="sa-fuss" hidden></div></section>
+      </div>
+    </section>
+
+    <!-- HAUSHALT: links die Aufgaben (Haushalts-Rad) · rechts Futter und Klo, Notiz und Gäste-WLAN, dieses Gerät (Besuch, Abmelden).
+         Kästen ohne sichtbaren Knopf fallen weg (index.html); ohne Licht-Passwort steht oben ein Hinweis (app.js hhKasten) -->
+    <section class="seite s-haushalt" data-seite="haushalt" aria-label="Haushalt" hidden>
+      <h2>Haushalt <small>Aufgaben, Katzen und Haus</small></h2>
+      <div class="spalte">
+        <p class="seite-leer" id="hh-leer" hidden></p>
+        <!-- Haushalts-Rad: wiederkehrende Aufgaben (im Lichtdienst, mit dem Licht-Passwort); Inhalt aus app.js (hhKasten) -->
+        <section class="box hh-box" id="haushalt" aria-label="Aufgaben" hidden>
+          <div class="kopf"><h3>Aufgaben</h3><span class="muted" id="hh-zahl"></span></div>
+          <div class="hh-l" id="hh-l"></div>
+          <div class="hh-fuss"><span>Zeile antippen: Hinweis und ändern</span><button type="button" id="hh-neu" aria-haspopup="dialog">＋ Aufgabe</button></div>
+        </section>
+      </div>
+      <div class="spalte">
+        <section class="box hb" aria-label="Katzen">
+          <h3>Katzen</h3>
+          <div class="haus">
             <span class="pet" id="pet" hidden><button type="button" class="hk petb" data-art="futter" aria-label="Gefüttert"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#i-futter"/></svg><span>Futter<small>–</small></span></button><button type="button" class="hk petb" data-art="klo" aria-label="Katzenklo gereinigt"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#i-klo"/></svg><span>Klo<small>–</small></span></button></span>
+          </div>
+        </section>
+        <section class="box hb" aria-label="Haus">
+          <h3>Haus</h3>
+          <div class="haus">
             <button type="button" class="hk nz-neu" id="nz-neu" aria-label="Notiz schreiben" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/></svg><span>Notiz<b>schreiben</b></span></button>
             <button type="button" class="hk pill-wlan" id="pill-wlan" hidden aria-label="WLAN-Zugang für Gäste als QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN<b>QR-Code</b></span></button>
+          </div>
+        </section>
+        <section class="box hb" aria-label="Dieses Gerät">
+          <h3>Dieses Gerät</h3>
+          <div class="haus">
             <button type="button" class="hk" id="sp-besuch" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.5-6 9-6c1.6 0 3 .5 4.2 1.2M21 12s-3.5 6-9 6c-1.6 0-3-.5-4.2-1.2"/><path d="M4 20 20 4"/></svg><span><b>Besuch</b><small>Privates ausblenden</small></span></button>
             <button type="button" class="hk" id="sp-ab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 16l-4-4 4-4M6 12h10"/></svg><span><b>Gerät abmelden</b><small>PIN und Passwörter entfernen</small></span></button>
           </div>
