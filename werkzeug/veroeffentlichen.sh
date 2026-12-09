@@ -8,6 +8,7 @@ ORDNER="$1"; NAME="$2"; shift 2
 export CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${CF_ACC_RAW:-}" | tr -d '[:space:]')"
 # ohne Konto-ID listete wrangler die Konten des Tokens ins öffentliche Protokoll
 [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::CLOUDFLARE_ACCOUNT_ID ist leer"; exit 1; }
+echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"   # auch die von Leerzeichen befreite Form bleibt im öffentlichen Protokoll verdeckt
 export WRANGLER_SEND_METRICS=false
 W="$PWD/werkzeug/node_modules/.bin/wrangler"
 [ -x "$W" ] || { echo "::error::wrangler fehlt (npm ci im Ordner werkzeug)"; exit 1; }

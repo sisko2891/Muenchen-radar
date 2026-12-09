@@ -25,7 +25,7 @@ MAX_BYTES = 80_000_000
 def laden():
     if len(sys.argv) > 1:
         return Path(sys.argv[1]).read_bytes(), None
-    req = urllib.request.Request(URL, headers={"User-Agent": "katzingers-castle/1.0"})
+    req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0 (compatible; Datenabruf/1.0)"})
     with urllib.request.urlopen(req, timeout=120) as r:
         daten = r.read(MAX_BYTES + 1)
         if len(daten) > MAX_BYTES:

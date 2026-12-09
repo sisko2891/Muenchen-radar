@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "data" / "ferien.json"
-UA = {"User-Agent": "katzingers-castle/1.0", "Accept": "application/json"}
+UA = {"User-Agent": "Mozilla/5.0 (compatible; Datenabruf/1.0)", "Accept": "application/json"}
 von, bis = date.today() - timedelta(days=40), date.today() + timedelta(days=400)
 
 

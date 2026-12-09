@@ -18,7 +18,7 @@ let abgemeldet=false;   // nach „Dieses Gerät abmelden“ schreibt bis zum Ne
 let besuch=false;
 const BESUCH_PRIV=["privatPin","ablage:privat","ablage:eigen","falsch:privat"], BESUCH_ZUGANG=["privat","kater:p"];   // Zugangsschlüssel aus der PIN
 const store = {
-  get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},
+  get(k,d){try{const v=localStorage.getItem(k);if(!v)return d;const w=JSON.parse(v);return w==null?d:w}catch{return d}},   // gespeichertes „null“ zählt wie „nichts gespeichert“
   set(k,v){if(abgemeldet||(besuch&&BESUCH_PRIV.includes(k)))return;
     if(besuch&&k==="zugang"&&v&&typeof v==="object"){v={...v};for(const i of BESUCH_ZUGANG)delete v[i];}
     try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
@@ -28,7 +28,12 @@ besuch=store.get("besuch",false)===true;
 // schon angemeldet hat – auch nach einem Adresswechsel. Sperren nach fremden Fehlversuchen treffen es dann nicht mit.
 const GERAET=(()=>{let g=store.get("geraet","");if(!/^[0-9a-f]{32}$/.test(g)){g=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");store.set("geraet",g);}return g;})();
 // Abruf mit Zeitlimit, damit hängende Verbindungen (WLAN-Aussetzer) nicht ewig offen bleiben
-const fetchT=(url,opt={},ms=20000)=>fetch(url,{...opt,...(typeof AbortSignal!=="undefined"&&AbortSignal.timeout?{signal:AbortSignal.timeout(ms)}:{})});
+const fetchT=(url,opt={},ms=20000)=>{
+  if(typeof AbortSignal!=="undefined"&&AbortSignal.timeout)return fetch(url,{...opt,signal:AbortSignal.timeout(ms)});
+  if(typeof AbortController==="undefined")return fetch(url,opt);
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),ms);   // ältere Browser (Safari vor 16): Limit bis zur Antwort
+  return fetch(url,{...opt,signal:c.signal}).finally(()=>clearTimeout(t));
+};
 async function getJSON(url){const r=await fetchT(url,{cache:/^https?:/i.test(url)?"no-store":"no-cache"});if(!r.ok)throw new Error(r.status);return r.json();}
 // verständlicher Fehlertext statt Browser-Meldungen wie „Failed to fetch“
 const errTxt=e=>e?.name==="TimeoutError"?"Zeitüberschreitung":/^(Failed to fetch|Load failed|NetworkError)/.test(e?.message||"")?"keine Verbindung":(e?.message||"Fehler");
@@ -122,13 +127,12 @@ function besuchRaeumen(){
 }
 function besuchZeichnen(){
   besuchKnopf();
-  for(const f of [renderDuty,renderCal,hoSeiteZeigen,renderHeat,loadWeg,nightRefresh,saZeichnen])try{f();}catch(e){console.warn("Besuch:",e&&e.message);}
+  for(const f of [renderDuty,renderCal,hoSeiteZeigen,renderHeat,loadWeg,nightRefresh,saZeichnen,hhKasten,hhInfoZeigen,hhEdChips])try{f();}catch(e){console.warn("Besuch:",e&&e.message);}
   if(uebBereit)try{uebersichtZeigen();}catch{}
 }
-// an: (async) Homeoffice-Auswahl bzw. eingegebene Namen sichern, dann räumen · aus: nur der Zustand – die Daten bringt besuchBeenden mit der PIN zurück
+// Einschalten: (async) Homeoffice-Auswahl bzw. eingegebene Namen sichern, dann räumen. Ausschalten kann nur besuchBeenden (mit der PIN).
 async function besuchSetzen(an){
-  if(!an){if(!besuch)return;besuch=false;store.set("besuch",false);besuchZeichnen();saBesuch(false);return;}
-  if(besuch||besuchWechsel)return;
+  if(an!==true||besuch||besuchWechsel)return;
   besuchWechsel=true;besuchKnopf();let verworfen=null, laeuft=null;
   try{
     const offenHO=()=>Object.keys(hoAenderung).length>0||hoNeu||namenOffen;   // auch eingegebene Namen
@@ -261,8 +265,11 @@ const sperrText=e=>e.status===401?`falsch${e.data?.rest!=null?` (noch ${e.data.r
   :e.status===429?`Zu viele Fehlversuche – gesperrt bis ${e.data?.bis?fmtT(e.data.bis):"später"}`
   :e.status===404?"Noch keine Daten abgelegt":"Keine Verbindung zum Speicher";
 // Wiederholung in kurzen Abständen, solange beim Start noch nichts geladen werden konnte (danach reicht der Stundentakt)
-const baldNochmal=(()=>{const z={};return (name,fn)=>{z[name]=z[name]||{n:0,t:null};clearTimeout(z[name].t);if(z[name].n++<8)z[name].t=setTimeout(fn,60000);};})();
+// Nach einem geglückten Laden zählt es wieder von vorn (ein späterer Aussetzer bekäme sonst keine schnellen Versuche mehr).
+const baldNochmal=(()=>{const z={};return (name,fn,offen=true)=>{z[name]=z[name]||{n:0,t:null};clearTimeout(z[name].t);if(!offen){z[name].n=0;return;}if(z[name].n++<8)z[name].t=setTimeout(fn,60000);};})();
 async function decryptPriv(enc,pin){
+  if(!enc||typeof enc!=="object"||!Number.isInteger(enc.iter)||enc.iter<1e5||enc.iter>5e6||typeof enc.salt!=="string"||typeof enc.iv!=="string"||typeof enc.ct!=="string")
+    throw new Error("Ablage: unerwartetes Format");   // ein defekter Eintrag mit riesiger Rundenzahl hinge sonst endlos
   const c=crypto.subtle;
   const base=await c.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveKey"]);
   const key=await c.deriveKey({name:"PBKDF2",salt:b64(enc.salt),iterations:enc.iter,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
@@ -398,7 +405,8 @@ function dienstZeigen(){
   // Bemerkungen gesperrter Tage kommen aus der Druckansicht; ist sie seit über 12 h nicht lesbar, steht ihr Stand dabei
   const bemSt=Date.parse(privData.bemStand||""), bemAlt=!!(stand&&bemSt&&stand-bemSt>12*3600e3&&ein.some(e=>e.gesperrt&&e.d>=today));
   const pz=pauseAktiv();
-  // Der Abgleich merkt (nur verschlüsselt) an, wenn die Dienst-PIN schwach ist – die alten Ablagen liegen öffentlich im Verlauf
+  // Der Abgleich merkt (nur verschlüsselt) an, wenn die Dienst-PIN schwach ist – ältere Kopien des Projekts (vor dem Bereinigen des
+  // Verlaufs) können noch alte Ablagen enthalten, an denen sich eine kurze PIN ohne Sperre durchprobieren ließe
   const pinSchwach=dienstDaten()?.pinSchwach===true;
   st.textContent=stand?`Stand ${fmtD(stand)} ${fmtT(stand)}${pz?" · Abruf pausiert":alt?" – Abruf klappt gerade nicht":""}${bemAlt&&!pz?` · Bemerkungen gesperrter Tage: Stand ${fmtD(bemSt)} ${fmtT(bemSt)}`:""}${pinSchwach?" · ⚠ Dienst-PIN zu schwach – bitte in GitHub ändern (mind. 10 Zeichen, Buchstaben und Ziffern)":""}`:"";st.classList.toggle("alt",pinSchwach||!pz&&(!!alt||bemAlt));
   kontoZeigen();abrufZeigen();
@@ -732,7 +740,7 @@ async function loadPriv(){
   if(privData)pauseLaden();
   if(privData)hoLaden();   // Homeoffice-Auswahl (danach wird auch der Absenkplan geprüft)
   try{updateNight();}catch{}   // Dienst bald: die Nachtanzeige endet N min vor dem Losfahren – nicht erst beim nächsten Takt
-  if(offen)baldNochmal("privat",loadPriv);
+  baldNochmal("privat",loadPriv,offen);
 }
 loadPriv();
 
@@ -769,7 +777,7 @@ const heatLoginStop=()=>{clearInterval(heatLogin);heatLogin=null;};
 async function heatConnect(){
   try{const d=await heatCall("/login/start",{});
     heatMsg(`1. <a href="${esc(safeUrl(d.link))}" target="_blank" rel="noopener noreferrer">Diesen Link öffnen</a> und bei tado bestätigen (5 Minuten gültig).<br>2. Danach hierher zurück, die Verbindung wird automatisch erkannt.`);
-    heatLoginStop();const until=Date.now()+d.gueltig*1000;
+    heatLoginStop();const until=Date.now()+(Number.isFinite(+d.gueltig)&&+d.gueltig>0?Math.min(+d.gueltig,900):300)*1000;
     heatLogin=setInterval(async()=>{
       try{const p=await heatCall("/login/poll",{});
         if(p.fertig){heatLoginStop();heatMsg("");loadHeat();}
@@ -1586,7 +1594,7 @@ async function loadCal(){
   renderCal();
   if(calData&&typeof katerTry==="function")katerTry();
   absenkPruefen();   // Urlaub aus dem Kalender kann den Absenkplan ändern
-  if(offen)baldNochmal("kalender",loadCal);
+  baldNochmal("kalender",loadCal,offen);
 }
 loadCal();
 // Gesetzliche Feiertage Bayern (München) – selbst berechnet; Schulferien aus data/ferien.json
@@ -1831,10 +1839,10 @@ function regenHinweis(c,h,iNow,jetzt=Date.now()){
 async function loadWx(){
   try{
     const d=await wxAbruf();
-    if(!d.current||!d.hourly||!Array.isArray(d.hourly.time))throw new Error(d.reason||"unvollständige Antwort");
+    if(!d.current||!d.hourly||!Array.isArray(d.hourly.time)||!Array.isArray(d.hourly.temperature_2m))throw new Error(d.reason||"unvollständige Antwort");
     const h=d.hourly, c=d.current, nowH=String(c.time||"").slice(0,13);
     const iNow=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===nowH));
-    const dy=d.daily&&Array.isArray(d.daily.time)?d.daily:{time:[]};
+    const dy=d.daily&&Array.isArray(d.daily.time)&&Array.isArray(d.daily.temperature_2m_max)&&Array.isArray(d.daily.temperature_2m_min)?d.daily:{time:[]};
     wxRoh={d,c,h,iNow};wxDaily=dy;wxOk=Date.now();
     wxState={temp:Math.round(c.temperature_2m),code:c.weather_code,day:c.is_day,morgen:dy.time[1]?{max:Math.round(dy.temperature_2m_max[1]),min:Math.round(dy.temperature_2m_min[1]),pp:dy.precipitation_probability_max?.[1]||0}:null};
     sonneMerken();
@@ -2221,7 +2229,7 @@ loadMsgs();let msgTick=0;
 setInterval(()=>{msgTick++;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(!document.hidden&&(!night||msgTick%4===0))loadMsgs();},120000);
 
 /* ---------- Merkliste ---------- */
-let keywords=store.get("keywords",["Harry Potter"]);
+let keywords=[store.get("keywords",["Harry Potter"])].flat().filter(k=>typeof k==="string"&&k).slice(0,50);
 const kwRe=()=>keywords.length?new RegExp(keywords.map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|"),"i"):null;
 function renderKw(){
   if(!$("#kw-list")){renderHits();return;}
@@ -2447,7 +2455,7 @@ function renderFilms(){
     return `<div class="film ${re&&re.test(m.title)?"hit":""}">
     ${/^https:\/\//i.test(m.media?.poster_url||"")?`<img src="${esc(m.media.poster_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:"<span></span>"}
     <div style="min-width:0"><strong>${esc(m.title)}</strong>
-      <div class="muted">${esc([m.genres?.names?.join(", "),m.duration?m.duration+" min":"",m.fsk!=null?"FSK "+m.fsk:""].filter(Boolean).join(" · "))}</div></div>
+      <div class="muted">${esc([[m.genres?.names].flat().filter(Boolean).join(", "),m.duration?m.duration+" min":"",m.fsk!=null?"FSK "+m.fsk:""].filter(Boolean).join(" · "))}</div></div>
     <div class="fp">${gruppen.map(({pi,st})=>`<div class="pg ${pi.g?"g":""}"><span class="pr">${pi.p!=null?(pi.ab?"ab ":"")+eur(pi.p):"–"}${pi.k?`<small>${esc(pi.k).replace(/\n/g,"<br>")}</small>`:""}</span>
       <span class="times">${st.map(({s,pi})=>`<a class="${Date.parse(s.showtime)<now?"past":""}" href="${esc(safeUrl(s.ticket_purchase_url))}" target="_blank" rel="noopener noreferrer" title="${esc([pi.saal,...(s.version||[])].filter(Boolean).join(", "))}">${fmtT(Date.parse(s.showtime))}${(s.version||[]).length?`<i>${esc(s.version.join("/"))}</i>`:""}</a>`).join("")}</span></div>`).join("")}</div></div>`;
   }).filter(Boolean);
@@ -2507,7 +2515,7 @@ setInterval(()=>{if(pageNeu)checkVersion();},60000);   // steht eine neue Versio
   const next=new Date(berlin);next.setHours(3,30,0,0);if(next<=berlin)next.setDate(next.getDate()+1);
   const versuch=async()=>{if(inBedienung())return setTimeout(versuch,2*60000);   // wird gerade bedient: kurz warten
     try{await pageText();location.reload();}catch{setTimeout(versuch,10*60000);}};   // offline: alle 10 min erneut
-  setTimeout(versuch,next-berlin);
+  const warte=next-berlin;setTimeout(versuch,Number.isFinite(warte)&&warte>0?warte:6*3600e3);
 })();
 // Nachts abdunkeln (hh:mm–hh:mm). Antippen zeigt die Seite 2 Minuten hell. Steht ein Dienst an, endet die Nacht N min vor der
 // (geschätzten) Losfahrzeit – dann gelten auch wieder die Tagestakte der Abrufe.
@@ -2518,9 +2526,11 @@ function dienstBald(){try{const l=losfahrMs();return l!=null&&Date.now()>=l-NACH
 const isNight=()=>{const m=berlinMinutes();return (m>=NIGHT_FROM||m<NIGHT_TO)&&!dienstBald();};
 function updateNight(){const on=isNight()&&Date.now()>wakeUntil, n=$("#night");if(!n)return;
   if(on&&n.hidden){   // offen gelassene Notiz-Fenster stünden sonst über der Nachtanzeige
-    if(offen("nz-schreib"))nzSchreibZu();const p=$("#nz-pop");if(p)p.hidden=true;if(offen("besuch-ende")&&!besuchPruefe)besuchEndeZu();saFrageZu();}
+    if(offen("nz-schreib"))nzSchreibZu();const p=$("#nz-pop");if(p)p.hidden=true;if(offen("besuch-ende")&&!besuchPruefe)besuchEndeZu();saFrageZu();
+    hhInfoZu();if(offen("hh-ed")&&!hhEd?.busy)hhEdZu();}
   document.documentElement.classList.toggle("nacht",on);   // Animationen unter der Nachtanzeige anhalten (siehe index.html)
-  n.hidden=!on;if(on)renderNight();}
+  const war=!n.hidden;n.hidden=!on;
+  if(on)renderNight();else if(war)try{muLaden().catch(()=>{});}catch{}}   // Nachtanzeige endet: Musik gleich abfragen (nachts gilt der 5-min-Takt)
 // Aufwecken mit „click“ (beim Loslassen): So landet das Antippen sicher auf der Nachtanzeige und nicht auf einem
 // Knopf darunter (Licht, Heizung, Futter). Danach sofort frische Abfahrten holen.
 binde("#night","click",()=>{wakeUntil=Date.now()+2*60000;updateNight();if(typeof loadDeps==="function")loadDeps();if(typeof loadPet==="function")loadPet();});
@@ -3015,7 +3025,7 @@ function s4Stoerung(zuege,meld,alarm){
    daten (siehe lageDaten): besuch, priv (Dienste), cal (Termine), ho (Homeoffice-Auswahl), hoGeladen, pin (PIN fehlt),
    weg {info,key,min}, zuege (S4 Richtung Innenstadt), deps {frisch,ok,fehler}, alarm (depAlarm), stoerung (s4Stoerung),
    bus (busAktuell), wx {satz,heute,morgen}, regen {t,p,schnee}, kino [{t,titel,kino}] (nur Merkliste),
-   events [{t,titel,ort,hit}], evNext {titel,start,ort}, abs {aktiv,naechste}, glatt {t,temp};
+   events [{t,titel,ort,hit}], evNext {titel,start,ort}, abs {aktiv,naechste};
    für die Tageskarten (morgen, übermorgen): wxTage {Tag: {code,max,min,pp}}, merk {Tag: [{art,t,titel,ort}]}, absPlan [{von,bis}]. */
 function lageBerechnen(jetzt,q){
   q=q||{};
@@ -3338,8 +3348,8 @@ function lageBerechnen(jetzt,q){
   for(const e of evs.filter(e=>e&&e.hit).slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:"Merkliste",s:rein(e.ort),ziel:"freizeit"});
   // Heizungs-Absenkung (mit PIN-Daten; im Besuchsmodus der zuletzt gesendete Plan – er läuft beim Heizungsdienst weiter)
   if((mitPriv||q.besuch)&&q.abs){
-    if(q.abs.aktiv&&q.abs.aktiv.bis>jetzt)add(jetzt+2,"läuft",`Heizung 18° bis ${fmtT(q.abs.aktiv.bis)}`,{s:besuch?"„Wir sind da“ unter Steuern":"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
-    const n=q.abs.naechste;if(n&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`Heizung 18° bis ${fmtT(n.bis)}`,{s:besuch?"":"beide außer Haus",ziel:"steuern"});
+    if(q.abs.aktiv&&q.abs.aktiv.bis>jetzt)add(jetzt+2,"läuft",`Heizung 18° bis ${fmtT(q.abs.aktiv.bis)}`,{s:q.besuch?"„Wir sind da“ unter Steuern":"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
+    const n=q.abs.naechste;if(n&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`Heizung 18° bis ${fmtT(n.bis)}`,{s:q.besuch?"":"beide außer Haus",ziel:"steuern"});
   }
   // Saugroboter-Automatik (lila): laufende Reinigung bzw. geplanter Start heute – nur mit PIN-Daten (die Zeiten verraten, wann ihr weg seid)
   if(mitPriv&&q.sauger){
@@ -3489,7 +3499,7 @@ function lageDaten(jetzt=Date.now()){
     wx:wxRoh?{satz:wxSatz(),morgen:wxState?.morgen||null,heute:i0>=0?{max:Math.round(dy.temperature_2m_max[i0]),min:Math.round(dy.temperature_2m_min[i0])}:null}:null,
     regen:regenBeginn(jetzt),
     kino:kinoHeute(jetzt),events:eventsHeute(jetzt),evNext:eventNaechstes(jetzt),
-    abs:absenkAnzeige(),glatt:glaette(wxRoh,jetzt),sauger:saZl()};
+    abs:absenkAnzeige(),sauger:saZl()};
 }
 
 /* ---------- Übersicht zeichnen: Fokus, Kacheln, Zeitleiste (Mitte) und „Zuhause“ (rechte Spalte) ----------
@@ -3869,7 +3879,7 @@ function absenkSendeplan(jetzt,fenster,srv,weg){
   return out;
 }
 var privFrisch=0, calFrisch=0, abGesendet=null, abTimer=null, abLaeuft=false, abInfo="", abAbgleich=0;
-const abWegListe=()=>(store.get("abWeg",[])||[]).filter(w=>w&&Number.isFinite(w.von)&&Number.isFinite(w.bis)&&w.bis>Date.now());
+const abWegListe=()=>[store.get("abWeg",[])].flat().filter(w=>w&&Number.isFinite(w.von)&&Number.isFinite(w.bis)&&w.bis>Date.now());
 function absenkPruefen(){clearTimeout(abTimer);abTimer=setTimeout(absenkSenden,3000);}
 // zuletzt an den Heizungsdienst gesendeter Plan (Besuchsmodus: neue Pläne ruhen, dieser läuft weiter), ohne hier beendete Fenster
 function absenkGesendet(jetzt){
@@ -4019,7 +4029,7 @@ function busZeigen(){
 
 /* ---------- Unwetterwarnung (DWD über Bright Sky) und Glätte-Hinweis: Band oben auf jeder Seite ----------
    minor (gelb) wird nicht gezeigt, moderate orange, severe/extreme rot. Glätte: um 1 °C oder kälter und Niederschlag erwartet. */
-const DWD_URL="https://api.brightsky.dev/alerts?lat=48.15&lon=11.41", DWD_STUFE={moderate:2,severe:3,extreme:4};
+const DWD_URL="https://api.brightsky.dev/alerts?lat=48.15&lon=11.41", DWD_STUFE=Object.assign(Object.create(null),{moderate:2,severe:3,extreme:4});   // ohne geerbte Schlüssel („constructor“ ist keine Warnstufe)
 var dwd=null, dwdOk=0, dwdTick=0;
 // Glätte in den nächsten 12 Stunden: Temperatur ≤ 1 °C und Niederschlag (Menge oder Wahrscheinlichkeit ab REGEN_AB) zur selben Stunde
 function glaette(wx,jetzt){
@@ -4233,12 +4243,13 @@ async function muUrlHolen(){
 const muBereit=()=>!!muUrl&&!!store.get(LICHT_KEY,"")&&!abgemeldet;
 const muLaeuft=()=>muBereit()&&!!muData&&muData.verbunden&&muData.zustand!=="aus";
 const muNacht=()=>{const n=$("#night");return !!n&&!n.hidden;};
-// Abfragetakt: beim Spielen 5 s, sonst 15 s; in der Nachtanzeige und ohne Zugang 1 min; nicht verbunden 5 min.
+// Abfragetakt: beim Spielen 5 s, sonst 30 s (kurz nach einer Bedienung 15 s); ohne Zugang 1 min; in der Nachtanzeige und
+// nicht verbunden 5 min.
 // Ein verdecktes Fenster fragt nicht (muLaden), ohne eingerichteten Dienst (keine Adresse) endet der Takt.
 function muTakt(){
   clearTimeout(muTimer);
   if(muUrl==="")return;
-  const ms=!muBereit()||muNacht()?60e3:!muData?30e3:muData.zustand==="spielt"?5e3:!muData.verbunden?5*60e3:15e3;
+  const ms=!muBereit()?60e3:muNacht()?5*60e3:!muData?30e3:muData.zustand==="spielt"?5e3:!muData.verbunden?5*60e3:Date.now()-lastTouch<120000?15e3:30e3;
   muTimer=setTimeout(muLaden,ms);
 }
 async function muLaden(){
@@ -4652,7 +4663,9 @@ function hhImportWeiter(){
   const gibt=new Set(hhListe.map(a=>a.name.toLowerCase())), neu=hhImport.filter(a=>!gibt.has(a.name.toLowerCase())).slice(0,HH_MAX-hhListe.length);
   hhImport=null;
   if(!neu.length)return toast("Diese Aufgaben gibt es schon.");
-  saFragen(neu.length===1?"Aufgabe übernehmen?":`${neu.length} Aufgaben übernehmen?`,neu.map(a=>`${a.name} (${hhAlle(a.tage)})`).join(" · "),"Übernehmen",async()=>{
+  // Die Rückfrage nennt auch, was sonst ungesehen mitkäme: Hinweistext und das Ziel eines Links
+  const zus=a=>{let h="";try{h=a.link?new URL(a.link).hostname:"";}catch{}return (a.hinweis?", mit Hinweis":"")+(a.link?", Link zu "+(h||"?"):"");};
+  saFragen(neu.length===1?"Aufgabe übernehmen?":`${neu.length} Aufgaben übernehmen?`,neu.map(a=>`${a.name} (${hhAlle(a.tage)}${zus(a)})`).join(" · "),"Übernehmen",async()=>{
     let n=0;
     try{for(const a of neu){await hhSenden({aktion:"neu",...a});n++;}toast(n===1?"Aufgabe übernommen":`${n} Aufgaben übernommen`);}
     catch(e){toast(`${n} von ${neu.length} übernommen – ${errTxt(e)}`);}
@@ -4667,7 +4680,7 @@ document.addEventListener("click",e=>{
   if(f==="tage")hhEd.tage=+w;
   else if(f==="wer")hhEd.wer=w;
   else if(f==="dran")hhEd.dran=w==="sie"?"sie":"du";
-  else if(f==="zul")hhEd.zuletzt=w==="nie"?null:w==="heute"?Date.now():Date.now()-864e5;
+  else if(f==="zul")hhEd.zuletzt=w==="nie"?null:w==="heute"?Date.now():Math.min(Date.now(),berlinMs(dnPlus(bTag(Date.now()),-1),"12:00"));
   hhEdChips();
 });
 binde("#hh-neu","click",()=>hhEdAuf(null));
@@ -4714,11 +4727,18 @@ setInterval(()=>{
   if(offen("besuch-ende")&&!besuchPruefe&&Date.now()-lastTouch>=120000)besuchEndeZu();   // PIN-Feld „Besuch beenden“ nicht offen stehen lassen
   if(offen("sa-frage")&&Date.now()-lastTouch>=120000)saFrageZu();   // Rückfrage des Saugroboters ebenso
   if(offen("hh-info")&&Date.now()-lastTouch>=120000)hhInfoZu();   // Hinweis zu einer Aufgabe im Haushalt
+  // Fenster „Aufgabe“ und die gelesenen Notizen blieben sonst für immer offen: die Wand gälte als bedient (kein Neuladen,
+  // kein Rücksprung). Die Aufgabe bekommt 5 min (Eingabe am Tablet), das reine Lesefenster 2 min.
+  if(offen("hh-ed")&&!hhEd?.busy&&Date.now()-lastTouch>=300000)hhEdZu();
+  if(offen("nz-pop")&&Date.now()-lastTouch>=120000){const p=$("#nz-pop");if(p)p.hidden=true;}
   if(muGross&&muHand&&Date.now()-lastTouch>=120000)muZu(false);   // von Hand geöffnete Musik-Ansicht (pausiert) nicht stehen lassen
   if(muBlatt&&!muSBusy&&Date.now()-lastTouch>=120000)muBlattZu();   // Fenster „Räume“ ebenso
   // … und eine liegen gebliebene Auswahl (Räume, Modus, Saugkraft) gilt nicht für den Nächsten weiter
   if((saRaeume.length||saWahl.modus!=null||saWahl.leistung!=null)&&!saBusy&&Date.now()-lastTouch>=120000){
     saRaeume=[];saWahl={modus:null,leistung:null};try{saKasten();if(uebBereit)zuhauseZeigen();}catch{}}
+  // Ein liegen gebliebenes Passwort/eine PIN (z. B. nach einem Tippfehler) bleibt nicht im Feld stehen: nach 5 min leeren.
+  // Sonst hielte das gefüllte Feld den Fokus, und die Seite gälte für immer als bedient.
+  if(Date.now()-lastTouch>=300000)for(const f of document.querySelectorAll('input[type="password"]'))if(f.value){f.value="";if(f===document.activeElement)f.blur();}
   const ae=document.activeElement;
   if(ae&&Date.now()-lastTouch>=120000&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)
     &&!((ae.tagName==="TEXTAREA"||/^(text|password|search|email|url|tel|number)$/.test(ae.type))&&ae.value))ae.blur();

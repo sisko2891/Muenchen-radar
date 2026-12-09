@@ -84,7 +84,9 @@ jobs:
             code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ANSTOSS_TOKEN" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/update.yml" || echo 000)
             [ "$code" = 200 ] || echo "::warning::ANSTOSS_TOKEN wird von GitHub nicht angenommen (Antwort $code) – Berechtigung „Actions: Read and write“ für dieses Projekt prüfen"
-            printf '%s' "$ANSTOSS_TOKEN" | ../werkzeug/node_modules/.bin/wrangler secret put ANSTOSS_TOKEN > /dev/null
+            # Ausgabe nie roh ins öffentliche Protokoll (bei einem Anmeldefehler nennt wrangler E-Mail und Kontoname)
+            printf '%s' "$ANSTOSS_TOKEN" | ../werkzeug/node_modules/.bin/wrangler secret put ANSTOSS_TOKEN > /dev/null 2>&1 \
+              || { echo "::error::ANSTOSS_TOKEN konnte nicht hinterlegt werden"; exit 1; }
             echo "ANSTOSS_TOKEN gesetzt (Prüfung bei GitHub: $code)"
           else
             echo "::warning::ANSTOSS_TOKEN fehlt – der Zeitgeber kann den Datenabgleich nicht anstoßen"

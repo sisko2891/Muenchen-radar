@@ -69,7 +69,20 @@ const stub = env => env.SAUGER.get(env.SAUGER.idFromName("sauger"));
 
 // Passwort beim Licht-Dienst prüfen (dort liegt LICHT_PASS, dort zählt die Bremse für Fehlversuche – je Anschluss, insgesamt und
 // mit den Freistellungen bekannter Geräte, gemeinsam für Licht und Saugroboter). null = in Ordnung, sonst { status, body }.
+// Die Seite fragt jede Minute: Ein eben als richtig bestätigtes Passwort gilt deshalb 5 min ohne neue Rückfrage (wie beim
+// Musik-Dienst; gemerkt wird nur sein Fingerabdruck mit einem Zufallswert dieser Laufzeit, nie das Passwort). Falsche
+// Passwörter gehen immer an den Licht-Dienst; ein Passwortwechsel greift hier spätestens nach 5 min.
+const PASS_GUT_MS = 5 * 60e3;
+let salz = null, passGut = { h: "", bis: 0 };
+async function abdruck(p) {
+  if (!salz) salz = crypto.getRandomValues(new Uint8Array(16));   // erst bei der ersten Anfrage (beim Laden des Dienstes ist Zufall nicht erlaubt)
+  const t = new TextEncoder().encode(p), b = new Uint8Array(salz.length + t.length);
+  b.set(salz); b.set(t, salz.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map(x => x.toString(16).padStart(2, "0")).join("");
+}
 async function passwortPruefen(req, env) {
+  const h0 = await abdruck(req.headers.get("X-Castle-Pass") || "");
+  if (passGut.h === h0 && passGut.bis > Date.now()) return null;
   const h = new Headers();
   for (const k of ["X-Castle-Pass", "X-Castle-Geraet", "CF-Connecting-IP"]) { const v = req.headers.get(k); if (v) h.set(k, v); }
   let r, d;
@@ -77,7 +90,8 @@ async function passwortPruefen(req, env) {
     r = await env.LICHT.get(env.LICHT.idFromName("licht")).fetch("https://licht.intern/check", { headers: h });
     d = await r.json().catch(() => ({}));
   } catch { r = null; }
-  if (r && r.status === 200) return null;
+  if (r && r.status === 200) { passGut = { h: h0, bis: Date.now() + PASS_GUT_MS }; return null; }
+  if (passGut.h === h0) passGut = { h: "", bis: 0 };
   if (r && r.status === 401) return { status: 401, body: { error: "Passwort falsch", ...(Number.isFinite(d?.rest) ? { rest: d.rest } : {}) } };
   if (r && r.status === 429) return { status: 429, body: { error: "gesperrt", ...(Number.isFinite(d?.bis) ? { bis: d.bis } : {}) } };
   return { status: 503, body: { error: "Passwortprüfung gerade nicht möglich" } };

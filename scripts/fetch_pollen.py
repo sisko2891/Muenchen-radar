@@ -17,7 +17,7 @@ NAME = {"Graeser": "Gräser", "Beifuss": "Beifuß"}
 def laden():
     if len(sys.argv) > 1:
         return json.loads(Path(sys.argv[1]).read_text())
-    req = urllib.request.Request(URL, headers={"User-Agent": "katzingers-castle/1.0"})
+    req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0 (compatible; Datenabruf/1.0)"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read().decode("utf-8"))
 

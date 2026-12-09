@@ -74,7 +74,7 @@ def seite_pruefen(t, seite, herkunft, jetzt):
     a = alter_h((json_von(ev) or {}).get("updated"), jetzt) if c == 200 else None
     t.p("veroeffentlichung", a is not None and a < 8, "Seite wird regelmäßig veröffentlicht" if a is not None and a < 8 else "Seite wurde länger nicht neu veröffentlicht")
     dienste = {}
-    for name in ("daten", "heizung", "licht", "weg", "sauger"):
+    for name in ("daten", "heizung", "licht", "weg", "sauger", "musik"):
         c, _, d = holen(seite + f"data/{name}.json")
         u = (json_von(d) or {}).get("url") if c == 200 else None
         # Passwörter gehen nur an die eigenen Dienste (wie in daten.py): genau ein Rechnername unter dem eigenen workers.dev-Konto
@@ -146,7 +146,8 @@ def dienste_pruefen(t, dienste, herkunft, jetzt):
         t.p("freigabe", ok4, "Freigabe zum Schreiben nur für Pause und eigene Daten" if ok4 else "Datenspeicher: Freigabe zum Schreiben stimmt nicht")
     # Saugroboter: /check fragt nur den Speicher des Dienstes (kein Kontakt zum Roboter, keine Last bei Roborock)
     for k, name, pfad, pw in (("heizung", "Heizung", "/status", "HEIZUNG_PASS"), ("licht", "Licht", "/status", "LICHT_PASS"),
-                              ("weg", "Arbeitsweg", "/check", "WEG_PASS"), ("sauger", "Saugroboter", "/check", "LICHT_PASS")):
+                              ("weg", "Arbeitsweg", "/check", "WEG_PASS"), ("sauger", "Saugroboter", "/check", "LICHT_PASS"),
+                              ("musik", "Musik", "/status", "LICHT_PASS")):
         u, geheim = dienste.get(k), os.environ.get(pw, "").strip()
         if u is False:
             t.p(k, False, f"{name}: Adresse des Dienstes auf der Seite ist unerwartet")
@@ -170,6 +171,18 @@ def dienste_pruefen(t, dienste, herkunft, jetzt):
                 t.p(k, False, f"{name}: Anmeldung bei Roborock erneuern (auf der Seite neu einrichten)")
             elif not isinstance(kontakt, (int, float)) or jetzt.timestamp() * 1000 - kontakt > 3 * 86400e3:
                 t.p(k, False, f"{name}: seit Tagen keine Verbindung zum Roboter")
+            else:
+                t.p(k, True, f"{name}: in Ordnung")
+            continue
+        if k == "musik" and c in (200, 502, 503):
+            # Sonos selbst kann kurz nicht antworten oder bremsen (502/503) – das ist kein Fehler des eigenen Dienstes
+            z = json_von(d) or {}
+            if c != 200:
+                t.p(k, True, f"{name}: erreichbar (Sonos antwortet gerade nicht)")
+            elif z.get("verloren"):
+                t.p(k, False, f"{name}: Anmeldung bei Sonos erneuern (auf der Seite neu verbinden)")
+            elif not z.get("verbunden"):
+                t.p(k, True, f"{name}: erreichbar (nicht mit Sonos verbunden)")
             else:
                 t.p(k, True, f"{name}: in Ordnung")
             continue

@@ -84,9 +84,23 @@ export class Musik {
   }
   leer() {
     this.m = { gid: "", raum: "", zustand: "aus", zeit: 0, gruppenZeit: 0, meta: null, metaGid: "", metaZeit: 0, pos: 0, posZeit: 0, kann: null, modus: null, laut: null, stumm: false, fest: false, lautZeit: 0, gut: 0 };
-    this.liste = []; this.spieler = []; this.rlaut = new Map(); this.ziel = null; this.tv = new Map(); this.sitzung = null; this.gesichert = 0; this.bremseBis = 0; this.bremse = 0; this.laeuft = null; this.bildPuffer = null;
+    this.liste = []; this.spieler = []; this.rlaut = new Map(); this.ziel = null; this.tv = new Map(); this.sitzung = null; this.gesichert = 0; this.bremseBis = 0; this.bremse = 0; this.bremseGeladen = false; this.bremseDa = false; this.laeuft = null; this.bildPuffer = null;
   }
   eingerichtet() { return !!(this.env.SONOS_KEY && this.env.SONOS_SECRET); }
+  // Bremse (Sonos antwortete mit 429): Sie liegt auch im Speicher – sonst wäre sie weg, sobald der Dienst aus dem
+  // Arbeitsspeicher entladen wird, und er fragte Sonos mitten in der Pause wieder.
+  async gebremst() {
+    if (!this.bremseGeladen) {
+      this.bremseGeladen = true;
+      const b = await this.s.get("bremse"), now = this.jetzt();
+      if (b && Number.isFinite(b.bis) && Number.isFinite(b.ms) && b.bis > now - BREMSE_MAX) {
+        this.bremseDa = true;
+        this.bremse = Math.max(this.bremse, Math.min(BREMSE_MAX, Math.max(BREMSE_MIN, b.ms)));
+        if (b.bis > now) this.bremseBis = Math.max(this.bremseBis, Math.min(b.bis, now + BREMSE_MAX));
+      }
+    }
+    return this.bremseBis > this.jetzt();
+  }
 
   // ---------- Anmeldung bei Sonos (OAuth): Die Seite holt mit dem Passwort einen Link; der Rücksprung von Sonos kommt ohne
   // Passwort und gilt nur mit der einmaligen, 10 min gültigen Kennung („state“) aus diesem Link
@@ -166,10 +180,15 @@ export class Musik {
         ...(method === "POST" ? { body: JSON.stringify(body || {}) } : {}),
       });
     } catch { throw err("Sonos nicht erreichbar", 502); }
-    if (r.status === 401 && nochmal) { await this.s.delete("access"); return this.api(method, pfad, body, false); }
+    if (r.status === 401 && nochmal) {   // nur den abgelehnten Schlüssel verwerfen – nicht einen, den eine parallele Anfrage gerade erneuert hat
+      const a = await this.s.get("access");
+      if (a && a.t === tok) await this.s.delete("access");
+      return this.api(method, pfad, body, false);
+    }
     if (r.status === 429) {
       this.bremse = Math.min(BREMSE_MAX, this.bremse ? this.bremse * 2 : BREMSE_MIN);
       this.bremseBis = this.jetzt() + this.bremse;
+      this.bremseDa = true; await this.s.put("bremse", { bis: this.bremseBis, ms: this.bremse });
       throw err("Sonos bremst gerade", 503);
     }
     const d = await r.json().catch(() => null);
@@ -220,7 +239,7 @@ export class Musik {
   async listeFrisch(alt) {
     if (this.laeuft) await this.laeuft.catch(() => {});
     if (this.jetzt() - this.m.gruppenZeit < alt) return;
-    if (this.bremseBis > this.jetzt()) throw err("Sonos bremst gerade", 503);
+    if (await this.gebremst()) throw err("Sonos bremst gerade", 503);
     if (!this.laeuft) this.laeuft = this.gruppen().finally(() => { this.laeuft = null; });
     await this.laeuft;
   }
@@ -301,7 +320,7 @@ export class Musik {
   }
   async abfragen(zwang) {
     const m = this.m, now = this.jetzt();
-    if (this.bremseBis > now) throw err("Sonos bremst gerade", 503);
+    if (await this.gebremst()) throw err("Sonos bremst gerade", 503);
     const aktiv = !!m.gid && m.zustand === "spielt";
     let liste = false;
     if (zwang || now - m.gruppenZeit >= (aktiv ? GRUPPEN_MS : RUHE_MS)) { await this.gruppen(); liste = true; }
@@ -316,6 +335,7 @@ export class Musik {
     }
     await this.sitzungFuehren();
     m.gut = now; this.bremse = 0;
+    if (this.bremseDa) { this.bremseDa = false; await this.s.delete("bremse"); }
   }
   async sitzungLesen() {
     if (!this.sitzung) {
@@ -365,7 +385,7 @@ export class Musik {
     if (!["pause", "spielen", "weiter", "zurueck", "laut", "zufall", "wieder", "spulen"].includes(was)) throw err("unbekannter Befehl", 400);
     if (!m.gid || !m.meta || m.meta.art === "tv") { await this.frisch(true); }
     if (!m.gid || !m.meta || m.meta.art === "tv") throw err("Gerade läuft nichts", 409);
-    if (this.bremseBis > this.jetzt()) throw err("Sonos bremst gerade", 503);
+    if (await this.gebremst()) throw err("Sonos bremst gerade", 503);
     const g = encodeURIComponent(m.gid);
     try {
       if (was === "laut") {
@@ -434,7 +454,7 @@ export class Musik {
     };
   }
   async raumBefehl(was, body) {
-    if (this.bremseBis > this.jetzt()) throw err("Sonos bremst gerade", 503);
+    if (await this.gebremst()) throw err("Sonos bremst gerade", 503);
     await this.listeFrisch(LISTE_KURZ);
     const pid = body.raum, m = this.m, now = this.jetzt();
     if (typeof pid !== "string" || !this.spieler.some(x => x.id === pid)) throw err("Raum unbekannt", 400);

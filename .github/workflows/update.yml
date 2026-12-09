@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       arbeit: ${{ steps.takt.outputs.arbeit }}
+      frisch: ${{ steps.takt.outputs.frisch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +41,7 @@ jobs:
         env:
           # geplant = GitHubs eigener Zeitplan oder der Zeitgeber bei Cloudflare (Start mit anlass „zeitplan“)
           GEPLANT: ${{ (github.event_name == 'schedule' || inputs.anlass == 'zeitplan') && '1' || '0' }}
+          PUSH: ${{ github.event_name == 'push' && '1' || '0' }}
         run: |
           ALT=$(python3 -c "
           import json, datetime as d
@@ -55,12 +57,18 @@ jobs:
           else
             echo "arbeit=1" >> "$GITHUB_OUTPUT"
           fi
+          # Push (geänderte Seite) kurz nach einem Abgleich: nur neu veröffentlichen – die öffentlichen Quellen nicht noch
+          # einmal abfragen (schont sie und spart etwa eine Minute); ein Start von Hand holt weiterhin alles
+          if [ "$PUSH" = "1" ] && [ "$ALT" -lt 1800 ]; then
+            echo "Daten sind $((ALT / 60)) min alt – öffentliche Quellen werden nicht erneut abgefragt"
+            echo "frisch=1" >> "$GITHUB_OUTPUT"
+          fi
 
   update:
     needs: takt
     if: needs.takt.outputs.arbeit == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     # immer nur ein Lauf gleichzeitig; Läufe ohne Arbeit (siehe „takt“) reihen sich gar nicht erst ein
     concurrency:
       group: pages
@@ -78,7 +86,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # Fällt die Paketquelle aus, wird die Seite trotzdem veröffentlicht; nur die privaten Abrufe (brauchen die Pakete)
+      # entfallen dann, und der Lauf meldet es am Ende.
       - name: Pakete installieren (feste Versionen mit Prüfsummen, ohne Zugriff auf Geheimnisse)
+        id: pakete
+        continue-on-error: true
+        timeout-minutes: 5
         run: pip install -q --require-hashes -r scripts/requirements.txt
 
       # ---------- öffentliche Daten ----------
@@ -96,8 +109,9 @@ jobs:
           done
       - name: Dienste (verschlüsselt)
         id: privat
+        if: steps.pakete.outcome == 'success'
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 8
         run: python scripts/fetch_privat.py
         env:
           DIENSTPLAN_URL: ${{ secrets.DIENSTPLAN_URL }}
@@ -112,8 +126,9 @@ jobs:
           PRIVAT_SOFORT: ${{ github.event_name == 'workflow_dispatch' && inputs.anlass != 'zeitplan' && '1' || '0' }}
       - name: Termine (verschlüsselt)
         id: kalender
+        if: steps.pakete.outcome == 'success'
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: python scripts/fetch_kalender.py
         env:
           TIMETREE_EMAIL: ${{ secrets.TIMETREE_EMAIL }}
@@ -123,32 +138,39 @@ jobs:
           DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
           PRIVAT_SOFORT: ${{ github.event_name == 'workflow_dispatch' && inputs.anlass != 'zeitplan' && '1' || '0' }}
 
+      # Zeitlimits: zusammen unter dem Limit des Auftrags (45 min) – sonst bräche er vor „Daten speichern“ und dem
+      # Veröffentlichen ab. Üblich sind Events ca. 1 min, Dienste ca. 30 s, alles andere Sekunden.
       - name: Events abrufen
         id: events
+        if: needs.takt.outputs.frisch != '1'
         continue-on-error: true
-        timeout-minutes: 25      # eine hängende Quelle kostet nur diesen Schritt, nicht den ganzen Lauf
+        timeout-minutes: 12      # eine hängende Quelle kostet nur diesen Schritt, nicht den ganzen Lauf
         run: python scripts/fetch_events.py
         env:
           TICKETMASTER_KEY: ${{ secrets.TICKETMASTER_KEY }}
       - name: Schulferien Bayern
         id: ferien
+        if: needs.takt.outputs.frisch != '1'
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: python scripts/fetch_ferien.py
       - name: Pollenflug (DWD)
         id: pollen
+        if: needs.takt.outputs.frisch != '1'
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: python scripts/fetch_pollen.py
       - name: Kinopreise (Mathäser)
         id: kino
+        if: needs.takt.outputs.frisch != '1'
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 4
         run: python scripts/fetch_kino.py
       - name: Kino Germering (Reserve, wenn kino.de nichts liefert)
         id: germering
+        if: needs.takt.outputs.frisch != '1'
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: python scripts/fetch_germering.py
 
       # ---------- private Daten: nur verschlüsselt in den geschützten Speicher, nichts davon ins Projekt oder Protokoll ----------
@@ -196,9 +218,9 @@ jobs:
         run: echo "::warning::Nebenquelle ausgefallen – Ferien ${{ steps.ferien.outcome }}, Pollen ${{ steps.pollen.outcome }}, Kinopreise ${{ steps.kino.outcome }}, Kino Germering ${{ steps.germering.outcome }}. Die Seite zeigt dafür den bisherigen Stand."
 
       - name: Gescheiterte Abrufe melden
-        if: always() && (steps.events.outcome == 'failure' || steps.privat.outcome == 'failure' || steps.kalender.outcome == 'failure' || steps.speichern.outputs.fehler == '1')
+        if: always() && (steps.pakete.outcome == 'failure' || steps.events.outcome == 'failure' || steps.privat.outcome == 'failure' || steps.kalender.outcome == 'failure' || steps.speichern.outputs.fehler == '1')
         run: |
-          echo "::error::Nicht alles hat geklappt – Events: ${{ steps.events.outcome }}, Dienste: ${{ steps.privat.outcome }}, Termine: ${{ steps.kalender.outcome }}, Speichern im Projekt: ${{ steps.speichern.outputs.fehler == '1' && 'gescheitert' || 'ok' }}. Die Seite zeigt den bisherigen Stand."
+          echo "::error::Nicht alles hat geklappt – Pakete: ${{ steps.pakete.outcome }}, Events: ${{ steps.events.outcome }}, Dienste: ${{ steps.privat.outcome }}, Termine: ${{ steps.kalender.outcome }}, Speichern im Projekt: ${{ steps.speichern.outputs.fehler == '1' && 'gescheitert' || 'ok' }}. Die Seite zeigt den bisherigen Stand."
           exit 1
 
   # Seite veröffentlichen: eigener Auftrag mit nur den Rechten dafür

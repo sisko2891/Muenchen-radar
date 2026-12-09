@@ -175,7 +175,7 @@ export default {
   async scheduled(event, env, ctx) {
     if (event.cron === "*/5 * * * *") {             // S4-Zähler
       // mit Zeitgrenze: ein hängender Abruf darf nicht in den nächsten Lauf hineinreichen
-      const r = await fetch(S4_URL, { headers: { "User-Agent": "Mozilla/5.0 (katzingers-castle S4-Zaehler)", Accept: "application/json" }, signal: AbortSignal.timeout(20000) });
+      const r = await fetch(S4_URL, { headers: { "User-Agent": "Mozilla/5.0 (compatible; S4-Zaehler/1.0)", Accept: "application/json" }, signal: AbortSignal.timeout(20000) });
       if (!r.ok) throw new Error(`S4-Abruf gescheitert (${r.status})`);
       const liste = await r.json();
       if (!Array.isArray(liste)) throw new Error("S4-Abruf: unerwartete Antwort");
@@ -669,7 +669,7 @@ export class DatenState {
   async s4Hilfe(body, now) {
     if (!body || typeof body !== "object") {
       body = {};
-      const holen = async u => { const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0 (katzingers-castle S4-Zaehler)", Accept: "application/json" }, signal: AbortSignal.timeout(20000) });
+      const holen = async u => { const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0 (compatible; S4-Zaehler/1.0)", Accept: "application/json" }, signal: AbortSignal.timeout(20000) });
         if (!r.ok) throw new Error(String(r.status)); return r.json(); };
       const seite = this.env?.SEITE_URL || "";
       if (/^https:\/\/[\w.-]+\/[\w./-]*$/.test(seite)) {
@@ -719,7 +719,7 @@ export class DatenState {
       let x;
       if (roh) { x = roh[pfad]; if (x instanceof Error) throw x; if (typeof x !== "string") throw new Error("404"); }
       else {
-        const r = await fetch(S4_DB_URL + pfad, { headers: { "User-Agent": "Mozilla/5.0 (katzingers-castle S4-Zaehler)", Accept: "application/xml" }, signal: AbortSignal.timeout(10000) });
+        const r = await fetch(S4_DB_URL + pfad, { headers: { "User-Agent": "Mozilla/5.0 (compatible; S4-Zaehler/1.0)", Accept: "application/xml" }, signal: AbortSignal.timeout(10000) });
         if (!r.ok) throw new Error(String(r.status));
         x = await r.text();
       }

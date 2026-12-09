@@ -60,7 +60,11 @@ jobs:
         run: |
           export CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$CF_ACC_RAW" | tr -d '[:space:]')" WRANGLER_SEND_METRICS=false
           if [ -n "$WLAN_NAME" ] && [ -n "$WLAN_PASS" ]; then
-            for n in WLAN_NAME WLAN_PASS; do printf '%s' "${!n}" | ../werkzeug/node_modules/.bin/wrangler secret put "$n" > /dev/null; echo "$n gesetzt"; done
+            # Ausgabe nie roh ins öffentliche Protokoll (bei einem Anmeldefehler nennt wrangler E-Mail und Kontoname)
+            for n in WLAN_NAME WLAN_PASS; do
+              printf '%s' "${!n}" | ../werkzeug/node_modules/.bin/wrangler secret put "$n" > /dev/null 2>&1 || { echo "::error::$n konnte nicht hinterlegt werden"; exit 1; }
+              echo "$n gesetzt"
+            done
           else
             # Secrets fehlen in GitHub: früher hinterlegte WLAN-Daten auch beim Dienst entfernen, sonst gäbe er sie weiter heraus
             for n in WLAN_NAME WLAN_PASS; do

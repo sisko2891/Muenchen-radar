@@ -528,5 +528,34 @@ async function verbunden() {
   await wirft("Bild: unbekannte Kennung", () => w.k.bild("0123456789abcdef"), 404);
 }
 
+// ---------- Bremse übersteht das Entladen des Dienstes (neues Objekt, gleicher Speicher)
+{
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING"); w.uhr += 10000; await w.k.status();
+  w.status429 = true; w.uhr += 10000; await w.k.status();
+  eq("Bremse liegt im Speicher", typeof w.speicher.get("bremse")?.bis, "number");
+  w.k = w.neu(); w.uhr += 20000;   // 30 s nach der Bremse: frisch geladen, noch in der ersten Minute
+  let vor = w.anfragen.length;
+  await wirft("Bremse nach Entladen: Stand meldet die Bremse", () => w.k.status(), 503);
+  await wirft("Bremse nach Entladen: kein Befehl", () => w.k.befehl({ was: "pause" }), 503);
+  eq("… wirklich keine Anfrage an Sonos", w.anfragen.length, vor);
+  w.k = w.neu(); w.uhr += 45000;   // Pause vorbei, Sonos bremst weiter: die nächste Pause ist doppelt so lang (2 min)
+  await w.k.status().catch(() => {}); w.k = w.neu(); w.uhr += 90000; vor = w.anfragen.length; await w.k.status().catch(() => {});
+  eq("Bremse nach Entladen: Verdopplung bleibt", w.anfragen.length, vor);
+  w.status429 = false; w.uhr += 60000;
+  eq("Bremse vorbei: wieder Stand", (await w.k.status()).zustand, "spielt");
+  eq("… und der Eintrag ist gelöscht", w.speicher.has("bremse"), false);
+}
+// ---------- 401: nur den abgelehnten Schlüssel verwerfen
+{
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING"); w.uhr += 10000; await w.k.status();
+  const alt = w.speicher.get("access").t;
+  w.gueltig = new Set(["neu-1"]);   // der bisherige Schlüssel gilt nicht mehr; im Speicher liegt inzwischen ein neuer (parallele Erneuerung)
+  const echt = w.k.token.bind(w.k); let einmal = true;
+  w.k.token = async () => { if (einmal) { einmal = false; w.speicher.set("access", { t: "neu-1", until: w.uhr + 3600e3 }); return alt; } return echt(); };
+  w.uhr += 10000; const n = w.seit(); await w.k.status();
+  eq("401 mit altem Schlüssel: der neue bleibt liegen", w.speicher.get("access")?.t, "neu-1");
+  eq("… und es gab keine neue Anmeldung", n().filter(a => /login/.test(a)), []);
+}
+
 console.log(`Musik-Dienst: ${ok} Prüfungen in Ordnung, ${fehl} Fehler`);
 if (fehl) process.exit(1);

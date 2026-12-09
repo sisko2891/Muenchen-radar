@@ -27,11 +27,11 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML,
 
 # Stand der Preisliste (Spalten: Mo–Do, Fr/vor Feiertag, Sa, So/Feiertag); wird von der Preisseite überschrieben, wenn lesbar
 PREISE = {
-    "matinee": [7.49, 7.49, 7.49, 9.49],      # vor 12:00
-    "happy": [9.49, 9.49, 12.49, 12.49],      # vor hh:mm
-    "abend": [10.99, 13.49, 13.49, 13.49],    # ab hh:mm
-    "late": [6.99, 13.49, 13.49, 6.99],       # ab 21:30
-    "kind": [7.49, 7.49, 8.49, 8.49],         # Kinder vor hh:mm (das ist der „ab“-Preis am Tag)
+    "matinee": [7.49, 7.49, 7.49, 9.99],      # vor 12:00
+    "happy": [9.99, 9.99, 12.99, 12.99],      # vor 18:00
+    "abend": [10.99, 13.99, 13.99, 13.99],    # ab 18:00
+    "late": [6.99, 13.99, 13.99, 6.99],       # ab 21:30
+    "kind": [7.99, 7.99, 8.99, 8.99],         # Kinder/Familie vor 18:00 (das ist der „ab“-Preis am Tag)
     "premium": 4.50, "k6": 1.50, "dolby": 4.00,
 }
 
@@ -72,7 +72,8 @@ def preisliste(seite):
             n = int((re.search(r'colspan="?(\d+)', attr) or [0, 1])[1])
             werte += [v] * n
         key = ("matinee" if "matinee" in label else "happy" if "happy hour" in label else "late" if "late night" in label
-               else "abend" if label.startswith("erwachsene") else "kind" if label.startswith("kinder") and "ab 18" not in label else None)
+               else "abend" if label.startswith("erwachsene")
+               else "kind" if label.startswith(("kinder", "kids")) and "ab 18" not in label else None)   # die Zeile hieß erst „Kinder …“, dann „Kids- & Family Ticket“
         if key and len(werte) == 4 and all(v and 3 < v < 30 for v in werte):
             p[key] = werte
             gelesen += 1
@@ -118,7 +119,10 @@ def parse(seite, heute):
         orig = re.search(r'class="hl--sub">([^<]*)', t)
         orig = html.unescape(orig.group(1)).strip() if orig else ""
         start = re.search(r"Start:</span>\s*(\d{2})\.(\d{2})\.(\d{4})", t)
-        start = date(int(start.group(3)), int(start.group(2)), int(start.group(1))) if start else None
+        try:   # ein Starttag, den es nicht gibt, kostet nur den Filmstart-Aufschlag, nicht den ganzen Lauf
+            start = date(int(start.group(3)), int(start.group(2)), int(start.group(1))) if start else None
+        except ValueError:
+            start = None
         if start and start.year < 2010:
             start = None
         tag = {}
@@ -232,6 +236,8 @@ def main():
             print("Preisliste nicht abrufbar:", type(e).__name__)
             preis_html = ""
     p, quelle = preisliste(preis_html)
+    if quelle == "fest" and len(sys.argv) < 3:   # fällt im Lauf auf, statt still mit alten Preisen weiterzurechnen
+        print("::warning::Kino: Preisliste nicht lesbar – es gelten die festen Werte im Skript (Stand prüfen)")
     vs, seen = [], set()
     for s in seiten:
         for x in parse(s, heute):

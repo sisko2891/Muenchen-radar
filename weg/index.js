@@ -3,6 +3,7 @@
 // Nach außen gehen nur Fahrzeit, Stau-Minuten und Abfahrtszeit – keine Adressen, Koordinaten oder Strecke.
 
 const ORIGINS = ["https://sisko2891.github.io"];
+const TOMTOM_ZEIT = 15e3;   // Zeitlimit je Anfrage an TomTom – eine hängende Verbindung blockiert sonst den ganzen Dienst
 
 function cors(req) {
   const o = req.headers.get("Origin") || "";
@@ -218,7 +219,7 @@ export class WegState {
     const fp = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(addr)))).slice(0, 8).join(".");
     const c = await this.s.get("geo:" + slot);
     if (c && c.fp === fp) return c;
-    const r = await fetch(`https://api.tomtom.com/search/2/geocode/${encodeURIComponent(addr)}.json?key=${key}&limit=1&countrySet=DE&language=de-DE`);
+    const r = await fetch(`https://api.tomtom.com/search/2/geocode/${encodeURIComponent(addr)}.json?key=${key}&limit=1&countrySet=DE&language=de-DE`, { signal: AbortSignal.timeout(TOMTOM_ZEIT) });
     if (!r.ok) throw Object.assign(new Error("Adresse nicht auflösbar"), { code: 502 });
     const p = (await r.json()).results?.[0]?.position;
     if (!p) throw Object.assign(new Error(`${slot === "start" ? "Start" : "Ziel"}adresse nicht gefunden`), { code: 502 });
@@ -245,11 +246,13 @@ export class WegState {
     // Ankunft liegt weiter in der Zukunft: TomTom rechnet die Abfahrt mit Verkehrsprognose aus; sonst Lage ab jetzt
     const jetzt = !(t.getTime() - Date.now() > 20 * 60e3);
     if (jetzt) q.set("departAt", "now"); else q.set("arriveAt", t.toISOString().replace(/\.\d+Z$/, "Z"));
-    const r = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${p1.lat},${p1.lon}:${p2.lat},${p2.lon}/json?${q}`);
+    const r = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${p1.lat},${p1.lon}:${p2.lat},${p2.lon}/json?${q}`, { signal: AbortSignal.timeout(TOMTOM_ZEIT) });
     if (r.status === 429) throw Object.assign(new Error("Verkehrsabfragen für heute aufgebraucht"), { code: 429 });
     if (!r.ok) throw Object.assign(new Error(`Verkehrsabfrage fehlgeschlagen (${r.status})`), { code: 502 });
     const sm = (await r.json()).routes?.[0]?.summary || {};
     const sek = sm.travelTimeInSeconds || 0;
+    // Antwort ohne Route: nicht als „0 Minuten“ merken und anzeigen
+    if (!(sek > 0)) throw Object.assign(new Error("Verkehrsdienst lieferte keine Route"), { code: 502 });
     const v = {
       minuten: Math.round(sek / 60),
       stau: Math.round((sm.trafficDelayInSeconds || 0) / 60),

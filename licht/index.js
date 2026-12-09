@@ -5,6 +5,7 @@
 const ORIGINS = ["https://sisko2891.github.io"];
 const HUE = "https://api.meethue.com";
 const ID = /^[0-9a-f-]{20,64}$/i;   // Hue-Kennungen (UUID) – nichts anderes darf in eine Hue-Adresse gelangen
+const HUE_ZEIT = 15e3;      // Zeitlimit je Anfrage an Hue – eine hängende Verbindung blockiert sonst den ganzen Dienst
 const MAX_KOERPER = 4096;   // Obergrenze für den Körper einer Anfrage (Byte) – wie bei Heizung und Saugroboter
 
 // Körper einer Anfrage lesen, aber nie mehr als max Byte (sonst null) – wie im Heizungsdienst
@@ -48,8 +49,14 @@ const page = (title, text) => new Response(
 export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
-    // Anfragen ganz ohne Passwort sofort abweisen – sie wecken den Speicher-Dienst gar nicht erst (Ausnahme: Rücksprung von Hue)
-    if (!req.headers.get("X-Castle-Pass") && new URL(req.url).pathname !== "/callback") return json(req, 401, { error: "Passwort fehlt" });
+    // Anfragen ganz ohne Passwort sofort abweisen – sie wecken den Speicher-Dienst gar nicht erst. Ausnahme: der Rücksprung
+    // von Hue; er gilt nur mit der einmaligen Kennung aus dem Anmelde-Link, deren Form schon hier geprüft wird.
+    const url = new URL(req.url);
+    if (url.pathname === "/callback") {
+      const st = url.searchParams.get("state") || "", code = url.searchParams.get("code") || "";
+      if (req.method !== "GET" || !/^[0-9a-f-]{36}$/.test(st) || code.length > 400)
+        return page("Anmeldung abgelaufen", "Bitte auf der Seite erneut „Hue verbinden“ tippen.");
+    } else if (!req.headers.get("X-Castle-Pass")) return json(req, 401, { error: "Passwort fehlt" });
     // angekündigt zu großer Körper: sofort abweisen (der Speicher-Dienst liest ohnehin höchstens MAX_KOERPER Byte)
     const laenge = req.method === "POST" ? req.headers.get("Content-Length") : null;
     if (laenge !== null && laenge !== "" && !(Number(laenge) >= 0 && Number(laenge) <= MAX_KOERPER)) return json(req, 413, { error: "zu groß" });
@@ -315,8 +322,8 @@ export class LichtState {
       await this.tokenRequest({ grant_type: "authorization_code", code });
       // Zugang auf der Bridge anlegen (virtueller Knopfdruck + App-Schlüssel)
       const tok = (await this.s.get("access")).t;
-      await fetch(`${HUE}/route/api/0/config`, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ linkbutton: true }) });
-      const r = await fetch(`${HUE}/route/api`, { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ devicetype: "katzingers#castle" }) });
+      await fetch(`${HUE}/route/api/0/config`, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ linkbutton: true }), signal: AbortSignal.timeout(HUE_ZEIT) });
+      const r = await fetch(`${HUE}/route/api`, { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ devicetype: "katzingers#castle" }), signal: AbortSignal.timeout(HUE_ZEIT) });
       const d = await r.json().catch(() => []);
       const user = d?.[0]?.success?.username;
       if (!user) throw new Error(d?.[0]?.error?.description || "Bridge hat keinen Zugang erteilt");
@@ -331,7 +338,7 @@ export class LichtState {
     const basic = btoa(`${this.env.HUE_CLIENT_ID}:${this.env.HUE_CLIENT_SECRET}`);
     const r = await fetch(`${HUE}/v2/oauth2/token`, {
       method: "POST", headers: { Authorization: "Basic " + basic, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(params).toString(),
+      body: new URLSearchParams(params).toString(), signal: AbortSignal.timeout(HUE_ZEIT),
     });
     const t = await r.json().catch(() => ({}));
     if (!r.ok || !t.access_token) {
@@ -367,7 +374,7 @@ export class LichtState {
     const tok = await this.token();
     const r = await fetch(`${HUE}/route/clip/v2/resource${path}`, {
       method, headers: { Authorization: "Bearer " + tok, "hue-application-key": key, "Content-Type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(HUE_ZEIT),
     });
     if (r.status === 429) throw err("Hue: zu viele Anfragen, gleich wieder", 429);
     // Zugang nicht mehr gültig: einmal mit frischem Token versuchen, sonst „neu verbinden“ melden (statt dauerhaft Fehler 502)

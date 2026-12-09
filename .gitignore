@@ -4,3 +4,9 @@ node_modules/
 .wrangler/
 .dev.vars
 _site/
+# nie ins öffentliche Projekt: lokale Zugangsdaten, verschlüsselte Ablagen, Berichte und Zwischenstände
+.env*
+*.enc.json
+*.pdf
+*.zip
+*.tmp
