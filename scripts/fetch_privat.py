@@ -353,7 +353,7 @@ def bemerkungen(items, merk_alt, druck, now):
     return merk
 
 
-TURBO = ["hh:mm", "hh:mm", "hh:mm", "hh:mm"]  # feste Abfolge der 4-Tage-Woche (Beginnzeiten)
+TURBO = []  # Beginnzeiten der Schichtfolge (4 Dienste in 3 Tagen): aus den Regeln, siehe regeln_feld(); leer = keine Folge
 
 
 def _turbo_idx(e):
@@ -653,38 +653,104 @@ def mit_ort(payload, ort):
     return p
 
 
-def ort_bisher(verlauf, vorhanden, pin):
-    """Das zuletzt abgelegte Feld „ort“: aus der bisherigen Ablage, wenn sie mit dieser PIN lesbar ist – sie ist nie älter
-    als der interne Verlauf (der wird erst nach ihr geschrieben, und das kann scheitern); sonst (PIN geändert, noch nichts
-    abgelegt) aus dem internen Verlauf."""
+# ---- Regeln: Zeiten rund um Arbeitsweg, Heizungs-Absenkung, Nachtanzeige und die Schichtfolge ----
+# Sie stehen nicht im öffentlichen Code. Quelle ist das Secret REGELN (JSON-Objekt, Schlüssel siehe README); abgelegt werden
+# sie verschlüsselt mit den Diensten (Feld „regeln“, nur mit PIN lesbar). Fehlt das Secret, bleibt der zuletzt abgelegte
+# Stand; "{}" entfernt ihn. Ins Protokoll gelangt davon nichts.
+REGELN_START = {"wegVorlauf": 0, "wegSchaetz": 0, "nachtAb": "hh:mm", "nachtBis": "hh:mm", "nachtVorLos": 0, "sieAb": "hh:mm", "sieBis": "hh:mm", "sieZurueck": "hh:mm", "abBeginn": "hh:mm", "abEnde": "hh:mm", "abVorheiz": 0, "abDauer": 0, "turbo": ["hh:mm", "hh:mm", "hh:mm", "hh:mm"]}   # nur für die Übernahme in die Ablage
+_HM = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+_REGEL_ZEIT = ("nachtAb", "nachtBis", "sieAb", "sieBis", "sieZurueck", "abBeginn", "abEnde")
+_REGEL_ZAHL = {"wegVorlauf": (0, 180), "wegSchaetz": (5, 240), "nachtVorLos": (0, 240), "abVorheiz": (0, 180), "abDauer": (15, 720)}
+
+
+def _regeln_pruefen(r):
+    """Geprüfte Regeln – nur bekannte Schlüssel mit gültigen Werten – oder None, wenn r kein Objekt ist.
+    Die Seite prüft genauso (js/app.js, regelnPruefen)."""
+    if not isinstance(r, dict):
+        return None
+    out = {}
+    for k in _REGEL_ZEIT:
+        v = r.get(k)
+        if isinstance(v, str) and _HM.fullmatch(v):
+            out[k] = v
+    for k, (lo, hi) in _REGEL_ZAHL.items():
+        v = r.get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+            out[k] = v
+    t = r.get("turbo")
+    if isinstance(t, list) and len(t) == 4 and all(isinstance(x, str) and _HM.fullmatch(x) for x in t):
+        out["turbo"] = list(t)
+    return out
+
+
+def regeln_secret(roh):
+    """Inhalt von REGELN → None (nicht gesetzt oder unbrauchbar: der bisherige Stand bleibt), {} (entfernen) oder die
+    geprüften Regeln."""
+    if roh is None or not str(roh).strip() or len(str(roh)) > 4096:
+        return None
+    try:
+        return _regeln_pruefen(json.loads(roh))
+    except Exception:  # noqa: BLE001 – kein JSON: wie nicht gesetzt, still
+        return None
+
+
+def regeln_feld(bisher):
+    """Feld „regeln“ der Ablage: aus REGELN; ist es nicht (brauchbar) gesetzt, das bisherige (erneut geprüft).
+    None heißt: kein Feld."""
+    neu = regeln_secret(os.environ.get("REGELN"))
+    if neu is None:
+        neu = _regeln_pruefen(bisher)
+    if not neu and REGELN_START:   # Übernahme der bisher festen Werte (entfällt mit dem nächsten Stand)
+        neu = _regeln_pruefen(REGELN_START)
+    return neu or None
+
+
+def mit_regeln(payload, regeln):
+    """Ablage mit dem Feld „regeln“ (oder ohne, wenn regeln None ist)."""
+    p = {k: v for k, v in payload.items() if k != "regeln"}
+    if regeln:
+        p["regeln"] = regeln
+    return p
+
+
+def turbo_setzen(regeln):
+    """Schichtfolge für fix_turbo() aus den Regeln übernehmen (ohne Regeln: keine Folge, nichts wird vorgezogen)."""
+    global TURBO
+    TURBO = list(regeln["turbo"]) if isinstance(regeln, dict) and regeln.get("turbo") else []
+
+
+def bisher_klar(verlauf, vorhanden, pin):
+    """Der zuletzt abgelegte Stand im Klartext (oder {}): aus der bisherigen Ablage, wenn sie mit dieser PIN lesbar ist –
+    sie ist nie älter als der interne Verlauf (der wird erst nach ihr geschrieben, und das kann scheitern); sonst (PIN
+    geändert, noch nichts abgelegt) aus dem internen Verlauf."""
     if vorhanden:
         try:
             alt = decrypt(vorhanden, pin)
             if isinstance(alt, dict):
-                return alt.get("ort")
+                return alt
         except Exception:  # noqa: BLE001
             pass
     letzte = verlauf.get("letzte")
-    return letzte.get("ort") if isinstance(letzte, dict) else None
+    return letzte if isinstance(letzte, dict) else {}
 
 
 def ort_nachziehen(pin, verlauf, vorhanden):
-    """Zwischen zwei Abrufen (Mindestabstand, Pause nach einem Fehler, Abrufpause): Weicht ORT_HALTE von der Ablage ab,
-    wird sie gleich mit den neuen Haltestellen neu geschrieben – ohne Anmeldung beim Portal, Dienste und ihr Stand bleiben
-    unverändert. Nur wenn die Ablage mit dieser PIN lesbar ist; still und ohne Fehler nach außen (das Protokoll sieht aus
-    wie ohne Änderung). Rückgabe: der (ggf. ergänzte) Verlauf."""
-    if not vorhanden or ort_halte(os.environ.get("ORT_HALTE")) is None:
+    """Zwischen zwei Abrufen (Mindestabstand, Pause nach einem Fehler, Abrufpause): Weichen ORT_HALTE oder REGELN von der
+    Ablage ab, wird sie gleich neu geschrieben – ohne Anmeldung beim Portal, Dienste und ihr Stand bleiben unverändert.
+    Nur wenn die Ablage mit dieser PIN lesbar ist; still und ohne Fehler nach außen (das Protokoll sieht aus wie ohne
+    Änderung). Rückgabe: der (ggf. ergänzte) Verlauf."""
+    if not vorhanden:
         return verlauf
     try:
         klar = decrypt(vorhanden, pin)
         if not isinstance(klar, dict) or not isinstance(klar.get("eintraege"), list):
             return verlauf
-        neu = ort_feld(klar.get("ort"))
-        if neu == klar.get("ort"):
+        ort = ort_feld(klar.get("ort")) if ort_halte(os.environ.get("ORT_HALTE")) is not None else klar.get("ort")
+        neu = mit_regeln(mit_ort(klar, ort), regeln_feld(klar.get("regeln")))
+        if neu == klar:
             return verlauf
-        klar = mit_ort(klar, neu)
-        daten.schreiben("privat", encrypt(klar, pin), {"p": pin})
-        verlauf = {**verlauf, "letzte": klar}   # ein späterer PIN-Wechsel in der Pause legt diesen Stand ab
+        daten.schreiben("privat", encrypt(neu, pin), {"p": pin})
+        verlauf = {**verlauf, "letzte": neu}   # ein späterer PIN-Wechsel in der Pause legt diesen Stand ab
         verlauf_schreiben(verlauf)
     except Exception:  # noqa: BLE001 – still: bleibt es beim alten Stand, versucht es der nächste Lauf erneut
         pass
@@ -801,6 +867,13 @@ def main():
 
 def abgleich(pin):
     verlauf = verlauf_lesen()
+    try:   # Übernahme: einmal bei jedem Lauf nachziehen und den Stand der Ablage nennen (entfällt mit dem nächsten Stand)
+        v0 = daten.lesen("privat", pin)[0]
+        verlauf = ort_nachziehen(pin, verlauf, v0)
+        v1 = daten.lesen("privat", pin)[0]
+        print("Ablage: Stand", 2 if v1 and isinstance(decrypt(v1, pin).get("regeln"), dict) else 1)
+    except Exception:  # noqa: BLE001
+        print("Ablage: Stand 0")
     # Pause von der Seite (krank, Urlaub): dann meldet sich der Abgleich gar nicht beim Portal an – auch nicht von Hand
     if daten.pause("privat"):
         try:   # PIN während der Pause geändert: Ablage mit der neuen PIN neu ablegen (letzter Stand aus dem internen
@@ -812,7 +885,7 @@ def abgleich(pin):
                     if daten.schwach(pin):
                         letzte["pinSchwach"] = True
                     # Haltestellen: wie gemerkt, oder die aus ORT_HALTE, wenn es seitdem geändert wurde
-                    neu = mit_ort(letzte, ort_feld(letzte.get("ort")))
+                    neu = mit_regeln(mit_ort(letzte, ort_feld(letzte.get("ort"))), regeln_feld(letzte.get("regeln")))
                     daten.schreiben("privat", encrypt(neu, pin), {"p": pin})
                     # den abgelegten Stand auch merken (pause_lauf schreibt den Verlauf nicht immer), sonst fiele ein
                     # späterer Lauf ohne ORT_HALTE auf die alten Haltestellen zurück
@@ -863,6 +936,13 @@ def echter_lauf(pin, verlauf, vorhanden, mit):
             print("Druckansicht nicht lesbar:", type(e).__name__, "– Bemerkungen bleiben auf dem letzten Stand")
         merk = bemerkungen(items, merk, druck, jetzt())
 
+    # Regeln und Haltestellen: aus den Secrets, sonst wie zuletzt abgelegt (still, siehe regeln_feld und ort_halte)
+    try:
+        alt_klar = bisher_klar(verlauf, vorhanden, pin)
+        regeln, ort = regeln_feld(alt_klar.get("regeln")), ort_feld(alt_klar.get("ort"))
+    except Exception:  # noqa: BLE001
+        regeln, ort = None, None
+    turbo_setzen(regeln)
     try:
         login()
         entries, roh, lueckenhaft, gestoert = collect(historie(pin, verlauf, vorhanden), mit_bemerkungen)
@@ -887,11 +967,7 @@ def echter_lauf(pin, verlauf, vorhanden, mit):
         payload["bemStand"] = zeit(druck_t)
     if isinstance(konto, dict):   # mit eigenem Stand: ist das Konto einmal nicht lesbar, zeigt die Seite das Alter an
         payload["konto"] = konto
-    # Haltestellen der Bus-Alternative: aus ORT_HALTE, sonst wie zuletzt abgelegt (still, siehe ort_halte)
-    try:
-        payload = mit_ort(payload, ort_feld(ort_bisher(verlauf, vorhanden, pin)))
-    except Exception:  # noqa: BLE001
-        pass
+    payload = mit_regeln(mit_ort(payload, ort), regeln)
     # Wie viele Tage der Plan vorausreicht. Hält die Störung so lange an, dass keine alten Tage mehr zum Übernehmen
     # da sind, bliebe sie sonst unbemerkt: Reicht der Plan klar kürzer als nach dem letzten störungsfreien Abruf,
     # zählt das ebenfalls als Lücke.

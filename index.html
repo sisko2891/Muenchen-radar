@@ -157,7 +157,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .kachel small.mn:first-child{-webkit-line-clamp:3}   /* Symbol + Name („‹Name› · nächster Dienst“): in schmalen Kacheln 3 Zeilen, damit „Dienst“ sichtbar bleibt */
 .kachel small .wa{color:var(--wa)}
 .kachel small .kz{white-space:nowrap}   /* „· 07:14“ nicht hinter dem Punkt umbrechen */
-/* lange Werte („Homeoffice“, „morgen hh:mm“): kleiner, nach Breite der Kachel (ohne Unterstützung für cqi: feste Größe) */
+/* lange Werte („Homeoffice“, „morgen 12:00“): kleiner, nach Breite der Kachel (ohne Unterstützung für cqi: feste Größe) */
 .kachel b.lang{font-size:1.45rem;font-size:clamp(1rem,17cqi,1.45rem);line-height:1.6;overflow-wrap:break-word;hyphens:auto}
 .kachel b.late{color:var(--wa)} .kachel.aus b{color:var(--ba);text-decoration:line-through}
 .kachel.kurz small:last-child,.kachel.aus small:last-child{color:var(--ba)}
@@ -563,7 +563,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .line.l-bus{background:#00586a}
 #bus-alt{margin-bottom:10px;padding-bottom:4px;border-bottom:1px solid var(--rand)}
 #bus-alt h3 small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
-/* Homeoffice-Auswahl der Partnerin (Fokus Fr h Uhr bis Mo h Uhr und Seite „Dienst“): je Tag Büro · Homeoffice · frei · krank */
+/* Homeoffice-Auswahl der Partnerin (Fokus übers Wochenende und Seite „Dienst“): je Tag Büro · Homeoffice · frei · krank */
 .wahl{margin-top:12px;background:linear-gradient(160deg,rgba(88,70,180,.55),var(--k2) 70%);border-radius:18px;padding:14px 16px;box-shadow:inset 0 0 0 1px #6a58c7}
 .wahl .k{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
 .wahl .k b{font-size:1.15rem} .wahl .k span{color:#cdbfff;font-size:.8rem}
@@ -1216,7 +1216,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 html.abgemeldet body>*:not(.abgemeldet){display:none!important}
 .abgemeldet{padding:48px 16px;text-align:center;color:var(--mu);font:600 1rem var(--f)}
 
-/* ---------- Nachtanzeige (hh:mm–hh:mm; endet N min vor der Losfahrzeit): dunkle Abdeckung, Antippen hebt sie kurz auf ---------- */
+/* ---------- Nachtanzeige (Zeiten: Regeln, siehe js/app.js): dunkle Abdeckung, Antippen hebt sie kurz auf ---------- */
 #night{position:fixed;inset:0;background:#000;z-index:50;display:grid;place-items:center;padding:24px;color:#5f6a7a;font-family:var(--f);cursor:pointer}
 .nt{display:grid;justify-items:center;gap:6px;text-align:center;transform:translate(calc(var(--sx,0px)*6),calc(var(--sy,0px)*6 - 15px))}
 .nt-clock{font:500 min(26vw,10rem)/1 var(--f-mono);letter-spacing:-.03em;color:#5a6474}
@@ -1234,10 +1234,10 @@ html.abgemeldet body>*:not(.abgemeldet){display:none!important}
      html.nz-offen    neu, unbestätigt → Spruchband oben + Lichtkante am Bildschirmrand + Bernstein-Ring am Wappen
      html.nz-gelesen  nach „Gelesen“   → ruhiger Zettel in der Hinweiszeile der Übersicht
    ============================================================ */
-:root{--nz-a:#f2a900;--nz-a2:#ffc93c;--nz-tinte:#2a1c00;--nz-braun:#7a5200;--nz-y:#17a34a;--nz-x:#3b82f6}
+:root{--nz-a:#f2a900;--nz-a2:#ffc93c;--nz-tinte:#2a1c00;--nz-braun:#7a5200;--nz-2:#17a34a;--nz-1:#3b82f6}
 @keyframes nzAtmen{0%,100%{opacity:.42}50%{opacity:1}}
-.nz-wer{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--nz-y);color:#fff;font:800 .72rem/1 var(--f);letter-spacing:0;text-transform:none}
-.nz-wer.x{background:var(--nz-x)}
+.nz-wer{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--nz-2);color:#fff;font:800 .72rem/1 var(--f);letter-spacing:0;text-transform:none}
+.nz-wer.w1{background:var(--nz-1)}
 #nz{padding:calc(14px + var(--sy,0px)) calc(24px - var(--sx,0px)) 0 calc(24px + var(--sx,0px))}
 .nz-band{position:relative;isolation:isolate;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 22px;
   padding:14px 16px 14px 10px;border-radius:18px;color:var(--nz-tinte);
@@ -1251,7 +1251,7 @@ html.abgemeldet body>*:not(.abgemeldet){display:none!important}
 .nz-sig .rip{fill:none;stroke:#a86f00;stroke-width:2;opacity:0;animation:nzRip 5s cubic-bezier(.2,.6,.4,1) infinite}
 .nz-sig .rip.r2{animation-delay:2.5s}
 .nz-sig .ring{fill:#fff}
-.nz-sig .core{fill:var(--nz-y)}.nz-sig .core.x{fill:var(--nz-x)}
+.nz-sig .core{fill:var(--nz-2)}.nz-sig .core.w1{fill:var(--nz-1)}
 .nz-sig text{font:800 24px var(--f);fill:#fff;text-anchor:middle;dominant-baseline:central}
 @keyframes nzDreh{to{transform:rotate(360deg)}}
 @keyframes nzRip{0%{transform:scale(1);opacity:.9}70%,100%{transform:scale(2);opacity:0}}
@@ -1300,7 +1300,7 @@ html.nz-offen .crest img{box-shadow:0 0 0 3px var(--nz-a),0 0 0 7px rgba(242,169
 .nz-n-k::before,.nz-n-k::after{content:"";width:84px;height:1px;background:linear-gradient(90deg,transparent,rgba(242,169,0,.3))}
 .nz-n-k::after{transform:scaleX(-1)}
 .nz-n-k .nz-wer{width:17px;height:17px;font-size:.6rem;background:#12341e;color:#5f8f6c}
-.nz-n-k .nz-wer.x{background:#13254a;color:#6a85b8}
+.nz-n-k .nz-wer.w1{background:#13254a;color:#6a85b8}
 .nz-led{width:9px;height:9px;border-radius:50%;background:#c98a00;box-shadow:0 0 6px 1px rgba(242,169,0,.4);animation:nzLed 5s ease-in-out infinite}
 @keyframes nzLed{0%,100%{opacity:.2}50%{opacity:.85}}
 .nz-n-t{font:600 1.5rem/1.32 var(--f);color:#87672a;text-wrap:balance}
@@ -1333,10 +1333,12 @@ html.nz-offen .crest img{box-shadow:0 0 0 3px var(--nz-a),0 0 0 7px rgba(242,169
 .nz-seg button{border:0;background:none;min-height:38px;padding:0 14px;border-radius:999px;font:700 .88rem var(--f);color:var(--mu);cursor:pointer}
 .nz-seg button.an{background:var(--sel);color:var(--sel-ink);box-shadow:0 0 0 1.5px var(--nz-a)}
 .nz-von{display:inline-flex;gap:10px}
-.nz-von button{width:40px;height:40px;border-radius:50%;border:0;cursor:pointer;font:800 1rem var(--f);color:#fff;background:var(--nz-x);opacity:.32}
-.nz-von button.y{background:var(--nz-y)}
-.nz-von button.an{opacity:1;box-shadow:0 0 0 3px var(--fest),0 0 0 5.5px var(--nz-x)}
-.nz-von button.y.an{box-shadow:0 0 0 3px var(--fest),0 0 0 5.5px var(--nz-y)}
+.nz-von button{width:40px;height:40px;border-radius:50%;border:0;cursor:pointer;font:800 1rem var(--f);color:#fff;background:var(--nz-1);opacity:.32}
+.nz-von button.w2{background:var(--nz-2)}
+.nz-von button.an{opacity:1;box-shadow:0 0 0 3px var(--fest),0 0 0 5.5px var(--nz-1)}
+.nz-von button.w2.an{box-shadow:0 0 0 3px var(--fest),0 0 0 5.5px var(--nz-2)}
+.nz-von input{width:40px;height:40px;padding:0;border-radius:50%;border:2px dashed var(--mu);background:none;color:inherit;text-align:center;font:800 1rem var(--f);text-transform:uppercase}
+.nz-von input:focus{border-style:solid}
 .nz-s-reihe small{color:var(--mu);font-size:.78rem}
 .nz-s-fuss{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:16px}
 .nz-s-fuss small{flex:1;font-size:.76rem;line-height:1.3;color:var(--mu)}
@@ -1851,7 +1853,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <div class="nz-s-blatt"><textarea id="nz-s-text" aria-label="Text der Notiz" placeholder="Was soll an der Wand stehen?"></textarea></div>
   <div class="nz-s-zahl"><div class="seg" id="nz-s-seg" aria-hidden="true"></div><b id="nz-s-zahl">0 / 200</b></div>
   <div class="nz-s-reihe"><b>Gilt</b><div class="nz-seg" id="nz-s-gilt"><button type="button" data-g="heute">heute</button><button type="button" data-g="morgen">bis morgen</button><button type="button" data-g="offen" class="an">bis erledigt</button></div></div>
-  <div class="nz-s-reihe"><b>Von</b><div class="nz-von" id="nz-s-von"><button type="button" class="x" data-v="X" aria-label="Von X">X</button><button type="button" class="y" data-v="Y" aria-label="Von Y">Y</button></div><small id="nz-s-vonhint"></small></div>
+  <div class="nz-s-reihe"><b>Von</b><div class="nz-von" id="nz-s-von"></div><small id="nz-s-vonhint"></small></div>
   <div class="nz-s-fuss"><small id="nz-s-info">Leuchtet an der Wand, bis jemand „Gelesen“ tippt.</small><button type="button" class="nz-s-ab" id="nz-s-ab">Abbrechen</button><button type="submit" class="nz-s-los" id="nz-s-los">An die Wand<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></div>
 </form></div>
 <script src="js/app.js"></script>

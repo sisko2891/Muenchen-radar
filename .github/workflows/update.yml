@@ -120,6 +120,8 @@ jobs:
           DIENSTE_PIN: ${{ secrets.DIENSTE_PIN }}
           # Haltestellen der Bus-Alternative (optional): nur verschlüsselt mit den Diensten, nie im Projekt oder Protokoll
           ORT_HALTE: ${{ secrets.ORT_HALTE }}
+          # Zeiten rund um Arbeitsweg, Absenkung, Nachtanzeige und Schichtfolge (optional, JSON): ebenfalls nur verschlüsselt
+          REGELN: ${{ secrets.REGELN }}
           DATEN_UPLOAD_KEY: ${{ steps.schluessel.outputs.upload }}
           DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
           # nur ein manueller Start holt sofort; Push und Zeitplan halten den Mindestabstand ein (2,5 Stunden)

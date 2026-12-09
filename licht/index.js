@@ -65,6 +65,8 @@ export default {
 };
 
 const err = (msg, code) => Object.assign(new Error(msg), { code });
+const KUERZEL = /^\p{Lu}$/u;   // Notiz-Absender: ein Großbuchstabe
+const ABSENDER_START = ["X", "Y"];   // nur für die Übernahme in den Speicher des Dienstes (entfällt mit dem nächsten Stand)
 // Notiz als Formular: aktion, text, von, optional id und gilt (heute | morgen | leer = bis erledigt)
 function formNotiz(roh) {
   // erst zerlegen, dann je Feld begrenzen (Kürzen des rohen Texts schnitte spätere Felder wie „gilt“ still ab)
@@ -391,7 +393,7 @@ export class LichtState {
     // wlan: nur die Angabe, ob Gäste-WLAN-Daten hinterlegt sind (die Daten selbst gibt nur /wlan heraus)
     // notizen: die Notizen an der Wand kommen mit derselben Abfrage mit (kein zusätzlicher Abruf der Seite)
     return { futter: (await this.s.get("k:futter")) || null, klo: (await this.s.get("k:klo")) || null, wlan: !!(this.env.WLAN_NAME && this.env.WLAN_PASS),
-      notizen: await this.notizen(), haushalt: await this.haushalt() };
+      notizen: await this.notizen(), absender: await this.absender(), haushalt: await this.haushalt() };
   }
 
   // ---------- Haushalt: wiederkehrende Aufgaben ----------
@@ -442,7 +444,7 @@ export class LichtState {
 
   // ---------- Notizen an der Wand ----------
   // Höchstens drei gleichzeitig, je bis 200 Zeichen. Gespeichert wird nur, was die Seite anzeigt:
-  // { id, t: geschrieben, von: "X"|"Y", text, bis: Ablauf (ms) oder null = bis erledigt, gelesen: Zeitpunkt oder null }
+  // { id, t: geschrieben, von: Kürzel, text, bis: Ablauf (ms) oder null = bis erledigt, gelesen: Zeitpunkt oder null }
   async notizen(now = Date.now()) {
     const alle = (await this.s.get("nz")) || [];
     return alle.filter(n => !n.bis || n.bis > now);
@@ -463,6 +465,14 @@ export class LichtState {
     if (soll === ist) return;   // nichts zu ändern (spart Schreibvorgänge beim Aufwachen)
     if (soll) await this.s.setAlarm(soll); else await this.s.deleteAlarm();
   }
+  // Wer schreibt: höchstens zwei Kürzel (je ein Großbuchstabe). Sie liegen nur im Speicher des Dienstes, nicht im Projekt –
+  // die ersten beiden, die eine Notiz schreiben, sind es; die Reihenfolge bestimmt die Farbe auf der Seite.
+  async absender() {
+    const a = await this.s.get("nz:abs");
+    if (Array.isArray(a)) return a;
+    await this.s.put("nz:abs", ABSENDER_START);
+    return ABSENDER_START.slice();
+  }
   async alarm() { await this.nzPutzenPlanen(); }
   // Änderungen laufen nacheinander: zwei Geräte, die gleichzeitig schreiben, überschreiben sich nicht gegenseitig
   notizSet(body) { const p = this.nzKette.then(() => this.notizAendern(body)); this.nzKette = p.catch(() => {}); return p; }
@@ -472,12 +482,17 @@ export class LichtState {
     const wegAlt = await this.s.get("nz:weg");
     let weg = (Array.isArray(wegAlt) ? wegAlt : []).filter(w => w && w.n && now - w.t <= 5 * 60e3);
     const finde = () => { if (typeof id !== "string" || !/^[0-9a-f]{12}$/.test(id)) throw err("Notiz fehlt", 400); return liste.find(n => n.id === id); };
-    let neuId;
+    let neuId, absNeu;
     if (aktion === "neu") {
       const t = String(text ?? "").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();   // alle Steuerzeichen (auch C1)
       if (!t.replace(/[\p{Cf}\p{Z}\p{M}\s\u115F\u1160\u3164\uFFA0\u2800]/gu, "")) throw err("Die Notiz ist leer", 400);   // auch nur unsichtbare Zeichen gelten als leer
       if ([...t].length > 200) throw err("Höchstens 200 Zeichen", 400);
-      if (von !== "X" && von !== "Y") throw err("Absender fehlt", 400);
+      if (typeof von !== "string" || !KUERZEL.test(von)) throw err("Absender fehlt", 400);
+      const abs = await this.absender();
+      if (!abs.includes(von)) {   // ein drittes Kürzel gibt es nicht
+        if (abs.length >= 2) throw err("Absender fehlt", 400);
+        absNeu = [...abs, von];
+      }
       if (bis != null && !(Number.isFinite(bis) && bis > now && bis <= now + 3 * 864e5)) throw err("Ablauf ungültig", 400);
       if (liste.length >= 3) throw err("Es hängen schon drei Notizen – bitte zuerst eine erledigen", 409);
       neuId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -498,9 +513,10 @@ export class LichtState {
       weg = weg.filter(x => x !== w);
     } else throw err("unbekannt", 400);
     liste.sort((a, b) => a.t - b.t);
-    await this.s.put({ nz: liste, "nz:weg": weg });   // beides in einem Schritt: nie halb gespeichert
+    await this.s.put(absNeu ? { nz: liste, "nz:weg": weg, "nz:abs": absNeu } : { nz: liste, "nz:weg": weg });   // beides in einem Schritt: nie halb gespeichert
     await this.nzWecker(liste, weg, now);
-    return neuId ? { notizen: liste, id: neuId } : { notizen: liste };
+    const absender = absNeu || await this.absender();
+    return neuId ? { notizen: liste, absender, id: neuId } : { notizen: liste, absender };
   }
   // Gäste-WLAN für den QR-Code auf der Seite: liegt nur hier als Secret, nie im öffentlichen Projekt
   wlan() {
