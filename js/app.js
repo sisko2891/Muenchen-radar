@@ -31,7 +31,7 @@ besuch=store.get("besuch",false)===true;
    Die Prüfung entspricht fetch_privat._regeln_pruefen(): nur bekannte Schlüssel mit gültigen Werten. */
 const REGELN_ZEIT=["nachtAb","nachtBis","sieAb","sieBis","sieZurueck","abBeginn","abEnde"],
   REGELN_ZAHL={wegVorlauf:[0,180],wegSchaetz:[5,240],nachtVorLos:[0,240],abVorheiz:[0,180],abDauer:[15,720]},
-  REGELN_VORGABE={"wegVorlauf":0,"wegSchaetz":0,"nachtAb":"hh:mm","nachtBis":"hh:mm","nachtVorLos":0,"sieAb":"hh:mm","sieBis":"hh:mm","sieZurueck":"hh:mm","abBeginn":"hh:mm","abEnde":"hh:mm","abVorheiz":0,"abDauer":0};
+  REGELN_VORGABE={"wegVorlauf":30,"wegSchaetz":40,"nachtAb":null,"nachtBis":null,"nachtVorLos":45,"sieAb":null,"sieBis":null,"sieZurueck":null,"abBeginn":null,"abEnde":null,"abVorheiz":20,"abDauer":120};
 function regelnPruefen(x){
   if(!x||typeof x!=="object"||Array.isArray(x))return null;
   const o={};
@@ -434,7 +434,9 @@ function dienstZeigen(){
   // Der Abgleich merkt (nur verschlüsselt) an, wenn die Dienst-PIN schwach ist – ältere Kopien des Projekts (vor dem Bereinigen des
   // Verlaufs) können noch alte Ablagen enthalten, an denen sich eine kurze PIN ohne Sperre durchprobieren ließe
   const pinSchwach=dienstDaten()?.pinSchwach===true;
-  st.textContent=stand?`Stand ${fmtD(stand)} ${fmtT(stand)}${pz?" · Abruf pausiert":alt?" – Abruf klappt gerade nicht":""}${bemAlt&&!pz?` · Bemerkungen gesperrter Tage: Stand ${fmtD(bemSt)} ${fmtT(bemSt)}`:""}${pinSchwach?" · ⚠ Dienst-PIN zu schwach – bitte in GitHub ändern (mind. 10 Zeichen, Buchstaben und Ziffern)":""}`:"";st.classList.toggle("alt",pinSchwach||!pz&&(!!alt||bemAlt));
+  // Regeln fehlen in der Ablage (Secret REGELN nie gesetzt oder „{}“): Absenkung, Nachtanzeige und S4 am Morgen ruhen
+  const regelnFehlen=!!dienstDaten()&&!besuch&&!Object.keys(regelnPruefen(dienstDaten()?.regeln)||{}).length;
+  st.textContent=stand?`Stand ${fmtD(stand)} ${fmtT(stand)}${pz?" · Abruf pausiert":alt?" – Abruf klappt gerade nicht":""}${bemAlt&&!pz?` · Bemerkungen gesperrter Tage: Stand ${fmtD(bemSt)} ${fmtT(bemSt)}`:""}${pinSchwach?" · ⚠ Dienst-PIN zu schwach – bitte in GitHub ändern (mind. 10 Zeichen, Buchstaben und Ziffern)":""}${regelnFehlen?" · ⚠ Regeln fehlen – Secret REGELN setzen (siehe README)":""}`:"";st.classList.toggle("alt",pinSchwach||regelnFehlen||!pz&&(!!alt||bemAlt));
   kontoZeigen();abrufZeigen();
   // Fahrzeit zur Arbeit: einrichten bzw. Stand
   const fuss=$("#dn-fuss"), ohnePass=wegUrl&&!store.get(WEG_KEY,""), ws=typeof wegStatus!=="undefined"?wegStatus:"";if(!fuss)return;
@@ -2548,7 +2550,8 @@ setInterval(()=>{if(pageNeu)checkVersion();},60000);   // steht eine neue Versio
 let wakeUntil=0;
 function berlinMinutes(){const p=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Berlin"}).split(":");return +p[0]*60+ +p[1];}
 function dienstBald(){try{const l=losfahrMs();return l!=null&&Date.now()>=l-RG.nachtVorLos*60e3;}catch{return false;}}
-const isNight=()=>{const m=berlinMinutes(), ab=rgMin(RG.nachtAb), bis=rgMin(RG.nachtBis);return (ab>bis?m>=ab||m<bis:m>=ab&&m<bis)&&!dienstBald();};
+const isNight=()=>{if(!RG.nachtAb||!RG.nachtBis)return false;   // ohne Regeln keine Nachtanzeige
+  const m=berlinMinutes(), ab=rgMin(RG.nachtAb), bis=rgMin(RG.nachtBis);return (ab>bis?m>=ab||m<bis:m>=ab&&m<bis)&&!dienstBald();};
 function updateNight(){const on=isNight()&&Date.now()>wakeUntil, n=$("#night");if(!n)return;
   if(on&&n.hidden){   // offen gelassene Notiz-Fenster stünden sonst über der Nachtanzeige
     if(offen("nz-schreib"))nzSchreibZu();const p=$("#nz-pop");if(p)p.hidden=true;if(offen("besuch-ende")&&!besuchPruefe)besuchEndeZu();saFrageZu();

@@ -186,9 +186,6 @@ def dienste_pruefen(t, dienste, herkunft, jetzt):
             else:
                 t.p(k, True, f"{name}: in Ordnung")
             continue
-        if k == "licht" and c == 200:   # Übernahme: Stand des Speichers nennen (entfällt mit dem nächsten Stand)
-            ck, _, dk = holen(u + "/kater", {**o, "X-Castle-Pass": geheim}, zeit=40)
-            print("Licht: Stand", 2 if ck == 200 and len((json_von(dk) or {}).get("absender") or []) == 2 else 1)
         text = {200: f"{name}: in Ordnung", 409: f"{name}: Anmeldung beim Anbieter erneuern (auf der Seite neu verbinden)",
                 429: f"{name}: Zugang gerade gesperrt (zu viele Fehlversuche)", 401: f"{name}: Passwort passt nicht"}.get(c, f"{name}: Fehler beim Anbieter")
         t.p(k, c == 200, text)

@@ -66,7 +66,6 @@ export default {
 
 const err = (msg, code) => Object.assign(new Error(msg), { code });
 const KUERZEL = /^\p{Lu}$/u;   // Notiz-Absender: ein Großbuchstabe
-const ABSENDER_START = ["X", "Y"];   // nur für die Übernahme in den Speicher des Dienstes (entfällt mit dem nächsten Stand)
 // Notiz als Formular: aktion, text, von, optional id und gilt (heute | morgen | leer = bis erledigt)
 function formNotiz(roh) {
   // erst zerlegen, dann je Feld begrenzen (Kürzen des rohen Texts schnitte spätere Felder wie „gilt“ still ab)
@@ -469,9 +468,7 @@ export class LichtState {
   // die ersten beiden, die eine Notiz schreiben, sind es; die Reihenfolge bestimmt die Farbe auf der Seite.
   async absender() {
     const a = await this.s.get("nz:abs");
-    if (Array.isArray(a)) return a;
-    await this.s.put("nz:abs", ABSENDER_START);
-    return ABSENDER_START.slice();
+    return Array.isArray(a) ? a : [];
   }
   async alarm() { await this.nzPutzenPlanen(); }
   // Änderungen laufen nacheinander: zwei Geräte, die gleichzeitig schreiben, überschreiben sich nicht gegenseitig

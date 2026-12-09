@@ -368,13 +368,13 @@ def _turbo_idx(e):
 
 
 def fix_turbo(entries):
-    """Turbo-Woche: 4 Dienste in 3 Tagen (hh:mm, hh:mm, hh:mm, hh:mm). Das Portal führt jeden Dienst in einer
+    """Turbo-Woche: 4 Dienste in 3 Tagen (Beginnzeiten aus den Regeln, Schlüssel „turbo“). Das Portal führt jeden Dienst in einer
     eigenen Tageszeile, tatsächlich beginnen Dienst 2–4 aber einen Kalendertag früher.
     Erkennung über die Nachbarn: Ein Dienst gehört zur Folge, wenn er mit seinen Nachbartagen eine lückenlose Folge
     von mindestens drei passenden Tagen bildet (gesperrte Tage zählen als passend, aber nur, wenn mindestens zwei Tage
     der Folge einen Dienst mit passender Uhrzeit haben). Reicht die Folge bis an den Rand
     der Daten (sie kann davor bzw. danach weitergehen, das Portal liefert erst ab heute), genügen zwei. Ein einzelnes
-    passendes Paar in einer normalen Woche (z. B. hh:mm und am Folgetag hh:mm) bleibt so täglich."""
+    passendes Paar in einer normalen Woche (zwei Beginnzeiten der Folge an aufeinanderfolgenden Tagen) bleibt so täglich."""
     by_day = {}
     for e in entries:
         by_day.setdefault(e["d"], []).append(e)
@@ -657,7 +657,6 @@ def mit_ort(payload, ort):
 # Sie stehen nicht im öffentlichen Code. Quelle ist das Secret REGELN (JSON-Objekt, Schlüssel siehe README); abgelegt werden
 # sie verschlüsselt mit den Diensten (Feld „regeln“, nur mit PIN lesbar). Fehlt das Secret, bleibt der zuletzt abgelegte
 # Stand; "{}" entfernt ihn. Ins Protokoll gelangt davon nichts.
-REGELN_START = {"wegVorlauf": 0, "wegSchaetz": 0, "nachtAb": "hh:mm", "nachtBis": "hh:mm", "nachtVorLos": 0, "sieAb": "hh:mm", "sieBis": "hh:mm", "sieZurueck": "hh:mm", "abBeginn": "hh:mm", "abEnde": "hh:mm", "abVorheiz": 0, "abDauer": 0, "turbo": ["hh:mm", "hh:mm", "hh:mm", "hh:mm"]}   # nur für die Übernahme in die Ablage
 _HM = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 _REGEL_ZEIT = ("nachtAb", "nachtBis", "sieAb", "sieBis", "sieZurueck", "abBeginn", "abEnde")
 _REGEL_ZAHL = {"wegVorlauf": (0, 180), "wegSchaetz": (5, 240), "nachtVorLos": (0, 240), "abVorheiz": (0, 180), "abDauer": (15, 720)}
@@ -700,8 +699,6 @@ def regeln_feld(bisher):
     neu = regeln_secret(os.environ.get("REGELN"))
     if neu is None:
         neu = _regeln_pruefen(bisher)
-    if not neu and REGELN_START:   # Übernahme der bisher festen Werte (entfällt mit dem nächsten Stand)
-        neu = _regeln_pruefen(REGELN_START)
     return neu or None
 
 
@@ -867,13 +864,6 @@ def main():
 
 def abgleich(pin):
     verlauf = verlauf_lesen()
-    try:   # Übernahme: einmal bei jedem Lauf nachziehen und den Stand der Ablage nennen (entfällt mit dem nächsten Stand)
-        v0 = daten.lesen("privat", pin)[0]
-        verlauf = ort_nachziehen(pin, verlauf, v0)
-        v1 = daten.lesen("privat", pin)[0]
-        print("Ablage: Stand", 2 if v1 and isinstance(decrypt(v1, pin).get("regeln"), dict) else 1)
-    except Exception:  # noqa: BLE001
-        print("Ablage: Stand 0")
     # Pause von der Seite (krank, Urlaub): dann meldet sich der Abgleich gar nicht beim Portal an – auch nicht von Hand
     if daten.pause("privat"):
         try:   # PIN während der Pause geändert: Ablage mit der neuen PIN neu ablegen (letzter Stand aus dem internen
