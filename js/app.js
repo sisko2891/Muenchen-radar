@@ -3179,7 +3179,7 @@ function lageBerechnen(jetzt,q){
       art="DU_LOS";
       fokus={lab:`Gleich los · ${dienstArt(naechster)} ${naechster.e.von}`,kl:vorbei?"rot":"wa",ziel:"dienst",
         titel:vorbei?"**Jetzt losfahren!**":`Losfahren in **${dauerKurz(lm)}**`,
-        // Fahrzeit (mit Stau) und Ankunft stehen in den Kacheln, Glätte im Warnband; die dritte Kachel füllt unten kTipp
+        // Fahrzeit (mit Stau) und Ankunft stehen in den Kacheln, Glätte im Warnband
         sub:`${wz.live?"":"ca. "}um ${fmtT(wz.los)}`};
       kacheln=[{o:"Fahrzeit · Auto",w:`${wz.min} min`,u:wz.live?(wz.stau?`^^davon ${wz.stau} min Stau^^`:"Verkehr frei"):"geschätzt · live ab 60 min vorher",kl:"hl",wkl:wz.stau>=10?"late":"",ziel:"dienst"},
         {o:"Ankunft",w:fmtT(wz.ankunft),u:`Dienst ${naechster.e.von} · ${RG.wegVorlauf} min Puffer`,ziel:"dienst"}];
@@ -3215,9 +3215,8 @@ function lageBerechnen(jetzt,q){
   }
   else wahl=null;
   // Kacheln für Abend und Tag: nur, was nicht schon in „Heute“, „Nächste Tage“ oder rechter Spalte steht (keine Doppelungen)
+  // kino, evs: Treffer der eigenen Merkliste von heute (allgemeine Vorschläge stehen nur unter „Freizeit“)
   const kino=Array.isArray(q.kino)?q.kino:[], evs=Array.isArray(q.events)?q.events:[];
-  // Tipp: nur ein Vorschlag, der kein Treffer der Merkliste ist (die Treffer stehen in der Zeitleiste)
-  const kTipp=()=>{const e=evs.find(x=>x&&!x.hit);return e?{o:"Tipp heute",w:e.t?fmtT(e.t):"heute",u:rein(e.titel),ziel:"freizeit"}:null;};
   const pSp=passend?Math.round(+passend.delayInMinutes||0):0;
   // Enden alle nächsten S4 vor dem Marienplatz (Bauarbeiten, Sperrung der Stammstrecke), gibt es keine passende Fahrt: dann die
   // nächste fahrende S4 mit „nur bis …“ (rot) statt nur „–“ und „Störung“; fallen alle aus, steht der Grund („S4 fällt aus“)
@@ -3235,8 +3234,6 @@ function lageBerechnen(jetzt,q){
     for(let i=WW_TAGE;i<=60;i++){const d=dnPlus(heute,i);if(d>planEnde)break;
       if(beideDa(d))return {o:"Gemeinsam frei",w:tagKurz(d),u:`in ${i} Tagen`,kl:"gf",ziel:"dienst"};}
     return null;};
-  if(art==="DU_LOS"){const x=kTipp();if(x)kacheln.push(x);}
-  let tippZl=null;   // TAG: Tipp, der in den drei Kacheln keinen Platz hat – steht dann in der Zeitleiste
   // „Als Nächstes“ mit Countdown: der früheste Zeitpunkt von heute (Losfahren, Feierabend, Termin, Merkliste); null, wenn heute
   // nichts mehr ansteht
   const ftH=feiertag(heute)||"";
@@ -3259,7 +3256,7 @@ function lageBerechnen(jetzt,q){
     const k=kino.find(x=>x.t>jetzt);
     if(k){const mehr=kino.filter(x=>x!==k&&x.titel===k.titel&&x.t>k.t).slice(0,2).map(x=>fmtT(x.t));
       kand.push({t:k.t,titel:`${rein(k.titel)} ${wann(k.t)}`,sub:[rein(k.kino),"um "+fmtT(k.t),mehr.length?"auch "+mehr.join(", "):""].filter(Boolean).join(" · "),ziel:"freizeit",lila:true});}
-    const e=evs.find(x=>x&&x.hit&&x.t>jetzt);
+    const e=evs.find(x=>x.t>jetzt);
     if(e)kand.push({t:e.t,titel:`${rein(e.titel)} ${wann(e.t)}`,sub:[rein(e.ort),"um "+fmtT(e.t)].filter(Boolean).join(" · "),ziel:"freizeit",lila:true});
     const n=kand.sort((a,b)=>a.t-b.t)[0];
     return n?{lab:["Als Nächstes",ftH].filter(Boolean).join(" · "),kl:n.lila?"lila":"",ziel:n.ziel,titel:n.titel,sub:n.sub}:null;
@@ -3278,9 +3275,8 @@ function lageBerechnen(jetzt,q){
     else if(mitPriv){fokus=alsNaechstes();ruhig=!fokus;}
     else fokus={lab:`Morgen · ${WT_LANG[wTag(morgen)]}`,kl:"mu",ziel:"wetter",
       titel:q.wx?.morgen?`Morgen **${q.wx.morgen.max}° / ${q.wx.morgen.min}°**`:"Morgen",sub:q.wx?.morgen?(q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken"):""};
-    // hier nur die PIN-Kachel (ohne PIN), ein ferner nächster Dienst und ein Tipp für heute (kein Treffer der Merkliste – die
-    // stehen in der Zeitleiste), außer der Fokus zeigt schon das Kino
-    kacheln=[pinKachel,kFern(),kGemeinsam(),kino[0]?null:kTipp()].filter(Boolean).slice(0,3);
+    // hier nur die PIN-Kachel (ohne PIN), ein ferner nächster Dienst und der nächste gemeinsame freie Tag
+    kacheln=[pinKachel,kFern(),kGemeinsam()].filter(Boolean);
   }
   // ---- 5. TAG: „Als Nächstes“ mit Countdown; Wetter steht oben, wer wo ist, in der Leiste
   if(!fokus&&!ruhig){
@@ -3293,9 +3289,7 @@ function lageBerechnen(jetzt,q){
         titel:s?`Heute **${kl(s.t)}**`:`**${WT_LANG[wd]}**, ${new Date(jetzt).toLocaleDateString("de-DE",{day:"numeric",month:"long",timeZone:"Europe/Berlin"})}`,
         sub:[s&&s.s&&s.s!=="trocken"?s.s:"",q.wx&&q.wx.heute?`heute ${q.wx.heute.max}° / ${q.wx.heute.min}°`:""].filter(Boolean).join(" · ")};
     }
-    const kli=[pinKachel,kS4(),kFern(),kGemeinsam(),kTipp()].filter(Boolean);
-    kacheln=kli.slice(0,3);
-    const tp=kli.slice(3).find(x=>x.o==="Tipp heute");if(tp)tippZl=evs.find(x=>x&&!x.hit)||null;
+    kacheln=[pinKachel,kS4(),kFern(),kGemeinsam()].filter(Boolean).slice(0,3);
   }
   /* ---- Wer ist wo: heute und die nächsten Tage (WW_TAGE), je Person eine Zeile – die eine Stelle der Übersicht für Dienst und
      Büro. Nur mit PIN-Daten und nie im Besuchsmodus (sonst null). Je Feld: k (Farbe), w (groß), s (klein, Liste).
@@ -3392,9 +3386,8 @@ function lageBerechnen(jetzt,q){
     const zm=tagZeiten(morgen,k), zu=tagZeiten(dnPlus(heute,2),k);
     add(k.t,k.t>=jetzt?fmtT(k.t):"läuft",rein(k.titel),{tag:"Merkliste",kino:k.titel+"|"+k.kino,s:[rein(k.kino),k.mehr.length?"auch "+k.mehr.slice(0,2).join(", "):"",
       zm.length?"morgen "+zm.slice(0,2).join(", ")+(zm.length>2?" …":""):"",zu.length?WT_KURZ[wTag(dnPlus(heute,2))]+" "+zu.slice(0,2).join(", ")+(zu.length>2?" …":""):""].filter(Boolean).join(" · "),ziel:"freizeit"});}
-  if(tippZl)add(tippZl.t&&tippZl.t>jetzt?tippZl.t:jetzt+6,tippZl.t?(tippZl.t>jetzt?fmtT(tippZl.t):"läuft"):"heute",rein(tippZl.titel),{tag:"Tipp",s:rein(tippZl.ort),ziel:"freizeit"});
   // Events nur als Treffer der eigenen Merkliste – allgemeine Vorschläge stehen unter „Freizeit“
-  for(const e of evs.filter(e=>e&&e.hit).slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:"Merkliste",s:rein(e.ort),ziel:"freizeit"});
+  for(const e of evs.slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:"Merkliste",s:rein(e.ort),ziel:"freizeit"});
   // Heizungs-Absenkung (mit PIN-Daten; im Besuchsmodus der zuletzt gesendete Plan – er läuft beim Heizungsdienst weiter)
   if((mitPriv||q.besuch)&&q.abs){
     if(q.abs.aktiv&&q.abs.aktiv.bis>jetzt)add(jetzt+2,"läuft",`Heizung 18° bis ${fmtT(q.abs.aktiv.bis)}`,{s:q.besuch?"„Wir sind da“ unter Steuern":"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
@@ -3412,9 +3405,9 @@ function lageBerechnen(jetzt,q){
   hhF.slice(0,HH_ZL).forEach((x,i)=>add(jetzt+5.5+i/100,"heute",x.a.name,{kl:"hh "+x.s.kl,hh:{id:x.a.id,p:x.s.p,txt:x.s.txt,dran:x.s.dran,tage:x.a.tage,info:!!(x.a.hinweis||x.a.link)}}));
   if(hhF.length>HH_ZL)add(jetzt+5.6,"heute",`+${hhF.length-HH_ZL} weitere im Haushalt`,{ziel:"haushalt"});
   const hhN=Math.min(hhF.length,HH_ZL+1);   // sie kommen zu den 12 Einträgen dazu (nichts vom Tag fällt ihretwegen weg)
-  // 12 Einträge; liegt ein Merkliste-Treffer oder der Tipp (standen früher immer in einer Kachel) weiter hinten, läuft die Leiste
-  // lückenlos bis zu ihm weiter (sie blättert) – so fällt weder er noch etwas davor weg
-  const zs=E.sort((a,b)=>a.t-b.t), bis=zs.reduce((m,x,i)=>x.tag==="Merkliste"||x.tag==="Tipp"?i+1:m,0);
+  // 12 Einträge; liegt ein Merkliste-Treffer weiter hinten, läuft die Leiste lückenlos bis zu ihm weiter (sie blättert) – so
+  // fällt weder er noch etwas davor weg
+  const zs=E.sort((a,b)=>a.t-b.t), bis=zs.reduce((m,x,i)=>x.tag==="Merkliste"?i+1:m,0);
   const zeitleiste=zs.slice(0,Math.max(12+hhN,bis)), kinoZl=new Set(zeitleiste.filter(x=>x.kino).map(x=>x.kino));
   return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,werwo,namen,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
 }
@@ -3498,12 +3491,12 @@ function kinoHeute(jetzt){
   }
   return out.sort((a,b)=>a.t-b.t);
 }
-// Events, die heute beginnen (Merkliste zuerst); Uhrzeit aus dem Freitext „20:00 Uhr“
+// Treffer der Merkliste unter den Events, die heute beginnen; Uhrzeit aus dem Freitext „20:00 Uhr“
 function eventsHeute(jetzt){
-  const heute=bTag(jetzt), re=kwRe();
+  const heute=bTag(jetzt), re=kwRe();if(!re)return [];
   const zeit=w=>{const m=/(\d{1,2})[:.](\d{2})/.exec(w||"");return m&&+m[1]<24&&+m[2]<60?berlinMs(heute,m[1].padStart(2,"0")+":"+m[2]):null;};
-  return events.filter(e=>!e.cancelled&&e.start===heute).map(e=>({t:zeit(e.when),titel:e.title,ort:e.location||"",hit:!!(re&&re.test(e.title))}))
-    .filter(e=>!e.t||e.t>jetzt-30*60e3).sort((a,b)=>(b.hit-a.hit)||((a.t||0)-(b.t||0)));
+  return events.filter(e=>!e.cancelled&&e.start===heute&&re.test(e.title)).map(e=>({t:zeit(e.when),titel:e.title,ort:e.location||""}))
+    .filter(e=>!e.t||e.t>jetzt-30*60e3).sort((a,b)=>(a.t||0)-(b.t||0));
 }
 // nächstes Event der Merkliste (in den nächsten 14 Tagen)
 function eventNaechstes(jetzt){
