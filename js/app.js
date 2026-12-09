@@ -102,6 +102,7 @@ function abgemeldetZeigen(){
   for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss",
     "fokus","fokus-kacheln","zeitleiste","tageskarten","zuhause-r","zuhause-f","zuhause-ab","zuhause-pet","ho-wahl","ab-band","werwo","nav-licht","lueft",
     "zuhause-s","hh-l","hh-zahl","mu-box","mu-msg","mu-s-i","mu-s-ziel","mu-titel","mu-von","mu-album","mu-info","mu-next","mu-wo-t","sa-band","sa-oben","sa-bed","sa-wa","sa-au","sa-fuss","sa-stamp"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
+  document.getElementById("heute")?.classList.remove("gf");   // grüner Schimmer „beide zu Hause“ verrät den Dienstplan
   for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";
   document.querySelectorAll("img[src^='data:'],img[src^='blob:']").forEach(i=>i.removeAttribute("src"));   // Bild des Hausherrn
   const m=document.createElement("div");m.className="abgemeldet";m.textContent="Dieses Gerät ist abgemeldet – die Seite lädt gleich neu.";
@@ -148,6 +149,7 @@ function besuchRaeumen(){
   wegInfo=null;wegShift=null;wegFehler=null;wegStatus="";
   for(const id of ["dn-inhalt","dn-konto","dn-abruf","dn-fuss","dn-stand","ho-wahl","nt-rows","fokus","fokus-kacheln","zeitleiste","tageskarten","werwo"]){
     const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}
+  document.getElementById("heute")?.classList.remove("gf");
   const kn=$("#duty-days");if(kn){delete kn.dataset.today;delete kn.dataset.label;const pt=kn.querySelector(".pt");if(pt)pt.textContent="";}
   const pi=$("#pin-input");if(pi)pi.value="";setzT("#pin-err","");
 }
@@ -219,10 +221,10 @@ binde("#besuch-ende","keydown",e=>{if(e.key==="Escape")besuchEndeZu();});
 binde("#pill-besuch","click",besuchEndeAuf);
 binde("#sp-besuch","click",e=>{e.stopPropagation();if(besuch)besuchEndeAuf();else besuchSetzen(true);});
 
-/* ---------- Uhr (rechte Spalte der Übersicht) ---------- */
+/* ---------- Uhr (rechte Spalte der Übersicht), Datum im Kopf von „Heute“ ---------- */
 function tick(){
   setzT("#clock",new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}));
-  setzT("#cdate",new Date().toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"}));
+  setzT("#heute-dat",new Date().toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"}));
 }
 tick();setInterval(()=>{tick();if(uebBereit)uebersichtZeigen();},10000);
 
@@ -1217,8 +1219,8 @@ function saKnopf(k,text){
 // Karte „Robby“ in „Zuhause“ (Übersicht); leer = ausblenden. Kopf: Symbol, „Robby · Zustand“ und Unterzeile (Hinweis, Akku) – je
 // einzeilig (saZeilePassen), voller Text in title/aria-label, antippen → Kasten auf „Steuern“; rechts die Knöpfe. Darunter zwei
 // Felder: in Ruhe „zuletzt“ (wann, Dauer, Fläche) und „Automatik“ (nächster Start nur mit PIN-Daten – die Zeiten verraten, wann
-// ihr weg seid), unterwegs „bisher“ (Dauer, Fläche, seit) und die Räume. Solange ein Start möglich ist, stehen Modus und Räume zum
-// Antippen darunter (dieselbe Auswahl wie im Kasten auf „Steuern“); mit gewählten Räumen startet ▶ nur diese.
+// ihr weg seid), unterwegs „bisher“ (Dauer, Fläche, seit) und die Räume. Modus und Räume wählt man auf „Steuern“; sind dort Räume
+// gewählt, startet ▶ nur diese.
 // Fehler: was kaputt ist, steht groß im Band über dem Fokus (saBand) – die Karte zeigt nur „Fehler“ und den Akku.
 function saKarteHTML(){
   if(!saZeigen()||!saData)return "";
@@ -1252,11 +1254,6 @@ function saKarteHTML(){
         :privData&&a.ruht&&a.geplant?F("wartet","Automatik · "+a.ruht):F("an","Automatik"+(privData?" · kein Start geplant":""));
     }
     if(f)h+=`<div class="sa-ki">${f}</div>`;
-    if(st){
-      const cur=z.modus, m=saWahl.modus??(SA_MODI.some(x=>x[0]===cur)?cur:""), dis=saBusy?" disabled":"";
-      h+=`<div class="sa-kc"><h4>Reinigen</h4><div role="group" aria-label="Modus">${SA_MODI.map(([k,t])=>`<button type="button" data-sa="modus-w" data-m="${k}" aria-pressed="${k===m}"${dis}>${t}</button>`).join("")}</div>`
-        +(d.raeume.length?`<h4>Räume</h4><div role="group" aria-label="Räume"><button type="button" data-sa="raum-alle" aria-pressed="${!sel.length}"${dis}>Alle</button>${d.raeume.map(r=>`<button type="button" data-sa="raum" data-id="${r.id}" aria-pressed="${sel.includes(r.id)}"${dis}>${esc(r.name)}</button>`).join("")}</div>`:"")+`</div>`;
-    }
   }
   return h+`</div>`;
 }
@@ -1746,14 +1743,13 @@ let wxState=null, wxOk=0;
 // Pollenflug (DWD, Oberbayern): heute, die stärksten 3 Arten mit Balken (0–3), Tooltip mit morgen
 let pollen=null;
 const POL_TXT={0.5:"sehr gering",1:"gering",1.5:"gering bis mittel",2:"mittel",2.5:"mittel bis hoch",3:"hoch"};
-function pollenHTML(){
-  const t=pollen?.tage?.[berlinDay()];if(!t)return "";
-  const m=pollen.tage[berlinDay(1)]||{};
+// Pollen heute als Text für die Kachel „Luft & Pollen“: die drei stärksten mit Stufe („Hasel gering, Erle mittel“)
+function pollenText(){
+  const t=pollen?.tage?.[berlinDay()];if(!t)return null;
   const hit=Object.entries(t).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).slice(0,3);
-  if(!hit.length)return `<span class="pol-l">Pollen</span> keine Belastung`;
-  return `<span class="pol-l">Pollen</span> `+hit.map(([n,v])=>`<span class="pol" title="${esc(n)}: heute ${POL_TXT[v]}${m[n]!=null?`, morgen ${m[n]?POL_TXT[m[n]]:"keine"}`:""}">${esc(n)}<i class="pb ${v>=2.5?"hi":v>=1.5?"mid":"lo"}" style="--v:${v}"></i></span>`).join("");
+  return {txt:hit.length?hit.map(([n,v])=>`${n} ${POL_TXT[v]||""}`.trim()).join(", "):"keine Belastung",hoch:hit.some(x=>x[1]>=2.5)};
 }
-function loadPollen(){getJSON("data/pollen.json").then(x=>{pollen=x;if(wxRoh)wxZeigen();}).catch(()=>{});}
+function loadPollen(){getJSON("data/pollen.json").then(x=>{pollen=x;showLuft();}).catch(()=>{});}
 loadPollen();
 const WMO={0:"Klar",1:"Überwiegend klar",2:"Teils bewölkt",3:"Bedeckt",45:"Nebel",48:"Reifnebel",51:"Leichter Niesel",53:"Niesel",55:"Starker Niesel",56:"Gefrierender Niesel",57:"Gefrierender Niesel",61:"Leichter Regen",63:"Regen",65:"Starker Regen",66:"Eisregen",67:"Eisregen",71:"Leichter Schnee",73:"Schnee",75:"Starker Schnee",77:"Schneegriesel",80:"Regenschauer",81:"Regenschauer",82:"Heftige Schauer",85:"Schneeschauer",86:"Schneeschauer",95:"Gewitter",96:"Gewitter mit Hagel",99:"Gewitter mit Hagel"};
 function wxIcon(code,day){
@@ -1770,17 +1766,11 @@ function wxIcon(code,day){
 // Wind: Pfeil zeigt, wohin der Wind weht; Richtung als Herkunft (z. B. "aus SW")
 const DIRS=["N","NO","O","SO","S","SW","W","NW"];
 const windRicht=c=>DIRS[Math.round(((c.wind_direction_10m%360)+360)%360/45)%8];
-function windHTML(c){
-  if(c.wind_speed_10m==null)return "";
-  const dir=windRicht(c);
-  const gust=Math.round(c.wind_gusts_10m||0), strong=gust>=50;
-  return `<span class="wx-wind ${strong?"gust":""}" title="Wind aus ${dir}">
-    <svg viewBox="0 0 24 24" style="transform:rotate(${(c.wind_direction_10m+180)%360}deg)" aria-hidden="true"><path d="M12 3v18M12 3l-5 5.5M12 3l5 5.5" stroke="#9fd2ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-    <span>${Math.round(c.wind_speed_10m)} km/h <small>aus ${dir} · Böen ${gust}</small></span></span>`;
-}
+// Pfeil in Windrichtung (wohin der Wind weht); dir = woher in Grad
+const windPfeil=dir=>`<svg class="wpf" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${(Math.round(+dir||0)+180)%360}deg)"><path d="M12 3v18M12 3l-5 5.5M12 3l5 5.5"/></svg>`;
 const ico=(code,day,label)=>`<svg role="img" aria-label="${esc(label||"")}"><use href="#i-${wxIcon(code,day)}"/></svg>`;
 // Sonnenauf- und -untergang gehören zur Grundabfrage (auch die einfache Rückfall-Abfrage liefert sie): Daraus kommt der Himmel (Morgen, Tag, Abend, Nacht)
-const WX_URL="https://api.open-meteo.com/v1/forecast?latitude=48.15&longitude=11.41&current=temperature_2m,apparent_temperature,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day&timezone=Europe%2FBerlin&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset";
+const WX_URL="https://api.open-meteo.com/v1/forecast?latitude=48.15&longitude=11.41&current=temperature_2m,apparent_temperature,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Europe%2FBerlin&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset";
 // wxRoh: letzte vollständige Antwort {d,c,h,iNow} – Abruf (loadWx) und Darstellung (wxZeigen) sind getrennt
 let wxDaily=null, wxRoh=null;
 // mit Werten für 7 Tage; lehnt die Quelle die erweiterte Abfrage ab, läuft das Wetter mit der einfachen weiter
@@ -1814,33 +1804,35 @@ function sonnenZeiten(){
   if(typeof sonneHeute!=="function")return null;
   const z=sonneHeute();return {auf:fmtT(z[0]),unter:fmtT(z[1]),morgen:""};
 }
-// Tageslicht-Leiste (Seite „Wetter“): Balken über 24 h, helle Phase gelb, Marke = jetzt
+// Kachel „Sonne“ (Seite „Wetter“): Auf- und Untergang, Balken vom Aufgang bis zum Untergang (hell bis jetzt, Marke = jetzt),
+// darunter wie lange es noch hell ist und die Tageslänge; nach Sonnenuntergang der nächste Aufgang. Minütlich neu (Minutentakt).
 function showSun(){
   const el=$("#sun");if(!el)return;
-  const z=sonnenZeiten();if(!z){el.hidden=true;return;}
+  const z=sonnenZeiten();if(!z){el.innerHTML=`<div class="wk-lab">Sonne</div><div class="empty">keine Sonnenzeiten</div>`;return;}
   const min=t=>+t.slice(0,2)*60+ +t.slice(3,5), a=min(z.auf), u=min(z.unter), n=min(nowHM());
-  const dauer=m=>m<60?`${m} min`:`${Math.floor(m/60)} h ${String(m%60).padStart(2,"0")}`;
-  const hell=n>=a&&n<u, txt=n<a?`hell in ${dauer(a-n)}`:hell?`noch ${dauer(u-n)} hell`:z.morgen?`hell ab ${z.morgen}`:"dunkel";
-  el.hidden=false;
-  el.innerHTML=`${SONNE}<span>${esc(z.auf)}</span><span class="sbar"><i class="hell" style="left:${(a/14.4).toFixed(1)}%;width:${((u-a)/14.4).toFixed(1)}%"></i><i class="nun" style="left:${(n/14.4).toFixed(1)}%"></i></span><span>${esc(z.unter)}</span><span class="st ${hell?"":"dunkel"}">${esc(txt)}</span>`;
+  const dauer=m=>m<60?`${m} min`:`${Math.floor(m/60)} h ${String(m%60).padStart(2,"0")} min`;
+  const hell=n>=a&&n<u, txt=n<a?`hell in ${dauer(a-n)}`:hell?`noch ${dauer(u-n)} hell`:z.morgen?`morgen hell ab ${z.morgen}`:"dunkel";
+  const pr=n<a?0:n>=u?100:Math.round((n-a)/(u-a)*1000)/10;
+  const h=`<div class="wk-lab">Sonne</div><div class="wk-sonne"><b><span>Aufgang</span>${esc(z.auf)}</b><b><span>Untergang</span>${esc(z.unter)}</b></div>`
+    +`<div class="wk-bahn${hell?"":" aus"}"><i style="width:${pr}%"></i>${hell?`<u style="left:${pr}%"></u>`:""}</div><small>${esc(txt)} · Tag ${esc(dauer(u-a))}</small>`;
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
   el.title=`Sonnenaufgang ${z.auf}, Sonnenuntergang ${z.unter}, Tageslänge ${dauer(u-a)}`;
 }
-// 7 Tage ab heute (Seite „Wetter“): Symbol, Höchst/Tiefst, Regenwahrscheinlichkeit, Regenmenge, Wind; darunter die Luft im Einzelnen
+// 7 Tage ab heute (Seite „Wetter“): Symbol, Höchst/Tiefst, Regenwahrscheinlichkeit, Regenmenge, Wind bzw. Böen (ab 45 km/h orange)
 function showWeek(){
   const el=$("#wx-week"), d=wxDaily;if(!el)return;
-  if(!d?.time?.length||!wxRoh){el.hidden=true;el.innerHTML="";return;}
+  if(!d?.time?.length||!wxRoh){el.hidden=true;el.innerHTML="";el._html="";return;}
   const i0=Math.max(0,d.time.indexOf(berlinDay())), z=x=>(Math.round(x*10)/10).toLocaleString("de-DE");
-  const lc=typeof luftAktuell==="function"?luftAktuell():null, lr=x=>x==null?"–":Math.round(x);
-  el.hidden=false;
-  el.innerHTML=`<h3>7 Tage</h3><div class="tage">`+[...Array(7)].map((_,k)=>i0+k).filter(i=>d.time[i]).map((i,k)=>{
+  const h=`<h3>7 Tage</h3><div class="tage">`+[...Array(7)].map((_,k)=>i0+k).filter(i=>d.time[i]).map((i,k)=>{
       const dt=new Date(d.time[i]+"T12:00:00"), p=d.precipitation_probability_max?.[i]||0, mm=d.precipitation_sum?.[i], g=Math.round(d.wind_gusts_10m_max?.[i]||0), w=Math.round(d.wind_speed_10m_max?.[i]||0);
       const wd=k===0?"Heute":k===1?"Morgen":dt.toLocaleDateString("de-DE",{weekday:"short"}).replace(".","");
-      return `<div class="tg"><span class="wd">${wd}</span>${ico(d.weather_code[i],1,WMO[d.weather_code[i]])}<b>${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°</b><u>${p>=20?p+" %":""}</u>`
-        +(mm!=null?`<small>${mm>=0.1?z(mm)+" mm":"trocken"}</small>`:"")+(d.wind_speed_10m_max?`<small class="${g>=45?"sturm":""}">${g>=45?`Böen ${g}`:`Wind ${w}`}</small>`:"")+`</div>`;}).join("")+`</div>`
-    +(lc?`<div class="ww-luft">Luft jetzt: <b>LQI ${Math.round(lc.european_aqi)} · ${LUFT_ST[luftStufe(lc.european_aqi)][1]}</b> · Feinstaub ${lr(lc.pm2_5)} · Ozon ${lr(lc.ozone)} · Stickstoffdioxid ${lr(lc.nitrogen_dioxide)} µg/m³</div>`:"");
+      return `<div class="tg"><span class="wd">${wd}</span>${ico(d.weather_code[i],1,WMO[d.weather_code[i]])}<b>${Math.round(d.temperature_2m_max[i])}° <span>/ ${Math.round(d.temperature_2m_min[i])}°</span></b><u>${p>=20?p+" %":""}</u>`
+        +(mm!=null?`<small>${mm>=0.1?z(mm)+" mm":"trocken"}</small>`:"")+(d.wind_speed_10m_max?`<small class="${g>=45?"sturm":""}">${g>=45?`Böen ${g}`:`Wind bis ${w}`}</small>`:"")+`</div>`;}).join("")+`</div>`;
+  el.hidden=false;
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
 }
-// Himmel, Tageslicht-Leiste und Wetterleiste minütlich – jedes für sich, ein Fehler in einem hält die anderen nicht auf
-setInterval(()=>{for(const f of [typeof themaSetzen==="function"?themaSetzen:null,showSun,wxKurzZeigen])try{if(f)f();}catch(e){console.warn("Minutentakt:",e&&e.message);}},60000);
+// Himmel, Sonne und Wetter an der Uhr minütlich – jedes für sich, ein Fehler in einem hält die anderen nicht auf
+setInterval(()=>{for(const f of [typeof themaSetzen==="function"?themaSetzen:null,showSun,wxJetztZeigen])try{if(f)f();}catch(e){console.warn("Minutentakt:",e&&e.message);}},60000);
 // Die Stundenwerte der Wetterquelle für Niederschlag gelten für die Stunde VOR ihrer Zeitmarke: Der Wert bei 14:00
 // beschreibt 13–14 Uhr. regenAb(h,i) ist deshalb die Regenwahrscheinlichkeit der Stunde, die bei h.time[i] beginnt.
 const regenAb=(h,i)=>h.precipitation_probability?.[i+1]||0;
@@ -1903,67 +1895,59 @@ function wxSatz(){
 }
 const wxAltTxt=()=>wxRoh&&Date.now()-wxOk>30*60000?`<small class="wx-alt"> · Stand ${fmtT(wxOk)}</small>`:"";
 const wxFehlTxt=()=>`Wetter ${wxOk?"seit "+fmtT(wxOk)+" Uhr nicht abrufbar":"gerade nicht abrufbar"}, neuer Versuch läuft.`;
-// Wetterleiste oben auf der Übersicht (über dem Fokus): links Symbol, Temperatur, Satz, Höchst-/Tiefstwert, Kurzsatz · Mitte
-// 6 Zeitpunkte im 2-Stunden-Abstand mit Regen-% · rechts Sonnenlauf und Wind/Böen, Luft, Pollen. Antippen → Seite „Wetter“.
-const WX_AUF='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18M6 18a6 6 0 0 1 12 0M12 3v6M9 6l3-3 3 3"/></svg>',
-  WX_UNTER='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18M6 18a6 6 0 0 1 12 0M12 9V3M9 6l3 3 3-3"/></svg>',
-  WX_I={wind:'<path d="M3 9h10.5a2.5 2.5 0 1 0-2.4-3.2M3 13h15a2.6 2.6 0 1 1-2.5 3.4M3 17h7"/>',
-    luft:'<path d="M12 21c4-2 7-5.5 7-10V6l-7-3-7 3v5c0 4.5 3 8 7 10Z"/><path d="M9 12l2 2 4-4"/>',
-    pollen:'<circle cx="12" cy="9" r="2.2"/><path d="M12 6.8V3.5M14.2 9h3.3M12 11.2v3.3M9.8 9H6.5M12 14.5V21M12 18c-2.5 0-4-1.2-4.5-3M12 18c2.5 0 4-1.2 4.5-3"/>'};
-// Sonnenlauf: Aufgang – Linie mit Marke „jetzt“ – Untergang; vor Sonnenaufgang dieselbe Zeile ohne Marke, nach Sonnenuntergang
-// der nächste Aufgang
-function wxSonneHTML(){
-  const z=sonnenZeiten();if(!z)return "";
-  const h=berlinDay(), t1=berlinMs(h,z.auf), t2=berlinMs(h,z.unter), n=Date.now(), tit=`Sonnenaufgang ${z.auf}, Sonnenuntergang ${z.unter}`;
-  if(n>=t2)return `<div class="wx-sonne nacht" title="${esc(tit)}"><span class="bahn"></span><span>${WX_AUF}Sonnenaufgang ${esc(z.morgen||z.auf)}</span><span class="bahn"></span></div>`;
-  const pr=n<t1?0:Math.min(100,(n-t1)/(t2-t1)*100).toFixed(1);
-  return `<div class="wx-sonne" title="${esc(tit)}"><span>${WX_AUF}${esc(z.auf)}</span><span class="bahn"><i style="width:${pr}%"></i>${n<t1?"":`<u style="left:${pr}%"></u>`}</span><span>${WX_UNTER}${esc(z.unter)}</span></div>`;
+// Wetter jetzt neben der Uhr (Übersicht): Symbol und Temperatur, antippen → „Wetter“; ist der Stand älter als 30 min, steht
+// seine Uhrzeit klein darunter. Ohne Wetter (Abruf gescheitert, über 3 h alt) bleibt der Platz leer – „Wetter“ sagt, warum.
+function wxJetztZeigen(){
+  const el=$("#wx-jetzt");if(!el)return;
+  let h="", lab="";
+  if(wxRoh){const {c}=wxRoh, t=Math.round(c.temperature_2m), w=WMO[c.weather_code]||"Wetter", alt=Date.now()-wxOk>30*60000;
+    h=`${ico(c.weather_code,c.is_day,"")}<b>${t}°</b>${alt?`<small class="wx-alt">Stand ${esc(fmtT(wxOk))}</small>`:""}`;
+    lab=`Wetter jetzt: ${w}, ${t} Grad${alt?", Stand "+fmtT(wxOk):""} – antippen für Stunden und 7 Tage`;}
+  if(el.hidden!==!h)el.hidden=!h;
+  if(el._html!==h){el.innerHTML=h;el._html=h;el.setAttribute("aria-label",lab);el.title=lab.replace(/ – .*$/,"");}
 }
-// Wind (mit Böen, ab 50 km/h orange), Luft (mäßig orange, ab schlecht rot), Pollen (die zwei stärksten, ab mittlerer Belastung orange)
-function wxFaktenHTML(c){
-  const F=(kl,svg,w,l,t)=>`<div class="${kl}" title="${esc(t)}"><svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><span><b>${esc(w)}</b>${esc(l)}</span></div>`, f=[];
-  if(c.wind_speed_10m!=null){const g=Math.round(c.wind_gusts_10m||0), w=`${Math.round(c.wind_speed_10m)} km/h ${windRicht(c)}`;f.push(F(g>=50?"wa":"",WX_I.wind,w,`Böen ${g}`,`Wind ${w}, Böen ${g} km/h`));}
-  const lc=luftAktuell();if(lc){const k=luftStufe(lc.european_aqi);f.push(F(k>=3?"rot":k===2?"wa":"",WX_I.luft,LUFT_ST[k][1],"Luft",`Luft ${LUFT_ST[k][1]}`));}
-  const t=pollen?.tage?.[berlinDay()];
-  if(t){const hit=Object.entries(t).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).slice(0,2), w=hit.length?hit.map(x=>x[0]).join(", "):"keine";f.push(F(hit.some(x=>x[1]>=2.5)?"wa":"",WX_I.pollen,w,"Pollen",`Pollen: ${w}`));}
-  return f.length?`<div class="wx-fakten">${f.join("")}</div>`:"";
+// Handy: Wetter jetzt und Wetterhinweis stehen oben in der Mitte (#handy-kopf, über dem Fokus) – neben der Uhr in der rechten
+// Spalte kämen sie dort erst unter allem; breiter wieder zurück an die Uhr
+const HANDY=matchMedia("(max-width:699px)");
+function handyOrt(){
+  const k=$("#handy-kopf"), u=$(".uhr-z"), wj=$("#wx-jetzt"), wh=$("#wx-hinweis");if(!k||!u||!wj||!wh)return;
+  if(HANDY.matches){if(wj.parentElement!==k)k.append(wj,wh);}
+  else if(wj.parentElement===k){u.querySelector(".uhr")?.after(wj);u.after(wh);}
 }
-function wxKurzZeigen(){
-  const el=$("#wx-kurz");if(!el)return;
-  let h;
-  if(!wxRoh)h=`<div class="empty">${esc(wxFehlTxt())}</div>`;
-  else{
-    const {c,h:hh,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), pp=v=>v>=10?`${v} %`:"";
-    const std=[];for(let i=iNow+1;i<hh.time.length&&std.length<6;i+=2)std.push(`<div>${+hh.time[i].slice(11,13)}<b>${Math.round(hh.temperature_2m[i])}°</b><u>${pp(regenAb(hh,i))}</u></div>`);
-    const mx=dy.time[0]?Math.round(dy.temperature_2m_max[0]):null, mn=dy.time[0]?Math.round(dy.temperature_2m_min[0]):null;
-    const hm=mx!=null?`<small title="heute höchstens ${mx}°, mindestens ${mn}°"><span aria-hidden="true">↑</span> ${mx}° <span aria-hidden="true">↓</span> ${mn}°</small>`:"";
-    const alt=Date.now()-wxOk>30*60000?`<small class="wx-alt">Stand ${fmtT(wxOk)}</small>`:"";
-    h=`<div class="wxl"><div class="wx-k1">${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<span class="wx-g">${Math.round(c.temperature_2m)}°</span>`
-      +`<span class="wx-l"><b>${esc(s?.t||WMO[c.weather_code]||"")}</b>${hm}${s?.s?`<small>${esc(s.s)}</small>`:""}${alt}</span></div>`
-      +`<div class="wx-m">${std.length?`<div class="std">${std.join("")}</div>`:""}</div>`
-      +`<div class="wx-r">${wxSonneHTML()}${wxFaktenHTML(c)}</div></div>`;
-  }
-  if(el._html!==h){el.innerHTML=h;el._html=h;if(uebBereit)try{zlRand();}catch{}}   // die Leiste kann ihre Höhe ändern (Ausfall, Kurzsatz)
-}
-// Seite „Wetter“: jetzt (groß), Wind, Luft, Pollen, Tageslicht, 12 Stunden – die 7 Tage zeichnet showWeek
+if(HANDY.addEventListener)HANDY.addEventListener("change",handyOrt);else HANDY.addListener?.(handyOrt);
+handyOrt();
+// Seite „Wetter“: oben vier Kacheln (jetzt groß · Wind · Sonne · Luft & Pollen), darunter die nächsten 12 Stunden (Symbol,
+// Temperatur, Regen, Wind mit Richtung, Böen) – die 7 Tage zeichnet showWeek, Hinweise (Glätte, Warnung orange) warnungZeigen
 function wxSeiteZeigen(){
   const el=$("#wx");if(!el)return;
-  if(!wxRoh){el.innerHTML=`<div class="empty">${esc(wxFehlTxt())}</div>`;el.classList.remove("alarm");return;}
-  const {c,h,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), pp=v=>v>=10?`${v} %`:"";
+  if(!wxRoh){const h=`<div class="box wk-fehl"><div class="empty">${esc(wxFehlTxt())}</div></div>`;if(el._html!==h){el.innerHTML=h;el._html=h;}return;}
+  const {c,h,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), i0=dy.time?dy.time.indexOf(berlinDay()):-1;
   // Spalte „14:00“ = die Stunde 14–15 Uhr: Temperatur zu ihrem Beginn (Augenblickswert bei 14:00), Symbol und Regen aus den
   // Werten bei 15:00 – Wettercode und Niederschlag der Quelle gelten für die Stunde VOR ihrer Zeitmarke (wie regenAb)
   const codeAb=i=>h.weather_code?.[i+1]??h.weather_code?.[i];
-  const next=h.time.map((t,i)=>i).filter(i=>i>iNow).slice(0,11);
-  const cols=[`<div class="wx-c now"><span class="t">Jetzt</span>${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<b>${Math.round(c.temperature_2m)}°</b><span class="pp">${pp(regenAb(h,iNow))}</span></div>`]
-    .concat(next.map(i=>`<div class="wx-c"><span class="t">${esc(h.time[i].slice(11,16))}</span>${ico(codeAb(i),h.is_day?.[i],WMO[codeAb(i)])}<b>${Math.round(h.temperature_2m[i])}°</b><span class="pp">${pp(regenAb(h,i))}</span></div>`));
-  const hm=dy.time[0]?` · heute ${Math.round(dy.temperature_2m_max[0])}° / ${Math.round(dy.temperature_2m_min[0])}°`:"";
-  el.innerHTML=`<div class="wx-gross">${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<span class="wx-g">${Math.round(c.temperature_2m)}°</span>
-      <div><b>${esc(s?s.t+(s.s&&s.s!=="trocken"?", "+s.s:""):WMO[c.weather_code]||"")}${wxAltTxt()}</b><small>${esc((WMO[c.weather_code]&&!(s&&s.t===WMO[c.weather_code])?WMO[c.weather_code]+" · ":"")+"gefühlt "+Math.round(c.apparent_temperature)+"°"+hm)}</small></div></div>
-    <div class="wx-zeile">${windHTML(c)}<span class="lqi" id="luft" hidden></span><span class="wx-pol">${pollenHTML()}</span></div>
-    <div class="sun" id="sun" hidden></div>
-    <h3 class="abst">Stündlich</h3><div class="wx-strip">${cols.join("")}</div>`;
+  const hm=i0>=0?` · heute ${Math.round(dy.temperature_2m_max[i0])}° / ${Math.round(dy.temperature_2m_min[i0])}°`:"";
+  const satz=s?s.t+(s.s&&s.s!=="trocken"?", "+s.s:""):"";
+  const k1=`<div class="wk wk-jetzt"><div class="wk-gross">${ico(c.weather_code,c.is_day,WMO[c.weather_code]||"")}<b>${Math.round(c.temperature_2m)}°</b><span>${esc(WMO[c.weather_code]||"")}</span></div>`
+    +`<small>${esc((satz&&satz!==WMO[c.weather_code]?satz+" · ":"")+"gefühlt "+Math.round(c.apparent_temperature)+"°"+hm)}${wxAltTxt()}</small></div>`;
+  let k2="";
+  if(c.wind_speed_10m!=null){const g=Math.round(c.wind_gusts_10m||0), gm=i0>=0&&dy.wind_gusts_10m_max?Math.round(dy.wind_gusts_10m_max[i0]||0):null;
+    k2=`<div class="wk${g>=50?" wa":""}"><div class="wk-lab">Wind</div><div class="wk-wert">${windPfeil(c.wind_direction_10m)}${Math.round(c.wind_speed_10m)} km/h <i>aus ${esc(windRicht(c))}</i></div>`
+      +`<small>Böen ${g}${gm!=null?` · heute bis ${gm} km/h`:" km/h"}</small></div>`;}
+  const k3=`<div class="wk" id="sun"></div>`, k4=`<div class="wk" id="luft"></div>`;
+  // 12 Stunden ab jetzt: je Spalte eine Stunde, Zeilen Zeit · Symbol · Temperatur · Regen · Wind · Böen
+  const ii=[iNow,...h.time.map((t,i)=>i).filter(i=>i>iNow).slice(0,11)];
+  const reihe=(lab,f)=>`<span class="rl">${lab}</span>`+ii.map(f).join("");
+  const rp=i=>{const p=regenAb(h,i);return `<span class="r${p?"":" n"}"><i><b style="height:${Math.min(100,p)}%"></b></i>${p} %</span>`;};
+  const std=reihe("",i=>`<span class="z${i===iNow?" j":""}">${i===iNow?"Jetzt":esc(h.time[i].slice(11,16))}</span>`)
+    +reihe("",i=>i===iNow?ico(c.weather_code,c.is_day,WMO[c.weather_code]||""):ico(codeAb(i),h.is_day?.[i],WMO[codeAb(i)]||""))
+    +reihe("Temp.",i=>`<span class="t">${Math.round(i===iNow?c.temperature_2m:h.temperature_2m[i])}°</span>`)
+    +`<span class="sep"></span>`+reihe("Regen",rp)
+    +(Array.isArray(h.wind_speed_10m)?`<span class="sep"></span>`+reihe('Wind <small>km/h</small>',i=>`<span class="w">${windPfeil(h.wind_direction_10m?.[i])}${Math.round(h.wind_speed_10m[i]||0)}</span>`)
+      +reihe("Böen",i=>{const g=Math.round(h.wind_gusts_10m?.[i]||0);return `<span class="g${g>=50?" wa":""}">${g}</span>`;}):"");
+  const html=`<div class="wk4">${k1}${k2}${k3}${k4}</div><div class="box"><h3>Stündlich</h3><div class="wk-std-w"><div class="wk-std">${std}</div></div></div>`;
+  if(el._html!==html){el.innerHTML=html;el._html=html;}
 }
-function wxZeigen(){wxKurzZeigen();wxSeiteZeigen();showSun();showLuft();showWeek();try{warnungZeigen();}catch{}}   // Glätte-Hinweis hängt am Wetter
+function wxZeigen(){wxJetztZeigen();wxSeiteZeigen();showSun();showLuft();showWeek();try{warnungZeigen();}catch{}}   // Glätte-Hinweis hängt am Wetter
 loadWx();setInterval(()=>{if(!document.hidden)loadWx();},15*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-wxOk>5*60000)loadWx();});
 // Luftqualität (Open-Meteo, Europäischer Luftqualitätsindex): 0–20 sehr gut … ab 60 schlecht → Wetterfeld rot
@@ -1971,19 +1955,25 @@ let luft=null, luftOk=0;
 const LUFT_ST=[[20,"sehr gut"],[40,"gut"],[60,"mäßig"],[80,"schlecht"],[100,"sehr schlecht"],[1e9,"extrem schlecht"]];
 const luftAktuell=()=>luft&&Date.now()-luftOk<3*3600e3&&luft.european_aqi!=null?luft:null;
 const luftStufe=v=>{const i=LUFT_ST.findIndex(x=>v<x[0]);return i<0?LUFT_ST.length-1:i;};
+// Kachel „Luft & Pollen“ (Seite „Wetter“): Luftqualitätsindex (mäßig orange, ab schlecht rot), Feinstaub, Ozon, NO₂ und die
+// Pollen von heute (ab mittel bis hoch orange)
 function showLuft(){
-  const el=$("#luft"), box=$("#wx");if(!el)return;
-  const c=luftAktuell();
-  el.hidden=!c;if(!c){box?.classList.remove("alarm");return;}
-  const v=c.european_aqi, k=luftStufe(v), r=x=>x==null?"–":Math.round(x);
-  el.className="lqi s"+(k+1);box?.classList.toggle("alarm",k>=3);
-  el.innerHTML=`<small>LQI</small><b>${Math.round(v)}</b><span>${LUFT_ST[k][1]}</span>`;
-  el.title=`Luftqualitätsindex (0–20 sehr gut, ab 60 schlecht) · Feinstaub ${r(c.pm2_5)}, Ozon ${r(c.ozone)}, NO₂ ${r(c.nitrogen_dioxide)} µg/m³`;
+  const el=$("#luft");if(!el)return;
+  const c=luftAktuell(), p=pollenText(), r=x=>x==null?"–":Math.round(x);
+  let kl="wk", w="", u=[];
+  if(c){const k=luftStufe(c.european_aqi);kl+=k>=3?" rot":k===2?" wa":"";
+    w=`<div class="wk-wert">LQI ${Math.round(c.european_aqi)} <i>${esc(LUFT_ST[k][1])}</i></div>`;u.push(`Feinstaub ${r(c.pm2_5)} · Ozon ${r(c.ozone)} · NO₂ ${r(c.nitrogen_dioxide)}`);}
+  else w=`<div class="wk-wert"><i>Luft gerade nicht abrufbar</i></div>`;
+  const ph=p?`<small class="${p.hoch?"wa":""}">Pollen: ${esc(p.txt)}</small>`:"";
+  const h=`<div class="wk-lab">Luft &amp; Pollen</div>${w}${u.length?`<small>${esc(u.join(""))}</small>`:""}${ph}`;
+  if(el.className!==kl)el.className=kl;
+  if(el._html!==h){el.innerHTML=h;el._html=h;}
+  el.title=c?`Luftqualitätsindex (0–20 sehr gut, ab 60 schlecht) · Feinstaub ${r(c.pm2_5)}, Ozon ${r(c.ozone)}, NO₂ ${r(c.nitrogen_dioxide)} µg/m³`:"";
 }
 async function loadLuft(){
   try{const d=await getJSON("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=48.15&longitude=11.41&current=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone&timezone=Europe%2FBerlin");
     if(d.current&&Number.isFinite(+d.current.european_aqi)){luft=d.current;luftOk=Date.now();}}catch{}
-  showLuft();wxKurzZeigen();showWeek();
+  showLuft();
 }
 loadLuft();setInterval(()=>{if(!document.hidden)loadLuft();},30*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-luftOk>30*60000)loadLuft();});   // nach längerer Pause nicht bis zum nächsten Takt warten
@@ -3120,14 +3110,16 @@ function lageBerechnen(jetzt,q){
   const s4Fenster=s4Tag&&!!RG.sieAb&&!!RG.sieBis&&min>=hmMin(RG.sieAb)&&min<hmMin(RG.sieBis);
   const duLos=!!(wz&&naechster.a-jetzt<=3*3600e3&&jetzt<Math.max(wz.los+15*60e3,wz.ankunft));   // überfällig: bis zur Ankunft rot „jetzt“
 
-  // Kachel für eine S4-Fahrt, überall gleich (auch bei Störung): oben „S4 <Ziel> · <Planzeit>“, groß die Minuten bis zur
-  // Abfahrt, unten „Gl. 2 · pünktlich“ bzw. „Gl. 2 · +N min“ (orange, ab 1 min) bzw. „fällt aus“ (rot, Minuten durchgestrichen).
-  // Die passende Fahrt ist grün umrandet; endet sie vor dem Marienplatz, steht unten rot „nur bis …“.
+  // eine S4-Fahrt, überall gleich (auch bei Störung): o „S4 <Ziel> · <Planzeit>“, w die Minuten bis zur Abfahrt, u „Gl. 2 ·
+  // pünktlich“ bzw. „Gl. 2 · +N min“ (orange, ab 1 min) bzw. „fällt aus“ (rot). Die passende Fahrt ist grün umrandet; endet sie
+  // vor dem Marienplatz, steht rot „nur bis …“. Gezeigt wird sie als kleine Abfahrt in einer Zeile (f, app.js fokusZeigen):
+  // Minuten, Planzeit, Abweichung – Gleis und Quelle einmal dahinter.
   const s4Kachel=d=>{
     const kurz=endetVorher(d)&&!d.cancelled, sp=Math.round(+d.delayInMinutes||0), hl=d===passend;
     const o=`S4 ${rein(kurz?kurzEnde(d):d.destination)} · ${fmtT(planT(d))}`;
-    if(d.cancelled)return {o,w:mz(planT(d))+"′",u:"fällt aus",kl:"aus",ziel:"s4"};
-    return {o,w:mz(depT(d))+"′",wkl:sp>0?"late":"",
+    const f={zeit:fmtT(planT(d)),sp:d.cancelled?0:sp,aus:!!d.cancelled,kurz:kurz?rein(kurzEnde(d)):"",gl:d.platform?rein(String(d.platform)):"",db:!!d.db,rt:!!d.realtime};
+    if(d.cancelled)return {o,w:mz(planT(d))+"′",u:"fällt aus",kl:"aus",ziel:"s4",f};
+    return {o,w:mz(depT(d))+"′",wkl:sp>0?"late":"",f,
       u:[d.platform?"Gl. "+rein(d.platform):"",sp>0?`^^+${sp} min^^`:kurz?"":d.realtime?"pünktlich":"laut Fahrplan",kurz?`nur bis ${rein(kurzEnde(d))}`:"",d.db?"Quelle DB":""].filter(Boolean).join(" · "),
       kl:[hl?"hl":"",hl&&sp>0?"wa":"",kurz?"kurz":""].filter(Boolean).join(" "),ziel:"s4"};
   };
@@ -3179,7 +3171,7 @@ function lageBerechnen(jetzt,q){
         // der S4 (die Zeitleiste wiederholt Losfahren und S4 nicht)
         sub:[auto,st?stKurz(true,[...zk,...zr]):alarm?rein(alarm.t):"S4 ohne Störung"].filter(Boolean).join(" · ")};
       const ks=zk.map(d=>s4Kachel(d));
-      if(zr.length&&ks.length)ks[ks.length-1]={...ks[ks.length-1],u:[ks[ks.length-1].u,auchFahrten(zr)].filter(Boolean).join(" · ")};
+      if(zr.length&&ks.length)ks[ks.length-1]={...ks[ks.length-1],u:[ks[ks.length-1].u,auchFahrten(zr)].filter(Boolean).join(" · "),auch:auchFahrten(zr)};
       kacheln=[{o:nDu?nDu+" · Auto":"Dein Auto",...(nDu?{wer:"du",ow:"· Auto"}:{}),w:vorbei?"jetzt":lm+"′",u:`losfahren ${fmtT(wz.los)} · an ${fmtT(wz.ankunft)}`,
         kl:"hl",wkl:vorbei?"rot":wz.stau>=10?"late":"",ziel:"dienst"},...ks];
       if(busListe&&busListe.length)bus=busListe;
@@ -3222,7 +3214,7 @@ function lageBerechnen(jetzt,q){
     wahl.tipp="Ohne Auswahl gilt Büro (S4 morgens groß) · jederzeit änderbar unter „Dienst“ · nur mit PIN";
   }
   else wahl=null;
-  // Kacheln für Abend und Tag: nur, was nicht schon in Zeitleiste, Tageskarten oder rechter Spalte steht (keine Doppelungen)
+  // Kacheln für Abend und Tag: nur, was nicht schon in „Heute“, „Nächste Tage“ oder rechter Spalte steht (keine Doppelungen)
   const kino=Array.isArray(q.kino)?q.kino:[], evs=Array.isArray(q.events)?q.events:[];
   // Tipp: nur ein Vorschlag, der kein Treffer der Merkliste ist (die Treffer stehen in der Zeitleiste)
   const kTipp=()=>{const e=evs.find(x=>x&&!x.hit);return e?{o:"Tipp heute",w:e.t?fmtT(e.t):"heute",u:rein(e.titel),ziel:"freizeit"}:null;};
@@ -3348,7 +3340,7 @@ function lageBerechnen(jetzt,q){
     }
     return {tage,du,sie};
   })();
-  /* ---- Zeitleiste: nur heute, ab jetzt bis Tagesende (morgen und übermorgen stehen in den Tageskarten daneben) ---- */
+  /* ---- Zeitleiste („Heute“, rechts): nur heute, ab jetzt bis Tagesende (die nächsten Tage stehen in „Nächste Tage“ darunter) ---- */
   // Die Zeitspalte zeigt den Zeitpunkt, nach dem sortiert wird (bei Verspätung die tatsächliche Abfahrt, die Planzeit steht
   // dann im Text); was gerade gilt, steht direkt nach „Jetzt“ als „läuft“ bzw. „heute“ (auch der Kopf einer Störung – die
   // Zeiten der Fahrten stehen in den Zeilen darunter) – so läuft die Leiste von oben nach unten vorwärts. Jeder Eintrag führt
@@ -3426,19 +3418,18 @@ function lageBerechnen(jetzt,q){
   const zeitleiste=zs.slice(0,Math.max(12+hhN,bis)), kinoZl=new Set(zeitleiste.filter(x=>x.kino).map(x=>x.kino));
   return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,werwo,namen,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
 }
-/* ---------- Tageskarten (Übersicht, neben der Zeitleiste): morgen und übermorgen ----------
-   Für alle: Wochentag und Datum, Feiertag, Wetter (q.wxTage: Symbol, Höchst/Tiefst, Regen ab 30 %), Treffer der eigenen Merkliste
-   (q.merk: Kino/Events des Tages). Mit PIN und im Besuchsmodus: Termine (höchstens 3, dazu „+N weitere“; im Besuch ohne Urlaub,
-   siehe qs) und die geplante Absenkung (q.absPlan: mit PIN aus absenkFenster, im Besuch der zuletzt gesendete Plan).
-   Dienst und Büro stehen nicht hier, sondern in der Leiste „Wer ist wo“ (lageBerechnen, werwo). */
-const TK_TERMINE=3, WW_TAGE=5;   // WW_TAGE: Tage der Leiste „Wer ist wo“ (heute und die nächsten vier)
+/* ---------- Nächste Tage (Übersicht, unter „Heute“): die nächsten vier Tage, je Tag eine Zeile ----------
+   Für alle: Wochentag und Datum, Feiertag, Treffer der eigenen Merkliste (q.merk: Kino/Events des Tages); Wetter (q.wxTage) und die
+   geplante Absenkung (q.absPlan) liefert sie weiter mit, gezeigt werden sie auf „Wetter“ bzw. „Steuern“. Mit PIN und im Besuchsmodus:
+   Termine (höchstens 3, dazu „+N weitere“; im Besuch ohne Urlaub, siehe qs). Dienst und Büro je Tag kommen aus werwo (lageBerechnen). */
+const TK_TERMINE=3, WW_TAGE=5;   // WW_TAGE: Tage von „Wer ist wo“ (heute und die nächsten vier) – „Nächste Tage“ zeigt die vier
 function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
   q=q||{};
   const heute=bTag(jetzt);
   // Merkliste-Kino: ein Film (Titel + Kino) steht nur einmal – heute in der Zeitleiste (dort mit den Zeiten von morgen und
-  // übermorgen, kinoZl), sonst in der Karte „Morgen“ (mit „auch Sa 20:30“); das ganze Programm steht unter „Freizeit“
+  // übermorgen, kinoZl), sonst am ersten Tag, an dem er läuft (mit „auch Sa 20:30“); das ganze Programm steht unter „Freizeit“
   const gesehen=new Set(kinoZl||[]);
-  return [1,2].map(i=>{
+  return Array.from({length:WW_TAGE-1},(_,j)=>j+1).map(i=>{
     const d=dnPlus(heute,i), k={d,name:i===1?"Morgen":"Übermorgen",tag:`${WT_KURZ[wTag(d)]} ${+d.slice(8,10)}.${+d.slice(5,7)}.`,ft:feiertag(d)||"",
       privat:mitPriv,wx:null,termine:[],mehr:0,merk:[],abs:[]};
     const w=q.wxTage&&typeof q.wxTage==="object"?q.wxTage[d]:null;
@@ -3451,7 +3442,7 @@ function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
       mg.push({art:x.art==="kino"?"kino":"event",roh:x.titel+"|"+x.ort,t:Number.isFinite(x.t)?x.t:null,titel:rein(x.titel),ort:rein(x.ort),mehr:[]});}
     // läuft ein hier gezeigter Film am Tag danach auch: „auch Sa 20:30“ – nur dann zeigt der Tag danach ihn nicht noch einmal
     const danach=Array.isArray(q.merk?.[dnPlus(d,1)])?q.merk[dnPlus(d,1)]:[], gez=mg.slice(0,2);
-    if(i===1)for(const m of gez)if(m.art==="kino"){const z=danach.filter(y=>y&&y.art==="kino"&&y.titel+"|"+y.ort===m.roh&&Number.isFinite(y.t)).map(y=>fmtT(y.t));
+    for(const m of gez)if(m.art==="kino"){const z=danach.filter(y=>y&&y.art==="kino"&&y.titel+"|"+y.ort===m.roh&&Number.isFinite(y.t)).map(y=>fmtT(y.t));
       if(z.length){m.tag=`${WT_KURZ[wTag(dnPlus(d,1))]} ${z.slice(0,2).join(", ")}${z.length>2?" …":""}`;gesehen.add(m.roh);}}
     k.merk=gez.map(x=>({u:x.t?fmtT(x.t):"",titel:x.titel,s:[x.ort,x.mehr.length?"auch "+x.mehr.slice(0,2).join(", "):"",x.tag?"auch "+x.tag:""].filter(Boolean).join(" · ")}));
     if(!mitPriv&&!q.besuch){
@@ -3521,11 +3512,11 @@ function eventNaechstes(jetzt){
   const e=events.filter(e=>!e.cancelled&&e.start&&(e.end||e.start)>=heute&&e.start<=bis&&re.test(e.title)).sort((a,b)=>a.start<b.start?-1:1)[0];
   return e?{titel:e.title,start:e.start<heute?heute:e.start,ort:e.location||""}:null;
 }
-// Merkliste-Treffer für die Tageskarten (morgen, übermorgen): Kino-Vorstellungen und Events, die an dem Tag beginnen
-// → {"JJJJ-MM-TT": [{art, t, titel, ort}]}
+// Merkliste-Treffer für „Nächste Tage“ (die vier Tage nach heute und der Tag danach, für „auch …“): Kino-Vorstellungen und
+// Events, die an dem Tag beginnen → {"JJJJ-MM-TT": [{art, t, titel, ort}]}
 function merkTage(jetzt){
   const re=kwRe();if(!re)return {};
-  const heute=bTag(jetzt), tage=[dnPlus(heute,1),dnPlus(heute,2)], out={};
+  const heute=bTag(jetzt), tage=Array.from({length:WW_TAGE},(_,i)=>dnPlus(heute,i+1)), out={};
   for(const c of Object.values(cinemaCache)){
     if(!c||!Array.isArray(c.movies)||!Array.isArray(c.showtimes))continue;
     const mv=new Map(c.movies.map(m=>[String(m.id),m]));
@@ -3540,7 +3531,7 @@ function merkTage(jetzt){
 function lageDaten(jetzt=Date.now()){
   const privat=!besuch, zuege=depsFrisch()?stadtZuege():[], alarm=depAlarm();
   const dy=wxDaily, i0=dy?.time?dy.time.indexOf(bTag(jetzt)):-1;
-  // Tageskarten: Wetter von morgen und übermorgen; geplante Absenkung nur mit Heizungs-Passwort und vollständigen PIN-Daten
+  // Nächste Tage: Wetter von morgen und übermorgen; geplante Absenkung nur mit Heizungs-Passwort und vollständigen PIN-Daten
   const wxTage={};
   if(wxRoh&&Array.isArray(dy?.time))for(const n of [1,2]){const d=dnPlus(bTag(jetzt),n), i=dy.time.indexOf(d);
     if(i>=0)wxTage[d]={code:dy.weather_code?.[i],max:dy.temperature_2m_max?.[i],min:dy.temperature_2m_min?.[i],pp:dy.precipitation_probability_max?.[i]||0};}
@@ -3600,79 +3591,104 @@ function fokusZeigen(L){
   // „Du morgen“/„Sie morgen“: Symbol + „morgen“ (x.wer, x.ow); mit Symbol/Name darf die Zeile 3 Zeilen nehmen (.mn, index.html):
   // „[du]Alex · nächster Dienst“ bricht in schmalen Kacheln in 3 Zeilen um
   // läuft Musik, steht sie als letzte Kachel da – bei drei Kacheln statt der dritten (die PIN-Kachel bleibt)
-  const mk=muKachelHTML(), kl=mk&&L.kacheln.length>2?(L.kacheln[2].pin?[L.kacheln[0],L.kacheln[2]]:L.kacheln.slice(0,2)):L.kacheln;
-  const kh=kl.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("")+mk;
+  const s4=L.kacheln.filter(x=>x.f), ka=L.kacheln.filter(x=>!x.f);
+  const mk=muKachelHTML(), kl=mk&&ka.length>2?(ka[2].pin?[ka[0],ka[2]]:ka.slice(0,2)):ka;
+  // S4-Fahrten als eine Zeile kleiner Abfahrten (statt drei hoher Kacheln): groß die Minuten, daneben die Planzeit und, was
+  // abweicht („+2“ orange, „fällt aus“ bzw. „bis Pasing“ rot); die passende Fahrt grün umrandet. Gleis, Quelle und „auch …“
+  // stehen einmal dahinter. Steht davor eine Kachel (beide müssen los: dein Auto), rückt die Zeile neben sie (index.html).
+  let az="";
+  if(s4.length){
+    const ohne=t=>String(t||"").replace(/\^\^/g,"");
+    const ab=s4.map(x=>{const f=x.f, w=f.aus?`<s>${esc(x.w)}</s>`:esc(x.w);
+      const i=f.aus?'<i class="ba">fällt aus</i>':f.kurz?`<i class="ba">bis ${esc(f.kurz)}</i>`:f.sp>0?`<i>+${f.sp}</i>`:"";
+      return `<a class="abf ${x.kl||""}" href="#s4" aria-label="${esc(`${x.o}: ${f.aus?"fällt aus":"in "+x.w.replace("′"," min")}${x.u&&!f.aus?", "+ohne(x.u):""}`)}"><b class="${x.wkl||""}">${w}</b><span>${esc(f.zeit)}</span>${i}</a>`;}).join("");
+    const gl=[...new Set(s4.filter(x=>!x.f.aus&&x.f.gl).map(x=>x.f.gl))], auch=s4.map(x=>x.auch).filter(Boolean);
+    const n=[gl.length===1?"Gl. "+gl[0]:"",s4.some(x=>x.f.db&&!x.f.aus)?"Quelle DB":"",s4.every(x=>x.f.aus||!x.f.rt)&&s4.some(x=>!x.f.aus)?"laut Fahrplan":"",...auch].filter(Boolean).join(" · ");
+    az=`<div class="abf-z">${ab}${n?`<small>${fett(n)}</small>`:""}</div>`;
+  }
+  const kh=kl.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("")+az+mk;
   if(k._html!==kh){k.innerHTML=kh;k._html=kh;if(mk)muBilderSetzen();}
 }
-/* Leiste „Wer ist wo“ (unter den Kacheln, nur mit PIN-Daten): Spalten = heute und die nächsten Tage, je Person eine Zeile
-   (Symbol, mit Vornamen auch der Name). Antippen → „Dienst“. Ist die Mitte schmal (Handy, Hochformat), stehen die Tage
-   untereinander (index.html, .ws). Für Vorleseprogramme steht alles als Satz im aria-label. */
+/* „Heute“ (unter Fokus und Kacheln): links wer heute wo ist (nur mit PIN-Daten, je Person Symbol, Name, Dienst bzw. Büro und
+   darunter klein die Zeiten), rechts Termine und was heute läuft (zeitleisteZeigen). Sind beide den ganzen Tag zu Hause, liegt
+   der grüne Schimmer der Heizung auf „Steuern“ über dem Kasten (.gf). Antippen einer Person → „Dienst“. Für Vorleseprogramme
+   steht alles als Satz im aria-label. */
+const wwWort=w=>esc(w).replace("Homeoffice","Home&shy;office").replace("Wochenende","Wochen&shy;ende");   // lange Wörter trennen in schmalen Spalten
 function werwoZeigen(L){
-  const el=$("#werwo");if(!el)return;
+  const el=$("#werwo"), box=$("#heute");if(!el)return;
   L=L||lageJetzt();
-  const W=L.werwo;let h="";
-  if(W){
-    // lange Wörter dürfen in schmalen Spalten an der Fuge trennen („Home-office“)
-    const wort=w=>esc(w).replace("Homeoffice","Home&shy;office").replace("Wochenende","Wochen&shy;ende");
-    const zelle=(x,t)=>`<span class="ws-z ${x.k||""}${t.heute?" h":""}${t.beide?" gf":""}"><b>${wort(x.w)}</b>${x.s.map(y=>`<small>${esc(y)}</small>`).join("")}</span>`;
-    h=`<span class="ws-k"></span>`+W.tage.map(t=>`<span class="ws-k${t.heute?" h":""}${t.beide?" gf":""}"${t.ft||t.beide?` title="${esc([t.ft,t.beide?"beide zu Hause":""].filter(Boolean).join(" · "))}"`:""}>${t.name?esc(t.name)+" ":""}${esc(t.tag)}</span>`).join("");
-    for(const w of ["du","sie"])h+=`<span class="ws-l">${werMit(w,L.namen)}</span>`+W[w].map((x,i)=>zelle(x,W.tage[i])).join("");
-    const satz=w=>(L.namen?.[w]||w)+": "+W[w].map((x,i)=>`${W.tage[i].name||W.tage[i].tag} ${[x.w,...x.s].join(" ")}`).join(", ");
-    const gf=W.tage.filter(t=>t.beide).map(t=>t.name||t.tag).join(", ");
-    h=`<a class="ws" href="#dienst" aria-label="${esc(`Wer ist wo – ${satz("du")}; ${satz("sie")}${gf?`; beide zu Hause: ${gf}`:""} – antippen für Dienst`)}">${h}</a>`;
+  const W=L.werwo, t0=W?.tage?.[0];let h="";
+  if(W&&t0){
+    const p=w=>{const x=W[w][0], nm=L.namen?.[w];
+      return `<span class="hp ${x.k||""}"><span class="av">${werSym(w,nm)}</span><span class="ht"><b>${nm?`<span class="wn">${esc(nameKurz(nm))}</span> · `:""}${wwWort(x.w)}</b>${x.s.length?`<small>${esc(x.s.join(" · "))}</small>`:""}</span></span>`;};
+    const satz=w=>`${L.namen?.[w]||w}: ${[W[w][0].w,...W[w][0].s].join(" ")}`;
+    h=`<a class="h-wer-a" href="#dienst" aria-label="${esc(`Heute – ${satz("du")}; ${satz("sie")}${t0.beide?"; beide zu Hause":""} – antippen für Dienst`)}">${p("du")}${p("sie")}</a>`;
   }
   if(el.hidden!==!h)el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
+  if(box){box.classList.toggle("gf",!!t0?.beide);box.classList.toggle("mit-wer",!!h);
+    const ft=$("#heute-ft"), f=feiertag(bTag(Date.now()))||"", txt=[f,t0?.beide?"beide zu Hause":""].filter(Boolean).join(" · ");
+    if(ft){ft.hidden=!txt;if(ft.textContent!==txt)ft.textContent=txt;}}
 }
 function zeitleisteZeigen(L){
   const el=$("#zeitleiste");if(!el)return;
   L=L||lageJetzt();
-  const h=L.zeitleiste.map(x=>{
+  // „Jetzt“ steht nicht in der Liste: die Uhr steht rechts groß, der Fokus zeigt, was gerade gilt
+  const z=L.zeitleiste.filter(x=>x.kl!=="jetzt");
+  const h=z.map(x=>{
     if(x.hh)return `<div class="e ${x.kl}"><span class="u">${esc(x.u)}</span>${hhText(x.b,x.hh,L.namen)}${hhHaken(x.hh.id,x.b)}</div>`;
     const inner=`<span class="u">${esc(x.u)}</span><b>${x.s4?'<span class="s4b">S4</span>':""}${x.wer&&x.bw!=null?(x.vor?esc(x.vor)+" ":"")+werMit(x.wer,L.namen)+" "+fett(x.bw):fett(x.b)}${x.tag?`<span class="zl-tag">${esc(x.tag)}</span>`:""}</b>${x.s?`<small>${fett(x.s)}</small>`:""}`;
-    return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}">${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("");
+    return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}">${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("")
+    ||`<div class="zl-leer">Heute steht nichts mehr an</div>`;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
   zlRand();
 }
-// Tageskarten neben der Zeitleiste: Kopf (Tag, Feiertag, Wetter) führt zum Wetter, der Rest zur Seite „Dienst“ (ohne Privates:
-// Merkliste → „Freizeit“). Zeilen: links Uhrzeit, rechts der Text.
+// „Nächste Tage“: je Tag eine Zeile – Tag (Feiertag), mit PIN-Daten je Person Dienst bzw. Büro (aus werwo), dann Termine und
+// Treffer der Merkliste. Sind beide zu Hause, liegt der grüne Schimmer auf der Zeile. Antippen → „Dienst“ (ohne PIN-Daten und
+// nur Merkliste → „Freizeit“). Ohne PIN-Daten (und im Besuchsmodus) nur Tag und Termine – und nur Tage, an denen etwas ansteht
+// (sonst fällt der Kasten weg). In schmaler Mitte stehen die Termine unter den Personen (index.html).
 function tageskartenZeigen(L){
   const el=$("#tageskarten");if(!el)return;
   L=L||lageJetzt();
-  const zeile=(l,t,kl="",s="")=>`<span class="tk-z ${kl}"><i>${esc(l)}</i><span>${t}${s?` <small>${esc(s)}</small>`:""}</span></span>`;
-  const h=(L.tage||[]).map(k=>{
-    const wx=k.wx?`<span class="tk-wx">${ico(k.wx.code,1,WMO[k.wx.code]||"Wetter")}<b>${k.wx.max}°</b><small>/ ${k.wx.min}°</small>${k.wx.pp>=30?`<u>${k.wx.pp} %</u>`:`<u class="tr">trocken</u>`}</span>`:"";
-    const kopf=`<a class="tk-k" href="#wetter"><span class="tk-t"><b>${esc(k.name)}</b> · ${esc(k.tag)}${k.ft?`<span class="tk-ft">${esc(k.ft)}</span>`:""}</span>${wx}</a>`;
-    const z=[];
+  const W=L.werwo, mitW=!!(W&&W.tage?.length>1);
+  const zeile=(l,t,kl="",s="")=>`<span class="tn-t ${kl}"><i>${esc(l)}</i><span>${t}${s?` <small>${esc(s)}</small>`:""}</span></span>`;
+  const zelle=x=>x?`<span class="tn-p ${x.k||""}"><b>${wwWort(x.w)}</b>${x.s.length?`<small>${esc(x.s.join(" · "))}</small>`:""}</span>`:`<span class="tn-p"></span>`;
+  const rows=(L.tage||[]).map(k=>{
+    const z=[];if(!mitW&&!k.termine.length&&!k.merk.length)return "";
     // Termine und Merkliste gemeinsam nach Uhrzeit; ganztägige/laufende Termine zuerst, Merkliste ohne Uhrzeit zuletzt
     const uz=(u,ohne)=>/^\d\d:\d\d$/.test(u||"")?hmMin(u):ohne;
     const tm=[...k.termine.map(t=>({o:uz(t.u,-1),h:zeile(t.u,esc(t.titel),"te")})),
       ...k.merk.map(m=>({o:uz(m.u,1e4),h:zeile(m.u,`${esc(m.titel)}<em class="zl-tag">Merkliste</em>`,"mk",m.s)}))].sort((a,b)=>a.o-b.o);
     for(const x of tm)z.push(x.h);
     if(k.mehr)z.push(zeile("",`+${k.mehr} weitere`,"mehr"));
-    for(const a of k.abs)z.push(zeile("18°",`Heizung ${esc(fmtT(a.von))}–${esc(fmtT(a.bis))}`,"ab",besuch?"":"beide außer Haus"));
-    const ziel=k.privat||k.termine.length?"dienst":k.merk.length?"freizeit":k.abs.length?"steuern":"wetter";
-    return `<div class="tk" data-d="${esc(k.d)}">${kopf}${z.length?`<a class="tk-b" href="#${ziel}">${z.join("")}</a>`:""}</div>`;
+    const i=W?W.tage.findIndex(t=>t.d===k.d):-1, beide=i>0&&W.tage[i].beide;
+    const ziel=k.privat||k.termine.length?"dienst":k.merk.length?"freizeit":"dienst";
+    const tag=`<span class="tn-d"><b>${esc(k.tag.replace(/\d+\.$/,""))}</b>${k.ft?`<small>${esc(k.ft)}</small>`:""}</span>`;
+    return `<a class="tn${beide?" gf":""}" href="#${ziel}" data-d="${esc(k.d)}"${beide?` title="beide zu Hause"`:""}>${tag}${mitW?zelle(i>0?W.du[i]:null)+zelle(i>0?W.sie[i]:null):""}<span class="tn-te${z.length?"":" leer"}">${z.join("")||'<span class="tn-l">–</span>'}</span></a>`;
   }).join("");
+  const kopf=mitW?`<div class="tn tn-k" aria-hidden="true"><span></span><span>${werMit("du",L.namen)}</span><span>${werMit("sie",L.namen)}</span><span>Termine</span></div>`:"";
+  const h=rows?`<div class="tn-lab">Nächste Tage</div>${kopf}${rows}`:"";
+  el.classList.toggle("mit-wer",mitW);
   el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
   zlRand();
 }
-// Wand: Bleiben unter Fokus und Kacheln weniger als 260 px für Zeitleiste und Tageskarten (z. B. Unwetterband, Notiz und
+// Wand: Bleiben unter Fokus und Kacheln weniger als KOMPAKT px für „Heute“ und „Nächste Tage“ (z. B. Unwetterband, Notiz und
 // Saugroboter-Fehler zugleich), wird die Mitte kompakt (.knapp an .mitte: Bänder einzeilig, Fokus und Kacheln kleiner, index.html);
-// unter 150 px zeigt das Lüftungsband nur seinen Titel (.knapp, einzeilig – der Hinweis entfällt). Erst ohne „knapp“ messen, im selben
-// Durchlauf entscheiden (ohne Flackern). Am Handy blättert die Seite: dort ist unten immer genug Platz.
+// unter KNAPP px zeigt das Lüftungsband nur seinen Titel (.knapp, einzeilig – der Hinweis entfällt). Erst ohne „knapp“ messen, im
+// selben Durchlauf entscheiden (ohne Flackern). Am Handy blättert die Seite: dort ist unten immer genug Platz.
 function lueftKnapp(){
-  const el=$("#lueft"), u=document.querySelector(".mitte .unten"), KNAPP=150, KOMPAKT=260;if(!u)return;   // ohne Bänder ~465 px (unter der Wetterleiste)
+  const el=$("#lueft"), u=$("#heute"), KNAPP=260, KOMPAKT=340;if(!u)return;   // ohne Bänder und Kacheln ~520 px
   const mi=u.parentElement;if(!mi.clientHeight)return;   // andere Seite sichtbar: nichts ändern
   const wand=getComputedStyle(mi).overflowY==="hidden";   // nur an der Wand hat die Mitte eine feste Höhe (index.html)
   mi.classList.remove("knapp");el?.classList.remove("knapp");
   fokusPassen();   // Überschrift in der vollen Größe einpassen – sie bestimmt mit, wie viel unten bleibt
-  const h=wand?u.clientHeight:1e9;
+  const frei=()=>mi.getBoundingClientRect().bottom-(parseFloat(getComputedStyle(mi).paddingBottom)||0)-u.getBoundingClientRect().top;
+  const h=wand?frei():1e9;
   if(h<KOMPAKT){mi.classList.add("knapp");fokusPassen();}
   if(h<KNAPP&&el&&!el.hidden)el.classList.add("knapp");
 }
-// Wand (iPad quer): Zeitleiste und Tageskarten blättern im eigenen Kasten. Läuft einer über, wird er unten weich ausgeblendet
+// Wand (iPad quer): „Heute“ und „Nächste Tage“ blättern im eigenen Kasten. Läuft einer über, wird er unten weich ausgeblendet
 // (.mehr, index.html), solange darunter noch etwas kommt – nicht mitten in einer Zeile abgeschnitten. Am Handy blättert die
 // Seite (kein eigener Bildlauf): dort bleibt die Klasse weg.
 function zlRand(e){
@@ -4086,8 +4102,10 @@ function busZeigen(){
   if(uebBereit)uebersichtZeigen();
 }
 
-/* ---------- Unwetterwarnung (DWD über Bright Sky) und Glätte-Hinweis: Band oben auf jeder Seite ----------
-   minor (gelb) wird nicht gezeigt, moderate orange, severe/extreme rot. Glätte: um 1 °C oder kälter und Niederschlag erwartet. */
+/* ---------- Unwetterwarnung (DWD über Bright Sky) und Glätte-Hinweis ----------
+   minor (gelb) wird nicht gezeigt, moderate orange, severe/extreme rot. Glätte: um 1 °C oder kälter und Niederschlag erwartet.
+   Rot steht als Band über jeder Seite. Orange und Glätte: auf der Übersicht als Hinweis unter der Uhr (#wx-hinweis), auf „Wetter“
+   oben auf der Seite (#wx-warn), auf den anderen Seiten als Band. */
 const DWD_URL="https://api.brightsky.dev/alerts?lat=48.15&lon=11.41", DWD_STUFE=Object.assign(Object.create(null),{moderate:2,severe:3,extreme:4});   // ohne geerbte Schlüssel („constructor“ ist keine Warnstufe)
 var dwd=null, dwdOk=0, dwdTick=0;
 // Glätte in den nächsten 12 Stunden: Temperatur ≤ 1 °C und Niederschlag (Menge oder Wahrscheinlichkeit ab REGEN_AB) zur selben Stunde
@@ -4111,20 +4129,37 @@ function warnungBerechnen(jetzt,alerts,wx){
 }
 const dwdAktuell=()=>dwd&&Date.now()-dwdOk<3*3600e3?dwd:[];
 // Das Unwetterband steht direkt vor dem Fehlerband des Saugroboters – auf der Übersicht also in der Mitte (saBand): die rechte
-// Spalte (Uhr, Wetter, Zuhause, Saugroboter) verliert so keine Höhe; auf den anderen Seiten wie bisher über der ganzen Seite
+// Spalte (Uhr, Wetter, Zuhause, Saugroboter) verliert so keine Höhe; auf den anderen Seiten wie bisher über der ganzen Seite.
+// Beim Seitenwechsel zeichnet route() die Warnung neu (warnungZeigen): orange und Glätte wechseln dabei zwischen Band und Hinweis.
 function warnungOrt(){const el=$("#warnung"), sb=$("#sa-band");if(el&&sb&&el.nextElementSibling!==sb)sb.before(el);}
+const WARN_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>';
 function warnungZeigen(){
   const el=$("#warnung");if(!el)return;
   const jetzt=Date.now(), w=warnungBerechnen(jetzt,dwdAktuell(),wxRoh);
   const wann=a=>[a.von&&a.von>jetzt?"ab "+(bTag(a.von)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(a.von))]+" ")+fmtT(a.von):"",a.bis?"bis "+(bTag(a.bis)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(a.bis))]+" ")+fmtT(a.bis):""].filter(Boolean).join(" ");
   const kurz=t=>t.length>160?t.slice(0,159).replace(/\s+\S*$/,"")+" …":t;
-  const z=w.alerts.map(a=>`<span><b>${esc(a.titel)}</b> <small title="${esc(a.text)}">${esc([wann(a),kurz(a.text)].filter(Boolean).join(" · "))}</small></span>`);
-  if(w.glatt)z.push(`<span><b>Glätte möglich${w.glatt.t>jetzt+5*60e3?" ab "+esc(fmtT(w.glatt.t)):""}</b> <small>um ${esc(String(w.glatt.temp))}° und Niederschlag – Wege, Brücken und Bahnsteige vorsichtig</small></span>`);
-  const h=z.length?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";
+  // je Hinweis: Titel, Text (Band, „Wetter“) und kurz (Hinweis unter der Uhr)
+  const L=w.alerts.map(a=>({b:a.titel,s:[wann(a),kurz(a.text)].filter(Boolean).join(" · "),k:wann(a)||"amtliche Warnung",t:a.text}));
+  if(w.glatt)L.push({b:`Glätte möglich${w.glatt.t>jetzt+5*60e3?" ab "+fmtT(w.glatt.t):""}`,s:`um ${w.glatt.temp}° und Niederschlag – Wege, Brücken und Bahnsteige vorsichtig`,k:`um ${w.glatt.temp}° und Niederschlag`});
+  const z=L.map(x=>`<span><b>${esc(x.b)}</b> <small${x.t?` title="${esc(x.t)}"`:""}>${esc(x.s)}</small></span>`);
+  const p=seite||"start", ort=!L.length?"":w.stufe==="rot"?"band":p==="start"?"uhr":p==="wetter"?"wetter":"band";
+  const h=ort==="band"?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";
   warnungOrt();
   el.className="warnung"+(w.stufe?" "+w.stufe:"");el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
-  if(uebBereit){rechtsEng();zlRand();}   // das Band nimmt der rechten Spalte und unten in der Mitte Höhe
+  // Übersicht: kurz unter der Uhr – der erste Hinweis, weitere als „+1“
+  const u=$("#wx-hinweis");
+  if(u){const x=L[0], hu=ort==="uhr"?`${WARN_SVG}<span><b>${esc(x.b)}</b><small>${esc(x.k)}${L.length>1?` · +${L.length-1}`:""}</small></span><i aria-hidden="true">›</i>`:"";
+    u.className="wx-hinweis"+(w.stufe==="orange"?" orange":"");
+    if(u.hidden!==!hu)u.hidden=!hu;
+    if(u._html!==hu){u.innerHTML=hu;u._html=hu;u.setAttribute("aria-label",hu?L.map(y=>y.b+": "+y.s).join(" · ")+" – antippen für Wetter":"");}}
+  // „Wetter“: oben auf der Seite, mit dem ganzen Text; ohne Hinweis dort „keine amtlichen Warnungen“ klein
+  const ww=$("#wx-warn");
+  if(ww){const hw=ort==="wetter"?`${WARN_SVG}<span>${z.join("")}</span><em>DWD · Open-Meteo</em>`:"";
+    ww.className="wx-warn"+(w.stufe==="orange"?" orange":"");
+    if(ww.hidden!==!hw)ww.hidden=!hw;
+    if(ww._html!==hw){ww.innerHTML=hw;ww._html=hw;}}
+  if(uebBereit){rechtsEng();zlRand();}   // Band und Hinweis nehmen der rechten Spalte und unten in der Mitte Höhe
 }
 async function loadDwd(){
   try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();}
@@ -4137,17 +4172,15 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now(
 /* „Zuhause“ (rechte Spalte der Übersicht):
    - Futter und Klo als große Kacheln: antippen stellt direkt zurück (petTipp, wie auf „Steuern“, mit „Rückgängig“);
      orange ab PET_DUE, rot ab PET_GRR Stunden
-   - je Raum eine Zeile „Name · Ist · Feuchte · − Soll +“: −/+ über heatTipp (derselbe Weg wie auf „Steuern“: gebündelt, ein
-     /set, gleiche Fehler- und Sperrbehandlung); ohne Heizungs-Passwort nur die Anzeige. Antippen von Name/Werten → „Steuern“.
-     Darunter klein, was auf „Steuern“ als Hinweis steht (Absenkung, Fenster-Pause, Fenster offen, lüften) bzw. die Rückmeldung.
+   - je Raum eine Zeile „Name · Ist · Feuchte“ in einem Kasten, antippen → „Steuern“ (dort wird mit −/+ geregelt). Darunter klein,
+     was auf „Steuern“ als Hinweis steht (Absenkung, Fenster-Pause, Fenster offen, lüften) bzw. die Rückmeldung einer Eingabe dort.
    - Licht und Notizen klein in der Kopfzeile, antippen → „Steuern“
    Passt die rechte Spalte der Wand nicht ohne Blättern, rückt sie enger zusammen (rechtsEng, Klasse „eng“ in index.html). */
 function petVor(t){const a=petAgo(t);return !t?"noch nie":a==="jetzt"?"jetzt":"vor "+a;}
 const ZH_RAEUME=6, ZH_OK_MS=5000;   // höchstens 6 Räume · „gesetzt“ steht 5 s
 const ZH_TROPFEN='<svg viewBox="0 0 10 13" aria-hidden="true"><path d="M5 .6C3.6 2.8.8 6 .8 8.5a4.2 4.2 0 0 0 8.4 0C9.2 6 6.4 2.8 5 .6Z" fill="currentColor"/></svg>';
 let zhTimer=null;
-binde("#zuhause-r","click",e=>{const b=e.target.closest("button[data-a]"), z=b?.closest(".zr");if(z)heatTipp(+z.dataset.z,b.dataset.a);});
-function raeumeHTML(heizPw){
+function raeumeHTML(){
   const jetzt=Date.now();let bald=Infinity;
   const h=(Array.isArray(heatData?.raeume)?heatData.raeume:[]).slice(0,ZH_RAEUME).map(r=>{
     const pend=heatPending[r.id], soll=pend?pend.t:r.soll, heizt=(r.leistung||0)>0, feucht=raumFeucht(r), pause=raumPause(r), fs=feuchteStufe(r), fw=feuchteWert(r);
@@ -4159,10 +4192,8 @@ function raeumeHTML(heizPw){
     const fe=fw!=null?fw+" %":"";
     const kl=["zr",heizt?"heizt":"",feucht?"feucht":"",fs?"fe-"+fs:"",r.an||pend?"":"aus",pend?"neu":"",pend?.busy?"busy":"",ok?"ok":""].filter(Boolean).join(" ");
     const tit=`${r.name}${heizt?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · ${feuchtTitel(r)}`:""}`;
-    const ctl=heizPw?`<span class="zr-c"><button type="button" data-a="minus" aria-label="${esc(r.name)} kälter">−</button><b class="zr-s">${esc(sv)}</b><button type="button" data-a="plus" aria-label="${esc(r.name)} wärmer">+</button></span>`
-      :`<span class="zr-c nur"><b class="zr-s">${esc(sv)}</b></span>`;
-    return `<div class="${kl}" data-z="${esc(r.id)}" title="${esc(tit)}"><a class="zr-a" href="#steuern" aria-label="${esc(`${r.name}: ${f1(r.ist)} Grad${fe?", Luftfeuchte "+fe:""}${st?", "+st:""} – antippen für Steuern`)}">`
-      +`<span class="zr-n">${esc(r.name)}</span><span class="zr-i">${f1(r.ist)}°</span><span class="zr-h">${fe?ZH_TROPFEN+esc(fe):""}</span>${st?`<small class="zr-st ${stk}">${esc(st)}</small>`:""}</a>${ctl}</div>`;
+    return `<div class="${kl}" data-z="${esc(r.id)}" title="${esc(tit+" · eingestellt "+sv)}"><a class="zr-a" href="#steuern" aria-label="${esc(`${r.name}: ${f1(r.ist)} Grad${fe?", Luftfeuchte "+fe:""}, eingestellt ${sv}${st?", "+st:""} – antippen für Steuern`)}">`
+      +`<span class="zr-n">${esc(r.name)}</span><span class="zr-i">${f1(r.ist)}°</span><span class="zr-h">${fe?ZH_TROPFEN+esc(fe):""}</span>${st?`<small class="zr-st ${stk}">${esc(st)}</small>`:""}</a></div>`;
   }).join("");
   // „gesetzt“ nach 5 s wieder ausblenden
   clearTimeout(zhTimer);if(bald<Infinity)zhTimer=setTimeout(()=>{if(uebBereit)zuhauseZeigen();},bald+50);
@@ -4180,8 +4211,8 @@ function zuhauseZeigen(){
       const was=a==="futter"?"Futter":"Katzenklo", lab=`${was}: ${txt} – antippen: jetzt ${a==="futter"?"gefüttert":"gereinigt"}`;
       if(b.getAttribute("aria-label")!==lab)b.setAttribute("aria-label",lab);
       b.title=(a==="futter"?"Zuletzt gefüttert":"Klo zuletzt gereinigt")+(x?": "+new Date(x).toLocaleString("de-DE",{timeZone:"Europe/Berlin",weekday:"short",hour:"2-digit",minute:"2-digit"}):": noch nie");}}
-  // Räume (Zeilen mit −/+); ohne Heizungsdaten und ohne Passwort der Hinweis darauf
-  const rh=raeumeHTML(heizPw), hp=$("#zuhause-h"), ohnePw=!rh&&!!heatUrl&&!heizPw;
+  // Räume (Anzeige, geregelt wird auf „Steuern“); ohne Heizungsdaten und ohne Passwort der Hinweis darauf
+  const rh=raeumeHTML(), hp=$("#zuhause-h"), ohnePw=!rh&&!!heatUrl&&!heizPw;
   rz.hidden=!rh;if(rz._html!==rh){rz.innerHTML=rh;rz._html=rh;}
   if(hp)hp.hidden=!ohnePw;
   // Störung der Heizung (wie auf „Steuern“ im Hinweis über den Räumen): kurz, antippen → „Steuern“
@@ -4232,12 +4263,12 @@ function lueftZeigen(){
   if(neu&&uebBereit)zlRand();   // Band kam, ging oder wurde länger: Platz unten neu prüfen
 }
 // Sicherheitsnetz Wand: Die rechte Spalte soll ohne Blättern passen. Erst ohne Hilfen messen; läuft sie über, zuerst „knapp“
-// (Modus und Räume der Robby-Karte fallen weg), reicht das nicht, zusätzlich „eng“ (alles rückt zusammen) – im selben Durchlauf,
+// (die Felder der Robby-Karte fallen weg), reicht das nicht, zusätzlich „eng“ (alles rückt zusammen) – im selben Durchlauf,
 // also ohne Flackern. Unsichtbar (andere Seite): nichts ändern.
 function rechtsEng(){
   const re=$(".rechts");if(!re||!re.clientHeight)return;
   re.classList.remove("knapp","eng");
-  if(re.scrollHeight>re.clientHeight+1)re.classList.add("knapp");   // 1. Stufe: Modus und Räume der Robby-Karte weglassen (stehen auf „Steuern“)
+  if(re.scrollHeight>re.clientHeight+1)re.classList.add("knapp");   // 1. Stufe: Felder der Robby-Karte (zuletzt, Automatik) weglassen
   if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
   saZeilePassen();   // „eng“ ändert die Breite für den Text der Saugroboter-Zeile (kleineres Symbol)
 }
@@ -4767,7 +4798,7 @@ function route(){
   document.querySelectorAll("#nav a[data-p]").forEach(a=>a.setAttribute("aria-current",a.dataset.p===p?"page":"false"));
   if(vorher==="dienst"&&p!=="dienst")dienstZu();
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
-  if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="steuern")saEinZu();saBand();warnungOrt();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte)
+  if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="steuern")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte)
   if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
   const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>loadCinema(cinema),wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();hhKasten();muKasten();if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}

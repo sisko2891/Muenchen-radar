@@ -161,71 +161,84 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .kachel b.lang{font-size:1.45rem;font-size:clamp(1rem,17cqi,1.45rem);line-height:1.6;overflow-wrap:break-word;hyphens:auto}
 .kachel b.late{color:var(--wa)} .kachel.aus b{color:var(--ba);text-decoration:line-through}
 .kachel.kurz small:last-child,.kachel.aus small:last-child{color:var(--ba)}
-/* Zeitleiste des Tages: Uhrzeit links, Linie mit Punkten, Eintrag rechts – jeder Eintrag führt zur passenden Seite */
-.zl{position:relative;padding:10px 0 0 84px;border-top:1px solid var(--rand);min-height:0}
-.zl::before{content:"";position:absolute;left:68px;top:14px;bottom:0;width:2px;background:linear-gradient(var(--zl),var(--zl2) 70%)}
-.zl .e{position:relative;display:block;min-height:40px;padding:4px 0;color:var(--ink);text-decoration:none}
-.zl .e .u{position:absolute;left:-84px;top:4px;width:56px;text-align:right;color:var(--mu)}
-.zl .e::before{content:"";position:absolute;left:-21px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--fest);border:2px solid var(--zl)}
-.zl .e.jetzt::before{background:var(--zl);box-shadow:0 0 0 5px color-mix(in srgb,var(--zl) 22%,transparent),0 0 18px 2px color-mix(in srgb,var(--zl) 55%,transparent)}
-.zl .e b{font-weight:600}
-.zl .e small{display:block;color:var(--mu);font-size:.8rem}
+/* S4-Fahrten unter dem Fokus (app.js fokusZeigen): eine Zeile kleiner Abfahrten – groß die Minuten, daneben Planzeit und
+   Abweichung (orange „+2“, rot „fällt aus“/„bis Pasing“); die passende Fahrt grün umrandet; Gleis und Quelle einmal dahinter.
+   Steht davor eine Kachel (beide müssen los: dein Auto), rückt die Zeile neben sie. */
+.abf-z{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.kacheln>.kachel:first-child:nth-last-child(2)+.abf-z{grid-column:2/-1;align-self:center}
+.abf{display:inline-flex;align-items:baseline;gap:7px;min-height:44px;padding:9px 15px;border-radius:999px;background:var(--k2);box-shadow:var(--glas);
+  color:var(--mu2);text-decoration:none;font:500 .92rem var(--f);white-space:nowrap}
+.abf b{font:600 1.2rem/1 var(--f);color:var(--ink)} .abf b.late{color:var(--wa)}
+.abf i{font-style:normal;font-weight:600;font-size:.84rem;color:var(--wa)} .abf i.ba{color:var(--ba)}
+.abf.hl{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 70%,transparent)}
+.abf.hl.wa{background:color-mix(in srgb,var(--wa) 12%,var(--k2));box-shadow:inset 0 0 0 1px var(--wa)}
+.abf.aus{background:var(--stoer);color:var(--stoer-mu)} .abf.aus b{color:var(--ba)}
+.abf-z>small{min-width:0;margin-left:2px;color:var(--mu2);font-size:.88rem}
+/* „Heute“ (app.js werwoZeigen, zeitleisteZeigen): ein Kasten – links wer heute wo ist (nur mit PIN-Daten), rechts die Liste:
+   Uhrzeit, Eintrag (jeder führt zur passenden Seite). Sind beide den ganzen Tag zu Hause, liegt der grüne Schimmer der Heizung
+   auf „Steuern“ über dem Kasten (.gf). Ohne PIN-Daten nimmt die Liste die ganze Breite. */
+.heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px 22px;min-width:0;min-height:0;
+  padding:13px 18px 12px;border-radius:18px;background:var(--k);box-shadow:var(--glas)}
+.heute.mit-wer{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
+.heute.gf,.tn.gf{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}
+.h-kopf{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;min-width:0}
+.h-lab,.tn-lab{font:700 .72rem var(--f);letter-spacing:.12em;text-transform:uppercase;color:var(--h3)}
+.h-dat{color:var(--mu2);font-size:.86rem}
+.h-ft{font:600 .7rem var(--f);padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--lila) 20%,transparent);color:var(--lila)}
+.heute.gf .h-ft{background:color-mix(in srgb,var(--ok) 22%,transparent);color:#a6ecc6}
+.h-wer{min-width:0}
+.h-wer-a{display:flex;flex-direction:column;gap:4px;color:inherit;text-decoration:none}
+.hp{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;gap:0 10px;min-height:44px;padding:3px 0}
+.hp .av{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.08)}
+.hp .av svg.wer{width:24px;height:24px;vertical-align:0}
+.hp .ht{min-width:0}
+.hp b{display:block;font:600 1.06rem/1.25 var(--f);overflow-wrap:anywhere;hyphens:manual}
+.hp b .wn{margin:0;font-weight:600}
+.hp small{display:block;color:var(--mu);font-size:.84rem;line-height:1.3}
+.hp.fr b{color:var(--lila)} .hp.ho b{color:var(--ok)} .hp.blass b,.hp.vorbei b{color:var(--mu2)} .hp.aend b{color:var(--ba)}
+.heute.gf .hp.fr b,.tn.gf .tn-p.fr b{color:#e2ccff} .heute.gf .hp small,.tn.gf .tn-p small{color:var(--mu2)}
+.heute.mit-wer .zl{border-left:1px solid var(--rand);padding-left:20px}
+/* Liste: Uhrzeit links (Farbe des Himmels), Eintrag rechts */
+.zl{min-width:0;min-height:0}
+.zl .e{display:grid;grid-template-columns:3.3rem minmax(0,1fr);column-gap:10px;align-items:baseline;min-height:40px;padding:5px 0;color:var(--ink);text-decoration:none}
+.zl .e>.u{grid-row:1/span 2;color:var(--zl);font:600 .9rem var(--f);white-space:nowrap}
+.zl .e>:not(.u){grid-column:2}
+.zl .e b{font-weight:600;font-size:1.02rem}
+.zl .e small{display:block;color:var(--mu);font-size:.82rem}
+.zl-leer{padding:8px 0;color:var(--mu);font-size:.9rem}
 .zl-tag{font:600 .68rem var(--f);font-style:normal;padding:1px 7px;border-radius:999px;background:var(--tag-bg);color:var(--tag-ink);margin-left:6px;vertical-align:1px}
-/* Unten in der Mitte: Zeitleiste (nur heute) und daneben die Tageskarten morgen/übermorgen – auf der Wand rechts untereinander,
-   iPad hochkant darunter nebeneinander, am Handy darunter untereinander. Kopf der Karte → Wetter, Rest → Dienst. */
-/* Wer ist wo (app.js werwoZeigen): Spalten = heute (hervorgehoben) und die nächsten 4 Tage, je Person eine Zeile. Die eine
-   Stelle für Dienst und Büro – Zeitleiste und Tageskarten darunter zeigen nur noch Termine. Ist die Mitte schmal (Handy,
-   Hochformat): Tage untereinander, je Person eine Spalte. */
-.ws-w{flex:none;min-width:0;container-type:inline-size}
-.ws{display:grid;grid-template-columns:auto minmax(0,1.3fr) repeat(4,minmax(0,1fr));min-width:0;background:var(--k);border-radius:18px;box-shadow:var(--glas);overflow:hidden;color:inherit;text-decoration:none}
-.ws>span{min-width:0;padding:6px 10px;font-size:.84rem;line-height:1.25;border-top:1px solid var(--rand)}
-.ws>.ws-k{border-top:0;padding-top:8px;font:700 .68rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ws>.h{background:rgba(255,255,255,.075)} .ws>.ws-k.h{color:var(--gelb)}
-/* beide zu Hause (frei, krank, Urlaub; Homeoffice zählt mit): grüner Schimmer über die ganze Spalte, wie die Raumkarten der Heizung */
-.ws>.gf{background:rgba(64,150,108,.25)}
-.ws>.ws-l{display:flex;align-items:center;gap:3px;max-width:8.2rem;padding-right:6px;font-size:.88rem;white-space:nowrap}
-.ws>.ws-l svg.wer{width:20px;height:20px}
-.ws>.ws-l .wn{overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
-.ws-z b{display:block;font-weight:700;overflow-wrap:anywhere;hyphens:manual}
-.ws-z small{display:block;color:var(--mu);font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ws-z.aend small,.ws-z.blass small{white-space:normal;overflow-wrap:anywhere}   /* Bemerkung zu gesperrt/„Änd“: darf umbrechen */
-.ws-z.fr b{color:var(--lila)} .ws-z.ho b{color:var(--ok)} .ws-z.blass b,.ws-z.vorbei b{color:var(--mu2);font-weight:600} .ws-z.aend b{color:var(--ba)}
-.mitte.knapp .ws>span{padding-top:4px;padding-bottom:4px} .mitte.knapp .ws>.ws-k{padding-top:6px}
-@container (max-width:640px){.ws>span{padding-left:8px;padding-right:6px}.ws>.ws-l{padding-right:2px}.ws-z small{font-size:.68rem}}
-/* schmal: die Felder füllen spaltenweise (Kopf, du, sie) – so stehen die Tage untereinander */
-@container (max-width:500px){
-  .ws{grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);grid-template-rows:repeat(6,auto);grid-auto-flow:column}
-  .ws>span{padding:6px 10px}
-  .ws>.ws-k{padding-top:6px;display:flex;align-items:center}
-  .ws>span:nth-child(6n+1){border-top:0}
-  .ws>.ws-l{max-width:none}
-  .ws-z small{font-size:.72rem}
+/* „Nächste Tage“ (app.js tageskartenZeigen): je Tag eine Zeile – Tag · du · sie · Termine; ohne PIN-Daten Tag · Termine.
+   Beide zu Hause: grüner Schimmer über der Zeile. In schmaler Mitte (Handy, Tablet hochkant) stehen die Termine unter den Personen. */
+.tage-n{flex:none;min-width:0;padding:13px 10px 6px;border-radius:18px;background:var(--k);box-shadow:var(--glas);container-type:inline-size}
+.tn-lab{display:block;padding:0 8px 4px}
+.tn{display:grid;grid-template-columns:4.4rem minmax(0,1fr);gap:2px 12px;align-items:start;min-height:44px;padding:8px;border-radius:12px;color:inherit;text-decoration:none}
+.tage-n.mit-wer .tn{grid-template-columns:4.4rem minmax(0,1fr) minmax(0,1fr) minmax(0,1.25fr)}
+.tn+.tn{box-shadow:0 -1px 0 rgba(255,255,255,.07)}
+.tn-k{min-height:0;padding:2px 8px 4px;align-items:center}
+.tn-k>span{display:flex;align-items:center;gap:4px;min-width:0;font:600 .86rem var(--f);color:var(--mu2);white-space:nowrap;overflow:hidden}
+.tn-k svg.wer{width:20px;height:20px;vertical-align:0}
+.tn-k .wn{overflow:hidden;text-overflow:ellipsis}
+.tn-d{min-width:0} .tn-d b{display:block;font:700 .82rem var(--f);letter-spacing:.08em;text-transform:uppercase;color:var(--h3);padding-top:2px}
+.tn-d small{display:block;font-size:.7rem;color:var(--lila);line-height:1.2}
+.tn.gf .tn-d b{color:var(--ink)} .tn.gf .tn-d small{color:#e2ccff}
+.tn-p{min-width:0} .tn-p b{display:block;font:600 .98rem/1.25 var(--f);overflow-wrap:anywhere;hyphens:manual}
+.tn-p small{display:block;color:var(--mu);font-size:.8rem;line-height:1.3}
+.tn-p.fr b{color:var(--lila)} .tn-p.ho b{color:var(--ok)} .tn-p.blass b{color:var(--mu2);font-weight:500} .tn-p.aend b{color:var(--ba)}
+.tn-te{min-width:0}
+.tn-t{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:8px;align-items:baseline;font-size:.93rem;line-height:1.3;padding:1px 0}
+.tn-t>i{font:600 .82rem var(--f);font-style:normal;color:var(--zl);white-space:nowrap}
+.tn-t>span{min-width:0;overflow-wrap:anywhere}
+.tn-t small{color:var(--mu);font-size:.78rem}
+.tn-t.mehr>span{color:var(--mu);font-size:.8rem}
+.tn-t.mk .zl-tag{margin-left:5px}
+.tn-l{color:var(--mu);opacity:.6}
+/* schmal: Termine unter den Personen, leere Termine fallen weg */
+@container (max-width:560px){
+  .tage-n.mit-wer .tn{grid-template-columns:3.4rem minmax(0,1.15fr) minmax(0,1fr)}
+  .tage-n.mit-wer .tn-te{grid-column:2/-1}
+  .tage-n.mit-wer .tn-te.leer,.tage-n.mit-wer .tn-k>span:last-child{display:none}
+  .tn-p small{font-size:.76rem}
 }
-.unten{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;border-top:1px solid var(--rand)}
-.unten>.zl{border-top:0}
-.unten:has(>.tage2[hidden]){grid-template-columns:minmax(0,1fr)!important}
-.tage2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start;min-width:0}
-.tk{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--k);border-radius:18px;box-shadow:var(--glas);container-type:inline-size}
-.tk>a{color:inherit;text-decoration:none;min-width:0}
-/* Kopf als Tippfläche mindestens 44 px hoch; steht nur der Kopf in der Karte (Besuch, ohne PIN), füllt er die ganze Karte (52 px) */
-.tk-k{display:flex;align-items:center;align-content:center;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;min-height:44px;padding:8px 12px 6px 15px}
-.tk{min-height:52px} .tk>.tk-k:only-child{flex:1}
-.tk-t{min-width:0;font-size:.88rem;color:var(--mu2)} .tk-t b{color:var(--ink);font-weight:700}
-.tk-ft{display:inline-block;font:600 .68rem var(--f);padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--lila) 20%,transparent);color:var(--lila);margin-left:6px;vertical-align:1px}
-.tk-wx{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:.9rem}
-.tk-wx svg{width:26px;height:26px;flex:none;margin:-3px 0}
-.tk-wx b{font-weight:600} .tk-wx small{color:var(--mu);font-size:.82rem}
-.tk-wx u{text-decoration:none;color:var(--ac);font:600 .78rem var(--f);margin-left:3px}
-.tk-wx u.tr{color:var(--mu);font-weight:500}   /* „trocken“ (unter 30 % Regen) leise */
-.tk-b{display:block;flex:1;padding:1px 12px 9px 15px}
-.tk-z{display:grid;grid-template-columns:2.8rem minmax(0,1fr);gap:8px;align-items:baseline;padding:2px 0;font-size:.88rem;line-height:1.3}
-.tk-z>i{font:600 .72rem var(--f);font-style:normal;color:var(--mu);white-space:nowrap}
-.tk-z>span{min-width:0;overflow-wrap:anywhere}
-.tk-z small{color:var(--mu);font-size:.76rem}
-.tk-z.mehr>span{color:var(--mu);font-size:.78rem}
-.tk-z.ab>span{color:var(--ac)}
-.tk-z.mk .zl-tag{margin-left:5px}
-@container (max-width:230px){.tk-z{grid-template-columns:2.3rem minmax(0,1fr);gap:6px;font-size:.8rem}.tk-k{padding-left:13px}.tk-b{padding-left:13px}}
 .rechts{display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--rechts);border-left:1px solid var(--nav-rand);
   padding:calc(22px + var(--sy,0px)) calc(20px - var(--sx,0px)) 20px calc(20px + var(--sx,0px))}
 .rechts h3{font:700 .7rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 6px}
@@ -239,65 +252,27 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
   color:var(--ink);font:600 .68rem/1.1 var(--f);white-space:nowrap}
 .gast-wlan svg{width:22px;height:22px;flex:none;color:var(--ac)}
 .gast-wlan:active{transform:scale(.97)}
-.datum{margin-top:4px;color:var(--mu);font-size:.9rem}
 .lage{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .lage:not(:has(> :not([hidden]))){display:none}
 .status{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .status:not(:has(> :not([hidden]))){display:none}
-.wxk,.zuhause{display:block;color:inherit;text-decoration:none;min-width:0}
-.wx-g{font:300 2.6rem/1 var(--f);letter-spacing:-.03em;flex:none}
-/* Wetterleiste oben in der Mitte der Übersicht (app.js wxKurzZeigen): breit drei Blöcke nebeneinander – jetzt | Stunden | Sonnenlauf
-   und Wind/Luft/Pollen; schmaler (kleines Tablet quer) zwei Zeilen, ganz schmal (iPad hochkant, Handy) alles untereinander.
-   Am Handy steht sie unter Zeitleiste und Tageskarten (wie zuvor nach dem Wichtigsten). */
-.wxk{flex:none;container-type:inline-size;margin:-4px 0 0;padding-bottom:12px;border-bottom:1px solid var(--rand)}
-.wxl{display:grid;grid-template-columns:auto minmax(196px,1fr) 240px;align-items:center}
-.wx-k1{display:flex;align-items:center;gap:8px;min-width:0}
-.wx-k1>svg{width:52px;height:52px;flex:none;filter:drop-shadow(0 4px 14px rgba(0,0,0,.35))}
-.wx-k1 .wx-g{font-weight:200;font-size:3.2rem;letter-spacing:-.04em}
-.wx-l{min-width:0}
-.wx-l b{display:block;font-size:.98rem;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wx-l small{display:block;font-size:.76rem;line-height:1.25;color:var(--mu2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wx-alt{font-weight:600;font-size:.9em;color:var(--wa);letter-spacing:0;text-transform:none;white-space:nowrap}   /* „Stand 14:05“ bei altem Wetter */
-.wx-l small.wx-alt{color:var(--wa);font-weight:600}
-.wx-m{min-width:0;padding:0 10px;margin:0 12px;border-left:1px solid var(--rand);border-right:1px solid var(--rand)}
-.std{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;font-size:.74rem;color:var(--mu)}
-.std b{display:block;color:var(--ink);font-size:.98rem}
-.std u{display:block;text-decoration:none;color:var(--ac);font-size:.66rem;min-height:.95em;white-space:nowrap}
-.wx-r{min-width:0}
-/* Sonnenlauf: Aufgang – Linie (hell bis jetzt, Marke = jetzt) – Untergang; nachts nur der nächste Aufgang zwischen zwei Strichen */
-.wx-sonne{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;margin:0 0 8px;font-size:.7rem;color:var(--mu2);white-space:nowrap}
-.wx-sonne .bahn{position:relative;height:4px;border-radius:99px;background:rgba(255,255,255,.13)}
-.wx-sonne .bahn i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#ff9d6c,#ffd27a)}
-.wx-sonne .bahn u{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#ffd27a;box-shadow:0 0 0 3px rgba(255,210,122,.22),0 0 12px 2px rgba(255,210,122,.7)}
-.wx-sonne svg{width:13px;height:13px;vertical-align:-2px;margin-right:3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.wx-sonne.nacht{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);color:var(--mu)}
-.wx-sonne.nacht .bahn{height:1px}
-.wx-fakten{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px}
-.wx-fakten>div{display:flex;align-items:center;gap:5px;min-width:0}
-.wx-fakten svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--mu2);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.wx-fakten span{min-width:0;font-size:.64rem;color:var(--mu);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wx-fakten b{display:block;font-size:.76rem;font-weight:600;color:var(--ink);white-space:normal;overflow-wrap:anywhere;-webkit-hyphens:auto;hyphens:auto}   /* langer Wert (zwei Pollen, „sehr schlecht“) bricht um statt abzuschneiden */
-.wx-fakten .wa b{color:var(--wa)} .wx-fakten .wa svg{stroke:var(--wa)}
-.wx-fakten .rot b{color:var(--ba)} .wx-fakten .rot svg{stroke:var(--ba)}
-/* breit: der rechte Block nimmt bis 300px, gibt aber als Erster nach (bis 240px) – erst danach wird der Satz links gekürzt */
-@container (min-width:700px){
-  .wxl{display:flex}
-  .wx-k1{flex:0 1 auto}
-  .wx-l{padding-right:1px}   /* Luft für Rundung: sonst kürzt schon ein Bruchteil eines Pixels den Satz mit „…“ */
-  .wx-m{flex:1 1 172px;min-width:172px}
-  .wx-r{flex:0 1000000 300px;min-width:240px}
-}
-@container (max-width:699px){
-  .wxl{grid-template-columns:auto minmax(0,1fr);row-gap:10px}
-  .wx-m{margin:0 0 0 12px;padding:0 0 0 10px;border-right:0}
-  .wx-r{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;align-items:center}
-  .wx-sonne{margin:0}
-}
-@container (max-width:459px){
-  .wxl{grid-template-columns:minmax(0,1fr)}
-  .wx-m{margin:0;padding:8px 0 0;border-left:0;border-top:1px solid var(--rand)}
-  .wx-r{grid-template-columns:minmax(0,1fr);gap:8px}
-}
+.zuhause{display:block;min-width:0}
+/* Wetter jetzt neben der Uhr (app.js wxJetztZeigen): Symbol und Temperatur, antippen → „Wetter“ */
+.wx-jetzt{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end;min-width:0;min-height:52px;padding:2px 6px 2px 2px;border-radius:16px;color:var(--ink);text-decoration:none}
+.wx-jetzt svg{width:48px;height:48px;flex:none;filter:drop-shadow(0 4px 14px rgba(0,0,0,.35))}
+.wx-jetzt b{font:300 2.3rem/1 var(--f);letter-spacing:-.02em}
+.wx-jetzt small{flex-basis:100%;text-align:right;font-size:.72rem}
+.wx-alt{font-weight:600;color:var(--wa);letter-spacing:0;text-transform:none;white-space:nowrap}   /* „Stand 14:05“ bei altem Wetter */
+.uhr-z .wx-jetzt{margin-left:auto}
+/* Wetterhinweis unter der Uhr (app.js warnungZeigen): Glätte bzw. amtliche Warnung Stufe orange – antippen → „Wetter“ */
+.wx-hinweis{display:flex;align-items:center;gap:9px;min-height:44px;margin-top:8px;padding:8px 12px;border-radius:13px;background:rgba(255,160,80,.17);color:#ffd6ad;
+  box-shadow:inset 0 0 0 1px rgba(255,170,100,.38);font:600 .92rem/1.25 var(--f);text-decoration:none}
+.wx-hinweis svg,.wx-warn svg{width:20px;height:20px;flex:none;fill:none;stroke:#ffb070;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.wx-hinweis>span{min-width:0} .wx-hinweis b{display:block;font-weight:600}
+.wx-hinweis small{display:block;font-weight:400;font-size:.8rem;color:#f3c9a3}
+.wx-hinweis>i{margin-left:auto;font-style:normal;opacity:.7}
+/* Handy: Wetter jetzt und Hinweis oben in der Mitte (app.js handyOrt) */
+.handy-kopf{display:none}
 .zh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}   /* ohne Heizungs-Passwort: der Hinweis darauf (breit) */
 .zh span{display:block;min-width:0;background:var(--k2);border-radius:10px;padding:5px 8px;font-size:.7rem;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zh b{display:block;color:var(--ink);font-size:1rem;font-weight:500;overflow:hidden;text-overflow:ellipsis}
@@ -319,14 +294,15 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 @keyframes pkfrisch{0%{transform:scale(.94);background:color-mix(in srgb,var(--ok) 40%,var(--k2));box-shadow:inset 0 0 0 2px var(--ok)}
   15%{transform:scale(1.04)}30%{transform:scale(1)}65%{background:color-mix(in srgb,var(--ok) 22%,var(--k2));box-shadow:inset 0 0 0 2px var(--ok)}
   100%{background:var(--k2);box-shadow:inset 0 0 0 2px transparent}}
-/* Räume auf der Übersicht: ruhige Liste, je Zeile Name · Ist · Feuchte · − Soll + (Tippflächen 40 px). Darunter klein der Hinweis
-   wie auf „Steuern“ (Absenkung, Fenster, lüften) bzw. die eigene Eingabe. Schmale Spalte (iPad hochkant): Feuchte unter der Temperatur. */
+/* Räume auf der Übersicht: ein ruhiger Kasten, je Zeile Name · Ist · Feuchte (antippen → „Steuern“, dort wird geregelt). Darunter
+   klein der Hinweis wie auf „Steuern“ (Absenkung, Fenster, lüften) bzw. die Eingabe dort. Schmale Spalte: Feuchte unter der Temperatur. */
 .zuhause{container-type:inline-size}
 .zuhause h3{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
 .zh-ab{font:600 .72rem var(--f);letter-spacing:0;text-transform:none;color:var(--ac);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.zh-r{display:grid;gap:4px;margin-bottom:6px}
-.zr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:40px;border-radius:13px;background:var(--k2);box-shadow:var(--glas)}
-.zr-a{display:grid;grid-template-columns:minmax(0,1fr) 2.6rem 2.55rem;column-gap:6px;align-items:baseline;align-content:center;min-height:40px;padding:3px 4px 3px 10px;color:inherit;text-decoration:none}
+.zh-r{display:grid;margin-bottom:6px;border-radius:14px;background:var(--k2);box-shadow:var(--glas);overflow:hidden}
+.zr{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-height:40px}
+.zr+.zr{box-shadow:0 -1px 0 rgba(255,255,255,.06)}
+.zr-a{display:grid;grid-template-columns:minmax(0,1fr) 3rem 3.1rem;column-gap:8px;align-items:baseline;align-content:center;min-height:40px;padding:3px 14px;color:inherit;text-decoration:none}
 .zr-n{min-width:0;font-size:.84rem;color:var(--mu2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zr-i{font-size:.98rem;font-weight:600;text-align:right;white-space:nowrap}
 .zr-h{display:inline-flex;align-items:baseline;justify-content:flex-end;gap:2px;font-size:.72rem;color:var(--mu);white-space:nowrap}
@@ -336,13 +312,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zr.fe-ba .zr-st.lu{color:var(--ba)}
 .zr.heizt .zr-i{color:var(--wa)}
 .zr.aus .zr-i,.zr.aus .zr-n{color:var(--mu)}
-.zr-c{display:flex;align-items:center}
-.zr-c button{width:40px;height:40px;padding:0;border:0;background:none;color:var(--mu2);font:500 1.15rem/1 var(--f);cursor:pointer;touch-action:manipulation;border-radius:10px}
-.zr-c button:active{background:var(--k3);color:var(--ink)}
-.zr-s{min-width:2.6rem;text-align:center;font-size:.88rem;font-weight:600;color:var(--ink);white-space:nowrap}
-.zr.aus .zr-s{color:var(--mu);font-weight:500}
-.zr-c.nur{padding-right:12px}
-.zr.neu .zr-s{color:var(--ac)} .zr.busy{opacity:.6} .zr.ok .zr-s{color:var(--ok)}
+.zr.busy{opacity:.6}
 .zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Saugroboter in „Zuhause“: Kopf der Karte „Robby“ – Symbol, Zustand, Akku, rechts ▶ bzw. ⏸/⌂ (44 px); antippen des Textes →
    Kasten auf „Steuern“. Titel und Unterzeile stehen je in genau einer Zeile: bei Platzmangel fällt Entbehrliches weg (.weg) bzw.
@@ -387,20 +357,12 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .sa-ki>div b{display:block;color:var(--ink);font-size:.86rem;font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .sa-ki>div.auto b{color:var(--lila)}
 .sa-ki>div:only-child{grid-column:1/-1}
-.sa-kc{margin-right:2px}
-.sa-kc h4{font:700 .62rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:9px 0 5px}
-.sa-kc>div{display:flex;flex-wrap:wrap;gap:6px 5px}
-.sa-kc button{min-height:40px;max-width:100%;padding:0 10px;border:0;border-radius:999px;background:rgba(255,255,255,.075);color:var(--mu2);font:500 .74rem var(--f);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;touch-action:manipulation}
-.sa-kc button[aria-pressed="true"]{background:color-mix(in srgb,var(--sa) 22%,transparent);color:var(--sa);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sa) 55%,transparent)}
-.sa-kc button:active{transform:scale(.97)} .sa-kc button:disabled{opacity:.45;cursor:default}
-.rechts.knapp .sa-kc{display:none}
-@media (min-width:1000px) and (min-height:600px){.sa-kc button{min-height:36px}}   /* Wand: Spalte ohne Blättern – 40 px drängten die Auswahl bei 6 Räumen hinaus */
+.rechts.knapp .sa-ki{display:none}
 /* Sicherheitsnetz (app.js rechtsEng): Passt die rechte Spalte der Wand trotzdem nicht ohne Blättern (Fenster-Hinweis, Unwetter-
    oder Notizband, Notizzettel, 6 Räume), rückt sie enger zusammen. Uhr und Wetter bleiben gleich groß, Tippflächen ≥ 40 px. */
 .rechts.eng{gap:4px;padding-top:calc(14px + var(--sy,0px));padding-bottom:8px}
 .rechts.eng :is(.zh-pet,.zh-r,.zh-f){margin-bottom:4px}
-.rechts.eng .zh-r{gap:0;border-radius:12px;overflow:hidden} .rechts.eng .zr{border-radius:0}   /* Räume wieder in einem Kasten */
+.rechts.eng .zr,.rechts.eng .zr-a{min-height:36px}
 .rechts.eng h3{margin-bottom:4px}
 .rechts.eng .lage{margin-top:4px}
 .rechts.eng .pk{min-height:40px;padding-top:3px;padding-bottom:3px}
@@ -417,16 +379,15 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #fokus .sub .wa,.zl .wa{color:var(--wa)}
 .kachel.hl.wa{background:color-mix(in srgb,var(--wa) 12%,var(--k2));box-shadow:inset 0 0 0 1px var(--wa)}
 .kachel.aus{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 45%,transparent)}
-.kachel.gf{background:linear-gradient(rgba(64,150,108,.25),rgba(64,150,108,.25)),var(--k2)}   /* „Gemeinsam frei“: grüner Schimmer wie in der Leiste */
+.kachel.gf{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}   /* „Gemeinsam frei“: grüner Verlauf wie die Räume auf „Steuern“ */
 .kachel.pin{box-shadow:inset 0 0 0 1px var(--rand)} .kachel.pin b{color:var(--ac)}
 .kachel b.rot{color:var(--ba)}
-.zl .e.hl,.zl .e.st{border-radius:10px;padding:6px 10px;margin:2px 0 4px -10px}
+.zl .e.hl,.zl .e.st{border-radius:10px;padding:6px 10px;margin:2px -10px 4px}
 .zl .e.hl{background:var(--nav-an)}
 .zl .e.st{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 40%,transparent)}
 .zl .e.st b{color:var(--stoer-ink)} .zl .e.st small{color:var(--stoer-mu)}
-.zl .e:is(.hl,.st) .u{left:-74px;top:6px} .zl .e:is(.hl,.st)::before{left:-11px;top:12px}
 .zl .e.aus b{color:var(--ba);text-decoration:line-through} .zl .e.aus .u{color:var(--ba);text-decoration:line-through} .zl .e.aus small{color:var(--ba)}
-.zl .e.lila b{color:var(--lila)} .zl .e.lila::before{border-color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
+.zl .e.lila b{color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
 /* Musik (Sonos; app.js mu…): große Ansicht über allem (unter Dialogen und der Nachtanzeige), Kachel in der Kachelreihe, Kasten auf „Steuern“ */
 .mu-g{position:fixed;inset:0;z-index:48;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:#fff;font-family:var(--f);overflow:hidden;background:#090b16;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 .mu-g .hg{position:absolute;inset:-80px;background:center/cover no-repeat;filter:blur(70px) saturate(1.3);opacity:.75}
@@ -527,8 +488,8 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .hh-ring .g{stroke:color-mix(in srgb,var(--ink) 16%,transparent)} .hh-ring .v{stroke:var(--ok);stroke-linecap:round}
 .wa .hh-ring .v{stroke:var(--wa)} .ba .hh-ring .v{stroke:var(--ba)}
 .hh-f{font-weight:600} .wa .hh-f{color:var(--wa)} .ba .hh-f{color:var(--ba)}
-.zl .e.hh{display:flex;align-items:center;gap:8px;padding:1px 0}
-.zl .e.hh::before{border-color:var(--wa)} .zl .e.hh.ba::before{border-color:var(--ba)}
+.zl .e.hh{grid-template-columns:3.3rem minmax(0,1fr) auto;align-items:center;padding:1px 0}
+.zl .e.hh>.u{grid-row:auto} .zl .e.hh>:not(.u){grid-column:auto}
 .hh-t{flex:1;min-width:0;min-height:44px;padding:2px 0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .hh-t b{display:flex;align-items:center;gap:8px;font-weight:600} .hh-t b span{min-width:0;overflow-wrap:anywhere}
 .hh-t small{display:block;color:var(--mu);font-size:.8rem} .hh-t small svg.wer{width:1.25em;height:1.25em;vertical-align:-.28em;margin-right:2px}
@@ -604,7 +565,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 /* Lüftungsband (Übersicht, über dem Fokus in der Mitte): Aufbau wie das Unwetterband – orange ab 65 %, rot ab 70 % Luftfeuchte;
    antippen → „Steuern“. Eine Zeile: Räume und Werte, daneben klein der Hinweis (bricht am Handy darunter um). Titel und Hinweis auf
    derselben Grundlinie: <b> richtet seinen Text an der Grundlinie aus, der Tropfen steht mittig daneben und zählt dafür nicht mit.
-   Wird es an der Wand unten zu eng für Zeitleiste und Tageskarten (app.js lueftKnapp), steht nur der Titel da (.knapp, einzeilig). */
+   Wird es an der Wand unten zu eng für „Heute“ und „Nächste Tage“ (app.js lueftKnapp), steht nur der Titel da (.knapp, einzeilig). */
 .mitte>.lueft,.mitte>#sa-band,.mitte>#warnung{margin:0}   /* Fehlerband des Saugroboters und Unwetterband stehen auf der Übersicht ebenfalls in der Mitte (app.js saBand, warnungOrt) */
 .warnung a{grid-template-columns:minmax(0,1fr)} .warnung a>span{min-width:0}   /* lange Wörter/Zeilen verbreitern die Seite nicht */
 /* Wand: Titel und Text einer Warnung laufen als ein Absatz hintereinander (statt Titel und Text je in eigenen Zeilen) – das spart
@@ -614,8 +575,8 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
   .mitte>:is(#warnung,#sa-band) a>span>b{display:inline;margin-right:10px}
   .mitte>:is(#warnung,#sa-band) small{display:inline;line-height:1.3}
 }
-/* Wand, unten weniger als 260 px frei (.mitte.knapp, app.js lueftKnapp): Abstände, Fokus und Kacheln etwas kleiner –
-   Zeitleiste und Tageskarten behalten Platz. Gekürzt wird kein Text. */
+/* Wand, unten wenig Platz (.mitte.knapp, app.js lueftKnapp): Abstände, Fokus und Kacheln etwas kleiner – „Heute“ und
+   „Nächste Tage“ behalten Platz. Gekürzt wird kein Text. */
 .mitte.knapp{gap:10px}
 .mitte.knapp>:is(#warnung,#sa-band) a{gap:3px}
 .mitte.knapp>:is(#warnung,#sa-band) small{font-size:.78rem}
@@ -624,6 +585,8 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .mitte.knapp .kacheln{gap:8px}
 .mitte.knapp .kachel{padding:8px 12px}
 .mitte.knapp .kachel b{font-size:1.6rem}
+.mitte.knapp .abf{min-height:40px;padding-top:7px;padding-bottom:7px}
+.mitte.knapp .tn{padding-top:6px;padding-bottom:6px}
 .lueft a{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
 .lueft a>b{display:inline-flex;align-items:baseline;gap:8px}
 .lueft a>b svg{width:16px;height:16px;flex:none;align-self:center}
@@ -635,12 +598,14 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .room.fe-ok{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}   /* Übersicht (.zr): ruhiges Glas, nur die Zahl grün */
 .zr.fe-wa,.room.fe-wa{background:color-mix(in srgb,var(--wa) 10%,var(--k2));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wa) 70%,transparent)}
 .zr.fe-ba,.room.fe-ba{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 60%,transparent)}
+/* Übersicht: die Räume stehen in einem Kasten – dort nur die Zeile getönt, ohne eigenen Rahmen */
+.zh-r .zr.fe-wa{background:rgba(255,176,112,.11);box-shadow:none} .zh-r .zr.fe-ba{background:color-mix(in srgb,var(--ba) 16%,transparent);box-shadow:none}
 .zr.fe-ok .zr-h,.room.fe-ok .sub{color:var(--ok)} .zr.fe-wa .zr-h,.room.fe-wa .sub{color:var(--wa)} .zr.fe-ba .zr-h,.room.fe-ba .sub{color:var(--ba)}
 .zr:is(.fe-wa,.fe-ba) .zr-h,.room:is(.fe-wa,.fe-ba) .sub{font-weight:600}
 .zr-h svg{color:inherit}
 /* in den getönten Räumen: helleres Grau und aufgehellte Hinweisfarben, damit aller Text auch vor hellem Himmel ≥ 4,5:1 hat */
-.zr:is(.fe-ok,.fe-wa,.fe-ba).aus :is(.zr-i,.zr-n,.zr-s),.zr:is(.fe-ok,.fe-wa,.fe-ba) .zr-st.fr,.room:is(.fe-ok,.fe-wa,.fe-ba) .nm{color:var(--mu2)}
-.zr:is(.fe-ok,.fe-wa,.fe-ba) :is(.zr-st.ab,.zr-st.neu),.zr:is(.fe-ok,.fe-wa,.fe-ba).neu .zr-s{color:color-mix(in srgb,var(--ac) 65%,var(--ink))}
+.zr:is(.fe-ok,.fe-wa,.fe-ba).aus :is(.zr-i,.zr-n),.zr:is(.fe-ok,.fe-wa,.fe-ba) .zr-st.fr,.room:is(.fe-ok,.fe-wa,.fe-ba) .nm{color:var(--mu2)}
+.zr:is(.fe-ok,.fe-wa,.fe-ba) :is(.zr-st.ab,.zr-st.neu){color:color-mix(in srgb,var(--ac) 65%,var(--ink))}
 .zr:is(.fe-ok,.fe-wa,.fe-ba) .zr-st.fe{color:color-mix(in srgb,#6aa8ff 60%,var(--ink))}
 /* du · sie als Symbol statt Wort (Sprite #i-du/#i-sie; Vorleseprogramme lesen „du“/„sie“) */
 svg.wer{display:inline-block;width:1.35em;height:1.35em;vertical-align:-.36em;flex:none}
@@ -988,51 +953,56 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .li small{display:block;color:var(--mu);font-size:.8rem}
 
 /* ---------- Wetter (Seite „Wetter“) ---------- */
-.wx-gross{display:flex;gap:14px 18px;align-items:center;flex-wrap:wrap}
-.wx-gross>svg{width:64px;height:64px;flex:none;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
-.wx-gross .wx-g{font-size:3.4rem}
-.wx-gross>div{min-width:0;flex:1 1 260px}
-.wx-gross b{display:block;font-size:1.1rem;font-weight:600}
-.wx-gross small{display:block;color:var(--mu);font-size:.86rem;margin-top:2px}
-.wx-wind{display:inline-flex;align-items:center;gap:6px;font:600 .8rem var(--f);white-space:nowrap}
-.wx-wind small{font-weight:400;font-size:.76rem;color:var(--mu)}
-.wx-wind svg{width:18px;height:18px;flex:none}
-.wx-wind.gust small{color:var(--wa);font-weight:600}
-.wx-zeile{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}
-.lqi{display:inline-flex;align-items:baseline;gap:5px;padding:3px 10px;border-radius:999px;background:var(--k2);font-size:.78rem;color:var(--mu2)}
-.lqi b{font-weight:700;color:var(--ink)} .lqi small{font-weight:700;letter-spacing:.08em;font-size:.62rem;color:var(--mu)}
-.lqi.s3 b,.lqi.s3 span{color:var(--wa)}
-.lqi.s4,.lqi.s5,.lqi.s6{background:var(--ba)} .lqi.s4 *,.lqi.s5 *,.lqi.s6 *{color:#1b0508}
-.wx-pol{display:inline-flex;flex-wrap:wrap;gap:2px 9px;align-items:center;font-size:.78rem;color:var(--mu2)}
-.wx-pol:empty{display:none}
-.pol-l{color:var(--mu);font-weight:600}
-.pol{display:inline-flex;align-items:center;gap:4px}
-.pb{display:inline-block;width:20px;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--pc) calc(var(--v)/3*100%),rgba(255,255,255,.14) 0)}
-.pb.lo{--pc:#7cc36a}.pb.mid{--pc:#ffc23d}.pb.hi{--pc:#ff6b5b}
-/* Tageslicht-Leiste: Sonnenaufgang – Balken über 24 h mit heller Phase und Jetzt-Marke – Sonnenuntergang */
-.sun{display:flex;align-items:center;gap:7px;margin-top:12px;font-size:.78rem;color:var(--mu);white-space:nowrap}
-.sun svg{width:15px;height:15px;flex:none;margin-right:-2px}
-.sun .sbar{position:relative;flex:1;min-width:40px;max-width:420px;height:5px;border-radius:3px;background:var(--k3)}
-.sun .sbar .hell{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#ff9a3c,#ffd76a 50%,#ff9a3c)}
-.sun .sbar .nun{position:absolute;top:-4px;width:3px;height:13px;margin-left:-1.5px;border-radius:2px;background:var(--ink)}
-.sun .st{font-weight:600;color:var(--gelb)} .sun .st.dunkel{color:var(--mu)}
-.wx-strip{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;margin-top:6px}
-.wx-c{display:grid;justify-items:center;gap:2px;min-width:0;text-align:center}
-.wx-c .t{font-size:.76rem;color:var(--mu)}
-.wx-c.now .t{color:var(--ink);font-weight:600}
-.wx-c svg{width:28px;height:28px}
-.wx-c b{font-size:.95rem;font-weight:600}
-.wx-c .pp{font-size:.7rem;font-weight:600;color:var(--ac);min-height:.95rem}
-.tage{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.tg{display:grid;justify-items:center;gap:2px;background:var(--k2);border-radius:12px;padding:8px 4px;text-align:center;font-size:.75rem;color:var(--mu);min-width:0}
-.tg .wd{font-weight:600;color:var(--mu2)}
+/* Hinweis oben (app.js warnungZeigen): Glätte bzw. amtliche Warnung Stufe orange – rot steht als Band über der Seite */
+.wx-warn{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:11px 16px;border-radius:14px;background:rgba(255,160,80,.17);color:#ffd6ad;
+  box-shadow:inset 0 0 0 1px rgba(255,170,100,.38);font:600 1rem/1.35 var(--f)}
+.wx-warn svg{width:22px;height:22px}
+.wx-warn>span{flex:1;min-width:0;display:grid;gap:4px} .wx-warn small{font-weight:400;color:#f3c9a3;font-size:.9rem}
+.wx-warn em{flex:none;font:500 .76rem var(--f);font-style:normal;color:var(--mu)}
+/* vier Kacheln: jetzt (groß) · Wind · Sonne · Luft & Pollen (app.js wxSeiteZeigen, showSun, showLuft) */
+.wx-s{grid-column:1/-1;display:flex;flex-direction:column;gap:14px;min-width:0}
+.wk4{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.1fr);gap:12px}
+.wk{min-width:0;padding:12px 16px;border-radius:18px;background:var(--k);box-shadow:var(--glas)}
+.wk-lab{font:700 .7rem var(--f);letter-spacing:.12em;text-transform:uppercase;color:var(--h3);margin-bottom:6px}
+.wk small{display:block;margin-top:4px;color:var(--mu);font-size:.84rem;line-height:1.35}
+.wk small.wa{color:var(--wa);font-weight:600}
+.wk-gross{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wk-gross svg{width:56px;height:56px;flex:none;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
+.wk-gross b{font:300 2.7rem/1 var(--f);letter-spacing:-.03em}
+.wk-gross span{font:600 1.02rem var(--f)}
+.wk-wert{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font:600 1.4rem/1.2 var(--f)}
+.wk-wert i{font-style:normal;font-weight:400;font-size:.95rem;color:var(--mu2)}
+.wk.wa .wk-wert,.wk.wa .wk-wert i{color:var(--wa)} .wk.rot .wk-wert,.wk.rot .wk-wert i{color:var(--ba)}
+.wpf{width:24px;height:24px;flex:none;fill:none;stroke:var(--ac);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.wk-sonne{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;font:600 1.15rem var(--f)}
+.wk-sonne b{white-space:nowrap}
+.wk-sonne span{margin-right:5px;font-weight:400;font-size:.8rem;color:var(--mu)}
+.wk-bahn{position:relative;height:6px;margin:9px 0 2px;border-radius:3px;background:rgba(255,255,255,.12)}
+.wk-bahn i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#ffb070,#f2c14e)}
+.wk-bahn u{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#f2c14e;box-shadow:0 0 10px #f2c14e}
+.wk-bahn.aus i{opacity:.35}
+/* 12 Stunden: je Spalte eine Stunde, Zeilen Zeit · Symbol · Temperatur · Regen (Balken) · Wind (Pfeil in Windrichtung) · Böen */
+.wk-std-w{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.wk-std{display:grid;grid-template-columns:58px repeat(12,minmax(42px,1fr));align-items:center;row-gap:4px;min-width:600px;text-align:center}
+.wk-std .rl{text-align:left;font:600 .76rem/1.15 var(--f);color:var(--mu)} .wk-std .rl small{font-weight:400}
+.wk-std .z{font:500 .84rem var(--f);color:var(--mu2)} .wk-std .z.j{color:var(--ink);font-weight:700}
+.wk-std>svg{width:30px;height:30px;margin:auto}
+.wk-std .t{font:700 1.04rem var(--f)}
+.wk-std .r{display:flex;flex-direction:column;align-items:center;gap:2px;font:600 .76rem var(--f);color:var(--ac)} .wk-std .r.n{color:var(--mu);opacity:.6}
+.wk-std .r i{position:relative;display:block;width:16px;height:22px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden}
+.wk-std .r i b{position:absolute;left:0;right:0;bottom:0;background:var(--ac);opacity:.85}
+.wk-std .w{display:flex;align-items:center;justify-content:center;gap:2px;font:600 .88rem var(--f)} .wk-std .w .wpf{width:14px;height:14px}
+.wk-std .g{font:500 .82rem var(--f);color:var(--mu)} .wk-std .g.wa{color:var(--wa);font-weight:700}
+.wk-std .sep{grid-column:1/-1;height:1px;background:rgba(255,255,255,.06);margin:2px 0}
+/* 7 Tage (app.js showWeek) */
+.tage{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.tg{display:grid;justify-items:center;gap:3px;background:var(--k2);border-radius:14px;padding:9px 4px;text-align:center;font-size:.76rem;color:var(--mu);min-width:0}
+.tg .wd{font-weight:600;font-size:.88rem;color:var(--mu2)}
 .tg svg{width:32px;height:32px}
-.tg b{color:var(--ink);font-size:1rem;font-weight:600;white-space:nowrap}
+.tg b{color:var(--ink);font-size:1rem;font-weight:700;white-space:nowrap} .tg b span{color:var(--mu);font-weight:500}
 .tg u{text-decoration:none;color:var(--ac);font-weight:600;min-height:1em}
-.tg small{font-size:.7rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tg small{font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .tg small.sturm{color:var(--wa);font-weight:700}
-.ww-luft{margin-top:12px;font-size:.8rem;color:var(--mu)}
-.ww-luft b{color:var(--ink)}
 
 /* ---------- Heizung (tado) und Licht (Hue) ---------- */
 .heat-msg{font-size:.86rem;color:var(--mu);margin-bottom:8px}
@@ -1373,23 +1343,26 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .haupt>.seite>.spalte>.box{flex:none}
   .s-start{grid-template-rows:minmax(0,1fr)!important}
   .mitte{min-height:0;overflow:hidden}
-  .zl{flex:1;overflow:auto;overscroll-behavior:contain}
-  /* läuft die Zeitleiste über (app.js setzt .mehr, solange unten noch etwas kommt), blendet sie unten weich aus, statt den
-     letzten Eintrag mitten in der Zeile abzuschneiden – ganz nach unten geblättert ist alles klar zu sehen */
-  .zl.mehr,.tage2.mehr{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent)}
-  /* Zeitleiste links (ca. 58 %), rechts die beiden Tageskarten untereinander; beide blättern bei Bedarf im eigenen Kasten */
-  .unten{flex:1;min-height:0;grid-template-columns:minmax(0,58fr) minmax(0,42fr);grid-template-rows:minmax(0,1fr);gap:0 18px}
-  .tage2{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;align-content:start;padding:12px 0 2px;min-height:0;overflow:auto;overscroll-behavior:contain}
-  .tk-t{font-size:.95rem} .tk-z{font-size:.93rem;padding:3px 0} .tk-z>i{font-size:.76rem}
+  /* „Heute“ nimmt, was unter Fokus und Kacheln frei ist (mindestens 150 px), „Nächste Tage“ seine Höhe; reicht es nicht, blättern
+     beide im eigenen Kasten. Läuft einer über (app.js setzt .mehr, solange unten noch etwas kommt), blendet er unten weich aus,
+     statt den letzten Eintrag mitten in der Zeile abzuschneiden – ganz nach unten geblättert ist alles klar zu sehen */
+  #heute{flex:0 1 auto;min-height:150px}
+  #heute .zl,#heute .h-wer{overflow:auto;overscroll-behavior:contain}
+  #tageskarten{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+  .zl.mehr,.tage-n.mehr{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent)}
   .rechts{overflow:auto}
   .s-wetter{overflow:auto;grid-template-rows:auto!important}
   .haupt>.s-wetter>.box{overflow:visible}
+  .s-wetter>.wx-s .box{overflow:visible}
 }
 /* iPad hochkant und kleine Fenster: Unterseiten einspaltig untereinander, die ganze Seite blättert */
 @media (max-width:999px){
   .seite{grid-template-columns:minmax(0,1fr)}
   .s-start{grid-template-columns:minmax(0,1fr) 300px;min-height:100vh;min-height:100dvh}
   .uhr{font-size:3.4rem}
+  .wk4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .heute.mit-wer{grid-template-columns:minmax(0,1fr)}
+  .heute.mit-wer .zl{border-left:0;padding-left:0;border-top:1px solid var(--rand);padding-top:6px}
   /* Homeoffice-Frage im Fokus: die Mitte ist hier zu schmal für fünf Spalten – je Tag eine Zeile (wie am Handy) */
   .s-start .wahl{padding:12px}
   .s-start .wt{grid-template-columns:minmax(0,1fr);gap:6px}
@@ -1422,7 +1395,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .seite{padding:14px 12px 18px;gap:12px}
   .seite>h2{font-size:1.3rem}
   .mitte{padding:14px 12px}
-  .wxk{order:5;margin:0;padding:12px 0 0;border-bottom:0;border-top:1px solid var(--rand)}
+  /* Wetter jetzt und Hinweis oben in der Mitte (app.js handyOrt verschiebt sie dorthin) */
+  .handy-kopf{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .handy-kopf:not(:has(>:not([hidden]))){display:none}
+  .handy-kopf .wx-jetzt{min-height:44px;padding-left:0} .handy-kopf .wx-jetzt svg{width:40px;height:40px} .handy-kopf .wx-jetzt b{font-size:2rem}
+  .handy-kopf .wx-hinweis{flex:1 1 200px;min-width:0;margin:0;padding:7px 10px;font-size:.85rem}
+  .heute{padding:12px 14px}
   .rechts{border-left:0;border-top:1px solid var(--nav-rand);padding:16px 12px}
   #nz{padding:12px 12px 0}
   .warnung{margin:12px 12px 0}
@@ -1437,8 +1415,11 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .chip{min-height:40px}
   .times a{min-height:40px}
   .s4-tabs button{min-height:40px}
-  .wx-strip{grid-template-columns:repeat(6,minmax(0,1fr));row-gap:10px}
-  .tage{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .wk4{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px} .wk4>.wk:is(:first-child,:last-child){grid-column:1/-1}
+  .wk-sonne span{font-size:.74rem;margin-right:4px}
+  .wk{padding:11px 13px}
+  .wx-warn{flex-wrap:wrap;padding:10px 12px} .wx-warn em{flex:1 1 100%;padding-left:34px}
+  .tage{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
   .haus{grid-template-columns:repeat(2,minmax(0,1fr))}
   .room .tp{font-size:1.7rem}
   .lamp{grid-template-columns:40px minmax(4rem,1fr) minmax(56px,1fr) auto;gap:0 8px}
@@ -1463,7 +1444,6 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .nz-s-ab{margin-left:auto}
   .nz-n-k{gap:8px;letter-spacing:.14em;white-space:nowrap}.nz-n-k::before,.nz-n-k::after{width:22px;flex:none}
   .toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
-  .tage2{grid-template-columns:minmax(0,1fr)}
   /* Homeoffice-Auswahl: je Tag eine Zeile, Knöpfe nebeneinander (HO statt Homeoffice) */
   .wahl{padding:12px}
   .wt{grid-template-columns:minmax(0,1fr);gap:6px}
@@ -1476,7 +1456,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 }
 /* schmale Handys: vier Knöpfe je Tag (Büro · HO · frei · krank) – schmalere Tagesspalte, damit jeder Knopf breit genug bleibt */
 @media (max-width:380px){.wt>div,.s-start .wt>div{grid-template-columns:3.2rem minmax(0,1fr);gap:6px;padding:6px}.wt .opt{gap:3px}.wt .opt button{padding:0 2px;font-size:.76rem}}
-@media (max-width:380px){.kachel small{font-size:.7rem}.kachel small:last-child{-webkit-line-clamp:10}.kachel b{font-size:1.4rem}.kachel b.lang{font-size:1.1rem;font-size:clamp(.95rem,17cqi,1.1rem);line-height:1.46}.zl{padding-left:70px}.zl::before{left:56px}.zl .e .u{left:-70px;width:46px}.zl .e:is(.hl,.st) .u{left:-60px}}
+@media (max-width:380px){.kachel small{font-size:.7rem}.kachel small:last-child{-webkit-line-clamp:10}.kachel b{font-size:1.4rem}.kachel b.lang{font-size:1.1rem;font-size:clamp(.95rem,17cqi,1.1rem);line-height:1.46}.zl .e{grid-template-columns:3rem minmax(0,1fr);column-gap:8px}}
 </style>
 </head>
 <body>
@@ -1597,29 +1577,36 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <div class="warnung" id="sa-band" role="alert" hidden></div>
     <div id="nz" hidden></div>
 
-    <!-- ÜBERSICHT: Mitte = Wetterleiste, Fokus, Kacheln, Zeitleiste (heute) mit Tageskarten (morgen, übermorgen) · rechts = Uhr, Lage, Hinweise, Zuhause -->
+    <!-- ÜBERSICHT: Mitte = Fokus, Kacheln, „Heute“ (wer wo ist, Termine und was heute läuft), „Nächste Tage“ · rechts = Uhr mit
+         Wetter jetzt und Wetterhinweis, Lage, Hinweise, Zuhause -->
     <section class="seite s-start" data-seite="start" aria-label="Übersicht">
       <div class="mitte">
-        <!-- Wetterleiste (app.js wxKurzZeigen): jetzt, Stunden, Sonnenlauf, Wind/Luft/Pollen – antippen → Seite „Wetter“ -->
-        <a class="wxk" id="wx-kurz" href="#wetter" aria-label="Wetter Aubing – antippen für Stunden und 7 Tage"><div class="empty">Lade Wetter…</div></a>
         <!-- Lüftungsband: ein Raum ab 65 % Luftfeuchte (weg erst unter 63 %), ab 70 % rot; Aufbau wie das Unwetterband. Steht über dem
-             Fokus der Mitte: dort blättert die Zeitleiste – die rechte Spalte (ohne Blättern) verliert keine Höhe -->
+             Fokus der Mitte: dort blättert „Heute“ – die rechte Spalte (ohne Blättern) verliert keine Höhe -->
         <div class="warnung lueft" id="lueft" role="status" hidden></div>
+        <!-- Handy: hierher verschiebt app.js handyOrt Wetter jetzt und den Wetterhinweis (sonst neben bzw. unter der Uhr) -->
+        <div class="handy-kopf" id="handy-kopf"></div>
         <div id="fokus"><div class="lab mu">Katzingers Castle</div><h1>Lade …</h1><div class="sub"></div></div>
         <div class="kacheln" id="fokus-kacheln"></div>
-        <!-- Wer ist wo: heute und die nächsten 4 Tage, je Person eine Zeile – nur mit PIN-Daten (app.js werwoZeigen) -->
-        <div class="ws-w" id="werwo" hidden></div>
-        <div class="unten">
-          <div class="zl" id="zeitleiste" aria-label="Zeitleiste des Tages"></div>
-          <div class="tage2" id="tageskarten" aria-label="Morgen und übermorgen" hidden></div>
-        </div>
+        <!-- Heute: links wer wo ist (nur mit PIN-Daten, app.js werwoZeigen), rechts Termine und was heute läuft (app.js zeitleisteZeigen).
+             Sind beide den ganzen Tag zu Hause, liegt ein grüner Schimmer über dem Kasten (.gf) -->
+        <section class="heute" id="heute" aria-label="Heute">
+          <div class="h-kopf"><span class="h-lab">Heute</span><span class="h-dat" id="heute-dat"></span><span class="h-ft" id="heute-ft" hidden></span></div>
+          <div class="h-wer" id="werwo" hidden></div>
+          <div class="zl" id="zeitleiste" aria-label="Heute: Termine und was läuft"></div>
+        </section>
+        <!-- Nächste Tage: je Tag eine Zeile – wer wo ist (mit PIN-Daten) und Termine bzw. Merkliste (app.js tageskartenZeigen) -->
+        <section class="tage-n" id="tageskarten" aria-label="Nächste Tage" hidden></section>
       </div>
       <aside class="rechts" aria-label="Uhr und Zuhause">
         <div>
-          <!-- neben der Uhr: Gäste-WLAN, solange Besuch im Kalender steht oder der Besuchsmodus an ist (app.js gastWlanZeigen) -->
+          <!-- neben der Uhr: Wetter jetzt (Symbol und Temperatur, antippen → „Wetter“, app.js wxJetztZeigen) und Gäste-WLAN, solange
+               Besuch im Kalender steht oder der Besuchsmodus an ist (app.js gastWlanZeigen) -->
           <div class="uhr-z"><div class="uhr" id="clock">--:--</div>
+            <a class="wx-jetzt" id="wx-jetzt" href="#wetter" hidden></a>
             <button type="button" class="gast-wlan" id="gast-wlan" hidden aria-label="Gäste-WLAN: QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN</span></button></div>
-          <div class="datum" id="cdate"></div>
+          <!-- Wetterhinweis (Glätte, amtliche Warnung Stufe orange): antippen → „Wetter“; rote Warnungen stehen als Band über der Seite (app.js warnungZeigen) -->
+          <a class="wx-hinweis" id="wx-hinweis" href="#wetter" hidden></a>
           <div class="lage" id="lage">
             <button type="button" class="pill duty lock" id="pill-duty" hidden><i></i>Privat</button>
             <button type="button" class="pill dd" id="duty-days" aria-label="Hinweis zu den Diensten – antippen für die Dienstseite" hidden><i></i><span class="pt"></span></button>
@@ -1640,9 +1627,10 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <button type="button" class="pk" data-art="futter" aria-label="Futter – antippen: jetzt gefüttert"><span>Futter<b>–</b></span></button>
             <button type="button" class="pk" data-art="klo" aria-label="Katzenklo – antippen: jetzt gereinigt"><span>Klo<b>–</b></span></button>
           </div>
-          <!-- Räume: je Zeile Name · Ist · Feuchte · − Soll + (regeln wie auf „Steuern“, app.js raeumeHTML/heatTipp) -->
+          <!-- Räume: je Zeile Name · Ist · Feuchte, darunter klein der Hinweis; antippen → „Steuern“ (dort wird geregelt, app.js raeumeHTML) -->
           <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
-          <!-- Saugroboter „Robby“: Karte (Zustand, Akku, Knöpfe, zuletzt/Automatik bzw. laufende Reinigung, Modus und Räume), antippen → „Steuern“ (app.js saKarteHTML) -->
+          <!-- Saugroboter „Robby“: Kopf (Zustand, Akku, Knöpfe) und eine Zeile zuletzt/Automatik bzw. laufende Reinigung; Modus und Räume
+               wählt man auf „Steuern“ (app.js saKarteHTML) -->
           <div id="zuhause-s" hidden></div>
           <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
           <a class="zh" id="zuhause-h" href="#steuern" hidden><span class="breit">Heizung<b>Passwort unter „Steuern“</b></span></a>
@@ -1771,10 +1759,11 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </div>
     </section>
 
-    <!-- WETTER: jetzt, 12 Stunden, 7 Tage -->
+    <!-- WETTER: Hinweis (Glätte, Warnung orange), jetzt · Wind · Sonne · Luft & Pollen, 12 Stunden, 7 Tage (app.js wxSeiteZeigen, showWeek) -->
     <section class="seite s-wetter" data-seite="wetter" aria-label="Wetter" hidden>
       <h2>Wetter Aubing <small>Open-Meteo · Pollen DWD</small></h2>
-      <div class="box breit board-wx" id="wx" aria-label="Wetter Aubing"><div class="empty">Lade Wetter…</div></div>
+      <div class="wx-warn" id="wx-warn" role="status" hidden></div>
+      <div class="wx-s" id="wx" aria-label="Wetter Aubing"><div class="box"><div class="empty">Lade Wetter…</div></div></div>
       <div class="box breit" id="wx-week" aria-label="Wetter der nächsten 7 Tage" hidden></div>
     </section>
 
