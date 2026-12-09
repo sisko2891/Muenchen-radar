@@ -133,7 +133,7 @@ const BESUCH_WARTE=8000, BESUCH_HART=30000;   // HART: ein gesendetes Speichern 
 let besuchWechsel=false, besuchPruefe=false;
 function besuchKnopf(){
   const b=$("#sp-besuch");
-  if(b){b.classList.remove("sicher");b.setAttribute("aria-pressed",String(besuch));
+  if(b){b.setAttribute("aria-pressed",String(besuch));
     const s=b.querySelector("small"), t=besuchWechsel?"speichert …":besuch?"an – beenden mit Dienst-PIN":"Privates ausblenden";if(s&&s.textContent!==t)s.textContent=t;}
   const c=$("#pill-besuch");if(c&&c.hidden===besuch)c.hidden=!besuch;
   document.documentElement.classList.toggle("besuch",besuch);
@@ -368,7 +368,7 @@ function renderDuty(){
 }
 /* Feld „Dienste“ rechts unter dem Datum: nur noch, was sonst nirgends steht – Dienstplan geändert (roter Punkt, bis die
    Seite „Dienst“ geöffnet wurde), Abruf pausiert, veralteter Stand (älter als 18 Stunden), Fehler der Fahrzeit-Abfrage.
-   Der Dienst von heute steht in der Leiste „Wer ist wo“, Fahrzeit und Losfahrzeit groß im Fokus – ohne Hinweis bleibt das Feld weg. */
+   Der Dienst von heute steht unter „Heute“ (werwo), Fahrzeit und Losfahrzeit groß im Fokus – ohne Hinweis bleibt das Feld weg. */
 function dienstFeld(){
   const kn=$("#duty-days");if(!kn)return;
   if(besuch||!privData){kn.hidden=true;return;}
@@ -1075,7 +1075,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadLicht(
      saPlanSenden, nur solange sie an ist); „Wir sind da“ (absenkEnde) beendet das Fenster auch dort. Besuchsmodus: Zeile und Knöpfe
      bleiben, die Automatik ruht (/besuch). Geplanter Start und Lauf stehen lila in der Zeitleiste (nur mit PIN-Daten).
    Raumnamen kommen nur vom Roboter (nie im Code), Zugang und E-Mail-Adresse liegen nie auf dem Gerät. */
-var saUrl=null, saData=null, saStand=0, saZuletzt=0, saBefehlT=0, saBusy="", saLaedt=false, saNicht=false, saMeldung="",
+var saUrl=null, saUrlFehl=false, saData=null, saStand=0, saZuletzt=0, saBefehlT=0, saBusy="", saLaedt=false, saNicht=false, saMeldung="",
   saWahl={modus:null,leistung:null}, saRaeume=[], saEin=null, saAutoT=null, saFrageFn=null, saFrageAb=0, saPlanLaeuft=false, saZlSchl="", saPlanAnstoss=0, saPlanAbgleich=0;
 var SA_MODI=[["saugen","Saugen"],["beides","Saugen + Wischen"],["wischen","Wischen"]],
   SA_LEISTUNG=[["leise","Leise"],["normal","Normal"],["turbo","Turbo"],["max","Max"],["maxplus","Max+"]],
@@ -1140,7 +1140,8 @@ function saPlanAnders(d,jetzt){
   return saFensterK(n)!==saFensterK(d.planNaechstes&&d.planNaechstes.von>jetzt?d.planNaechstes:null);
 }
 async function saUrlHolen(){
-  if(saUrl===null){try{saUrl=dienstAdresse((await getJSON("data/sauger.json")).url);}catch(e){saUrl=e?.message==="404"?"":null;}}   // offline: später erneut
+  if(saUrl===null){try{saUrl=dienstAdresse((await getJSON("data/sauger.json")).url);saUrlFehl=false;}
+    catch(e){saUrl=e?.message==="404"?"":null;saUrlFehl=saUrl===null;}}   // offline: später erneut (saUrlFehl: Hinweis auf „Robby“)
   return saUrl;
 }
 async function saLaden(){
@@ -1218,9 +1219,9 @@ function saKnopf(k,text){
     :`<button type="button" class="${kl}" data-sa="${k}" aria-label="${esc(l)}"${saBusy?" disabled":""}>${ico}</button>`;
 }
 // Karte „Robby“ in „Zuhause“ (Übersicht); leer = ausblenden. Kopf: Symbol, „Robby · Zustand“ und Unterzeile (Hinweis, Akku) – je
-// einzeilig (saZeilePassen), voller Text in title/aria-label, antippen → Kasten auf „Steuern“; rechts die Knöpfe. Darunter zwei
+// einzeilig (saZeilePassen), voller Text in title/aria-label, antippen → „Robby“; rechts die Knöpfe. Darunter zwei
 // Felder: in Ruhe „zuletzt“ (wann, Dauer, Fläche) und „Automatik“ (nächster Start nur mit PIN-Daten – die Zeiten verraten, wann
-// ihr weg seid), unterwegs „bisher“ (Dauer, Fläche, seit) und die Räume. Modus und Räume wählt man auf „Steuern“; sind dort Räume
+// ihr weg seid), unterwegs „bisher“ (Dauer, Fläche, seit) und die Räume. Modus und Räume wählt man auf „Robby“; sind dort Räume
 // gewählt, startet ▶ nur diese.
 // Fehler: was kaputt ist, steht groß im Band über dem Fokus (saBand) – die Karte zeigt nur „Fehler“ und den Akku.
 function saKarteHTML(){
@@ -1239,7 +1240,7 @@ function saKarteHTML(){
     if(k!=="start"||!st)return saKnopf(k,false);
     const v=saVerb(saModusBody().modus||z.modus), t=sel.length?(sel.length===1?"1 Raum":sel.length+" Räume"):"Start";
     return `<button type="button" class="go txt" data-sa="${sel.length?"raeume":"start"}" aria-label="${esc(sel.length?`${t} ${v}`:"Start: alles "+v)}"${saBusy?" disabled":""}>${SA_PLAY}<span>${esc(t)}</span></button>`;}).join("");
-  let h=`<div class="sa-k ${s.kl}"><div class="sa-z"><a href="#sauger" title="${esc(voll)}" aria-label="${esc(lab)}">${saIco(err)}<span class="sa-tx"><b>${kurz?`<span class="l">${esc(titel)}</span><span class="k">${esc(kurz)}</span>`:esc(titel)}</b>${u?`<small>${u}</small>`:""}</span></a>`
+  let h=`<div class="sa-k ${s.kl}"><div class="sa-z"><a href="#robby" title="${esc(voll)}" aria-label="${esc(lab)}">${saIco(err)}<span class="sa-tx"><b>${kurz?`<span class="l">${esc(titel)}</span><span class="k">${esc(kurz)}</span>`:esc(titel)}</b>${u?`<small>${u}</small>`:""}</span></a>`
     +(kn?`<span class="sa-kz">${kn}</span>`:"")+`</div>`;
   if(s.da&&!err&&!d.verloren){
     const F=(b,t,kl)=>`<div${kl?` class="${kl}"`:""} title="${esc(nb(b+" – "+t))}"><b>${esc(b)}</b>${esc(t)}</div>`, mehr=x=>[x?.dauer?saDauer(x.dauer):"",x?.flaeche?saQm(x.flaeche):""].filter(Boolean).join(" · ");
@@ -1260,8 +1261,8 @@ function saKarteHTML(){
 }
 // Auswahl geändert: beide Ansichten neu zeichnen und den Fokus auf demselben Knopf halten (Tastatur: sonst fiele er auf die Seite zurück)
 function saNeu(b){
-  const hatte=document.activeElement===b, box=b.closest("#zuhause-s,.s-robby"),
-    q=`[data-sa="${b.dataset.sa}"]`+(b.dataset.id?`[data-id="${b.dataset.id}"]`:"")+(b.dataset.m?`[data-m="${b.dataset.m}"]`:"");
+  const hatte=document.activeElement===b, box=b.closest(".s-robby"),
+    q=`[data-sa="${b.dataset.sa}"]`+(b.dataset.id?`[data-id="${b.dataset.id}"]`:"");
   saKasten();if(uebBereit)zuhauseZeigen();
   if(hatte&&box&&!b.isConnected)box.querySelector(q)?.focus({preventScroll:true});
 }
@@ -1286,7 +1287,7 @@ document.fonts?.ready?.then(()=>saZeilePassen()).catch(()=>{});
 function saBand(){
   const el=$("#sa-band");if(!el)return;
   const d=saZeigen()&&saFrisch()&&saData.erreichbar&&!saData.verloren?saData:null, f=d?.fehler;
-  const h=f?`<a class="warn-a" href="#sauger"><span><b>Saugroboter: ${esc(f.text)}</b> <small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Robby</small></span></a>`:"";
+  const h=f?`<a class="warn-a" href="#robby"><span><b>Saugroboter: ${esc(f.text)}</b> <small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Robby</small></span></a>`:"";
   const ort=seite==="start"?$("#lueft"):$("#nz");
   let neu=el._html!==h;
   if(ort&&el.nextElementSibling!==ort){ort.before(el);if(h)neu=true;}   // versteckt umziehen ändert nichts am Aufbau
@@ -1309,7 +1310,7 @@ const saStartbar=d=>!!d&&d.erreichbar&&!d.verloren&&!d.fehler&&Date.now()-saStan
 // Seite „Robby“: links Zustand, Knöpfe und Auswahl (#sauger), rechts Automatik, Wartung und Konto (je ein Kasten, leer ausgeblendet)
 function saKasten(){
   const box=$("#sauger"), ein=$("#sa-einr");if(!box)return;
-  const leer=$("#sa-leer"), lt=abgemeldet?"":!saUrl?"Kein Saugroboter-Dienst eingerichtet.":!store.get(LICHT_KEY,"")?"Robby braucht das Licht-Passwort – unter „Steuern“ → Licht eingeben.":"";
+  const leer=$("#sa-leer"), lt=abgemeldet?"":saUrl===""?"Kein Saugroboter-Dienst eingerichtet.":!saUrl?(saUrlFehl?"Saugroboter-Dienst gerade nicht erreichbar – neuer Versuch läuft.":""):!store.get(LICHT_KEY,"")?"Robby braucht das Licht-Passwort – unter „Steuern“ → Licht eingeben.":"";
   if(leer){leer.hidden=!lt;setzT("#sa-leer",lt);}
   // Besuchsmodus: Einrichten, Neu anmelden und „Zugang löschen“ erst nach dem Beenden mit der Dienst-PIN; eine offene Einrichtung schließt
   if(besuch&&saEin&&!saEin.busy){saEin=null;for(const id of ["sa-mail","sa-code"]){const i=document.getElementById(id);if(i)i.value="";}setzT("#sa-ein-err","");}
@@ -1416,8 +1417,6 @@ function saKlick(b){
   else if(a==="station")saBefehl("/station",{},"Saugroboter fährt zur Station");
   else if(a==="quittieren")saBefehl("/quittieren",{},"Fehler quittiert");
   else if(a==="raum"){const id=+b.dataset.id;saRaeume=saRaeume.includes(id)?saRaeume.filter(x=>x!==id):[...saRaeume,id];saNeu(b);}
-  else if(a==="raum-alle"){saRaeume=[];saNeu(b);}   // Karte der Übersicht: „Alle“ = keine Auswahl
-  else if(a==="modus-w"){if(SA_MODI.some(x=>x[0]===b.dataset.m)){saWahl.modus=b.dataset.m;saNeu(b);}}
   else if(a==="raeume"){
     const ids=saRaeume.filter(id=>d.raeume.some(r=>r.id===id));if(!ids.length||!saStartbar(d))return;
     const namen=ids.map(id=>d.raeume.find(r=>r.id===id).name), mb=saModusBody(), v=saVerb(mb.modus||d.zustand.modus);
@@ -1759,7 +1758,6 @@ async function wxAbruf(){
   try{return await getJSON(WX_URL+",precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max&forecast_days=8");}
   catch(e){if(e.message!=="400")throw e;return getJSON(WX_URL+"&forecast_days=4");}
 }
-const SONNE='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="#ffc23d"/><g stroke="#ffc23d" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></g></svg>';
 // Sonnenzeiten aus dem Wetter für heute und die nächsten Tage merken (ms) – js/skin.js setzt damit beim nächsten Start
 // sofort die richtigen Farben; fehlen sie, rechnet skin.js selbst
 function sonneMerken(){
@@ -1816,7 +1814,7 @@ function showWeek(){
 setInterval(()=>{for(const f of [typeof themaSetzen==="function"?themaSetzen:null,showSun,wxJetztZeigen])try{if(f)f();}catch(e){console.warn("Minutentakt:",e&&e.message);}},60000);
 // Die Stundenwerte der Wetterquelle für Niederschlag gelten für die Stunde VOR ihrer Zeitmarke: Der Wert bei 14:00
 // beschreibt 13–14 Uhr. regenAb(h,i) ist deshalb die Regenwahrscheinlichkeit der Stunde, die bei h.time[i] beginnt.
-const regenAb=(h,i)=>h.precipitation_probability?.[i+1]||0;
+const regenAb=(h,i)=>{const v=+h.precipitation_probability?.[i+1];return Number.isFinite(v)?Math.max(0,Math.min(100,Math.round(v))):0;};   // immer eine Zahl 0–100 (landet ungefiltert im HTML)
 // Regen-Hinweis in der Statuszeile: Er kündigt nur den Beginn eines Niederschlags an („Regen ab 14:00“).
 // Regnet es oder gilt die laufende Stunde als nass, verschwindet er – auch bei Dauerregen. Ein Beginn, der weniger
 // als REGEN_PAUSE nach dem letzten Regen liegt, gehört noch zu diesem und wird nicht neu angekündigt (Schauertag).
@@ -2035,7 +2033,7 @@ function depAlarm(){
     const durch=fahr.find(d=>!endetVorher(d)), alle=!fahr.slice(0,3).some(d=>!endetVorher(d));
     return {l:"rot",t:alle?"S4 fährt nicht bis Marienplatz":"Nächste S4 fährt nicht bis Marienplatz",s:wo(erster)+(durch?` · wieder durchgehend ab ${wann(durch)}`:"")};
   }
-  const inc=(Date.now()-msgsOk<10*60000?msgs:[]).filter(m=>isS4(m)&&m.type==="INCIDENT"&&isNow(m)&&stammRelevant(m));
+  const inc=msgsAkt().filter(m=>isS4(m)&&m.type==="INCIDENT"&&isNow(m)&&stammRelevant(m));
   const zu=inc.find(m=>SPERR.test(plain(m))&&!FREI.test(plain(m)));
   if(zu)return {l:"rot",t:"Stammstrecke gesperrt",s:zu.title};
   const spaeter=fahr.slice(0,3).find(d=>endetVorher(d));
@@ -2057,7 +2055,7 @@ function showDepStatus(){
   // Hinweis oben im Kasten: Stammstrecke/Endstation (depAlarm), sonst dieselbe Störung, die die Übersicht meldet (s4Stoerung:
   // Meldung zur S4 auf dem Abschnitt, Ausfälle, große Verspätungen) – wer auf „S4 gestört“ tippt, sieht sie hier wieder
   let a=depAlarm();const el=$("#dep-alarm");
-  if(!a){const st=s4Stoerung(depsFrisch()?stadtZuege():[],msgs,null);
+  if(!a){const st=s4Stoerung(depsFrisch()?stadtZuege():[],msgsAkt(),null);
     if(st)a={l:st.meldung||st.aus?"rot":"gelb",t:st.meldung?"Störung: "+st.grund:st.grund,s:st.text!==st.grund?st.text:""};}
   document.querySelector(".board-deps")?.classList.toggle("alarm",a?.l==="rot");
   if(p&&a?.l==="rot")p.classList.remove("ok");   // roter Hinweis darunter: „pünktlich“ bleibt stehen, aber nicht grün
@@ -2159,6 +2157,8 @@ function msgHTML(m,offen){
     <div class="body"><div class="muted">${esc(when)}</div>${sauber(m.description)}${links?`<p>${links}</p>`:""}</div></details>`;
 }
 let msgsOk=0, msgsPlan=[], msgsPlanOk=0;
+// Meldungen für Hinweise und Störungslage: nach 10 min ohne Abruf zählen sie nicht mehr (die Liste zeigt sie weiter)
+const msgsAkt=()=>Date.now()-msgsOk<10*60000?msgs:[];
 // lückenhafte Einträge auslassen bzw. auffüllen, damit eine einzelne kaputte Meldung nicht alle anderen verschluckt
 const nurObj=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==="object"):[];
 const msgNorm=a=>a.filter(m=>m&&typeof m==="object").map(m=>({...m,title:String(m.title??""),description:String(m.description??""),lines:nurObj(m.lines),incidentDurations:nurObj(m.incidentDurations),links:nurObj(m.links)}));
@@ -2487,6 +2487,7 @@ let pageSig=null, pageNeu=false, lastTouch=Date.now();   // das Öffnen der Seit
 addEventListener("pointerdown",()=>{lastTouch=Date.now();if(wakeUntil>lastTouch)wakeUntil=lastTouch+2*60000;},{passive:true,capture:true});
 addEventListener("keydown",()=>{lastTouch=Date.now();},{passive:true,capture:true});   // Tastatur und Mausrad zählen auch (Rechner, Handy mit Tastatur)
 addEventListener("wheel",()=>{lastTouch=Date.now();},{passive:true,capture:true});
+addEventListener("focusin",e=>{const t=e.target;if(t&&"value" in t)t._v0=t.value;},true);   // Feldinhalt beim Antippen: vorbelegt ≠ begonnene Eingabe
 const sigOf=t=>{let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return t.length+":"+h;};
 async function pageText(){const r=await fetchT(location.pathname,{cache:"no-cache"});if(!r.ok)throw new Error(r.status);return r.text();}
 // Bedienung: Berührung vor weniger als 2 min, Fokus im Feld (ein Feld ohne begonnene Eingabe gibt ihn nach 2 min ohne
@@ -2939,7 +2940,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)keepAwake(
 // manche Safari-Versionen erlauben es erst nach einer Berührung
 addEventListener("pointerdown",keepAwake,{passive:true});
 
-/* ---------- Lage: Situationslogik für Fokus, Kacheln, Leiste „Wer ist wo“ und Zeitleiste der Übersicht ----------
+/* ---------- Lage: Situationslogik für Fokus, Kacheln, „Wer ist wo“ (Heute, Nächste Tage) und Zeitleiste der Übersicht ----------
    Reine Funktionen (kein Seitenzugriff, mit festen Werten prüfbar): sieTag, dienstListe, wegZeiten, s4Stoerung,
    lageBerechnen(jetzt, daten) → {art, fokus (null: nichts steht an), kacheln, wahl, bus, zeitleiste, werwo}. lageDaten(jetzt) sammelt dafür den Stand
    der Seite – im Besuchsmodus ohne alles Private (Dienste, Termine, Homeoffice, Urlaub, Absenkung, ihr Status).
@@ -3054,7 +3055,7 @@ function s4Stoerung(zuege,meld,alarm){
    weg {info,key,min}, zuege (S4 Richtung Innenstadt), deps {frisch,ok,fehler}, alarm (depAlarm), stoerung (s4Stoerung),
    bus (busAktuell), wx {satz,heute,morgen}, regen {t,p,schnee}, kino [{t,titel,kino}] (nur Merkliste),
    events [{t,titel,ort,hit}], evNext {titel,start,ort}, abs {aktiv,naechste};
-   für die Tageskarten (morgen, übermorgen): wxTage {Tag: {code,max,min,pp}}, merk {Tag: [{art,t,titel,ort}]}, absPlan [{von,bis}]. */
+   für „Nächste Tage“: merk {Tag: [{art,t,titel,ort}]}. */
 function lageBerechnen(jetzt,q){
   q=q||{};
   const heute=bTag(jetzt), morgen=dnPlus(heute,1), min=bMin(jetzt), wd=wTag(heute), endeHeute=berlinMs(morgen,"00:00");
@@ -3205,10 +3206,10 @@ function lageBerechnen(jetzt,q){
     if(!passend&&kurzErste){const sp=Math.round(+kurzErste.delayInMinutes||0);
       return {o:"S4 → Innenstadt",w:fmtT(depT(kurzErste)),u:[kurzBis(kurzErste),sp>0?`+${sp} min`:""].filter(Boolean).join(" · "),wkl:sp>0?"late":"",kl:"kurz",ziel:"s4"};}
     return {o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?(passend?"Störung":rein(st.grund)||"Störung"):alarm?rein(alarm.t):passend?(pSp>0?`^^+${pSp} min^^`:"keine Störung"):"keine Abfahrt in Sicht",wkl:st?"rot":pSp>0?"late":"",ziel:"s4"};};
-  // nächster Dienst nur, wenn er nicht schon in der Leiste „Wer ist wo“ steht (heute und 4 Tage) – z. B. nach dem Urlaub
+  // nächster Dienst nur, wenn er nicht schon unter „Heute“/„Nächste Tage“ steht (heute und 4 Tage) – z. B. nach dem Urlaub
   const kFern=()=>{if(!naechster||naechster.d<=dnPlus(heute,WW_TAGE-1))return null;
     return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};};
-  // nächster gemeinsamer freier Tag – nur, wenn in der Leiste „Wer ist wo“ (heute und 4 Tage) keiner liegt; gesucht wird, so weit
+  // nächster gemeinsamer freier Tag – nur, wenn unter „Heute“/„Nächste Tage“ (heute und 4 Tage) keiner liegt; gesucht wird, so weit
   // der Dienstplan reicht (ohne Homeoffice-Auswahl gilt an Werktagen Büro)
   const kGemeinsam=()=>{if(!mitPriv)return null;
     for(let i=0;i<WW_TAGE;i++)if(beideDa(dnPlus(heute,i)))return null;
@@ -3243,7 +3244,7 @@ function lageBerechnen(jetzt,q){
     return n?{lab:["Als Nächstes",ftH].filter(Boolean).join(" · "),kl:n.lila?"lila":"",ziel:n.ziel,titel:n.titel,sub:n.sub}:null;
   };
   // ruhig: mit PIN-Daten steht heute nichts mehr an – dann gibt es keinen Fokus (fokus = null, keine Meldung „nichts geplant“);
-  // wer wann wo ist, steht in der Leiste „Wer ist wo“ darunter
+  // wer wann wo ist, steht darunter unter „Heute“ und „Nächste Tage“
   let ruhig=false;
   // ---- 4. ABEND (ab 17 Uhr): Merkliste-Kino heute, nächstes Merkliste-Event, sonst mit PIN „Als Nächstes“, ohne PIN „Morgen“ (Wetter)
   if(!fokus&&min>=17*60){
@@ -3252,7 +3253,7 @@ function lageBerechnen(jetzt,q){
     if(k){const mehr=kino.filter(x=>x!==k&&x.titel===k.titel).slice(0,2).map(x=>fmtT(x.t));
       fokus={lab:"Heute Abend · Merkliste",kl:"lila",ziel:"freizeit",titel:`**${rein(k.titel)}** um ${fmtT(k.t)}`,sub:[rein(k.kino),mehr.length?"auch "+mehr.join(", "):""].filter(Boolean).join(" · ")};}
     else if(ev){fokus={lab:"Merkliste · nächstes Event",kl:"lila",ziel:"freizeit",titel:`**${rein(ev.titel)}**`,sub:[ev.start===heute?"heute":ev.start===morgen?"morgen":tagKurz(ev.start),rein(ev.ort)].filter(Boolean).join(" · ")};}
-    // mit PIN: was morgen ist (Dienst, Büro), steht in der Leiste „Wer ist wo“ – hier nur noch, was heute noch ansteht
+    // mit PIN: was morgen ist (Dienst, Büro), steht unter „Nächste Tage“ – hier nur noch, was heute noch ansteht
     else if(mitPriv){fokus=alsNaechstes();ruhig=!fokus;}
     else fokus={lab:`Morgen · ${WT_LANG[wTag(morgen)]}`,kl:"mu",ziel:"wetter",
       titel:q.wx?.morgen?`Morgen **${q.wx.morgen.max}° / ${q.wx.morgen.min}°**`:"Morgen",sub:q.wx?.morgen?(q.wx.morgen.pp>=30?`Regen ${q.wx.morgen.pp} %`:"trocken"):""};
@@ -3281,10 +3282,11 @@ function lageBerechnen(jetzt,q){
     const tage=[], du=[], sie=[];
     for(let i=0;i<WW_TAGE;i++){
       const d=dnPlus(heute,i), t0=berlinMs(d,"00:00"), es=ein.filter(e=>e.d===d), ds=dl.filter(s=>s.d===d);
-      tage.push({d,heute:!i,name:i?"":"Heute",tag:`${WT_KURZ[wTag(d)]} ${+d.slice(8,10)}.`,ft:feiertag(d)||""});
+      tage.push({d});
       const los=w=>`los ${w.live||gemessen?"":"ca. "}${fmtT(w.los)}`, zur=w=>`zurück ~${fmtT(w.heim)}`;
-      // Nachtdienst vom Vortag, der erst an diesem Tag endet (über Mitternacht)
-      const nv=ds.length?null:dl.find(s=>s.d<d&&s.b>t0)||null;
+      // Nachtdienst vom Vortag, der erst an diesem Tag endet (über Mitternacht); heute geht er samt Heimweg einem späteren
+      // Dienst vor (der steht dann als „+1 weiterer“ dahinter)
+      const nv=(ds.length?(!i?dl.find(s=>s.d<d&&s.b>t0&&wegZeiten(s,q.weg).heim>jetzt):null):dl.find(s=>s.d<d&&s.b>t0))||null;
       let x;
       if(es.some(dnKrank))x={k:"fr",w:"krank",s:i?[]:[duBis(d,"krank").trim()]};
       else if(ds.length||nv){
@@ -3295,7 +3297,7 @@ function lageBerechnen(jetzt,q){
           if(s.a>jetzt)t.push(los(w));
           else if(jetzt<w.heim){t[0]="bis "+s.e.bis;t.push(zur(w));}
         }else if(i===1&&!nv)t.push(los(w));
-        if(ds.length>1)t.push(`+${ds.length-1} weiterer`);
+        const mehr=ds.length-(nv?0:1);if(mehr>0)t.push(`+${mehr} weiterer`);
         x={k:!i&&jetzt>=w.heim?"vorbei":"",w:kurzA(s),s:t};
       }
       else if(es.some(e=>e.gesperrt))x={k:"blass",w:"gesperrt",s:[dnKurz(rein(es.find(e=>e.gesperrt).bem||"").trim(),24)]};
@@ -3342,7 +3344,7 @@ function lageBerechnen(jetzt,q){
       add(abMs,RG.sieAb,`für ${nSie||"sie"} ${abTxt}`,{s4:true,wer:"sie",...(nSie?{vor:"für"}:{}),bw:abTxt,s:[...ab,alarm?alarm.t:ab.length?"keine Störung":""].filter(Boolean).join(" · "),ziel:"s4"});
     }
   }
-  // Dienst (Losfahren, Beginn, Feierabend), krank und ihr Tag stehen in der Leiste „Wer ist wo“ – hier nur Termine und was im Haus läuft
+  // Dienst (Losfahren, Beginn, Feierabend), krank und ihr Tag stehen unter „Heute“ (werwo) – hier nur Termine und was im Haus läuft
   // Termine von heute (alle; Urlaub der Partnerin steht schon als Status da)
   for(const t of Array.isArray(qs.cal?.termine)?qs.cal.termine:[]){
     if(!t||typeof t.d!=="string")continue;
@@ -3378,8 +3380,8 @@ function lageBerechnen(jetzt,q){
   if(mitPriv&&q.sauger){
     const g=q.sauger.geplant;
     // laufende Reinigung: Zustand und Räume stehen rechts in „Zuhause“ – hier, dass die Automatik sie gestartet hat, und warum
-    if(q.sauger.laeuft)add(jetzt+2,"läuft","Saugroboter-Automatik",{s:"ihr seid beide außer Haus",kl:"lila",ziel:"sauger"});
-    else if(g&&g.bis>jetzt&&g.von<endeHeute)add(Math.max(g.von,jetzt+2),g.von>jetzt?fmtT(g.von):"gleich","Saugroboter startet",{s:"Automatik · wenn ihr beide außer Haus seid",kl:"lila",ziel:"sauger"});
+    if(q.sauger.laeuft)add(jetzt+2,"läuft","Saugroboter-Automatik",{s:"ihr seid beide außer Haus",kl:"lila",ziel:"robby"});
+    else if(g&&g.bis>jetzt&&g.von<endeHeute)add(Math.max(g.von,jetzt+2),g.von>jetzt?fmtT(g.von):"gleich","Saugroboter startet",{s:"Automatik · wenn ihr beide außer Haus seid",kl:"lila",ziel:"robby"});
   }
   // Haushalt (auch im Besuchsmodus): fällige Aufgaben nach dem, was gerade gilt, vor den Uhrzeiten – höchstens HH_ZL, dazu „+N weitere“
   const hhF=Array.isArray(q.haushalt)?hhSortiert(q.haushalt,jetzt).filter(x=>x.s.rest<=0):[];
@@ -3393,9 +3395,8 @@ function lageBerechnen(jetzt,q){
   return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,werwo,namen,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
 }
 /* ---------- Nächste Tage (Übersicht, unter „Heute“): die nächsten vier Tage, je Tag eine Zeile ----------
-   Für alle: Wochentag und Datum, Feiertag, Treffer der eigenen Merkliste (q.merk: Kino/Events des Tages); Wetter (q.wxTage) und die
-   geplante Absenkung (q.absPlan) liefert sie weiter mit, gezeigt werden sie auf „Wetter“ bzw. „Steuern“. Mit PIN und im Besuchsmodus:
-   Termine (höchstens 3, dazu „+N weitere“; im Besuch ohne Urlaub, siehe qs). Dienst und Büro je Tag kommen aus werwo (lageBerechnen). */
+   Für alle: Wochentag und Datum, Feiertag, Treffer der eigenen Merkliste (q.merk: Kino/Events des Tages) und die Termine
+   (höchstens 3, dazu „+N weitere“; ohne PIN und im Besuch ohne Urlaub). Dienst und Büro je Tag kommen aus werwo (lageBerechnen). */
 const TK_TERMINE=3, WW_TAGE=5;   // WW_TAGE: Tage von „Wer ist wo“ (heute und die nächsten vier) – „Nächste Tage“ zeigt die vier
 function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
   q=q||{};
@@ -3404,10 +3405,8 @@ function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
   // übermorgen, kinoZl), sonst am ersten Tag, an dem er läuft (mit „auch Sa 20:30“); das ganze Programm steht unter „Freizeit“
   const gesehen=new Set(kinoZl||[]);
   return Array.from({length:WW_TAGE-1},(_,j)=>j+1).map(i=>{
-    const d=dnPlus(heute,i), k={d,name:i===1?"Morgen":"Übermorgen",tag:`${WT_KURZ[wTag(d)]} ${+d.slice(8,10)}.${+d.slice(5,7)}.`,ft:feiertag(d)||"",
-      privat:mitPriv,wx:null,termine:[],mehr:0,merk:[],abs:[]};
-    const w=q.wxTage&&typeof q.wxTage==="object"?q.wxTage[d]:null;
-    if(w&&Number.isFinite(+w.max)&&Number.isFinite(+w.min))k.wx={code:+w.code,max:Math.round(+w.max),min:Math.round(+w.min),pp:Math.max(0,Math.round(+w.pp||0))};
+    const d=dnPlus(heute,i), k={d,tag:`${WT_KURZ[wTag(d)]} ${+d.slice(8,10)}.${+d.slice(5,7)}.`,ft:feiertag(d)||"",
+      privat:mitPriv,termine:[],mehr:0,merk:[]};
     // Merkliste: je Film und Kino ein Eintrag (die erste Vorstellung, weitere als „auch …“), dazu Events
     const mg=[];
     for(const x of Array.isArray(q.merk?.[d])?q.merk[d]:[]){if(!x||typeof x.titel!=="string")continue;
@@ -3419,18 +3418,13 @@ function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
     for(const m of gez)if(m.art==="kino"){const z=danach.filter(y=>y&&y.art==="kino"&&y.titel+"|"+y.ort===m.roh&&Number.isFinite(y.t)).map(y=>fmtT(y.t));
       if(z.length){m.tag=`${WT_KURZ[wTag(dnPlus(d,1))]} ${z.slice(0,2).join(", ")}${z.length>2?" …":""}`;gesehen.add(m.roh);}}
     k.merk=gez.map(x=>({u:x.t?fmtT(x.t):"",titel:x.titel,s:[x.ort,x.mehr.length?"auch "+x.mehr.slice(0,2).join(", "):"",x.tag?"auch "+x.tag:""].filter(Boolean).join(" · ")}));
-    if(!mitPriv&&!q.besuch){
-      // ohne PIN: nur der erste Termin mit Uhrzeit (wie früher die Kachel „Morgen · 09:00“), ohne Urlaub
-      const t1=(Array.isArray(qs.cal?.termine)?qs.cal.termine:[]).filter(t=>t&&t.d===d&&!t.ganztag&&/^\d\d:\d\d$/.test(t.von||"")&&!urlaubTitel(t))
-        .sort((a,b)=>hmMin(a.von)-hmMin(b.von))[0];
-      if(t1)k.termine=[{u:t1.von,titel:rein(t1.titel)||"Termin"}];
-      return k;}
-    // Termine des Tages: ganztägige und weiterlaufende zuerst, dann nach Uhrzeit; ihr Urlaub steht in der Leiste „Wer ist wo“
+    // Termine des Tages: ganztägige und weiterlaufende zuerst, dann nach Uhrzeit; ihr Urlaub steht bei ihr in der Spalte
+    // (ohne PIN und im Besuch fehlt jeder Urlaub – Arbeitsstatus)
     const T=[];
     for(const t of Array.isArray(qs.cal?.termine)?qs.cal.termine:[]){
       if(!t||typeof t.d!=="string")continue;
       const bis=typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d;if(t.d>d||bis<d)continue;
-      if(urlaubTitel(t)&&(q.besuch||terminWer(t.farbe)==="zwei"))continue;
+      if(urlaubTitel(t)&&(!mitPriv||terminWer(t.farbe)==="zwei"))continue;
       const zeit=!t.ganztag&&t.d===d&&/^\d\d:\d\d$/.test(t.von||"");
       if(!zeit&&!t.ganztag&&!(t.d<d))continue;   // ohne Uhrzeit und nicht ganztägig: wie in der Zeitleiste nicht anzeigen
       T.push({u:zeit?t.von:t.ganztag?"ganzt.":"läuft",titel:rein(t.titel)||"Termin",o:zeit?hmMin(t.von):-1});}
@@ -3438,7 +3432,6 @@ function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
     // viele ganztägige: der erste Termin mit Uhrzeit bleibt trotzdem unter den drei (statt des letzten ganztägigen)
     const tz=T.find(x=>x.o>=0), sel=T.slice(0,TK_TERMINE);if(tz&&!sel.includes(tz))sel[sel.length-1]=tz;
     k.termine=sel.map(({u,titel})=>({u,titel}));k.mehr=Math.max(0,T.length-sel.length);
-    k.abs=(Array.isArray(q.absPlan)?q.absPlan:[]).filter(f=>f&&Number.isFinite(f.von)&&Number.isFinite(f.bis)&&bTag(f.von)===d).map(f=>({von:f.von,bis:f.bis}));
     return k;});
 }
 // Woche der Homeoffice-Auswahl: Tage Mo–Fr mit Stand (fest = Urlaub/Feiertag, vorbei = schon gewesen), offene Tage, Hinweis
@@ -3505,19 +3498,11 @@ function merkTage(jetzt){
 function lageDaten(jetzt=Date.now()){
   const privat=!besuch, zuege=depsFrisch()?stadtZuege():[], alarm=depAlarm();
   const dy=wxDaily, i0=dy?.time?dy.time.indexOf(bTag(jetzt)):-1;
-  // Nächste Tage: Wetter von morgen und übermorgen; geplante Absenkung nur mit Heizungs-Passwort und vollständigen PIN-Daten
-  const wxTage={};
-  if(wxRoh&&Array.isArray(dy?.time))for(const n of [1,2]){const d=dnPlus(bTag(jetzt),n), i=dy.time.indexOf(d);
-    if(i>=0)wxTage[d]={code:dy.weather_code?.[i],max:dy.temperature_2m_max?.[i],min:dy.temperature_2m_min?.[i],pp:dy.precipitation_probability_max?.[i]||0};}
-  // im Besuchsmodus (ohne PIN-Daten): der zuletzt gesendete Plan – er läuft beim Heizungsdienst weiter (ohne hier beendete Fenster)
-  const heizPw=!!heatUrl&&!!store.get(HEAT_KEY,"");
-  const absPlan=privat&&privData&&calData&&hoGeladen&&heizPw?absenkFenster(jetzt,{priv:privData,cal:calData,ho:hoSicht(),wegMin:+store.get("wegMin",0)||0})
-    :besuch&&heizPw?absenkGesendet(jetzt):null;
   return {besuch,haushalt:hhAktiv()?hhListe:[],priv:privat?privData:null,cal:calData,namen:namenSicht(),ho:privat&&privData&&hoGeladen?hoSicht():null,hoGeladen:privat&&!!privData&&hoGeladen,
-    wxTage,merk:merkTage(jetzt),absPlan,
+    merk:merkTage(jetzt),
     pin:privat&&!privData&&!!privDa,
     weg:{info:wegInfo,key:wegShift?wegShift.e.d+"|"+wegShift.e.von:"",min:+store.get("wegMin",0)||0},
-    zuege,deps:{frisch:depsFrisch(),ok:depsOk,fehler:depsFehler},alarm,stoerung:s4Stoerung(zuege,msgs,alarm),bus:busAktuell(jetzt),
+    zuege,deps:{frisch:depsFrisch(),ok:depsOk,fehler:depsFehler},alarm,stoerung:s4Stoerung(zuege,msgsAkt(),alarm),bus:busAktuell(jetzt),
     wx:wxRoh?{satz:wxSatz(),morgen:wxState?.morgen||null,heute:i0>=0?{max:Math.round(dy.temperature_2m_max[i0]),min:Math.round(dy.temperature_2m_min[i0])}:null}:null,
     regen:regenBeginn(jetzt),
     kino:kinoHeute(jetzt),events:eventsHeute(jetzt),evNext:eventNaechstes(jetzt),
@@ -3564,12 +3549,13 @@ function fokusZeigen(L){
   // Unterzeile mit Auszeichnung (^^…^^ orange, z. B. „+2 min“); fremde Texte darin sind mit rein() bereinigt
   // „Du morgen“/„Sie morgen“: Symbol + „morgen“ (x.wer, x.ow); mit Symbol/Name darf die Zeile 3 Zeilen nehmen (.mn, index.html):
   // „[du]Alex · nächster Dienst“ bricht in schmalen Kacheln in 3 Zeilen um
-  // läuft Musik, steht sie als letzte Kachel da – bei drei Kacheln statt der dritten (die PIN-Kachel bleibt)
+  // läuft Musik, steht sie als letzte Kachel da (vor der Zeile der S4-Fahrten) – bei drei Kacheln statt der dritten (die
+  // PIN-Kachel bleibt)
   const s4=L.kacheln.filter(x=>x.f), ka=L.kacheln.filter(x=>!x.f);
   const mk=muKachelHTML(), kl=mk&&ka.length>2?(ka[2].pin?[ka[0],ka[2]]:ka.slice(0,2)):ka;
   // S4-Fahrten als eine Zeile kleiner Abfahrten (statt drei hoher Kacheln): groß die Minuten, daneben die Planzeit und, was
   // abweicht („+2“ orange, „fällt aus“ bzw. „bis Pasing“ rot); die passende Fahrt grün umrandet. Gleis, Quelle und „auch …“
-  // stehen einmal dahinter. Steht davor eine Kachel (beide müssen los: dein Auto), rückt die Zeile neben sie (index.html).
+  // stehen einmal dahinter. Steht davor genau eine Kachel (beide müssen los: dein Auto; oder die Musik), rückt die Zeile neben sie (index.html).
   let az="";
   if(s4.length){
     const ohne=t=>String(t||"").replace(/\^\^/g,"");
@@ -3580,7 +3566,7 @@ function fokusZeigen(L){
     const n=[gl.length===1?"Gl. "+gl[0]:"",s4.some(x=>x.f.db&&!x.f.aus)?"Quelle DB":"",s4.every(x=>x.f.aus||!x.f.rt)&&s4.some(x=>!x.f.aus)?"laut Fahrplan":"",...auch].filter(Boolean).join(" · ");
     az=`<div class="abf-z">${ab}${n?`<small>${fett(n)}</small>`:""}</div>`;
   }
-  const kh=kl.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("")+az+mk;
+  const kh=kl.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("")+mk+az;
   if(k._html!==kh){k.innerHTML=kh;k._html=kh;if(mk)muBilderSetzen();}
 }
 /* „Heute“ (unter Fokus und Kacheln): links wer heute wo ist (nur mit PIN-Daten, je Person Symbol, Name, Dienst bzw. Büro und
@@ -3930,11 +3916,6 @@ function absenkSendeplan(jetzt,fenster,srv,weg){
 var privFrisch=0, calFrisch=0, abGesendet=null, abTimer=null, abLaeuft=false, abInfo="", abAbgleich=0;
 const abWegListe=()=>[store.get("abWeg",[])].flat().filter(w=>w&&Number.isFinite(w.von)&&Number.isFinite(w.bis)&&w.bis>Date.now());
 function absenkPruefen(){clearTimeout(abTimer);abTimer=setTimeout(absenkSenden,3000);}
-// zuletzt an den Heizungsdienst gesendeter Plan (Besuchsmodus: neue Pläne ruhen, dieser läuft weiter), ohne hier beendete Fenster
-function absenkGesendet(jetzt){
-  const p=abGesendet||store.get("abPlan",null), weg=abWegListe(), ueber=(a,f)=>a.von<f.bis&&f.von<a.bis;
-  return (Array.isArray(p?.f)?p.f:[]).filter(f=>f&&Number.isFinite(f.von)&&Number.isFinite(f.bis)&&f.bis>jetzt&&!weg.some(w=>ueber(w,f))).map(f=>({von:f.von,bis:f.bis}));
-}
 // Nur mit frischen Daten vom Speicher (nicht aus dem Gerätespeicher): Dienste, Termine, Homeoffice-Auswahl; dazu ein frischer
 // Stand des Heizungsdienstes (er sagt, welches Fenster gerade läuft)
 function absenkBereit(){
@@ -4038,7 +4019,7 @@ function busPasst(h,ziel){const z=busNorm(ziel);return (!h.nur||z.includes(h.nur
 function busSchluessel(l){return l.map(h=>[h.id,h.linie,h.halt,h.nur,h.nicht].join("|")).join(";");}
 var busAlt=null, busHol=0;
 function busPruefen(){
-  const halte=busHalte(), st=halte.length?s4Stoerung(depsFrisch()?stadtZuege():[],msgs,depAlarm()):null;
+  const halte=busHalte(), st=halte.length?s4Stoerung(depsFrisch()?stadtZuege():[],msgsAkt(),depAlarm()):null;
   if(!st){if(busAlt){busAlt=null;busZeigen();}else busKasten();return;}
   busKasten();   // Zeile „nicht eingerichtet“ gleich aktualisieren: busLaden kehrt nachts, im Hintergrund und binnen 60 s ohne Anzeige zurück
   busLaden(halte);
@@ -4078,8 +4059,8 @@ function busZeigen(){
 
 /* ---------- Unwetterwarnung (DWD über Bright Sky) und Glätte-Hinweis ----------
    minor (gelb) wird nicht gezeigt, moderate orange, severe/extreme rot. Glätte: um 1 °C oder kälter und Niederschlag erwartet.
-   Rot steht als Band über jeder Seite. Orange und Glätte: auf der Übersicht als Hinweis unter der Uhr (#wx-hinweis), auf „Wetter“
-   oben auf der Seite (#wx-warn), auf den anderen Seiten als Band. */
+   Nur auf der Übersicht und auf „Wetter“ (warnungZeigen): Übersicht rot als Band in der Mitte, orange und Glätte als Hinweis unter
+   der Uhr (#wx-hinweis); „Wetter“ oben auf der Seite (#wx-warn). Die anderen Seiten zeigen keine Warnung. */
 const DWD_URL="https://api.brightsky.dev/alerts?lat=48.15&lon=11.41", DWD_STUFE=Object.assign(Object.create(null),{moderate:2,severe:3,extreme:4});   // ohne geerbte Schlüssel („constructor“ ist keine Warnstufe)
 var dwd=null, dwdOk=0, dwdTick=0;
 // Glätte in den nächsten 12 Stunden: Temperatur ≤ 1 °C und Niederschlag (Menge oder Wahrscheinlichkeit ab REGEN_AB) zur selben Stunde
@@ -4124,13 +4105,12 @@ function warnungZeigen(){
   // Übersicht: kurz unter der Uhr – der erste Hinweis, weitere als „+1“
   const u=$("#wx-hinweis");
   if(u){const x=L[0], hu=ort==="uhr"?`${WARN_SVG}<span><b>${esc(x.b)}</b><small>${esc(x.k)}${L.length>1?` · +${L.length-1}`:""}</small></span><i aria-hidden="true">›</i>`:"";
-    u.className="wx-hinweis"+(w.stufe==="orange"?" orange":"");
     if(u.hidden!==!hu)u.hidden=!hu;
     if(u._html!==hu){u.innerHTML=hu;u._html=hu;u.setAttribute("aria-label",hu?L.map(y=>y.b+": "+y.s).join(" · ")+" – antippen für Wetter":"");}}
-  // „Wetter“: oben auf der Seite, mit dem ganzen Text; ohne Hinweis dort „keine amtlichen Warnungen“ klein
+  // „Wetter“: oben auf der Seite, mit dem ganzen Text (rot wie das Band der Übersicht)
   const ww=$("#wx-warn");
   if(ww){const hw=ort==="wetter"?`${WARN_SVG}<span>${z.join("")}</span><em>DWD · Open-Meteo</em>`:"";
-    ww.className="wx-warn"+(w.stufe==="orange"?" orange":w.stufe==="rot"?" rot":"");
+    ww.classList.toggle("rot",w.stufe==="rot");
     if(ww.hidden!==!hw)ww.hidden=!hw;
     if(ww._html!==hw){ww.innerHTML=hw;ww._html=hw;}}
   if(uebBereit){rechtsEng();zlRand();}   // Band und Hinweis nehmen der rechten Spalte und unten in der Mitte Höhe
@@ -4148,7 +4128,6 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now(
      orange ab PET_DUE, rot ab PET_GRR Stunden
    - je Raum eine Zeile „Name · Ist · Feuchte“ in einem Kasten, antippen → „Steuern“ (dort wird mit −/+ geregelt). Darunter klein,
      was auf „Steuern“ als Hinweis steht (Absenkung, Fenster-Pause, Fenster offen, lüften) bzw. die Rückmeldung einer Eingabe dort.
-   - Licht und Notizen klein in der Kopfzeile, antippen → „Steuern“
    Passt die rechte Spalte der Wand nicht ohne Blättern, rückt sie enger zusammen (rechtsEng, Klasse „eng“ in index.html). */
 function petVor(t){const a=petAgo(t);return !t?"noch nie":a==="jetzt"?"jetzt":"vor "+a;}
 const ZH_RAEUME=6, ZH_OK_MS=5000;   // höchstens 6 Räume · „gesetzt“ steht 5 s
@@ -4809,7 +4788,7 @@ setInterval(()=>{
   if(Date.now()-lastTouch>=300000)for(const f of document.querySelectorAll('input[type="password"]'))if(f.value){f.value="";if(f===document.activeElement)f.blur();}
   const ae=document.activeElement;
   if(ae&&Date.now()-lastTouch>=120000&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)
-    &&!((ae.tagName==="TEXTAREA"||/^(text|password|search|email|url|tel|number)$/.test(ae.type))&&ae.value))ae.blur();
+    &&!((ae.tagName==="TEXTAREA"||/^(text|password|search|email|url|tel|number)$/.test(ae.type))&&ae.value&&ae.value!==ae._v0))ae.blur();
   if(seite!=="start"&&!inBedienung())zeige("start");
 },15000);
 
