@@ -22,6 +22,7 @@ const ZU_WORT=/geschlossen|gesperrt|au(?:ß|ss)er Betrieb|nicht zur Verfügung|n
 let D=null, dZeit=0, dLaeuft=null;                           // Auswertung des Abgleichs
 let live=null, liveZeit=0;                                    // jüngster Wert daraus: {Bereichs-Nr.: {z, max}} und sein Zeitpunkt
 let wahlAuf=false, gebunden=false, letztes="", letzteWahl="";
+const plan={};                                                // je Bad: was der Verlauf zeigt (gezeichnet nach dem Einsetzen, siehe verlaeufe)
 const sicht={};                                               // je Bad, nur Anzeige: gewählter Wochentag, Hinweise aufgeklappt
 
 const einst=()=>{const e=store.get("baeder",null), ok=e&&typeof e==="object"&&Array.isArray(e.wahl);
@@ -130,11 +131,13 @@ function zeitenHtml(bad,wt){
 }
 
 /* ---------- geschlossene Bereiche und Hinweise ---------- */
+// Sätze eines Hinweises (ein Punkt nach einer Zahl – „10. Dezember“, „15.00 Uhr“ – beendet keinen Satz)
+const saetze=t=>String(t).replace(/([^\d\s][.!?])\s+(?=[A-ZÄÖÜ„"])/g,"$1\n").split("\n").map(x=>x.trim()).filter(Boolean);
 // Nennt ein Hinweis den Bereich zusammen mit „geschlossen“, „gesperrt“ …? Gefragt wird nur, wenn dort niemand gezählt ist.
 function hinweisTrifft(bad,ber){
   const wort=ber.art==="sauna"?/\bsauna/i:/\b(hallenbad|schwimmhalle|schwimmbad|freibad|eislaufbahn|das bad)\b/i;
   const name=(ber.name||"").toLowerCase();
-  return (bad.hinweise||[]).some(h=>(h.match(/[^.!?]+[.!?]*/g)||[]).some(satz=>ZU_WORT.test(satz)&&(wort.test(satz)||(name.length>4&&satz.toLowerCase().includes(name)))));
+  return (bad.hinweise||[]).some(h=>saetze(h).some(satz=>ZU_WORT.test(satz)&&(wort.test(satz)||(name.length>4&&satz.toLowerCase().includes(name)))));
 }
 function zuGrund(bad,ber,wt,m){
   const hz=heuteZeit(gruppeFuer(bad,ber),wt);
@@ -143,15 +146,86 @@ function zuGrund(bad,ber,wt,m){
   if(hz&&m<hz.von)return "öffnet um "+fz(hz.von)+" Uhr";
   return hinweisTrifft(bad,ber)?"laut Hinweis der SWM":null;
 }
+/* Sperrungen als kurze Zeilen – wer („Saunabereich“) und was („geschlossen“) –, aus den Hinweisen der SWM und den dort als
+   „derzeit geschlossen“ markierten Angeboten. Der Satzbau wird nur grob gelesen: Gesucht ist das Hauptwort mit Artikel
+   (der/die/das) vor dem Wort der Sperrung, nicht hinter einem Verhältniswort („aufgrund der …“, „in der …“). Findet sich
+   keins, steht der Satz selbst in der Zeile. Ein Datum im Satz wird genannt (liegt es zurück, entfällt die Zeile), andere
+   Zeitangaben heißen „zeitweise“ – der ganze Text steht einen Tipp entfernt. */
+const SP_WORT=/\b(?:geschlossen|gesperrt)\b|au(?:ß|ss)er Betrieb|nicht zur Verfügung|nicht nutzbar/gi;
+const SP_VOR=/^(?:aufgrund|grund|wegen|infolge|in|an|auf|aus|bei|mit|nach|von|zu|für|über|unter|während|trotz|durch|bis|ab|seit|vor|hinter|neben|zwischen|gegen|ohne|um|statt|innerhalb|außerhalb)$/i;
+const SP_KEIN=/^(?:Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Uhr|Weiteres|Sie|Ihnen|Ihre[rnms]?|Wir|Verständnis|Verfügung|Betrieb|Zeit|Dauer|Grund|Gründen|Fall|Woche|Tag|Tage|Jahr|Monat)$/;
+const SP_ZEITW=/\b(?:montags?|dienstags?|mittwochs?|donnerstags?|freitags?|samstags?|sonntags?|feiertag\w*|wochenende\w*|morgen|täglich|jeden|vormittags|nachmittags|abends|morgens|(?:ab|bis|von)\s+\d{1,2}(?:[:.]\d\d)?\s*Uhr)\b/i;
+const SP_MONAT=["januar","februar","märz","april","mai","juni","juli","august","september","oktober","november","dezember"];
+function hauptwort(text){
+  const B="A-ZÄÖÜ", W="[\\wÄÖÜäöüß’'-]", re=new RegExp(`(^|[\\s,;:(„"–])([Dd]er|[Dd]ie|[Dd]as)\\s+((?:[a-zäöüß]+(?:e|er|en|es|em)\\s+){0,2})([${B}]${W}*)((?:\\s+[${B}]${W}*){0,2})`,"g");
+  let wer="", ende=-1, m;
+  while((m=re.exec(text))){
+    const start=m.index+m[1].length, davor=/([\wÄÖÜäöüß-]+)[\s,]*$/.exec(text.slice(0,start));
+    re.lastIndex=start+m[2].length;                                   // das nächste Hauptwort darf gleich dahinter beginnen
+    if(SP_KEIN.test(m[4])||(davor&&SP_VOR.test(davor[1])))continue;
+    let name=(m[3]+m[4]).trim(), bis=start+m[2].length+m[0].slice(m[1].length+m[2].length).indexOf(m[4])+m[4].length;
+    for(const w of m[5].trim().split(/\s+/).filter(Boolean)){if(SP_KEIN.test(w))break;name+=" "+w;bis=text.indexOf(w,bis)+w.length;}
+    const luecke=ende<0?null:text.slice(ende,start).trim();
+    if(luecke===""&&m[2]==="der")wer+=" der "+name;                       // „die Rutsche der Sauna“
+    else if(luecke!==null&&/^(?:und|sowie|oder|,)$/.test(luecke))wer+=(luecke===","?", ":" "+luecke+" ")+name;   // „die Sauna und das Dampfbad“
+    else wer=name;
+    ende=bis;
+  }
+  if(!wer)return "";
+  const zusatz=new RegExp(`^\\s+(des\\s+[${B}]${W}*|(?:im|am|in der|in den|an der|auf der|auf dem)\\s+[${B}]${W}*)`).exec(text.slice(ende));
+  if(zusatz&&!SP_KEIN.test(zusatz[1].split(/\s+/).pop()))wer+=" "+zusatz[1];
+  return wer[0].toUpperCase()+wer.slice(1);
+}
+// Zeitangabe eines Satzes: "" (keine), " heute", " am 11.12.", " zeitweise" – oder null, wenn das genannte Datum vorbei ist
+function sperrZeit(satz){
+  const d=/(?:^|\D)(\d{1,2})\.\s*(?:(\d{1,2})\.|(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember))/i.exec(satz);
+  const tag=d?+d[1]:0, mon=d?(d[2]?+d[2]:SP_MONAT.indexOf(d[3].toLowerCase())+1):0;
+  if(tag>=1&&tag<=31&&mon>=1&&mon<=12){
+    if(/\b(?:bis|vom|seit)\s+(?:zum\s+|dem\s+)?(?:\w+,?\s+)?(?:den\s+)?\d{1,2}\.|\bab\s+(?:dem\s+)?\d{1,2}\./i.test(satz))return " zeitweise";   // Zeitraum
+    const h=heuteTag(), hz=Date.UTC(+h.slice(0,4),+h.slice(5,7)-1,+h.slice(8));
+    let z=Date.UTC(+h.slice(0,4),mon-1,tag);
+    if(hz-z>183*864e5)z=Date.UTC(+h.slice(0,4)+1,mon-1,tag);              // Datum ohne Jahr: das nächstliegende
+    return z===hz?" heute":z<hz?null:` am ${tag}.${mon}.`;
+  }
+  return /\bheute\b/i.test(satz)?" heute":SP_ZEITW.test(satz)?" zeitweise":"";
+}
+function sperren(bad){
+  const zeilen=[], da=new Set();let ohne=0;
+  const dazu=z=>{const k=(z.wer||z.satz).toLowerCase()+"|"+z.was.toLowerCase();if(!da.has(k)){da.add(k);zeilen.push(z);}};
+  for(const t of bad.hinweise||[]){
+    let n=0;
+    for(const satz of saetze(t)){
+      let ab=0, erster=true;
+      for(const m of satz.matchAll(SP_WORT)){
+        const zeit=sperrZeit(satz), wer=hauptwort(satz.slice(ab,m.index))||(erster?hauptwort(satz.slice(m.index+m[0].length)):"");
+        ab=m.index+m[0].length;
+        if(zeit===null||(!wer&&!erster)){erster=false;continue;}
+        erster=false;n++;
+        dazu({wer,was:m[0].replace(/ausser/i,"außer").replace(/^(?:Geschlossen|Gesperrt|Außer|Nicht)/,x=>x.toLowerCase()),zeit,satz});
+      }
+    }
+    if(!n)ohne++;
+  }
+  for(const z of bad.zu||[])dazu({wer:String(z).split(/\s+mit\s|[,(:]/)[0].trim()||String(z),was:"geschlossen",zeit:"",satz:String(z)});
+  return {zeilen,ohne};
+}
+// Kasten der Hinweise: zugeklappt je Sperrung eine Zeile (höchstens zwei, „+n“ = weitere Sperrungen und Hinweise),
+// ohne Sperrung der Anfang des ersten Hinweises; ein Tipp zeigt den ganzen Text der SWM.
 function hinweisHtml(bad,s){
-  const h=(bad.hinweise||[]).map(t=>({t,zu:ZU_WORT.test(t)})).sort((a,b)=>b.zu-a.zu), zu=bad.zu||[];
-  if(!h.length&&!zu.length)return "";
+  const hin=bad.hinweise||[], zu=bad.zu||[];
+  if(!hin.length&&!zu.length)return "";
+  const {zeilen,ohne}=sperren(bad), warn=zeilen.length>0;
   const fett=t=>esc(t).replace(new RegExp(ZU_WORT.source,"gi"),x=>"<b>"+x+"</b>");
-  return `<div class="bd-hin${s.hinAuf?" auf":""}${h.some(x=>x.zu)||zu.length?"":" info"}" data-bd="hin" data-k="${esc(bad.k)}">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.5M12 17.3v.2"/></svg><div>`+
-    h.map(x=>`<p${x.zu?"":' class="neben"'}>${fett(x.t)}</p>`).join("")+
-    (zu.length?`<p class="neben"><b>Derzeit geschlossen:</b> ${esc(zu.join(" · "))}</p>`:"")+
-    `<small>Hinweis der SWM<span class="mehr"> · antippen: ganzer Text</span></small></div></div>`;
+  let innen, mehr=0;
+  if(s.hinAuf)innen=hin.map(t=>({t,zu:ZU_WORT.test(t)})).sort((a,b)=>b.zu-a.zu).map(x=>`<p${x.zu?"":' class="neben"'}>${fett(x.t)}</p>`).join("")+
+    (zu.length?`<p class="neben"><b>Derzeit geschlossen:</b> ${esc(zu.join(" · "))}</p>`:"")+`<small>Hinweis der SWM</small>`;
+  else if(warn){
+    mehr=Math.max(0,zeilen.length-2)+ohne;
+    innen=zeilen.slice(0,2).map(z=>`<p class="sp">${z.wer?`${esc(z.wer)} <b>${esc(z.was)}</b>`:`<b>${esc(z.was[0].toUpperCase()+z.was.slice(1))}</b> · ${esc(z.satz)}`}${z.zeit&&z.wer?`<i>${esc(z.zeit)}</i>`:""}</p>`).join("");
+  }else{mehr=hin.length-1;innen=`<p class="sp nb">${esc(hin[0])}</p>`;}
+  return `<div class="bd-hin${s.hinAuf?" auf":""}${warn?"":" info"}" data-bd="hin" data-k="${esc(bad.k)}" title="${s.hinAuf?"Hinweise einklappen":"Hinweise der SWM ganz zeigen"}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.5M12 17.3v.2"/></svg><div>${innen}</div>
+    <span class="zs">${mehr>0?"+"+mehr:""}<svg class="pf" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div>`;
 }
 
 /* ---------- Zeichnen ---------- */
@@ -167,10 +241,10 @@ function kachel(bad,b,an,wt,m){
     <span class="bk"><i style="width:${Math.min(100,Math.max(pz,lv.z?2:0)).toFixed(1)}%"></i>${up==null?"":`<u style="left:${Math.min(99,up).toFixed(1)}%"></u>`}</span>
     <span class="v">${up==null?"Vergleich folgt mit den Daten":`<b class="${d>=2?"wa":""}">${wort}</b> (${Math.round(up)} %)`}</span></button>`;
 }
-// Balken je Stunde (am Handy schmaler gezeichnet, damit die Beschriftung lesbar bleibt). Heute: bis jetzt gemessen, die laufende Stunde hell mit Zahl, danach Prognose (schraffiert); Strich = üblich.
+// Balken je Stunde. Heute: bis jetzt gemessen, die laufende Stunde hell mit Zahl, danach Prognose (schraffiert); Strich = üblich.
 // Anderer Wochentag: nur der Durchschnitt.
-function verlauf(o){
-  const N=o.hi-o.lo+1, W=innerWidth<700?340:500, H=106, l=26, u=18, ob=8, bb=(W-l-4)/N, pz=v=>v==null?null:v/o.max*100;
+function verlaufBalken(o){
+  const N=o.hi-o.lo+1, pz=v=>v==null?null:v/o.max*100;
   const std=Math.floor(o.m/60), bars=[];
   for(let i=0;i<N;i++){
     const h=o.lo+i, di=h-D.h0, ue=pz(o.schnitt?.[di]);let v=null, art="";
@@ -180,10 +254,18 @@ function verlauf(o){
     else if(o.prognose&&o.jetzt!=null&&o.ueJetzt!=null){v=pz(prognose(o.schnitt?.[di],o.max,o.jetzt,o.ueJetzt,(h*60-(o.mw??o.m))/60));art="prognose";}
     bars.push({h,v,ue:o.nurSchnitt?null:ue,art});
   }
-  // Höhe der Achse: volle Zehner; über dem Balken von jetzt bleibt Platz für seine Zahl
-  const jb=bars.find(b=>b.art==="jetzt"&&b.v!=null), hoch=Math.max(10,Math.ceil(Math.max(0,jb?Math.max(jb.v,jb.ue||0)/.8:0,...bars.flatMap(b=>[b.v,b.ue]).filter(x=>x!=null))/10)*10), y=v=>ob+(H-ob-u)*(1-v/hoch);
-  let s=`<svg class="bd-ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.titel)}"><defs><pattern id="bd-s${o.nr}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--ac)" opacity=".22"/><rect width="2" height="5" fill="var(--ac)" opacity=".6"/></pattern></defs>`;
-  for(const g of [0,hoch/2,hoch])s+=`<path d="M${l} ${y(g).toFixed(1)}H${W-4}" stroke="var(--k3)" stroke-width="1"${g?' stroke-dasharray="2 4"':""}/><text x="${l-5}" y="${(y(g)+3.5).toFixed(1)}" text-anchor="end">${g} %</text>`;
+  return bars;
+}
+// W, H: Größe der Fläche in Pixeln – der Verlauf füllt, was der Kasten frei lässt (siehe verlaeufe)
+function verlaufSvg(o,bars,W,H){
+  const N=bars.length, l=32, u=18, ob=8, bb=(W-l-4)/N;
+  // Höhe der Achse: so hoch wie der größte Wert (mindestens 10 %), damit die Balken die Fläche nutzen; über dem Balken
+  // von jetzt bleiben 17 px für seine Zahl. Hilfslinien bei runden Werten – so viele, dass höchstens vier über null liegen.
+  const fl=Math.max(40,H-ob-u), jb=bars.find(b=>b.art==="jetzt"&&b.v!=null), hoch=Math.max(10,jb?Math.max(jb.v,jb.ue||0)/(1-17/fl):0,...bars.flatMap(b=>[b.v,b.ue]).filter(x=>x!=null).map(x=>x/(1-4/fl))),
+    schritt=[5,10,20,25,50].find(s=>hoch/s<=4)||50, linien=[], y=v=>ob+fl*(1-v/hoch);
+  for(let g=0;g<=hoch+1e-6;g+=schritt)linien.push(g);
+  let s=`<svg class="bd-ch" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.titel)}"><defs><pattern id="bd-s${o.nr}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--ac)" opacity=".22"/><rect width="2" height="5" fill="var(--ac)" opacity=".6"/></pattern></defs>`;
+  for(const g of linien)s+=`<path d="M${l} ${y(g).toFixed(1)}H${W-4}" stroke="var(--k3)" stroke-width="1"${g?' stroke-dasharray="2 4"':""}/><text x="${l-5}" y="${(y(g)+3.5).toFixed(1)}" text-anchor="end">${g} %</text>`;
   bars.forEach((b,i)=>{
     const x=l+i*bb+2.5, bw=bb-5;
     if(b.v!=null)s+=`<rect x="${x.toFixed(1)}" y="${y(b.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5,H-u-y(b.v)).toFixed(1)}" rx="3" fill="${b.art==="prognose"?`url(#bd-s${o.nr})`:"var(--ac)"}" opacity="${b.art==="alt"?.55:b.art==="schnitt"?.8:1}"/>`;
@@ -191,7 +273,7 @@ function verlauf(o){
     if(b.art==="jetzt"&&b.v!=null)s+=`<text x="${Math.min(W-16,Math.max(l+14,x+bw/2)).toFixed(1)}" y="${Math.max(9,Math.min(y(b.v),b.ue==null?1e9:y(b.ue))-5).toFixed(1)}" text-anchor="middle" class="jetzt">${Math.round(b.v)} %</text>`;
     if(b.h%2===0)s+=`<text x="${(x+bw/2).toFixed(1)}" y="${H-4}" text-anchor="middle"${b.art==="jetzt"?' class="jetzt"':""}>${b.h}</text>`;
   });
-  return {svg:s+"</svg>",bars};
+  return s+"</svg>";
 }
 function wocheHtml(info,lo,hi,wt,m){
   const N=hi-lo+1, pro=t=>(info.anz?.[t]||0)>0&&info.schnitt?.[t]||null, alle=[];
@@ -218,10 +300,11 @@ function badHtml(bad,nr){
     const info=D.bereiche[sel.id], anz=info.anz||[], lv=live&&live[sel.id], max=lv?lv.max:info.max, [lo,hi]=spanne(bad,sel);
     const tageDa=Array.isArray(info.schnitt)&&anz.some(n=>n>=AB_UEBLICH), tag=tageDa&&s.tag!=null&&s.tag!==wt&&anz[s.tag]>=AB_UEBLICH?s.tag:null;
     const ue=ueblich(info,wt,wertMin()), zeigt=tag??wt, kannPrognose=(anz[wt]||0)>=AB_PROGNOSE, name=sel.name||info.name;
-    const v=verlauf(tag!=null?{nr,lo,hi,max,m,nurSchnitt:true,schnitt:info.schnitt[tag],titel:`${name}: üblich am ${TGL[tag]}`}
-      :{nr,lo,hi,max,m,heute:heuteReihe(sel.id),schnitt:ue==null?null:info.schnitt[wt],jetzt:lv?lv.z:null,ueJetzt:ue,mw:wertMin(),prognose:kannPrognose,titel:`${name}: Verlauf heute`});
+    const vo=tag!=null?{nr,lo,hi,max,m,nurSchnitt:true,schnitt:info.schnitt[tag],titel:`${name}: üblich am ${TGL[tag]}`}
+      :{nr,lo,hi,max,m,heute:heuteReihe(sel.id),schnitt:ue==null?null:info.schnitt[wt],jetzt:lv?lv.z:null,ueJetzt:ue,mw:wertMin(),prognose:kannPrognose,titel:`${name}: Verlauf heute`};
+    const v={bars:verlaufBalken(vo)};plan[bad.k]={o:vo,bars:v.bars};
     h+=`<div class="bd-ck"><span class="h3">${tag!=null?"Üblich am "+TGL[tag]:ue==null?"Heute":"Heute und üblich"}${ber.length>1?` <small>${esc(name)}</small>`:""}</span>`+
-      (tageDa?`<span class="bd-tg">${TG.map((t,i)=>`<button type="button" data-bd="tag" data-k="${esc(bad.k)}" data-t="${i}" class="${i===zeigt?"an":""}"${i===wt||anz[i]>=AB_UEBLICH?"":" disabled"}>${t}</button>`).join("")}</span>`:"")+`</div>${v.svg}`;
+      (tageDa?`<span class="bd-tg">${TG.map((t,i)=>`<button type="button" data-bd="tag" data-k="${esc(bad.k)}" data-t="${i}" class="${i===zeigt?"an":""}"${i===wt||anz[i]>=AB_UEBLICH?"":" disabled"}>${t}</button>`).join("")}</span>`:"")+`</div><div class="bd-chw" data-k="${esc(bad.k)}"></div>`;
     if(tag!=null){
       const r=v.bars.filter(b=>b.v!=null), sp=r.length?r.reduce((a,b)=>b.v>a.v?b:a):null;
       h+=`<div class="bd-pr">${sp?`${TGS[tag]} am vollsten um <b>${sp.h} Uhr</b> (${Math.round(sp.v)} %) · `:""}Durchschnitt aus ${anz[tag]} ${TGL[tag]}en</div>`;
@@ -231,8 +314,8 @@ function badHtml(bad,nr){
         (fut.length?"Prognose: "+fut.map((b,i)=>i?`${b.h} Uhr ≈ ${Math.round(b.v)} %`:`<b>${b.h} Uhr ≈ ${Math.round(b.v)} %</b>`).join(" · ")+" · ":kannPrognose?"":`Prognose ab ${AB_PROGNOSE} ${TGL[wt]}en (bisher ${anz[wt]}) · `)+
         (sp?`${TGS[wt]} am vollsten um ${sp.h} Uhr`:"")+`</div>`;
     }else{
-      const seit=/^\d{4}-\d{2}-\d{2}$/.test(D.seit||"")?(D.seit===heuteTag()?"heute":"dem "+D.seit.slice(8)+"."+D.seit.slice(5,7)+"."):"";
-      h+=`<div class="bd-samm"><b>Durchschnitt und Prognose folgen.</b> Gesammelt wird${seit?" seit "+seit:""}, alle 15 min: Durchschnitt nach ${AB_UEBLICH} Wochen, Prognose nach ${AB_PROGNOSE}.</div>`;
+      const seit=/^\d{4}-\d{2}-\d{2}$/.test(D.seit||"")?(D.seit===heuteTag()?"heute":+D.seit.slice(8)+"."+ +D.seit.slice(5,7)+"."):"";
+      h+=`<div class="bd-samm"><b>Durchschnitt nach ${AB_UEBLICH} Wochen, Prognose nach ${AB_PROGNOSE}</b>${seit?" · gesammelt seit "+seit:""}</div>`;
     }
     const wochen=Math.max(0,...anz);
     h+=`<div><div class="h3">Woche · Durchschnitt je Stunde <small>${wochen>=AB_UEBLICH?"aus "+wochen+" Wochen":"füllt sich"}</small></div>${wocheHtml(info,lo,hi,wt,m)}</div>`;
@@ -256,14 +339,25 @@ function zeichnen(){
   const wk=$("#bd-wahl-k");if(wk){wk.hidden=!D||!baeder.length;wk.setAttribute("aria-expanded",auf?"true":"false");}
   const wb=$("#bd-wahl");if(wb){wb.hidden=!auf;const w=auf?wahlHtml(e):"";if(w!==letzteWahl){letzteWahl=w;wb.innerHTML=w;}}
   sec.classList.toggle("wahl-auf",auf);sec.classList.toggle("viele",baeder.length>2);
+  for(const k of Object.keys(plan))delete plan[k];
   const html=D?baeder.map(badHtml).join(""):"";
-  if(html===letztes)return;
-  letztes=html;
-  const roll={};sec.querySelectorAll(".bad").forEach(x=>{roll[x.dataset.k]=x.scrollTop;x.remove();});
-  sec.insertAdjacentHTML("beforeend",html);
-  sec.querySelectorAll(".bad").forEach(x=>{if(roll[x.dataset.k])x.scrollTop=roll[x.dataset.k];});
-  // gekürzte Hinweise bekommen den Zusatz „antippen: ganzer Text“
-  sec.querySelectorAll(".bd-hin:not(.auf)").forEach(x=>x.classList.toggle("lang",[...x.querySelectorAll("p")].some(p=>p.scrollHeight>p.clientHeight+2)));
+  if(html!==letztes){
+    letztes=html;
+    const roll={};sec.querySelectorAll(".bad").forEach(x=>{roll[x.dataset.k]=x.scrollTop;x.remove();});
+    sec.insertAdjacentHTML("beforeend",html);
+    sec.querySelectorAll(".bad").forEach(x=>{if(roll[x.dataset.k])x.scrollTop=roll[x.dataset.k];});
+  }
+  verlaeufe(sec);
+}
+// Verläufe in ihre Flächen zeichnen – so groß, wie sie gerade sind: An der Wand bekommt der Verlauf, was der Kasten frei
+// lässt (weniger, wenn die Hinweise aufgeklappt sind), am Handy eine feste Höhe. Neu gezeichnet wird nur bei Änderung.
+function verlaeufe(sec){
+  sec.querySelectorAll(".bd-chw").forEach(x=>{
+    const p=plan[x.dataset.k], w=Math.round(x.clientWidth), h=Math.round(x.clientHeight);
+    if(!p||w<140||h<70)return;
+    const s=verlaufSvg(p.o,p.bars,w,h);
+    if(x._bild!==s){x._bild=s;x.innerHTML=s;}
+  });
 }
 function klick(ev){
   const t=ev.target.closest("[data-bd]");if(!t||t.disabled||!D)return;
@@ -298,4 +392,6 @@ setInterval(()=>{
     if(navigator.onLine!==false)datenLaden().then(zeichnen);
   }catch{}
 },60e3);
+// andere Fenstergröße (Gerät gedreht): Die Verläufe passen sich ihrer Fläche an
+addEventListener("resize",()=>{try{if(seite==="baeder"&&!document.hidden)zeichnen();}catch{}});
 })();
