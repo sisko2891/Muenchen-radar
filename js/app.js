@@ -77,7 +77,7 @@ const katzinger=L=>{try{if(typeof kzBald==="function")kzBald(L);}catch{}};
 // Kino oder Merkliste bleiben). Zweimal tippen, damit ein versehentlicher Tipper am Wand-Display nichts löscht.
 const GERAET_ZUGANG=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang"];
 const GERAET_GEHEIM=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang","geraet","ablage:privat","ablage:kalender","ablage:kater","falsch:privat","falsch:kalender","dienstGesehen","wegMin",
-  "ablage:eigen","abPlan","abWeg","saPlan","nzVon","nzEigen","regeln"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan (Heizung, Saugroboter), hier beendete Absenkungen · Notiz-Absender und hier geschriebene Notizen (Zuordnung des Geräts)
+  "ablage:eigen","abPlan","abWeg","saPlan","nzVon","nzEigen","regeln","baeder","baederHeute"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan (Heizung, Saugroboter), hier beendete Absenkungen · Notiz-Absender und hier geschriebene Notizen (Zuordnung des Geräts)
 let abmeldenBis=0, abmeldenAb=0;
 binde("#crest","click",()=>zeige("start"));   // Wappen: zurück zur Übersicht
 binde("#sp-ab","click",()=>{
@@ -4754,7 +4754,7 @@ addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(offen("hh-ed"))hhEd
    #start (Übersicht) · #dienst · #steuern (Heizung, Licht) · #robby (Saugroboter) · #haushalt (Aufgaben, Katzen, Haus, dieses Gerät) ·
    #freizeit (mit Musik) · #wetter · #s4; alte Adressen #live → #s4, #kino/#events → #freizeit, #sauger → #robby.
    Nur diese Werte gelten (Unbekanntes → Übersicht). Nach 2 min ohne Bedienung geht es zurück zur Übersicht. */
-const SEITEN=["start","dienst","steuern","robby","haushalt","freizeit","wetter","s4"], SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit",sauger:"robby",aubing:"start"};   // #aubing: Reiter entfernt
+const SEITEN=["start","dienst","steuern","robby","haushalt","freizeit","baeder","wetter","s4"], SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit",sauger:"robby",aubing:"start"};   // #aubing: Reiter entfernt
 function zeige(p){if(!SEITEN.includes(p))p="start";if(location.hash!=="#"+p)location.hash=p;else route();}
 function route(){
   // „#haushalt=…“ (Link mit Aufgaben zum Übernehmen): merken, aus der Adresse nehmen, weiter als „#haushalt“
@@ -4769,7 +4769,7 @@ function route(){
   if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="robby")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte), Warnungen stehen nur auf Übersicht und „Wetter“
   if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
   const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();},
-    robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();}}[p];
+    robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();},baeder:()=>{if(typeof baederAuf==="function")baederAuf();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="events")$("#ev-box")?.scrollIntoView({block:"start"});
   if(h==="haushalt")hhImportWeiter();

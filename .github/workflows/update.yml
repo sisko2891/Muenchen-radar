@@ -174,6 +174,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         run: python scripts/fetch_germering.py
+      # ohne Bedingung: das Skript hält selbst Abstand (ein Wert je Stunde, Bad-Seiten höchstens alle 2,5 Stunden)
+      - name: Bäder (Auslastung, Öffnungszeiten, Hinweise)
+        id: baeder
+        continue-on-error: true
+        timeout-minutes: 4
+        run: python scripts/fetch_baeder.py
 
       # ---------- private Daten: nur verschlüsselt in den geschützten Speicher, nichts davon ins Projekt oder Protokoll ----------
 
@@ -184,7 +190,8 @@ jobs:
         run: |
           # geänderte öffentliche Daten
           # nur die Dateien, die dieser Abgleich schreibt – Adressdateien der Dienste, Soll-Fahrplan und Selbsttest nie
-          for f in events events-seen ferien pollen kino kino-germering; do [ -f "data/$f.json" ] && git add "data/$f.json"; done
+          for f in events events-seen ferien pollen kino kino-germering baeder; do [ -f "data/$f.json" ] && git add "data/$f.json"; done
+          [ -d data/baeder ] && git add data/baeder     # Verlauf der Bäder-Auslastung (je Monat eine Datei)
           # Sicherung: Verschlüsselte private Dateien werden nie (wieder) ins Projekt aufgenommen
           if git diff --cached --name-only --diff-filter=AM | grep -q '\.enc\.json$'; then echo "::error::private Datei würde ins Projekt gelangen – abgebrochen"; exit 1; fi
           # Schreibschlüssel nur für diesen Schritt (nicht in der git-Einstellung für alle anderen Schritte)
@@ -199,6 +206,7 @@ jobs:
           cp -r index.html js lib img data fonts _site/
           find _site -name '*.enc.json' -delete     # private Ablagen gehören nie auf die öffentliche Seite
           rm -f _site/data/events-seen.json         # Merkliste des Abgleichs: braucht die Seite nicht
+          rm -rf _site/data/baeder                  # Verlauf der Bäder-Auslastung: die Seite liest nur die Auswertung (baeder.json)
           python3 - <<'PY'
           # Skripte mit Prüfsumme adressieren: Seite und Skript passen so immer zusammen (kein veralteter Zwischenspeicher),
           # und die stündliche Versionsprüfung der Seite erkennt auch geänderte Skripte.
@@ -214,16 +222,47 @@ jobs:
         id: paket
         with:
           path: _site
-      # Ferien, Pollen und Kinopreise sind Beiwerk: Ein Ausfall färbt den Lauf nicht rot, soll aber nicht unbemerkt bleiben.
+      # Ferien, Pollen, Kinopreise und Bäder sind Beiwerk: Ein Ausfall färbt den Lauf nicht rot, soll aber nicht unbemerkt bleiben.
       - name: Hinweis auf ausgefallene Nebenquellen
-        if: always() && (steps.ferien.outcome == 'failure' || steps.pollen.outcome == 'failure' || steps.kino.outcome == 'failure' || steps.germering.outcome == 'failure')
-        run: echo "::warning::Nebenquelle ausgefallen – Ferien ${{ steps.ferien.outcome }}, Pollen ${{ steps.pollen.outcome }}, Kinopreise ${{ steps.kino.outcome }}, Kino Germering ${{ steps.germering.outcome }}. Die Seite zeigt dafür den bisherigen Stand."
+        if: always() && (steps.ferien.outcome == 'failure' || steps.pollen.outcome == 'failure' || steps.kino.outcome == 'failure' || steps.germering.outcome == 'failure' || steps.baeder.outcome == 'failure')
+        run: echo "::warning::Nebenquelle ausgefallen – Ferien ${{ steps.ferien.outcome }}, Pollen ${{ steps.pollen.outcome }}, Kinopreise ${{ steps.kino.outcome }}, Kino Germering ${{ steps.germering.outcome }}, Bäder ${{ steps.baeder.outcome }}. Die Seite zeigt dafür den bisherigen Stand."
 
       - name: Gescheiterte Abrufe melden
         if: always() && (steps.pakete.outcome == 'failure' || steps.events.outcome == 'failure' || steps.privat.outcome == 'failure' || steps.kalender.outcome == 'failure' || steps.speichern.outputs.fehler == '1')
         run: |
           echo "::error::Nicht alles hat geklappt – Pakete: ${{ steps.pakete.outcome }}, Events: ${{ steps.events.outcome }}, Dienste: ${{ steps.privat.outcome }}, Termine: ${{ steps.kalender.outcome }}, Speichern im Projekt: ${{ steps.speichern.outputs.fehler == '1' && 'gescheitert' || 'ok' }}. Die Seite zeigt den bisherigen Stand."
           exit 1
+
+  # Bäder-Auslastung in den Stunden ohne Abgleich: nur der eine Wert je Stunde wird gespeichert, veröffentlicht wird
+  # nichts (das übernimmt der nächste Abgleich). So entsteht ein stündlicher Verlauf, obwohl alles andere nur etwa alle
+  # 2,5 Stunden geholt wird.
+  zaehlen:
+    needs: takt
+    if: needs.takt.outputs.arbeit == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency:
+      group: baeder-zaehlen
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bäder (Auslastung)
+        continue-on-error: true      # Quelle nicht erreichbar: Der Wert dieser Stunde fehlt, der Lauf bleibt grün
+        timeout-minutes: 4
+        run: python3 scripts/fetch_baeder.py
+      - name: Wert speichern
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f data/baeder.json ] && git add data/baeder.json
+          [ -d data/baeder ] && git add data/baeder
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0); echo "::add-mask::$AUTH"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
+          werkzeug/git-speichern.sh "Bäder gezählt" || echo "::warning::Bäder-Wert konnte nicht ins Projekt geschrieben werden"
 
   # Seite veröffentlichen: eigener Auftrag mit nur den Rechten dafür
   veroeffentlichen:
