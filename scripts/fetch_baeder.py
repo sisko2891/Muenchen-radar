@@ -5,7 +5,9 @@
 Gelesen werden alle Bäder der Liste SEITEN. Welche davon die Seite zeigt, wählt man auf dem Gerät – das Projekt erfährt es nicht.
 
   Zählung     offene Schnittstelle der SWM (dieselbe, aus der die Anzeige auf swm.de kommt): je Lauf ein Wert je Bereich,
-              frühestens ABSTAND min nach dem letzten -> Verlauf. Wert = Besucher im Bereich (swm.de zeigt daraus „% frei“)
+              frühestens ABSTAND min nach dem letzten -> Verlauf. Wert = Besucher im Bereich (swm.de zeigt daraus „% frei“).
+              Im Browser lässt die SWM sie nur von ihrer eigenen Seite lesen – deshalb holt sie dieser Abgleich und nicht
+              das Gerät; die Seite zeigt als „jetzt“ den jüngsten Wert von hier („letzter“).
   Seiten      je Bad die Seite auf swm.de: Name, Bereiche der Auslastungsanzeige, Öffnungszeiten, Hinweise und was als
               „derzeit geschlossen“ markiert ist; höchstens alle SEITEN_ALT min (öfter wird ohnehin nicht veröffentlicht)
   Auswertung  Durchschnitt je Wochentag und voller Stunde aus den letzten FENSTER Tagen (ohne heute) und die Werte von heute
@@ -342,7 +344,17 @@ def auswerten(zeit, namen):
         bereiche[nr] = b
     erste = sorted((OUT / "baeder").glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].json"))
     seit = min((k for k in monat_lesen(erste[0].stem)["tage"]), default=None) if erste else None
-    return bereiche, seit, len(fenster) + (1 if heute.isoformat() in tage else 0)
+    # der jüngste Wert mit seinem Zeitpunkt: daraus zeigt die Seite „jetzt“
+    letzter = None
+    mit_wert = [k for k, v in tage.items() if isinstance(v.get("t"), list) and v["t"] and isinstance(v.get("a"), dict)]
+    if mit_wert:
+        k = max(mit_wert)
+        minute = tage[k]["t"][-1]
+        wann = datetime.combine(date.fromisoformat(k), datetime.min.time(), tzinfo=TZ) + timedelta(minutes=minute)
+        letzter = {"zeit": wann.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                   "z": {nr: r[-1] for nr, r in sorted(tage[k]["a"].items(), key=lambda x: int(x[0]))
+                         if isinstance(r, list) and len(r) == len(tage[k]["t"]) and isinstance(r[-1], int)}}
+    return bereiche, seit, len(fenster) + (1 if heute.isoformat() in tage else 0), letzter
 
 
 def main():
@@ -386,14 +398,14 @@ def main():
             time.sleep(0.5)             # die Seiten der SWM nicht im Sekundentakt abfragen
     print("Seiten: gelesen", gelesen, "· unverändert übernommen", len(baeder) - gelesen, "· Fehler", fehler)
 
-    if not neu_wert and not gelesen:
+    if not neu_wert and not gelesen and "letzter" in alt:      # (ohne „letzter“: Datei eines älteren Stands, einmal neu schreiben)
         if werte is None and fehler:
             raise SystemExit("weder Zählung noch Seiten lesbar – alte Daten bleiben")
         print("nichts Neues – nichts geschrieben")
         return
-    bereiche, seit, tage = auswerten(zeit, namen)
+    bereiche, seit, tage, letzter = auswerten(zeit, namen)
     schreiben(OUT / "baeder.json", {"stand": zeit.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "h0": H0, "h1": H1,
-                                    "seit": seit, "tage": tage, "baeder": baeder, "bereiche": bereiche})
+                                    "seit": seit, "tage": tage, "letzter": letzter, "baeder": baeder, "bereiche": bereiche})
     print("gespeichert:", len(baeder), "Bäder,", len(bereiche), "Bereiche, Verlauf seit", seit, f"({tage} Tage im Fenster)")
 
 

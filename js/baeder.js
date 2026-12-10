@@ -1,14 +1,18 @@
-/* Seite „Bäder“ (Münchner Bäder der SWM): Auslastung jetzt, Verlauf heute, üblicher Wert und Prognose, Öffnungszeiten, Hinweise.
-   Zwei Quellen:
-     data/baeder.json   vom Datenabgleich (scripts/fetch_baeder.py) – alle Bäder mit Bereichen, Zeiten, Hinweisen, dem
-                        Durchschnitt je Wochentag und Stunde und den Stundenwerten von heute
-     Zählung der SWM    direkt vom Gerät, alle 5 min solange die Seite offen ist (sonst alle 15 min für den Verlauf von heute)
-   Welche Bäder hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „baeder“), der
-   eigene Verlauf von heute ebenso („baederHeute“). Das Projekt selbst kennt die Auswahl nicht.
-   Nutzt aus app.js: $, esc, safeUrl, fmtT, fetchT, getJSON, store, seite, berlinMinutes, bTag, wTag. */
+/* Seite „Bäder“ (Münchner Bäder der SWM): Auslastung, Verlauf heute, üblicher Wert und Prognose, Öffnungszeiten, Hinweise.
+   Alles kommt aus data/baeder.json vom Datenabgleich (scripts/fetch_baeder.py): alle Bäder mit Bereichen, Zeiten, Hinweisen,
+   dem Durchschnitt je Wochentag und Stunde, den Stundenwerten von heute und dem jüngsten Wert („letzter“, stündlich).
+   Die Zählung selbst lässt die SWM im Browser nur von ihrer eigenen Seite lesen – das Gerät fragt dort nicht an. Damit
+   der stündliche Wert nicht auf die nächste Veröffentlichung der Seite wartet (etwa alle 3 Stunden), liest die Seite die
+   Datei direkt aus dem Projekt (ROH) und nimmt die mitveröffentlichte Fassung nur als Reserve.
+   Welche Bäder hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „baeder“).
+   Das Projekt selbst kennt die Auswahl nicht.
+   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, seite, berlinMinutes, bTag, wTag. */
 (()=>{
 "use strict";
-const QUELLE="https://www.swm.de/.rest/bath/visitorCount";
+// die Auswertung im Projekt selbst (GitHub): Adresse aus der der Seite abgeleitet, lokal und anderswo gibt es sie nicht
+const ROH=(()=>{const m=/^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname), repo=location.pathname.split("/")[1];
+  return m&&repo?`https://raw.githubusercontent.com/${m[1]}/${repo}/main/data/baeder.json`:null;})();
+const ALT=150;           // min: älter gilt der jüngste Wert nicht mehr als „jetzt“
 const TG=["Mo","Di","Mi","Do","Fr","Sa","So"], TGL=["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"],
   TGS=["montags","dienstags","mittwochs","donnerstags","freitags","samstags","sonntags"];
 const MAX_WAHL=4;        // so viele Bäder passen auf die Seite
@@ -16,7 +20,7 @@ const AB_UEBLICH=2;      // ab so vielen Tagen desselben Wochentags gilt der Dur
 const AB_PROGNOSE=4;     // ab so vielen wird daraus eine Prognose
 const ZU_WORT=/geschlossen|gesperrt|au(?:ß|ss)er Betrieb|nicht zur Verfügung|nicht nutzbar/i;
 let D=null, dZeit=0, dLaeuft=null;                           // Auswertung des Abgleichs
-let live=null, liveZeit=0, liveFehler=false, liveLaeuft=null; // Zählung: {Bereichs-Nr.: {z, max}}
+let live=null, liveZeit=0;                                    // jüngster Wert daraus: {Bereichs-Nr.: {z, max}} und sein Zeitpunkt
 let wahlAuf=false, gebunden=false, letztes="", letzteWahl="";
 const sicht={};                                               // je Bad, nur Anzeige: gewählter Wochentag, Hinweise aufgeklappt
 
@@ -26,75 +30,39 @@ const gewaehlt=()=>D?einst().wahl.map(k=>D.baeder.find(b=>b.k===k)).filter(Boole
 const heuteTag=()=>bTag(Date.now()), wochentag=()=>(wTag(heuteTag())+6)%7;   // Montag = 0, wie im Abgleich
 const fz=min=>Math.floor(min/60)+(min%60?":"+String(min%60).padStart(2,"0"):"");   // 450 -> „7:30“, 1380 -> „23“
 const uhr=min=>Math.floor(min/60)+":"+String(min%60).padStart(2,"0");
+// Minute des Tages (München), zu der der jüngste Wert gezählt wurde – mit ihr wird „üblich“ verglichen; ohne Wert: jetzt
+const wertMin=()=>{if(!live)return berlinMinutes();const p=fmtT(liveZeit).split(":");return +p[0]*60+ +p[1];};
 
 /* ---------- Daten ---------- */
+const brauchbar=d=>d&&typeof d.stand==="string"&&Array.isArray(d.baeder)&&d.bereiche&&Number.isInteger(d.h0)&&Number.isInteger(d.h1)?d:null;
 function datenLaden(){
-  if(D&&Date.now()-dZeit<30*60e3)return Promise.resolve();
+  if(D&&Date.now()-dZeit<5*60e3-5e3)return Promise.resolve();
   return dLaeuft||(dLaeuft=(async()=>{
-    try{const d=await getJSON("data/baeder.json");
-      if(d&&Array.isArray(d.baeder)&&d.bereiche&&Number.isInteger(d.h0)&&Number.isInteger(d.h1)){
-        d.baeder=d.baeder.filter(b=>b&&typeof b.k==="string"&&Array.isArray(b.bereiche)&&Array.isArray(b.zeiten));D=d;dZeit=Date.now();}
-    }catch{}
-    dLaeuft=null;
+    let d=null;
+    if(ROH)try{d=brauchbar(await getJSON(ROH));}catch{}
+    if(!d)try{d=brauchbar(await getJSON("data/baeder.json"));}catch{}
+    if(d&&(!D||d.stand>=D.stand)){
+      d.baeder=d.baeder.filter(b=>b&&typeof b.k==="string"&&Array.isArray(b.bereiche)&&Array.isArray(b.zeiten));D=d;
+    }
+    if(d)dZeit=Date.now();
+    jetztSetzen();dLaeuft=null;
   })());
 }
-// Ohne Zusatz in der Adresse antwortet die SWM mit einem Stunden alten Zwischenstand; mit einem wechselnden Zusatz kommen
-// alle Bereiche frisch. Die Seite der SWM selbst fragt je Bereich mit ?area_id=<Nr.> – das ist die Reserve.
-async function zaehlungLesen(zusatz){
-  const r=await fetchT(QUELLE+zusatz,{cache:"no-store",credentials:"omit"},15000);if(!r.ok)throw new Error(r.status);
-  const j=await r.json(), neu={};
-  for(const o of j?.data||[])for(const b of o?.area_list||[]){const z=b?.customer_amount, m=b?.customer_amount_max;
-    if(Number.isInteger(b?.area_id)&&Number.isInteger(z)&&Number.isInteger(m)&&z>=0&&m>0)neu[b.area_id]={z,max:m};}
-  return neu;
+// „jetzt“ = der jüngste Wert des Abgleichs, solange er nicht zu alt ist
+function jetztSetzen(){
+  live=null;liveZeit=0;
+  const l=D&&D.letzter, t=l&&Date.parse(l.zeit);
+  if(!t||!l.z||typeof l.z!=="object"||Date.now()-t>ALT*60e3||Date.now()-t<-10*60e3)return;
+  const neu={};
+  for(const [id,z] of Object.entries(l.z)){const max=D.bereiche[id]?.max;if(Number.isInteger(z)&&z>=0&&max>0)neu[id]={z,max};}
+  if(Object.keys(neu).length){live=neu;liveZeit=t;}
 }
-function liveHolen(){
-  return liveLaeuft||(liveLaeuft=(async()=>{
-    try{
-      let neu=await zaehlungLesen("?t="+Math.floor(Date.now()/60e3)).catch(()=>({}));
-      if(Object.keys(neu).length<3){
-        neu={};
-        for(const id of gewaehlt().flatMap(b=>b.bereiche.map(x=>x.id)).filter(id=>/^\d+$/.test(id)))Object.assign(neu,await zaehlungLesen("?area_id="+id).catch(()=>({})));
-      }
-      if(!Object.keys(neu).length)throw new Error("leer");
-      live=neu;liveZeit=Date.now();liveFehler=false;merken();
-    }catch{liveFehler=true;}
-    liveLaeuft=null;
-  })());
-}
-// eigener Verlauf von heute (nur die gewählten Bäder): füllt die Stunden seit dem letzten Abgleich
-function merken(){
-  if(!D||!live)return;
-  const ids=gewaehlt().flatMap(b=>b.bereiche.map(x=>x.id));if(!ids.length)return;
-  const tag=heuteTag(), m=berlinMinutes();let e=store.get("baederHeute",null);
-  if(!e||e.tag!==tag||!Array.isArray(e.w))e={tag,w:[]};
-  const letzter=e.w.length&&Array.isArray(e.w[e.w.length-1])?e.w[e.w.length-1]:null;
-  if(letzter&&m-letzter[0]<10){   // gerade erst gemerkt: nur ergänzen, was ein eben gewähltes Bad dazubringt
-    let neu=false;for(const id of ids)if(live[id]&&letzter[1]&&!(id in letzter[1])){letzter[1][id]=live[id].z;neu=true;}
-    if(neu)store.set("baederHeute",e);
-    return;
-  }
-  const a={};for(const id of ids)if(live[id])a[id]=live[id].z;
-  e.w.push([m,a]);if(e.w.length>150)e.w.shift();
-  store.set("baederHeute",e);
-}
-// Wert zur Minute „ziel“ (wie im Abgleich): zwischen den Nachbarn gemittelt, ein einzelner naher Wert direkt
-function wertUm(w,id,ziel){
-  let vor=null, nach=null;
-  for(const [t,a] of w){const v=a[id];if(typeof v!=="number")continue;if(t<=ziel)vor=[t,v];else if(!nach)nach=[t,v];}
-  if(vor&&vor[0]===ziel)return vor[1];
-  if(vor&&nach&&nach[0]-vor[0]<=130)return vor[1]+(nach[1]-vor[1])*(ziel-vor[0])/(nach[0]-vor[0]);
-  if(vor&&ziel-vor[0]<=35)return vor[1];
-  if(nach&&nach[0]-ziel<=35)return nach[1];
-  return null;
-}
-// Besucher je voller Stunde heute (Index 0 = D.h0 Uhr): Abgleich, sonst eigener Verlauf; Lücken bis 3 Stunden werden verbunden
+// Besucher je voller Stunde heute (Index 0 = D.h0 Uhr) aus dem Abgleich; Lücken bis 3 Stunden werden verbunden
 function heuteReihe(id){
   const n=D.h1-D.h0+1, m=berlinMinutes(), aus=new Array(n).fill(null), b=D.bereiche[id]||{};
   const sync=bTag(Date.parse(D.stand))===heuteTag()&&Array.isArray(b.heute)?b.heute:[];
-  const e=store.get("baederHeute",null), w=e&&e.tag===heuteTag()&&Array.isArray(e.w)?e.w.filter(x=>Array.isArray(x)&&x.length===2&&x[1]&&typeof x[1]==="object"):[];
-  for(let i=0;i<n&&(D.h0+i)*60<=m;i++)aus[i]=typeof sync[i]==="number"?sync[i]:wertUm(w,id,(D.h0+i)*60);
+  for(let i=0;i<n&&(D.h0+i)*60<=m;i++)aus[i]=typeof sync[i]==="number"?sync[i]:null;
   const pkt=[];aus.forEach((v,i)=>{if(v!=null)pkt.push([(D.h0+i)*60,v]);});
-  if(live&&live[id])pkt.push([m,live[id].z]);
   for(let i=0;i<n&&(D.h0+i)*60<=m;i++){
     if(aus[i]!=null)continue;
     const ziel=(D.h0+i)*60;let vor=null, nach=null;
@@ -193,7 +161,7 @@ function kachel(bad,b,an,wt,m){
   if(!lv)return `${kopf} zu"${daten}<span class="n">${name}</span><span class="p">–</span><span class="z">${max} Plätze</span><span class="bk"></span><span class="v">gerade keine Angabe</span></button>`;
   const grund=lv.z===0?zuGrund(bad,b,wt,m):null;
   if(grund)return `${kopf} zu"${daten}<span class="n">${name}</span><span class="p">geschlossen</span><span class="z">0 von ${max} Plätzen</span><span class="bk"></span><span class="v">${esc(grund)}</span></button>`;
-  const pz=lv.z/max*100, ue=ueblich(info,wt,m), up=ue==null?null:ue/max*100, d=up==null?0:pz-up;
+  const pz=lv.z/max*100, ue=ueblich(info,wt,wertMin()), up=ue==null?null:ue/max*100, d=up==null?0:pz-up;
   const wort=Math.abs(d)<2?"wie üblich":(d<0?(d<-8?"deutlich ruhiger":"etwas ruhiger"):(d>8?"deutlich voller":"etwas voller"))+" als üblich";
   return `${kopf}"${daten}<span class="n">${name}</span><span class="p">${Math.round(pz)}<small>%</small></span><span class="z">${lv.z} von ${max} Plätzen belegt</span>
     <span class="bk"><i style="width:${Math.min(100,Math.max(pz,lv.z?2:0)).toFixed(1)}%"></i>${up==null?"":`<u style="left:${Math.min(99,up).toFixed(1)}%"></u>`}</span>
@@ -209,7 +177,7 @@ function verlauf(o){
     if(o.nurSchnitt){v=ue;art="schnitt";}
     else if(h<std){v=pz(o.heute[di]);art="alt";}
     else if(h===std){v=o.jetzt==null?pz(o.heute[di]):pz(o.jetzt);art="jetzt";}
-    else if(o.prognose&&o.jetzt!=null&&o.ueJetzt!=null){v=pz(prognose(o.schnitt?.[di],o.max,o.jetzt,o.ueJetzt,(h*60-o.m)/60));art="prognose";}
+    else if(o.prognose&&o.jetzt!=null&&o.ueJetzt!=null){v=pz(prognose(o.schnitt?.[di],o.max,o.jetzt,o.ueJetzt,(h*60-(o.mw??o.m))/60));art="prognose";}
     bars.push({h,v,ue:o.nurSchnitt?null:ue,art});
   }
   // Höhe der Achse: volle Zehner; über dem Balken von jetzt bleibt Platz für seine Zahl
@@ -249,9 +217,9 @@ function badHtml(bad,nr){
   if(sel){
     const info=D.bereiche[sel.id], anz=info.anz||[], lv=live&&live[sel.id], max=lv?lv.max:info.max, [lo,hi]=spanne(bad,sel);
     const tageDa=Array.isArray(info.schnitt)&&anz.some(n=>n>=AB_UEBLICH), tag=tageDa&&s.tag!=null&&s.tag!==wt&&anz[s.tag]>=AB_UEBLICH?s.tag:null;
-    const ue=ueblich(info,wt,m), zeigt=tag??wt, kannPrognose=(anz[wt]||0)>=AB_PROGNOSE, name=sel.name||info.name;
+    const ue=ueblich(info,wt,wertMin()), zeigt=tag??wt, kannPrognose=(anz[wt]||0)>=AB_PROGNOSE, name=sel.name||info.name;
     const v=verlauf(tag!=null?{nr,lo,hi,max,m,nurSchnitt:true,schnitt:info.schnitt[tag],titel:`${name}: üblich am ${TGL[tag]}`}
-      :{nr,lo,hi,max,m,heute:heuteReihe(sel.id),schnitt:ue==null?null:info.schnitt[wt],jetzt:lv?lv.z:null,ueJetzt:ue,prognose:kannPrognose,titel:`${name}: Verlauf heute`});
+      :{nr,lo,hi,max,m,heute:heuteReihe(sel.id),schnitt:ue==null?null:info.schnitt[wt],jetzt:lv?lv.z:null,ueJetzt:ue,mw:wertMin(),prognose:kannPrognose,titel:`${name}: Verlauf heute`});
     h+=`<div class="bd-ck"><span class="h3">${tag!=null?"Üblich am "+TGL[tag]:ue==null?"Heute":"Heute und üblich"}${ber.length>1?` <small>${esc(name)}</small>`:""}</span>`+
       (tageDa?`<span class="bd-tg">${TG.map((t,i)=>`<button type="button" data-bd="tag" data-k="${esc(bad.k)}" data-t="${i}" class="${i===zeigt?"an":""}"${i===wt||anz[i]>=AB_UEBLICH?"":" disabled"}>${t}</button>`).join("")}</span>`:"")+`</div>${v.svg}`;
     if(tag!=null){
@@ -284,7 +252,7 @@ function zeichnen(){
   const e=einst(), baeder=gewaehlt(), auf=!!D&&(wahlAuf||!baeder.length);
   const st=$("#bd-stand");
   if(st)st.textContent=!D?(dLaeuft?"Daten werden geladen …":"Daten noch nicht da – sie kommen mit dem nächsten Abgleich"):
-    !baeder.length?"Auslastung · Öffnungszeiten · Hinweise · Quelle: swm.de":live?`Stand ${fmtT(liveZeit)} · Auslastung alle 5 min · Quelle: swm.de`:liveFehler?"Auslastung gerade nicht erreichbar · Quelle: swm.de":"Quelle: swm.de";
+    !baeder.length?"Auslastung · Öffnungszeiten · Hinweise · Quelle: swm.de":live?`Stand ${fmtT(liveZeit)} · Auslastung stündlich · Quelle: swm.de`:"Auslastung gerade nicht bekannt · Quelle: swm.de";
   const wk=$("#bd-wahl-k");if(wk){wk.hidden=!D||!baeder.length;wk.setAttribute("aria-expanded",auf?"true":"false");}
   const wb=$("#bd-wahl");if(wb){wb.hidden=!auf;const w=auf?wahlHtml(e):"";if(w!==letzteWahl){letzteWahl=w;wb.innerHTML=w;}}
   sec.classList.toggle("wahl-auf",auf);sec.classList.toggle("viele",baeder.length>2);
@@ -308,7 +276,6 @@ function klick(ev){
     if(i>=0){e.wahl.splice(i,1);delete e.ber[k];}
     else if(e.wahl.length<MAX_WAHL&&D.baeder.some(b=>b.k===k)){e.wahl.push(k);wahlAuf=true;}   // beim ersten Bad bleibt die Auswahl offen
     store.set("baeder",e);
-    if(e.wahl.length&&!liveLaeuft&&Date.now()-liveZeit>2*60e3)liveHolen().then(zeichnen);else merken();
   }
   else if(art==="ber"){e.ber[k]=t.dataset.id;store.set("baeder",e);s.tag=null;}
   else if(art==="tag")s.tag=+t.dataset.t;
@@ -320,17 +287,15 @@ function klick(ev){
 // Aufruf beim Öffnen der Seite (Router in app.js)
 window.baederAuf=()=>{
   for(const k of Object.keys(sicht))sicht[k].tag=null;   // wieder „heute“
-  wahlAuf=false;zeichnen();
-  datenLaden().then(()=>{zeichnen();if(gewaehlt().length&&Date.now()-liveZeit>2*60e3)liveHolen().then(zeichnen);});
+  wahlAuf=false;jetztSetzen();zeichnen();
+  datenLaden().then(zeichnen);
 };
+// solange die Seite offen ist: jede Minute neu zeichnen (Uhrzeit, „geöffnet“), alle 5 min die Daten neu lesen
 setInterval(()=>{
   try{
-    if(document.hidden||navigator.onLine===false)return;
-    const offen=seite==="baeder", std=Math.floor(berlinMinutes()/60);
-    if(offen){datenLaden().then(zeichnen);if(gewaehlt().length&&Date.now()-liveZeit>=5*60e3-5e3)liveHolen().then(zeichnen);else zeichnen();return;}
-    // im Hintergrund nur für den Verlauf von heute – und nur, wenn hier Bäder gewählt sind und sie offen haben können
-    if(!einst().wahl.length||std<6||std>=23||Date.now()-liveZeit<15*60e3-5e3)return;
-    datenLaden().then(()=>{if(D)liveHolen();});
+    if(document.hidden||seite!=="baeder")return;
+    jetztSetzen();zeichnen();
+    if(navigator.onLine!==false)datenLaden().then(zeichnen);
   }catch{}
 },60e3);
 })();

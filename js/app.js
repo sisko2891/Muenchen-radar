@@ -77,7 +77,7 @@ const katzinger=L=>{try{if(typeof kzBald==="function")kzBald(L);}catch{}};
 // Kino oder Merkliste bleiben). Zweimal tippen, damit ein versehentlicher Tipper am Wand-Display nichts löscht.
 const GERAET_ZUGANG=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang"];
 const GERAET_GEHEIM=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang","geraet","ablage:privat","ablage:kalender","ablage:kater","falsch:privat","falsch:kalender","dienstGesehen","wegMin",
-  "ablage:eigen","abPlan","abWeg","saPlan","nzVon","nzEigen","regeln","baeder","baederHeute"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan (Heizung, Saugroboter), hier beendete Absenkungen · Notiz-Absender und hier geschriebene Notizen (Zuordnung des Geräts)
+  "ablage:eigen","abPlan","abWeg","saPlan","nzVon","nzEigen","regeln","baeder"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan (Heizung, Saugroboter), hier beendete Absenkungen · Notiz-Absender und hier geschriebene Notizen (Zuordnung des Geräts)
 let abmeldenBis=0, abmeldenAb=0;
 binde("#crest","click",()=>zeige("start"));   // Wappen: zurück zur Übersicht
 binde("#sp-ab","click",()=>{
