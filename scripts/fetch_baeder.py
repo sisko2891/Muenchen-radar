@@ -10,7 +10,8 @@ Gelesen werden alle Bäder der Liste SEITEN. Welche davon die Seite zeigt, wähl
               das Gerät; die Seite zeigt als „jetzt“ den jüngsten Wert von hier („letzter“).
   Seiten      je Bad die Seite auf swm.de: Name, Bereiche der Auslastungsanzeige, Öffnungszeiten, Hinweise und was als
               „derzeit geschlossen“ markiert ist; höchstens alle SEITEN_ALT min (öfter wird ohnehin nicht veröffentlicht)
-  Auswertung  Durchschnitt je Wochentag und voller Stunde aus den letzten FENSTER Tagen (ohne heute) und die Werte von heute
+  Auswertung  je Stunde das Mittel ihrer Messungen (18 Uhr = 18:00 bis 18:59); daraus der Durchschnitt je Wochentag und
+              Stunde aus den letzten FENSTER Tagen (ohne heute) und die Stundenwerte von heute
 
 Ohne neuen Wert und ohne neu gelesene Seite schreibt der Lauf nichts (kein leerer Commit).
 
@@ -37,9 +38,9 @@ TZ = ZoneInfo("Europe/Berlin")
 ABSTAND = 10        # min zwischen zwei Werten im Verlauf (der Ablauf startet alle 15 min; ein Lauf dicht dahinter zählt nicht noch einmal)
 SEITEN_ALT = 150    # min, bis eine Bad-Seite erneut gelesen wird
 FENSTER = 56        # Tage, aus denen der Durchschnitt gerechnet wird (8 Wochen – folgt so der Jahreszeit)
-H0, H1 = 6, 23      # volle Stunden der Auswertung (6 … 23 Uhr)
+H0, H1 = 6, 23      # Stunden der Auswertung (6 … 23 Uhr; jede reicht von h:00 bis h:59)
 LUECKE = 130        # min: weiter auseinander liegende Werte werden nicht verbunden (ein ausgefallener Lauf ist erlaubt)
-NAH = 35            # min: ein einzelner Wert gilt für die volle Stunde, wenn er so nah liegt
+NAH = 35            # min: Stunde ohne eigene Messung – ein einzelner Wert gilt für sie, wenn er so nah an ihrer Mitte liegt
 TEST = Path(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "--test" else None
 
 
@@ -305,10 +306,20 @@ def wert_um(ts, vs, ziel):
 
 
 def stunden(tag, nr, bis_minute=None):
+    """Wert je Stunde (H0 … H1): das Mittel aller Messungen der Stunde (h:00 bis h:59). Ohne Messung in der Stunde
+       (ausgefallene Läufe) der Wert zur halben Stunde aus den Nachbarn, siehe wert_um. Mit bis_minute (heute): Stunden,
+       die noch nicht begonnen haben, bleiben leer; die laufende ist das Mittel ihrer bisherigen Messungen."""
     reihe, ts = tag.get("a", {}).get(nr) or [], tag.get("t") or []
     if not isinstance(reihe, list) or not isinstance(ts, list):
         return [None] * (H1 - H0 + 1)
-    return [None if bis_minute is not None and h * 60 > bis_minute + 10 else wert_um(ts, reihe, h * 60) for h in range(H0, H1 + 1)]
+    aus = []
+    for h in range(H0, H1 + 1):
+        if bis_minute is not None and h * 60 > bis_minute:
+            aus.append(None)
+            continue
+        in_stunde = [v for t, v in zip(ts, reihe) if v is not None and h * 60 <= t < h * 60 + 60]
+        aus.append(sum(in_stunde) / len(in_stunde) if in_stunde else wert_um(ts, reihe, h * 60 + 30))
+    return aus
 
 
 def auswerten(zeit, namen):

@@ -1,6 +1,6 @@
 /* Seite „Bäder“ (Münchner Bäder der SWM): Auslastung, Verlauf heute, üblicher Wert und Prognose, Öffnungszeiten, Hinweise.
    Alles kommt aus data/baeder.json vom Datenabgleich (scripts/fetch_baeder.py): alle Bäder mit Bereichen, Zeiten, Hinweisen,
-   dem Durchschnitt je Wochentag und Stunde, den Stundenwerten von heute und dem jüngsten Wert („letzter“, alle 15 min).
+   dem Durchschnitt je Wochentag und Stunde (Stundenwert = Mittel der Messungen von h:00 bis h:59), den Stundenwerten von heute und dem jüngsten Wert („letzter“, alle 15 min).
    Die Zählung selbst lässt die SWM im Browser nur von ihrer eigenen Seite lesen – das Gerät fragt dort nicht an. Damit
    dieser Wert nicht auf die nächste Veröffentlichung der Seite wartet (etwa alle 3 Stunden), liest die Seite die
    Datei direkt aus dem Projekt (ROH) und nimmt die mitveröffentlichte Fassung nur als Reserve.
@@ -58,7 +58,7 @@ function jetztSetzen(){
   for(const [id,z] of Object.entries(l.z)){const max=D.bereiche[id]?.max;if(Number.isInteger(z)&&z>=0&&max>0)neu[id]={z,max};}
   if(Object.keys(neu).length){live=neu;liveZeit=t;}
 }
-// Besucher je voller Stunde heute (Index 0 = D.h0 Uhr) aus dem Abgleich; Lücken bis 3 Stunden werden verbunden
+// Besucher je Stunde heute (Index 0 = D.h0 Uhr; Mittel der Messungen von h:00 bis h:59) aus dem Abgleich; Lücken bis 3 Stunden werden verbunden
 function heuteReihe(id){
   const n=D.h1-D.h0+1, m=berlinMinutes(), aus=new Array(n).fill(null), b=D.bereiche[id]||{};
   const sync=bTag(Date.parse(D.stand))===heuteTag()&&Array.isArray(b.heute)?b.heute:[];
@@ -72,14 +72,15 @@ function heuteReihe(id){
   }
   return aus;
 }
-// üblicher Wert (Besucher) eines Wochentags zur Minute m: zwischen den vollen Stunden gemittelt
+// üblicher Wert (Besucher) eines Wochentags zur Minute m. Ein Stundenwert ist das Mittel seiner Stunde und gilt deshalb
+// für deren Mitte (18 Uhr -> 18:30); dazwischen wird gemittelt, vor der ersten und nach der letzten Mitte gilt der Randwert.
 function ueblich(info,wt,m){
   const r=info.schnitt?.[wt];if(!r||(info.anz?.[wt]||0)<AB_UEBLICH)return null;
-  const i=Math.floor(m/60)-D.h0, a=r[i], b=r[i+1];
+  const p=(m-30)/60-D.h0, i=Math.floor(p), a=r[i], b=r[i+1];
   if(typeof a!=="number")return typeof b==="number"?b:null;
-  return typeof b==="number"?a+(b-a)*(m%60)/60:a;
+  return typeof b==="number"?a+(b-a)*(p-i):a;
 }
-// Prognose für eine spätere volle Stunde: der übliche Wert, verschoben um die Abweichung von jetzt – sie klingt über 4 Stunden ab
+// Prognose für eine spätere Stunde: ihr üblicher Wert, verschoben um die Abweichung von jetzt – sie klingt über 4 Stunden ab
 function prognose(schnitt,max,jetzt,ueJetzt,voraus){
   if(typeof schnitt!=="number")return null;
   const k=Math.min(1,voraus/4);let v;
@@ -251,7 +252,7 @@ function verlaufBalken(o){
     if(o.nurSchnitt){v=ue;art="schnitt";}
     else if(h<std){v=pz(o.heute[di]);art="alt";}
     else if(h===std){v=o.jetzt==null?pz(o.heute[di]):pz(o.jetzt);art="jetzt";}
-    else if(o.prognose&&o.jetzt!=null&&o.ueJetzt!=null){v=pz(prognose(o.schnitt?.[di],o.max,o.jetzt,o.ueJetzt,(h*60-(o.mw??o.m))/60));art="prognose";}
+    else if(o.prognose&&o.jetzt!=null&&o.ueJetzt!=null){v=pz(prognose(o.schnitt?.[di],o.max,o.jetzt,o.ueJetzt,(h*60+30-(o.mw??o.m))/60));art="prognose";}
     bars.push({h,v,ue:o.nurSchnitt?null:ue,art});
   }
   return bars;
