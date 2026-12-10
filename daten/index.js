@@ -440,12 +440,13 @@ export class DatenState {
   // ---------- S4-Zähler ----------
   // liste: Antwort der MVG. Offene Fahrten werden mit dem neuesten Stand gemerkt und gezählt, sobald sie abgefahren sind.
   // Ohne Echtzeit wird gewartet, solange die MVG die Fahrt noch anzeigt (kommt die Echtzeit spät, zählt die Fahrt doch noch
-  // mit ihrer Verspätung). Ein Stand ohne Echtzeit ersetzt nie einen früheren mit Echtzeit (Aussetzer der Echtzeitdaten).
+  // mit ihrer Verspätung). Ein Stand ohne Echtzeit ersetzt einen früheren mit Echtzeit der MVG nur, wenn die DB die Fahrt gerade
+  // kennt (dann gilt deren aktueller Stand) – sonst bleibt der letzte Echtzeitstand der MVG (Aussetzer der Echtzeitdaten).
   // Ausgefallen ist eine Fahrt, wenn die MVG sie streicht oder wenn sie erst abfährt, wenn laut Fahrplan schon die nächste
   // S4 Richtung Innenstadt fahren sollte („zu spät“). Jede gezählte Fahrt wird zusätzlich einzeln gemerkt (S4_FAHRTEN_TAGE),
   // damit sich die Regeln später auch für vergangene Fahrten nachrechnen lassen.
-  // db: Reserve-Echtzeit der DB (s4Db) je Planabfahrt in Ortszeit, oder null. Sie gilt nur für Fahrten, zu denen die MVG
-  // keine Echtzeit hat und auch vorher keine hatte; die Fahrt trägt dann q = "db". Je solche Fahrt bleiben getrennt gemerkt:
+  // db: Reserve-Echtzeit der DB (s4Db) je Planabfahrt in Ortszeit, oder null. Sie gilt für Fahrten, zu denen die MVG gerade
+  // keine Echtzeit hat; die Fahrt trägt dann q = "db". Je solche Fahrt bleiben getrennt gemerkt:
   // m – die eigenen Angaben der MVG aus ihrer jüngsten Anzeige (a gestrichen, k endet vorher, g Gründe) – und d – der letzte
   // Stand der DB (t, v, a, k, g; z: wann die DB ihn zuletzt bestätigt hat). Jeder Lauf setzt die Fahrt daraus neu zusammen:
   // Eine Streichung der MVG gilt immer, sonst der neueste Stand der DB; nimmt die DB ihre Angaben zurück, gilt wieder nur
@@ -528,12 +529,17 @@ export class DatenState {
         kurz: !!d.sev || (!/Berg am Laim/i.test(d.destination || "") && S4_KURZ.test(d.destination || "")) || gruende.some(s4KurzHinweis), g: gruende,
         s: now, r1: alt?.r1 ?? (rt ? now : null), ziel: String(d.destination || "").slice(0, 40),
       };
-      // Echtzeit der MVG gerade weg: ihren letzten Echtzeitstand behalten (auch gestrichen, Ziel, Ersatzverkehr und Gründe)
-      const mvgWeg = !rt && !!alt?.rt && alt.q !== "db";
-      if (mvgWeg) { f.t = alt.t; f.v = alt.v; f.rt = true; f.aus = f.aus || !!alt.aus; f.kurz = f.kurz || !!alt.kurz; if (!f.g.length && Array.isArray(alt.g)) f.g = alt.g; if (typeof alt.ziel === "string") f.ziel = alt.ziel; }
       f.m = { a: f.aus, k: f.kurz, g: f.g };   // eigene Angaben der MVG
+      // Echtzeit der MVG gerade weg (vorher hatte sie eine): Kennt die DB die Fahrt in diesem Lauf, gilt deren aktueller Stand –
+      // die MVG meldet Echtzeit zeitweise nur für verspätete Züge, ihr alter Stand bliebe sonst stehen, auch wenn der Zug
+      // aufgeholt hat oder später mehr Verspätung bekommt. Eine Streichung der MVG bleibt.
+      let mvgWeg = !rt && !!alt?.rt && alt.q !== "db";
+      if (mvgWeg && !f.aus && !alt.aus) { dbSetzen(f, p); if (f.q === "db") mvgWeg = false; }
+      // … sonst ihren letzten Echtzeitstand behalten (auch gestrichen, Ziel, Ersatzverkehr und Gründe)
+      if (mvgWeg) { f.t = alt.t; f.v = alt.v; f.rt = true; f.aus = f.aus || !!alt.aus; f.kurz = f.kurz || !!alt.kurz; if (!f.g.length && Array.isArray(alt.g)) f.g = alt.g; if (typeof alt.ziel === "string") f.ziel = alt.ziel;
+        f.m = { a: f.aus, k: f.kurz, g: f.g }; }
       // ohne Echtzeit der MVG (auch vorher keine von ihr): die der DB (letzter Stand, dazu der neueste, falls da)
-      if (!rt && !mvgWeg) { if (alt?.d && typeof alt.d === "object") f.d = alt.d; dbSetzen(f, p); }
+      else if (!rt && f.q !== "db") { if (alt?.d && typeof alt.d === "object") f.d = alt.d; dbSetzen(f, p); }
       s.offen[p] = f;
     }
     // … ebenso für Fahrten, die die MVG nicht mehr anzeigt (etwa gleich nach der Planzeit) – die DB kennt sie noch Stunden
