@@ -249,14 +249,14 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
   padding:calc(22px + var(--sy,0px)) calc(20px - var(--sx,0px)) 20px calc(20px + var(--sx,0px))}
 .rechts h3{font:700 .7rem var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 6px}
 .uhr{font:200 4.4rem/1 var(--f);letter-spacing:-.02em}
-/* Gäste-WLAN neben der Uhr (bei Besuch laut Kalender oder im Besuchsmodus): dezent, von Weitem zu sehen, kostet keine Höhe
-   (Symbol über der Aufschrift, 52 px hoch – die Uhrzeile ist auf der Wand 64 px hoch), Tippfläche ≥ 44 px; öffnet denselben
-   QR-Code wie „Gäste-WLAN“ auf „Haushalt“ */
+/* Gäste-WLAN (bei Besuch laut Kalender oder im Besuchsmodus): erstes Feld der Zeile unter der Uhr – neben der Uhr steht das Wetter,
+   für beides reicht die Breite der Spalte nicht. Tippfläche 44 px; öffnet denselben QR-Code wie „Gäste-WLAN“ auf „Haushalt“ */
 .uhr-z{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.gast-wlan{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none;min-width:64px;min-height:44px;height:52px;padding:4px 10px;
-  border-radius:14px;cursor:pointer;touch-action:manipulation;border:1px solid color-mix(in srgb,var(--ac) 40%,var(--rand));background:color-mix(in srgb,var(--ac) 9%,var(--k2));
-  color:var(--ink);font:600 .68rem/1.1 var(--f);white-space:nowrap}
-.gast-wlan svg{width:22px;height:22px;flex:none;color:var(--ac)}
+.gast-wlan{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:44px;padding:4px 12px 4px 9px;
+  border-radius:999px;cursor:pointer;touch-action:manipulation;border:1px solid color-mix(in srgb,var(--ac) 40%,var(--rand));background:color-mix(in srgb,var(--ac) 9%,var(--k2));
+  color:var(--ink);font:600 .8rem/1.1 var(--f);white-space:nowrap}
+.gast-wlan svg{width:19px;height:19px;flex:none;color:var(--ac)}
+.lage:has(>.gast-wlan:not([hidden])){align-items:center}
 .gast-wlan:active{transform:scale(.97)}
 .lage{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .lage:not(:has(> :not([hidden]))){display:none}
@@ -1437,6 +1437,51 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 /* schmale Handys: vier Knöpfe je Tag (Büro · HO · frei · krank) – schmalere Tagesspalte, damit jeder Knopf breit genug bleibt */
 @media (max-width:380px){.wt>div,.s-start .wt>div{grid-template-columns:3.2rem minmax(0,1fr);gap:6px;padding:6px}.wt .opt{gap:3px}.wt .opt button{padding:0 2px;font-size:.76rem}}
 @media (max-width:380px){.kachel small{font-size:.7rem}.kachel small:last-child{-webkit-line-clamp:10}.kachel b{font-size:1.4rem}.kachel b.lang{font-size:1.1rem;font-size:clamp(.95rem,17cqi,1.1rem);line-height:1.46}.zl .e{grid-template-columns:3rem minmax(0,1fr);column-gap:8px}}
+/* ---------- Katzinger, der Hausgeist (js/katzinger.js) ----------
+   Strichfigur über der Übersicht: eigene Ebene (#kz), nicht antippbar. Je Figur eine Gruppe (.kzg) am Anker, darin Teile (.kzw)
+   mit der Zeichnung (.kz). .kzf: Ausschnitt des Himmels hinter Körper und Pfoten – verdeckt die Kante, auf der er sitzt.
+   .auf: Auftritt (zeichnet sich in einem Zug) · .ab: geht · .mess: unsichtbar zum Messen · .matt: gedimmt (schläft) · .fahrt: fährt hin und her */
+#kz{position:absolute;left:0;top:0;width:0;height:0;z-index:1;pointer-events:none}
+.kzg{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;transition:opacity .4s}
+.kzg.ab{opacity:0} .kzg.matt{opacity:.62} .kzg.mess{visibility:hidden}
+.kzw{position:absolute;pointer-events:none}
+.kz{position:relative;display:block;overflow:visible} .kz text{stroke:none}
+.kz .koer{fill:var(--kzf)} .kz .schnurr{stroke-width:calc(var(--sw)*.45)}
+.kzf{position:absolute;inset:0;overflow:hidden} .kzf>i{position:absolute;display:block}
+.kz .aug{transform-box:fill-box;transform-origin:center;animation:kz-blinz 4.6s infinite}
+@keyframes kz-blinz{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+.kz .baumel{transform-box:view-box;transform-origin:152px 112px;animation:kz-baumel 2.8s ease-in-out infinite}
+@keyframes kz-baumel{0%,100%{transform:rotate(7deg)}50%{transform:rotate(-9deg)}}
+.kz .zeiger{transform-box:view-box;transform-origin:156px 42px;animation:kz-dreh 1.6s linear infinite} @keyframes kz-dreh{to{transform:rotate(360deg)}}
+.kz .akz{animation:kz-puls 1.6s ease-in-out infinite} @keyframes kz-puls{50%{opacity:.45}}
+.kz.s-friert .hoch{animation:kz-zitt .2s linear infinite} @keyframes kz-zitt{25%{transform:translateX(-1.4px)}75%{transform:translateX(1.4px)}}
+.kz .zzz text{animation:kz-zzz 3.6s ease-out infinite} .kz .zzz text:nth-child(2){animation-delay:-1.2s} .kz .zzz text:nth-child(3){animation-delay:-2.4s}
+@keyframes kz-zzz{0%{transform:translate(-6px,9px);opacity:0}30%{opacity:1}100%{transform:translate(6px,-9px);opacity:0}}
+.kz .atem{transform-box:fill-box;transform-origin:50% 100%;animation:kz-atem 3.6s ease-in-out infinite} @keyframes kz-atem{50%{transform:scale(1.015,.965)}}
+.kz .arm{transform-box:fill-box;transform-origin:0 100%;animation:kz-wink .7s ease-in-out infinite} @keyframes kz-wink{0%,100%{transform:rotate(-10deg)}50%{transform:rotate(16deg)}}
+.kz .tropf path{animation:kz-tropf .9s linear infinite} .kz .tropf path:nth-child(2n){animation-delay:-.45s}
+@keyframes kz-tropf{0%{transform:translateY(-10px);opacity:0}30%{opacity:1}100%{transform:translateY(16px);opacity:0}}
+.kz .dampf path{animation:kz-dampf 2.4s ease-in-out infinite} .kz .dampf path:nth-child(2){animation-delay:-1.2s} @keyframes kz-dampf{0%,100%{opacity:.25}50%{opacity:1}}
+.kz .konf>*{animation:kz-fall 1.8s linear infinite} .kz .konf>*:nth-child(2n){animation-delay:-.7s} .kz .konf>*:nth-child(3n){animation-delay:-1.2s}
+@keyframes kz-fall{0%{transform:translateY(-30px);opacity:0}15%{opacity:1}100%{transform:translateY(50px);opacity:0}}
+.kz .pendel{transform-box:view-box;transform-origin:100px 22px;animation:kz-pendel 2.4s ease-in-out infinite} @keyframes kz-pendel{0%,100%{transform:rotate(5deg)}50%{transform:rotate(-5deg)}}
+.kz .herz{transform-box:fill-box;transform-origin:center;animation:kz-herz 1.2s ease-in-out infinite} @keyframes kz-herz{0%,100%{transform:scale(1)}50%{transform:scale(1.22)}}
+.kz .wind{animation:kz-wind .5s linear infinite} @keyframes kz-wind{50%{opacity:.25;transform:translateX(-5px)}}
+.kz .ruck{animation:kz-ruck .3s linear infinite} @keyframes kz-ruck{50%{transform:translateY(-.8px)}}
+.kzg.fahrt{animation:kz-fahrt var(--dauer,9s) linear infinite}
+@keyframes kz-fahrt{0%{transform:translateX(0) scaleX(1)}47%{transform:translateX(var(--weg)) scaleX(1)}50%{transform:translateX(var(--weg)) scaleX(-1)}97%{transform:translateX(0) scaleX(-1)}100%{transform:translateX(0) scaleX(1)}}
+/* Auftritt: Umriss zeichnet sich, dann erscheinen Gesicht, Pfoten und die Füllung */
+.kzg.auf .umr{stroke-dasharray:1;stroke-dashoffset:1;animation:kz-zeich 1.5s ease-in-out forwards} @keyframes kz-zeich{to{stroke-dashoffset:0}}
+.kzg.auf .umr.koer{fill-opacity:0;animation:kz-zeich 1.5s ease-in-out forwards,kz-fuell .45s 1.05s forwards} @keyframes kz-fuell{to{fill-opacity:1}}
+.kzg.auf :is(.innen,.pfote,.kzf,.herz){opacity:0;animation:kz-ein .5s 1.2s forwards} @keyframes kz-ein{to{opacity:1}}
+.kzg.auf .herz{animation:kz-ein .5s 1.2s forwards,kz-herz 1.2s 1.7s ease-in-out infinite}
+.kzg.auf .p-guck .pfote{animation:kz-ein .3s forwards} .kzg.auf .p-guck .innen{animation:none;opacity:1}
+.kzg.auf .p-guck .hoch{animation:kz-hoch 1s .35s cubic-bezier(.2,.9,.3,1.15) both} @keyframes kz-hoch{from{transform:translateY(72px)}to{transform:translateY(0)}}
+.kzg.auf .p-guck.s-friert .hoch{animation:kz-hoch 1s .35s cubic-bezier(.2,.9,.3,1.15) both,kz-zitt .2s 1.4s linear infinite}
+/* ohne Bewegung: zum Messen, in der Nachtanzeige, unter der Nachtanzeige und wenn das Gerät weniger Bewegung wünscht */
+.kzg.mess,.kzg.mess *,#night .kzg,#night .kzg *,html.nacht #kz .kzg,html.nacht #kz .kzg *{animation:none!important}
+@media (prefers-reduced-motion:reduce){.kzg,.kzg *{animation:none!important}
+  .kzg.auf :is(.innen,.pfote,.kzf,.herz){opacity:1} .kzg.auf .umr{stroke-dashoffset:0} .kzg.auf .koer{fill-opacity:1}}
 </style>
 </head>
 <body>
@@ -1582,14 +1627,14 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </div>
       <aside class="rechts" aria-label="Uhr und Zuhause">
         <div>
-          <!-- neben der Uhr: Wetter jetzt (Symbol und Temperatur, antippen → „Wetter“, app.js wxJetztZeigen) und Gäste-WLAN, solange
-               Besuch im Kalender steht oder der Besuchsmodus an ist (app.js gastWlanZeigen) -->
+          <!-- neben der Uhr: Wetter jetzt (Symbol und Temperatur, antippen → „Wetter“, app.js wxJetztZeigen) -->
           <div class="uhr-z"><div class="uhr" id="clock">--:--</div>
-            <a class="wx-jetzt" id="wx-jetzt" href="#wetter" hidden></a>
-            <button type="button" class="gast-wlan" id="gast-wlan" hidden aria-label="Gäste-WLAN: QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN</span></button></div>
+            <a class="wx-jetzt" id="wx-jetzt" href="#wetter" hidden></a></div>
           <!-- Wetterhinweis (Glätte, amtliche Warnung Stufe orange): antippen → „Wetter“; rote Warnungen stehen als Band in der Mitte (app.js warnungZeigen) -->
           <a class="wx-hinweis" id="wx-hinweis" href="#wetter" hidden></a>
           <div class="lage" id="lage">
+            <!-- Gäste-WLAN, solange Besuch im Kalender steht oder der Besuchsmodus an ist (app.js gastWlanZeigen): öffnet den QR-Code -->
+            <button type="button" class="gast-wlan" id="gast-wlan" hidden aria-label="Gäste-WLAN: QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN</span></button>
             <button type="button" class="pill duty lock" id="pill-duty" hidden><i></i>Privat</button>
             <button type="button" class="pill dd" id="duty-days" aria-label="Hinweis zu den Diensten – antippen für die Dienstseite" hidden><i></i><span class="pt"></span></button>
             <!-- Besuchsmodus an: dezenter Hinweis, antippen → PIN-Feld zum Beenden (app.js besuchEndeAuf) -->
@@ -1860,6 +1905,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <div class="nz-s-reihe"><b>Von</b><div class="nz-von" id="nz-s-von"></div><small id="nz-s-vonhint"></small></div>
   <div class="nz-s-fuss"><small id="nz-s-info">Leuchtet an der Wand, bis jemand „Gelesen“ tippt.</small><button type="button" class="nz-s-ab" id="nz-s-ab">Abbrechen</button><button type="submit" class="nz-s-los" id="nz-s-los">An die Wand<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></div>
 </form></div>
+<script src="js/katzinger.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

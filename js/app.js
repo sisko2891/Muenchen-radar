@@ -69,6 +69,8 @@ function binde(sel,ev,fn,opt){const el=typeof sel==="string"?$(sel):sel;if(el)el
 const offen=id=>{const e=document.getElementById(id);return !!e&&!e.hidden;};   // Fenster/Overlay gerade sichtbar?
 const setzT=(sel,v)=>{const e=$(sel);if(e&&e.textContent!==v)e.textContent=v;};
 var seite="start", uebBereit=false;   // gezeigte Seite (Router weiter unten) · Übersicht erst zeichnen, wenn das Skript ganz geladen ist
+// Katzinger, der Hausgeist (js/katzinger.js): nach jedem Zeichnen neu setzen – er sucht sich selbst eine freie Stelle
+const katzinger=L=>{try{if(typeof kzBald==="function")kzBald(L);}catch{}};
 
 /* ---------- Dieses Gerät (Seite „Haushalt“): Besuchsmodus und Abmelden ---------- */
 // „Dieses Gerät abmelden“: entfernt PIN, Passwörter und die gemerkten privaten Daten von diesem Gerät (Einstellungen wie
@@ -103,6 +105,7 @@ function abgemeldetZeigen(){
     "fokus","fokus-kacheln","zeitleiste","tageskarten","zuhause-r","zuhause-f","zuhause-ab","zuhause-pet","ho-wahl","ab-band","werwo","nav-licht","lueft",
     "zuhause-s","hh-l","hh-zahl","mu-box","mu-msg","mu-s-i","mu-s-ziel","mu-titel","mu-von","mu-album","mu-info","mu-next","mu-wo-t","sa-band","sa-oben","sa-bed","sa-wa","sa-au","sa-fuss","sa-stamp"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
   document.getElementById("heute")?.classList.remove("gf");   // grüner Schimmer „beide zu Hause“ verrät den Dienstplan
+  katzinger();   // die zwei Katzen ebenso (abgemeldet: Katzinger räumt alles weg)
   for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";
   document.querySelectorAll("img[src^='data:'],img[src^='blob:']").forEach(i=>i.removeAttribute("src"));   // Bild des Hausherrn
   const m=document.createElement("div");m.className="abgemeldet";m.textContent="Dieses Gerät ist abgemeldet – die Seite lädt gleich neu.";
@@ -843,6 +846,7 @@ function showFenster(){
   // das Feste zuerst: Wird der Hinweis aus Platzgründen gekürzt, bleibt lesbar, worum es geht
   if(w)setPill(p,"bad",`Fenster offen: ${w.namen} · seit ${dauerTxt(Date.now()-w.seit)}${w.aussen!=null?` · draußen ${w.aussen}°`:""}`);
   if(typeof nightRefresh==="function")nightRefresh();
+  katzinger();
 }
 binde("#pill-fenster","click",()=>{zeige("steuern");loadHeat();});
 /* ---------- Wöchentlicher Selbsttest (Ablauf „Wöchentlicher Selbsttest“ → data/selbsttest.json, öffentlich und neutral) ----------
@@ -2530,7 +2534,8 @@ function updateNight(){const on=isNight()&&Date.now()>wakeUntil, n=$("#night");i
     hhInfoZu();if(offen("hh-ed")&&!hhEd?.busy)hhEdZu();}
   document.documentElement.classList.toggle("nacht",on);   // Animationen unter der Nachtanzeige anhalten (siehe index.html)
   const war=!n.hidden;n.hidden=!on;
-  if(on)renderNight();else if(war)try{muLaden().catch(()=>{});}catch{}}   // Nachtanzeige endet: Musik gleich abfragen (nachts gilt der 5-min-Takt)
+  if(on)renderNight();else if(war)try{muLaden().catch(()=>{});}catch{}
+  katzinger();}   // Nachtanzeige endet: Musik gleich abfragen (nachts gilt der 5-min-Takt)
 // Aufwecken mit „click“ (beim Loslassen): So landet das Antippen sicher auf der Nachtanzeige und nicht auf einem
 // Knopf darunter (Licht, Heizung, Futter). Danach sofort frische Abfahrten holen.
 binde("#night","click",()=>{wakeUntil=Date.now()+2*60000;updateNight();if(typeof loadDeps==="function")loadDeps();if(typeof loadPet==="function")loadPet();});
@@ -2835,7 +2840,7 @@ binde("#pill-wlan","click",wlanZeigen);
 binde("#wlan","click",wlanZu);
 binde("#wlan-zeig","click",e=>{e.stopPropagation();$("#wlan-pw").hidden=false;$("#wlan-zeig").hidden=true;});
 binde("#wlan-pw","click",e=>e.stopPropagation());
-/* Gäste-WLAN auch auf der Übersicht (Knopf neben der Uhr), solange Besuch da ist: laut Kalender oder im Besuchsmodus. Gleiche
+/* Gäste-WLAN auch auf der Übersicht (Feld unter der Uhr), solange Besuch da ist: laut Kalender oder im Besuchsmodus. Gleiche
    Funktion und gleicher Schutz wie die Kachel auf „Haushalt“ (wlanZeigen: Zugangsdaten nur mit Licht-Passwort, erst beim Antippen
    geholt) – der Knopf steht nur da, wenn im Lichtdienst ein Gäste-WLAN hinterlegt ist (petData.wlan).
    Besuch im Kalender: Termin mit „Besuch“ im Titel (Wortteil, Groß/Klein egal: „Besuch Oma“, „Besuch von …“, „Besuchswochenende“,
@@ -2926,6 +2931,7 @@ updateNight();setInterval(updateNight,10000);
 function schiebe(){
   const s=Math.floor(Date.now()/120000), tri=(n,p)=>{const k=n%(2*p);return k<=p?k:2*p-k;}, r=document.documentElement.style;
   r.setProperty("--sx",(tri(s,6)-3)+"px");r.setProperty("--sy",tri(s,5)+"px");
+  katzinger();
 }
 schiebe();setInterval(schiebe,120000);
 
@@ -3312,6 +3318,8 @@ function lageBerechnen(jetzt,q){
       const st=sieTag(d,qs);
       // beide zu Hause (beideDa): grüner Schimmer über die Spalte
       tage[i].beide=beideDa(d);
+      // beide frei (für Katzinger, js/katzinger.js): beide zu Hause, aber ohne Homeoffice und ohne krank
+      tage[i].frei=tage[i].beide&&!es.some(dnKrank)&&["F","U","FT","WE"].includes(st.k);
       sie.push({k:{B:"",H:"ho",WE:"blass"}[st.k]??"fr",w:SIE_TXT[st.k],
         s:st.k==="B"&&!i&&RG.sieZurueck&&min<hmMin(RG.sieZurueck)?["zurück ~"+RG.sieZurueck]:st.k==="FT"?[rein(st.txt)]:[]});
     }
@@ -3350,12 +3358,12 @@ function lageBerechnen(jetzt,q){
     if(!t||typeof t.d!=="string")continue;
     const bis=typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d;if(bis<heute||t.d>heute)continue;
     if(sieInfo&&/urlaub/i.test(String(t.titel||""))&&terminWer(t.farbe)==="zwei")continue;
-    if(t.ganztag||(t.d<heute&&bis>heute)){add(jetzt+4,"heute",rein(t.titel)||"Termin",{s:"ganztägig",ziel:"dienst"});continue;}
+    if(t.ganztag||(t.d<heute&&bis>heute)){add(jetzt+4,"heute",rein(t.titel)||"Termin",{s:"ganztägig",ziel:"dienst",kal:{ganz:true}});continue;}
     if(!/^\d\d:\d\d$/.test(t.von||""))continue;
     // „24:00“ (endet um Mitternacht, so liefert es fetch_kalender): Ende ist 0 Uhr des Folgetags
     const a=berlinMs(t.d,t.von), b=/^\d\d:\d\d$/.test(t.bis||"")?(t.bis==="24:00"?berlinMs(dnPlus(bis,1),"00:00"):berlinMs(bis,t.bis)):a;
     if(Math.max(a,b)<jetzt)continue;
-    add(Math.max(a,jetzt+5),a<jetzt?"läuft":t.von,rein(t.titel)||"Termin",{s:t.bis&&bis===t.d?"bis "+t.bis:"",ziel:"dienst"});
+    add(Math.max(a,jetzt+5),a<jetzt?"läuft":t.von,rein(t.titel)||"Termin",{s:t.bis&&bis===t.d?"bis "+t.bis:"",ziel:"dienst",kal:{a}});   // kal: Termin aus dem Kalender (Katzinger)
   }
   if(q.regen&&q.regen.t>=jetzt&&q.regen.t<endeHeute)add(q.regen.t,fmtT(q.regen.t),`☂ ${q.regen.schnee?"Schnee":"Regen"} beginnt`,{s:q.regen.p+" %",regen:true,ziel:"wetter"});
   // Merkliste-Kino: je Film und Kino ein Eintrag (erste Vorstellung, die weiteren als „auch 20:30“) – so verdrängt ein Film
@@ -3656,6 +3664,7 @@ function zlRand(e){
   for(const el of [$("#zeitleiste"),$("#tageskarten")]){if(!el)continue;
     const mehr=/auto|scroll/.test(getComputedStyle(el).overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>2;
     if(el.classList.contains("mehr")!==mehr)el.classList.toggle("mehr",mehr);}
+  katzinger();
 }
 binde("#zeitleiste","scroll",zlRand,{passive:true});binde("#tageskarten","scroll",zlRand,{passive:true});addEventListener("resize",zlRand);
 document.fonts?.ready?.then(zlRand).catch(()=>{});
@@ -4224,6 +4233,7 @@ function rechtsEng(){
   if(re.scrollHeight>re.clientHeight+1)re.classList.add("knapp");   // 1. Stufe: Felder der Robby-Karte (zuletzt, Automatik) weglassen
   if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
   saZeilePassen();   // „eng“ ändert die Breite für den Text der Saugroboter-Zeile (kleineres Symbol)
+  katzinger();
 }
 // Pille „Regen ab 13:00 · 70 %“ rechts: nur, wenn der Beginn nicht schon in der Zeitleiste steht (heute, unter den 12 Einträgen)
 function regenPille(L){
@@ -4236,6 +4246,7 @@ function uebersichtZeigen(){
   let L=null;try{L=lageJetzt();}catch(e){console.warn("Lage:",e&&e.message);}
   if(L)for(const f of [fokusZeigen,werwoZeigen,zeitleisteZeigen,tageskartenZeigen,regenPille])try{f(L);}catch(e){console.warn("Übersicht:",e&&e.message);}
   try{zuhauseZeigen();}catch(e){console.warn("Übersicht:",e&&e.message);}
+  katzinger(L);
 }
 
 /* ---------- Musik (Sonos) ----------
