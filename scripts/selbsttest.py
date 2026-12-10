@@ -90,7 +90,7 @@ def ablauf_pruefen(t, repo, token, jetzt):
         t.p("abgleich", False, "Datenabgleich nicht prüfbar (kein Zugang zu den Abläufen)")
         return
     kopf = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"}
-    c, _, d = holen(f"https://api.github.com/repos/{repo}/actions/workflows/update.yml/runs?per_page=25", kopf)
+    c, _, d = holen(f"https://api.github.com/repos/{repo}/actions/workflows/update.yml/runs?per_page=40", kopf)
     laeufe = (json_von(d) or {}).get("workflow_runs") if c == 200 else None
     if not isinstance(laeufe, list):
         t.p("abgleich", False, "Datenabgleich nicht prüfbar (Abläufe nicht lesbar)")

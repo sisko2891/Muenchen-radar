@@ -11,10 +11,10 @@ class_name = "DatenState"
 tag = "v1"
 new_sqlite_classes = ["DatenState"]
 
-# Zeitgeber, siehe scheduled() in index.js: stündlich um :23 (Weltzeit 04–22 Uhr) den Datenabgleich anstoßen;
-# alle 5 Minuten die S4-Abfahrten für den Zähler lesen
+# Zeitgeber, siehe scheduled() in index.js: stündlich um :23 (Weltzeit 04–22 Uhr) den Datenabgleich anstoßen, in den
+# Viertelstunden dazwischen (:08, :38, :53) nur die Zählung der Bäder; alle 5 Minuten die S4-Abfahrten für den Zähler lesen
 [triggers]
-crons = ["23 4-22 * * *", "*/5 * * * *"]
+crons = ["8,23,38,53 4-22 * * *", "*/5 * * * *"]
 
 # Meldungen aufbewahren (bei Cloudflare unter „Logs“): eigene Meldungen und Fehler, z. B. „Anstoß gescheitert (401)“.
 # Die einzelnen Anfragen (Adresse, Kopfzeilen) werden bewusst NICHT mitgeschrieben.

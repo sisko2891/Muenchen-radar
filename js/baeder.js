@@ -1,8 +1,8 @@
 /* Seite „Bäder“ (Münchner Bäder der SWM): Auslastung, Verlauf heute, üblicher Wert und Prognose, Öffnungszeiten, Hinweise.
    Alles kommt aus data/baeder.json vom Datenabgleich (scripts/fetch_baeder.py): alle Bäder mit Bereichen, Zeiten, Hinweisen,
-   dem Durchschnitt je Wochentag und Stunde, den Stundenwerten von heute und dem jüngsten Wert („letzter“, stündlich).
+   dem Durchschnitt je Wochentag und Stunde, den Stundenwerten von heute und dem jüngsten Wert („letzter“, alle 15 min).
    Die Zählung selbst lässt die SWM im Browser nur von ihrer eigenen Seite lesen – das Gerät fragt dort nicht an. Damit
-   der stündliche Wert nicht auf die nächste Veröffentlichung der Seite wartet (etwa alle 3 Stunden), liest die Seite die
+   dieser Wert nicht auf die nächste Veröffentlichung der Seite wartet (etwa alle 3 Stunden), liest die Seite die
    Datei direkt aus dem Projekt (ROH) und nimmt die mitveröffentlichte Fassung nur als Reserve.
    Welche Bäder hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „baeder“).
    Das Projekt selbst kennt die Auswahl nicht.
@@ -12,7 +12,7 @@
 // die Auswertung im Projekt selbst (GitHub): Adresse aus der der Seite abgeleitet, lokal und anderswo gibt es sie nicht
 const ROH=(()=>{const m=/^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname), repo=location.pathname.split("/")[1];
   return m&&repo?`https://raw.githubusercontent.com/${m[1]}/${repo}/main/data/baeder.json`:null;})();
-const ALT=150;           // min: älter gilt der jüngste Wert nicht mehr als „jetzt“
+const ALT=60;            // min: älter gilt der jüngste Wert nicht mehr als „jetzt“ (gezählt wird alle 15 min)
 const TG=["Mo","Di","Mi","Do","Fr","Sa","So"], TGL=["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"],
   TGS=["montags","dienstags","mittwochs","donnerstags","freitags","samstags","sonntags"];
 const MAX_WAHL=4;        // so viele Bäder passen auf die Seite
@@ -232,7 +232,7 @@ function badHtml(bad,nr){
         (sp?`${TGS[wt]} am vollsten um ${sp.h} Uhr`:"")+`</div>`;
     }else{
       const seit=/^\d{4}-\d{2}-\d{2}$/.test(D.seit||"")?(D.seit===heuteTag()?"heute":"dem "+D.seit.slice(8)+"."+D.seit.slice(5,7)+"."):"";
-      h+=`<div class="bd-samm"><b>Durchschnitt und Prognose folgen.</b> Gesammelt wird${seit?" seit "+seit:""}, jede Stunde: Durchschnitt nach ${AB_UEBLICH} Wochen, Prognose nach ${AB_PROGNOSE}.</div>`;
+      h+=`<div class="bd-samm"><b>Durchschnitt und Prognose folgen.</b> Gesammelt wird${seit?" seit "+seit:""}, alle 15 min: Durchschnitt nach ${AB_UEBLICH} Wochen, Prognose nach ${AB_PROGNOSE}.</div>`;
     }
     const wochen=Math.max(0,...anz);
     h+=`<div><div class="h3">Woche · Durchschnitt je Stunde <small>${wochen>=AB_UEBLICH?"aus "+wochen+" Wochen":"füllt sich"}</small></div>${wocheHtml(info,lo,hi,wt,m)}</div>`;
@@ -252,7 +252,7 @@ function zeichnen(){
   const e=einst(), baeder=gewaehlt(), auf=!!D&&(wahlAuf||!baeder.length);
   const st=$("#bd-stand");
   if(st)st.textContent=!D?(dLaeuft?"Daten werden geladen …":"Daten noch nicht da – sie kommen mit dem nächsten Abgleich"):
-    !baeder.length?"Auslastung · Öffnungszeiten · Hinweise · Quelle: swm.de":live?`Stand ${fmtT(liveZeit)} · Auslastung stündlich · Quelle: swm.de`:"Auslastung gerade nicht bekannt · Quelle: swm.de";
+    !baeder.length?"Auslastung · Öffnungszeiten · Hinweise · Quelle: swm.de":live?`Stand ${fmtT(liveZeit)} · Auslastung alle 15 min · Quelle: swm.de`:"Auslastung gerade nicht bekannt · Quelle: swm.de";
   const wk=$("#bd-wahl-k");if(wk){wk.hidden=!D||!baeder.length;wk.setAttribute("aria-expanded",auf?"true":"false");}
   const wb=$("#bd-wahl");if(wb){wb.hidden=!auf;const w=auf?wahlHtml(e):"";if(w!==letzteWahl){letzteWahl=w;wb.innerHTML=w;}}
   sec.classList.toggle("wahl-auf",auf);sec.classList.toggle("viele",baeder.length>2);

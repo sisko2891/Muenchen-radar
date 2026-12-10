@@ -34,7 +34,7 @@ SEITEN = ["bad-forstenrieder-park", "bad-giesing-harlaching", "cosimawellenbad",
           "muellersches-volksbad", "nordbad", "olympia-schwimmhalle", "suedbad", "westbad-hallenbad"]
 UA = "Mozilla/5.0 (compatible; Datenabruf/1.0)"
 TZ = ZoneInfo("Europe/Berlin")
-ABSTAND = 40        # min zwischen zwei Werten im Verlauf (der Ablauf startet zweimal je Stunde, gezählt wird einmal)
+ABSTAND = 10        # min zwischen zwei Werten im Verlauf (der Ablauf startet alle 15 min; ein Lauf dicht dahinter zählt nicht noch einmal)
 SEITEN_ALT = 150    # min, bis eine Bad-Seite erneut gelesen wird
 FENSTER = 56        # Tage, aus denen der Durchschnitt gerechnet wird (8 Wochen – folgt so der Jahreszeit)
 H0, H1 = 6, 23      # volle Stunden der Auswertung (6 … 23 Uhr)

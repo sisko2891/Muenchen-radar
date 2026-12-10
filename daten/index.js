@@ -8,7 +8,8 @@
 // Secret: UPLOAD_HASH (SHA-256 des Schlüssels, mit dem nur der Datenabgleich in GitHub Actions schreiben darf).
 //
 // Außerdem Zeitgeber für den Datenabgleich: GitHub startet seine geplanten Läufe unzuverlässig (teils stundenlang gar
-// nicht). Deshalb stößt dieser Dienst den Ablauf „Daten aktualisieren & veröffentlichen“ stündlich von außen an.
+// nicht). Deshalb stößt dieser Dienst den Ablauf „Daten aktualisieren & veröffentlichen“ stündlich von außen an und in
+// den Viertelstunden dazwischen dessen kleinen Auftrag, der nur die Auslastung der Bäder mitschreibt.
 // Secret dafür: ANSTOSS_TOKEN (GitHub-Zugangsschlüssel, der nur Abläufe dieses einen Projekts starten darf).
 
 const ORIGINS = ["https://sisko2891.github.io"];
@@ -172,6 +173,8 @@ export default {
   },
   // Zeitgeber (Zeitplan in wrangler.toml): startet den Datenabgleich bei GitHub. Der Ablauf entscheidet selbst, ob Arbeit
   // ansteht (Daten älter als ca. 2,5 h); „anlass: zeitplan“ unterscheidet den Anstoß von einem Start von Hand.
+  // Der Zeitplan feuert viermal je Stunde: um :23 wie beschrieben, um :08, :38 und :53 mit „anlass: zaehlen“ – dann
+  // schreibt der Ablauf nur die Auslastung der Bäder mit (GitHubs eigener Zeitplan käme dafür viel zu selten).
   async scheduled(event, env, ctx) {
     if (event.cron === "*/5 * * * *") {             // S4-Zähler
       // mit Zeitgrenze: ein hängender Abruf darf nicht in den nächsten Lauf hineinreichen
@@ -187,16 +190,22 @@ export default {
       return;
     }
     if (!env.ANSTOSS_TOKEN || !/^[\w.-]+\/[\w.-]+$/.test(env.ANSTOSS_REPO || "")) { console.log("Anstoß nicht eingerichtet"); return; }
-    const anstossen = ablauf => fetch(`https://api.github.com/repos/${env.ANSTOSS_REPO}/actions/workflows/${ablauf}/dispatches`, {
+    const anstossen = (ablauf, anlass = "zeitplan") => fetch(`https://api.github.com/repos/${env.ANSTOSS_REPO}/actions/workflows/${ablauf}/dispatches`, {
       method: "POST",
       headers: { Authorization: "Bearer " + env.ANSTOSS_TOKEN, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "katzingers-castle-zeitgeber", "Content-Type": "application/json" },
-      body: JSON.stringify({ ref: "main", inputs: { anlass: "zeitplan" } }),
+      body: JSON.stringify({ ref: "main", inputs: { anlass } }),
       signal: AbortSignal.timeout(20000),
     });
+    const jetzt = new Date(Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now());
+    if (Math.abs(jetzt.getUTCMinutes() - 23) > 3) {              // :08, :38, :53 – nur die Bäder zählen
+      const z = await anstossen("update.yml", "zaehlen");
+      if (!z.ok) throw new Error(`Anstoß der Zählung gescheitert (${z.status})`);
+      console.log("Zählung angestoßen");
+      return;
+    }
     // montags (Weltzeit 9:23) zusätzlich den wöchentlichen Selbsttest – GitHubs eigener Zeitplan dafür ist nur die Reserve.
     // Ein Fehler hier hält den Datenabgleich nicht auf (die Seite meldet einen überfälligen Selbsttest ohnehin).
-    const jetzt = new Date(Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now());
     if (jetzt.getUTCDay() === 1 && jetzt.getUTCHours() === 9) {
       try { const t = await anstossen("selbsttest.yml"); console.log(t.ok ? "Selbsttest angestoßen" : `Selbsttest-Anstoß gescheitert (${t.status})`); }
       catch { console.log("Selbsttest-Anstoß gescheitert"); }

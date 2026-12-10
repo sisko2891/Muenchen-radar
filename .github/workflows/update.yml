@@ -4,7 +4,8 @@ on:
   schedule:
     # GitHub lässt geplante Läufe oft ausfallen oder startet sie stundenlang gar nicht. Deshalb stößt zusätzlich ein
     # Zeitgeber bei Cloudflare (Dienst daten/) den Ablauf stündlich an. Gearbeitet wird in beiden Fällen nur, wenn die
-    # Daten älter als gut 2,5 Stunden sind (Auftrag „takt“).
+    # Daten älter als gut 2,5 Stunden sind (Auftrag „takt“). In den Viertelstunden dazwischen startet der Zeitgeber den
+    # Ablauf mit anlass „zaehlen“: Dann läuft nur der Auftrag „zaehlen“ (Auslastung der Bäder), sonst nichts.
     # Dienste (Dienstplan-Portal) werden dabei jedes Mal mit geholt, sofern der letzte Abruf mindestens 2,5 Stunden her ist.
     # versetzt zum Zeitgeber bei Cloudflare (:23): sonst starteten oft zwei Volläufe gleichzeitig; so läuft dieser meist
     # leer durch (Daten frisch) und springt nur ein, wenn der Zeitgeber ausfällt
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       anlass:
-        description: "hand = sofort alles holen · zeitplan = wie ein geplanter Lauf (so startet der Zeitgeber bei Cloudflare)"
+        description: "hand = sofort alles holen · zeitplan = wie ein geplanter Lauf (so startet der Zeitgeber bei Cloudflare) · zaehlen = nur die Bäder zählen (Zeitgeber, zwischen den Stunden)"
         default: hand
   push:
     branches: [main]
@@ -42,7 +43,14 @@ jobs:
           # geplant = GitHubs eigener Zeitplan oder der Zeitgeber bei Cloudflare (Start mit anlass „zeitplan“)
           GEPLANT: ${{ (github.event_name == 'schedule' || inputs.anlass == 'zeitplan') && '1' || '0' }}
           PUSH: ${{ github.event_name == 'push' && '1' || '0' }}
+          # die Anstöße des Zeitgebers zwischen den Stunden: nur die Bäder zählen, auch wenn die Daten alt sind
+          ZAEHLEN: ${{ inputs.anlass == 'zaehlen' && '1' || '0' }}
         run: |
+          if [ "$ZAEHLEN" = "1" ]; then
+            echo "nur Bäder zählen"
+            echo "arbeit=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           ALT=$(python3 -c "
           import json, datetime as d
           try:
@@ -251,7 +259,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Bäder (Auslastung)
-        continue-on-error: true      # Quelle nicht erreichbar: Der Wert dieser Stunde fehlt, der Lauf bleibt grün
+        continue-on-error: true      # Quelle nicht erreichbar: Dieser Wert fehlt, der Lauf bleibt grün
         timeout-minutes: 4
         run: python3 scripts/fetch_baeder.py
       - name: Wert speichern
