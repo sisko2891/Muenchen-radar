@@ -136,6 +136,15 @@ export default async function (p) {
     await s.zu();
   }
 
+  {
+    // Wortwahl des Vergleichs: ab 2 Prozentpunkten „etwas“, ab 8 „deutlich“ (üblich sind hier jeweils 10 %)
+    const s = await p.seite({ hash: "baeder", speicher: wahl("testbad", "beispielbad"), quellen: [[ROH, () => daten(U, { wochen: 3, z: { 904: 26, 905: 7 } })]] });
+    await s.warte(() => document.querySelectorAll(".bad").length === 2, { was: "zwei Bäder" });
+    p.eq("3 Punkte über üblich: etwas voller", (await kasten(s, "testbad")).kacheln[0], "Hallenbad | 13% | 26 von 200 Plätzen belegt | etwas voller als üblich (10 %)");
+    p.eq("3 Punkte unter üblich: etwas ruhiger", (await kasten(s, "beispielbad")).kacheln[0], "Hallenbad | 7% | 7 von 100 Plätzen belegt | etwas ruhiger als üblich (10 %)");
+    await s.zu();
+  }
+
   // ---------- sechs Wochen: Prognose
   {
     const s = await p.seite({ hash: "baeder", speicher: wahl("musterbad"), quellen: [[ROH, () => daten(U, { wochen: 6 })]] });
