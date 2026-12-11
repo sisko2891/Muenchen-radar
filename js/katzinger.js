@@ -16,8 +16,8 @@
    im Kalender), Hütchen (Geburtstag/Feier) oder Kopfhörern (Konzert). Ist der nächste gemeinsame freie Tag in „Nächste Tage“
    zu sehen, warten die zwei klein in dessen Zeile.
    Zur Jahreszeit trägt er etwas auf dem Kopf (die zwei Katzen ebenso, außer mit Hütchen oder Kopfhörern): 1.–26. Dezember eine
-   Weihnachtsmütze, an Halloween (31.10.) einen Kürbis, an Silvester und Neujahr und wenn heute ein Geburtstag im Kalender steht
-   ein Hütchen. Nicht in der Nachtanzeige.
+   Weihnachtsmütze, an Halloween (31.10.) einen Kürbis, von Karfreitag bis Ostermontag ein Osterei, zur Wiesn einen Trachtenhut,
+   an Silvester und Neujahr und wenn heute ein Geburtstag im Kalender steht ein Hütchen. Nicht in der Nachtanzeige.
    Er verdeckt nichts: Vor dem Zeichnen wird geprüft, ob die Stelle frei von Text, Knöpfen und Kästen ist (hindernisse, passt);
    sonst rückt er an der Kante entlang, wird kleiner oder bleibt weg. Er liest nur, was die Übersicht ohnehin zeigt, sendet
    nichts und ist nicht antippbar. Ohne PIN-Daten und im Besuchsmodus gibt es die zwei Katzen nicht (sie verrieten den Dienstplan).
@@ -65,6 +65,8 @@ function deko(d,cx=100,f=1,sp=false){
   const t=f===1&&cx===100&&!sp?"":` transform="translate(${cx} 50) scale(${sp?-f:f} ${f}) translate(-100 -50)"`;
   const k={muetze:`<path d="M122 46C120 20 98 6 72 12C58 16 50 26 48 38L54 40C58 30 66 26 74 28C76 34 78 40 78 46Z" fill="${ROT}" stroke="${ROT}"/><rect x="72" y="42" width="56" height="12" rx="6" fill="${TINTE}" stroke="${TINTE}"/><circle cx="50" cy="42" r="6.5" fill="${TINTE}" stroke="${TINTE}"/>`,
     kuerbis:`<path d="M74 50C66 34 80 18 100 20C120 18 134 34 126 50Q100 58 74 50Z" fill="${KUERBIS}" stroke="${KUERBIS}"/><path d="M100 22C91 30 91 44 95 53M100 22C109 30 109 44 105 53" stroke="#b8561a"/><path d="M100 20C99 14 101 10 106 7" stroke="${GRUEN}"/><path d="M102 14q8-6 12 2q-8 2-12-2z" fill="${GRUEN}" stroke="${GRUEN}"/>`,
+    osterei:`<g transform="rotate(-12 100 44)"><path d="M100 5C86 5 79 28 80 42Q100 54 120 42C121 28 114 5 100 5Z" fill="#8fd6ff" stroke="#8fd6ff"/><path d="M82 30l6-5 6 5 6-5 6 5 6-5 6 5" stroke="${TINTE}"/><circle cx="92" cy="17" r="2.5" fill="${ROSA}" stroke="none"/><circle cx="104" cy="14" r="2.5" fill="${GOLD}" stroke="none"/><circle cx="96" cy="40" r="2.5" fill="${ROSA}" stroke="none"/><circle cx="110" cy="39" r="2.5" fill="${GOLD}" stroke="none"/></g>`,
+    wiesn:`<path d="M70 48Q100 40 130 48Q134 52 128 53Q100 47 72 53Q66 52 70 48Z" fill="#3d6b4a" stroke="#3d6b4a"/><path d="M80 47C80 30 86 20 100 20C114 20 120 30 120 47Q100 42 80 47Z" fill="#4f8a5f" stroke="#4f8a5f"/><path d="M81 41Q100 36 119 41" stroke="#c9a46b" stroke-width="4"/><path d="M114 38C118 24 124 14 132 8M116 38C122 26 130 20 138 18M115 38C120 22 122 10 124 2" stroke="#d9cbb0"/><circle cx="114" cy="39" r="3" fill="#c9a46b" stroke="none"/>`,
     huetchen:`<path d="M100 10L84 48H116Z" fill="${GOLD}" stroke="${GOLD}"/><path d="M90 36l14-8M88 44l20-11" stroke="${ROSA}"/><circle cx="100" cy="8" r="4.5" fill="${ROSA}" stroke="${ROSA}"/>`}[d];
   return k?`<g class="deko deko-${d}"${t}>${k}</g>`:"";
 }
@@ -202,12 +204,23 @@ function ausrichten(g){
 // Plätze entlang einer Kante von „von“ nach „bis“
 const reihe=(von,bis,y,schritt=16)=>{const P=[], n=Math.max(0,Math.floor(Math.abs(bis-von)/schritt)), v=bis>=von?1:-1;for(let i=0;i<=n;i++)P.push([von+v*i*schritt,y]);return P;};
 const textEnde=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().right;};
-// Kopfschmuck heute: Geburtstag im Kalender (Termin von heute in der Zeitleiste) · Silvester, Neujahr · Halloween · 1.–26. Dezember
+// Wiesn: vom Samstag nach dem 15. September bis zum ersten Sonntag im Oktober (ist das der 1. oder 2., bis zum 3. Oktober)
+function wiesn(y){
+  const wt=(m,d)=>new Date(Date.UTC(y,m-1,d)).getUTCDay(), z=n=>String(n).padStart(2,"0");
+  let a=16, e=1;while(wt(9,a)!==6)a++;while(wt(10,e)!==0)e++;
+  return [`${y}-09-${z(a)}`,`${y}-10-${z(Math.max(3,e))}`];
+}
+// Kopfschmuck heute: Geburtstag im Kalender (Termin von heute in der Zeitleiste) · Silvester, Neujahr · Halloween · 1.–26. Dezember ·
+// Karfreitag bis Ostermontag (Feiertage aus app.js) · Wiesn
 function dekoHeute(L){
-  const md=bTag(Date.now()).slice(5);
+  const t=bTag(Date.now()), md=t.slice(5), y=+t.slice(0,4);
   if((L&&L.zeitleiste||[]).some(x=>x&&x.kal&&/geburtstag/i.test(String(x.b||"")))||md==="12-31"||md==="01-01")return "huetchen";
   if(md==="10-31")return "kuerbis";
-  return md>="12-01"&&md<="12-26"?"muetze":null;
+  if(md>="12-01"&&md<="12-26")return "muetze";
+  const ft=feiertageJahr(y), f=n=>Object.keys(ft).find(k=>ft[k]===n), kf=f("Karfreitag"), om=f("Ostermontag");
+  if(kf&&om&&t>=kf&&t<=om)return "osterei";
+  const [wa,we]=wiesn(y);
+  return t>=wa&&t<=we?"wiesn":null;
 }
 const KINO=/kino|film|cinema|imax|sneak/i, FEIER=/geburtstag|party|feier(?!abend|tag)|hochzeit|jubiläum|silvester/i, MUSIK=/konzert|festival|musical|\boper\b/i;
 // Szene der zwei Katzen: Nacht · Kalender (ab 3 h vor Beginn, Ganztägiges den ganzen Tag bzw. Kino ab 16 Uhr) · Regen/Schnee · Frühstück · Sonne

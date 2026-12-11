@@ -138,6 +138,8 @@ export default async function (p) {
     p.eq("Dezember: beide tragen die Weihnachtsmütze", await schmuck(s), ["deko-muetze", "deko-muetze"]); await s.zu();
     s = await frei(DEZ, [[0, "Geburtstag Tante"]], [["[p-sitz s-feiert, p-sitz s-feiert]"], ["konf"]], "Dezember mit Geburtstag: Feier");
     p.eq("Dezember mit Feier: Hütchen der Feier, keine Mütze darüber", await schmuck(s), []); await s.zu();
+    s = await frei(Date.UTC(2026, 8, 23, 8, 30), null, [["[p-sitz s-froh, p-sitz s-froh, kz]"], ["herz"]], "Wiesn: Paar mit Herz");   // Mittwoch, 23.9.2026, 10:30 Uhr
+    p.eq("Wiesn: beide mit Trachtenhut", await schmuck(s), ["deko-wiesn", "deko-wiesn"]); await s.zu();
   }
 
   // ---------- Kopfschmuck zur Jahreszeit: Katzinger (ohne PIN sitzt er ruhig auf „Heute“); nicht in der Nachtanzeige
@@ -151,7 +153,12 @@ export default async function (p) {
     };
     for (const [name, uhr, soll] of [["1. Dezember: Weihnachtsmütze", am(2026, 12, 1), ["deko-muetze"]], ["26. Dezember: noch die Mütze", am(2026, 12, 26), ["deko-muetze"]],
       ["27. Dezember: nichts", am(2026, 12, 27), []], ["Silvester: Hütchen", am(2026, 12, 31), ["deko-huetchen"]], ["Neujahr: Hütchen", am(2027, 1, 1), ["deko-huetchen"]],
-      ["30. November: nichts", am(2026, 11, 30), []], ["Halloween: Kürbis", am(2026, 10, 31), ["deko-kuerbis"]], ["1. November: nichts", am(2026, 11, 1), []]]) {
+      ["30. November: nichts", am(2026, 11, 30), []], ["Halloween: Kürbis", am(2026, 10, 31), ["deko-kuerbis"]], ["1. November: nichts", am(2026, 11, 1), []],
+      // Ostern 2027: Karfreitag 26.3., Ostermontag 29.3.
+      ["Gründonnerstag: nichts", am(2027, 3, 25), []], ["Karfreitag: Osterei", am(2027, 3, 26), ["deko-osterei"]], ["Ostermontag: Osterei", am(2027, 3, 29), ["deko-osterei"]], ["Dienstag nach Ostern: nichts", am(2027, 3, 30), []],
+      // Wiesn 2026: 19.9.–4.10.; 2028 fällt der erste Sonntag im Oktober auf den 1. – dann bis 3.10.
+      ["Tag vor der Wiesn: nichts", am(2026, 9, 18), []], ["erster Wiesn-Tag: Trachtenhut", am(2026, 9, 19), ["deko-wiesn"]], ["letzter Wiesn-Tag: Trachtenhut", am(2026, 10, 4), ["deko-wiesn"]],
+      ["Tag nach der Wiesn: nichts", am(2026, 10, 5), []], ["Wiesn 2028 beginnt am 16.9.", am(2028, 9, 16), ["deko-wiesn"]], ["Wiesn 2028 bis 3. Oktober", am(2028, 10, 3), ["deko-wiesn"]], ["4.10.2028: nichts", am(2028, 10, 4), []]]) {
       const s = await blick(uhr);
       p.eq("Kopfschmuck " + name, [await katzen(s), await schmuck(s)], [["[p-sitz s-ruhig]"], soll]);
       await s.zu();
