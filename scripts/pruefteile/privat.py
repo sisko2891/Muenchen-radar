@@ -1434,6 +1434,11 @@ def kalender_teile(p, m):
         p.eq("Abrufe: Wege, Fortsetzung der Lieferungen, Zugangsdaten nur bei der Anmeldung", (tt.gefragt[2:], fremde(abrufe)), (
             [("GET", "/api/v2/calendars", {"since": "0"}), ("GET", "/api/v1/calendar/11/labels", {}), ("GET", "/api/v1/calendar/11/events/sync", {"since": "0"}),
              ("GET", "/api/v1/calendar/11/events/sync", {"since": "77"})], []))
+        with p.netz([(MT, tt)]) as abrufe2:
+            fk.login()
+        p.eq("login: feste Gerätekennung – bei jeder Anmeldung dieselbe, je Konto eine eigene, Schreibweise der Adresse egal",
+             (json.loads(abrufe2[1]["daten"])["uuid"] == koerper["uuid"], koerper["uuid"] == fk.geraet(" Alex@Example.com "), fk.geraet("kim@example.com") != koerper["uuid"]),
+             (True, True, True))
         tt.anders["/api/v2/calendars"] = (404, {})
         tt.anders["/api/v1/calendar/11/labels"] = (500, {})
         with p.netz([(MT, tt)]):

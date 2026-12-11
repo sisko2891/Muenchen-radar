@@ -46,6 +46,12 @@ def call(method, path, body=None, query=None):
     return json.loads(raw) if raw.strip() else {}
 
 
+def geraet(email):
+    """Feste Gerätekennung je Konto: TimeTree sieht bei jedem Lauf dasselbe Gerät. Eine neue zufällige Kennung je
+    Anmeldung erschien dort jedes Mal als neues Gerät. Abgeleitet aus der Adresse, geht nur an TimeTree."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, "kalenderabgleich/timetree/" + email.strip().lower()).hex
+
+
 def login():
     global csrf
     email, pw = os.environ.get("TIMETREE_EMAIL", ""), os.environ.get("TIMETREE_PASS", "")
@@ -55,7 +61,7 @@ def login():
     m = re.search(r'<meta name="csrf-token" content="([^"]+)"', page)
     csrf = m.group(1) if m else ""
     try:
-        call("PUT", "/v1/auth/email/signin", {"uid": email, "password": pw, "uuid": uuid.uuid4().hex})
+        call("PUT", "/v1/auth/email/signin", {"uid": email, "password": pw, "uuid": geraet(email)})
     except urllib.error.HTTPError as e:
         raise SystemExit(f"Login fehlgeschlagen (HTTP {e.code})")
 
