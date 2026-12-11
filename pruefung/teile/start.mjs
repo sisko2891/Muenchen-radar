@@ -155,7 +155,7 @@ export default async function (p) {
       ["27. Dezember: nichts", am(2026, 12, 27), []], ["Silvester: Hütchen", am(2026, 12, 31), ["deko-huetchen"]], ["Neujahr: Hütchen", am(2027, 1, 1), ["deko-huetchen"]],
       ["30. November: nichts", am(2026, 11, 30), []], ["Halloween: Kürbis", am(2026, 10, 31), ["deko-kuerbis"]], ["1. November: nichts", am(2026, 11, 1), []],
       // Ostern 2027: Karfreitag 26.3., Ostermontag 29.3.
-      ["Gründonnerstag: nichts", am(2027, 3, 25), []], ["Karfreitag: Osterei", am(2027, 3, 26), ["deko-osterei"]], ["Ostermontag: Osterei", am(2027, 3, 29), ["deko-osterei"]], ["Dienstag nach Ostern: nichts", am(2027, 3, 30), []],
+      ["Gründonnerstag: nichts", am(2027, 3, 25), []], ["Karfreitag: Hasenohren", am(2027, 3, 26), ["deko-hase"]], ["Ostermontag: Hasenohren", am(2027, 3, 29), ["deko-hase"]], ["Dienstag nach Ostern: nichts", am(2027, 3, 30), []],
       // Wiesn 2026: 19.9.–4.10.; 2028 fällt der erste Sonntag im Oktober auf den 1. – dann bis 3.10.
       ["Tag vor der Wiesn: nichts", am(2026, 9, 18), []], ["erster Wiesn-Tag: Trachtenhut", am(2026, 9, 19), ["deko-wiesn"]], ["letzter Wiesn-Tag: Trachtenhut", am(2026, 10, 4), ["deko-wiesn"]],
       ["Tag nach der Wiesn: nichts", am(2026, 10, 5), []], ["Wiesn 2028 beginnt am 16.9.", am(2028, 9, 16), ["deko-wiesn"]], ["Wiesn 2028 bis 3. Oktober", am(2028, 10, 3), ["deko-wiesn"]], ["4.10.2028: nichts", am(2028, 10, 4), []]]) {
