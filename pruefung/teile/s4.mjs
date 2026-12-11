@@ -13,6 +13,9 @@ const txt = (s, wahl) => s.js(w => { const e = document.querySelector(w); return
 const liste = (s, wahl) => s.js(w => [...document.querySelectorAll(w)].map(e => e.innerText.replace(/\s+/g, " ").trim()), wahl);
 const kachel = s => s.js(() => { const e = [...document.querySelectorAll("#fokus-kacheln .kachel")].find(e => e.textContent.includes("S4")); return e ? e.innerText.replace(/\s+/g, " ").trim() : null; });
 const S4KACHEL = '#fokus-kacheln .kachel[href="#s4"]';
+// Stimmung der Katzinger-Figur auf der Übersicht (ungeduldig = „genervt“), wartet, bis eine Figur steht
+const figur = async s => { await s.warte(() => document.querySelector("#kz .kzg:not(.ab) svg.kz"), { was: "Katzinger" }); await s.zeit(500);
+  return s.js(() => [...document.querySelectorAll("#kz .kzg:not(.ab) svg.kz")].map(x => (x.getAttribute("class").match(/\bs-(\w+)/) || [])[1]).join(",")); };
 const harmlos = s => s.js(() => !window.__xss && !document.querySelector('img[src="x"], script:not([src]), [onerror], a[href^="javascript"]'));
 
 // Abfahrt, wie die MVG sie liefert (Felder aus js/app.js: loadDeps, renderDeps, mitDb); min = Minuten ab uhr
@@ -166,12 +169,22 @@ async function uebersicht(p) {
   const u = p.UHR;
   let s = await p.seite({ quellen: mvg(() => [fahrt(u, 5, { delayInMinutes: 4 }), fahrt(u, 25)]) });
   p.eq("Übersicht tagsüber: Kachel S4 mit der nächsten Abfahrt und Verspätung", await kachel(s), "S4 → Innenstadt 10:39 +4 min");
+  p.eq("Kachel +4 min: Katzinger bleibt ruhig", await figur(s), "ruhig");
   await s.tippe(S4KACHEL);
   await s.warte(() => document.documentElement.dataset.seite === "s4", { was: "S4 offen" });
   p.eq("Übersicht: Tipp auf die Kachel öffnet „S4“", await s.js(() => location.hash), "#s4");
   await s.zu();
+  for (const [name, ab, text] of [["+5 min", [fahrt(u, 5, { delayInMinutes: 5 }), fahrt(u, 25)], "S4 → Innenstadt 10:40 +5 min"],
+    ["nächste fällt aus", [fahrt(u, 5, { cancelled: true }), fahrt(u, 25)], "S4 → Innenstadt 10:55 Störung"],
+    ["nächste endet vorher", [fahrt(u, 5, { destination: "Pasing" }), fahrt(u, 25, { destination: "Pasing" })], null]]) {
+    s = await p.seite({ quellen: mvg(() => ab) });
+    if (text) p.eq(`Kachel ${name}: Text`, await kachel(s), text);
+    p.eq(`Kachel ${name}: Katzinger wird ungeduldig`, await figur(s), "genervt");
+    await s.zu();
+  }
   s = await p.seite({ quellen: mvg(() => [fahrt(u, 5), fahrt(u, 25)]) });
   p.eq("Übersicht: ohne Störung „keine Störung“", await kachel(s), "S4 → Innenstadt 10:35 keine Störung");
+  p.eq("Kachel pünktlich: Katzinger ruhig", await figur(s), "ruhig");
   s.quellen.unshift([DEP, () => []]);
   await s.zeit(31 * SEK);
   p.eq("Übersicht: die MVG nennt keine Fahrt (Betriebsruhe) – „keine Abfahrt in Sicht“", await kachel(s), "S4 → Innenstadt – keine Abfahrt in Sicht");

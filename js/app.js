@@ -3227,9 +3227,10 @@ function lageBerechnen(jetzt,q){
   // nächste fahrende S4 mit „nur bis …“ (rot) statt nur „–“ und „Störung“; fallen alle aus, steht der Grund („S4 fällt aus“)
   const kS4=()=>{
     if(!passend&&kurzErste){const sp=Math.round(+kurzErste.delayInMinutes||0);
-      return {o:"S4 → Innenstadt",w:fmtT(depT(kurzErste)),u:[kurzBis(kurzErste),sp>0?`+${sp} min`:""].filter(Boolean).join(" · "),wkl:sp>0?"late":"",kl:"kurz",ziel:"s4"};}
+      return {o:"S4 → Innenstadt",w:fmtT(depT(kurzErste)),u:[kurzBis(kurzErste),sp>0?`+${sp} min`:""].filter(Boolean).join(" · "),wkl:sp>0?"late":"",kl:"kurz",ziel:"s4",kz:true};}
+    // kz: Katzinger wird ungeduldig (katzinger.js) – nächste Fahrt fällt aus oder endet vorher, passende Fahrt ab +5 min
     return {o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?(passend?"Störung":rein(st.grund)||"Störung"):alarm?rein(alarm.t):passend?(pSp>0?`^^+${pSp} min^^`:"keine Störung")
-      :deps.ok&&Date.now()-deps.ok<180000?"keine Abfahrt in Sicht":deps.ok||deps.fehler?"Abfahrten nicht abrufbar":"Lade Abfahrten …",wkl:st?"rot":pSp>0?"late":"",ziel:"s4"};};
+      :deps.ok&&Date.now()-deps.ok<180000?"keine Abfahrt in Sicht":deps.ok||deps.fehler?"Abfahrten nicht abrufbar":"Lade Abfahrten …",wkl:st?"rot":pSp>0?"late":"",ziel:"s4",kz:pSp>=5||zuege[0]?.cancelled===true};};
   // nächster Dienst nur, wenn er nicht schon unter „Heute“/„Nächste Tage“ steht (heute und 4 Tage) – z. B. nach dem Urlaub
   const kFern=()=>{if(!naechster||naechster.d<=dnPlus(heute,WW_TAGE-1))return null;
     return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};};

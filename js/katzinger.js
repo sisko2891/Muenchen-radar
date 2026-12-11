@@ -2,7 +2,8 @@
    Eine Strichfigur, die dort auftaucht, wo gerade etwas los ist – immer nur an einer Stelle:
      Nachtanzeige      schläft auf der Uhr
      Fenster offen     linst frierend über den Hinweis „Fenster offen“
-     S4 verspätet      sitzt neben den Abfahrten und tippt auf die Uhr (ab +3 min, Ausfall, endet vorher)
+     S4 verspätet      sitzt neben den Abfahrten und tippt auf die Uhr (Abfahrtszeile: ab +3 min, Ausfall, endet vorher;
+                       tagsüber nur die S4-Kachel: ab +5 min, nächste fällt aus oder endet vorher)
      Futter fällig     sitzt mit leerem Napf auf dem Futter-Knopf
      Besuchsmodus      winkt auf dem Klo-Knopf
      Robby saugt       fährt unter der Robby-Karte mit
@@ -230,10 +231,11 @@ function katzingerStellen(L,paarDa){
   // Fenster offen: linst über den Hinweis
   const pf=$("#pill-fenster");
   if(da(pf)){const r=R(pf);S.push({id:"fenster",gr:[62,50],frei:[pf],wirt:pf,bau:h=>gruppe([teil("guck",0,0,{h,st:"friert",bl:[0,1],pfoten:true})]),pl:h=>reihe(r.right-58*h/62,r.left+50*h/62,r.top+1)});}
-  // S4 verspätet: rechts neben den Abfahrten auf der Kante von „Heute“
-  const az=$("#fokus-kacheln .abf-z");
-  if(rh&&da(az)&&L&&Array.isArray(L.kacheln)&&L.kacheln.some(x=>x&&x.f&&(x.f.aus||x.f.kurz||x.f.sp>=3))){
-    const ende=Math.max(...[...az.children].map(e=>R(e).right));
+  // S4 verspätet: auf der Kante von „Heute“ – mit Abfahrtszeile rechts daneben, mit der einzelnen Kachel (tagsüber) von links an
+  const az=$("#fokus-kacheln .abf-z"), ks=L&&Array.isArray(L.kacheln)?L.kacheln:[];
+  const zeile=da(az)&&ks.some(x=>x&&x.f&&(x.f.aus||x.f.kurz||x.f.sp>=3)), kachel=!zeile&&ks.some(x=>x&&!x.f&&x.kz);
+  if(rh&&(zeile||kachel)){
+    const ende=zeile?Math.max(...[...az.children].map(e=>R(e).right)):-Infinity;
     S.push({id:"spaet",gr:[84,66,52],frei:[hb],bau:h=>gruppe([teil("sitz",0,0,{h,st:"genervt",bl:[-1,0],fuell:true})]),pl:h=>reihe(Math.max(rh.left+70*h/84,ende+24+62*h/84),rh.right-90*h/84,rh.top+1,20)});}
   // Futter fällig: mit leerem Napf auf dem Futter-Knopf
   const pk=a=>$(`#zuhause-pet .pk[data-art="${a}"]`), fu=pk("futter");
