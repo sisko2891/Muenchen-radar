@@ -1,6 +1,8 @@
 // Nachgestellte Außenwelt für den Prüflauf der Seite – alles erfunden, nichts davon ist echt.
 // Die Grundwelt hält die Seite ruhig (Wetter da, alles Übrige „nicht erreichbar“); jeder Teil stellt davor, was er prüft.
 
+import { deflateSync } from "node:zlib";
+
 const pad = n => String(n).padStart(2, "0");
 // Kalendertag in Berlin (JJJJ-MM-TT) und Stunde für einen Zeitpunkt
 export const berlinTag = t => new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
@@ -39,13 +41,32 @@ export const dienstAdresse = name => `https://katzingers-${name}.katzingers-cast
 // Quelle für data/<name>.json der Seite
 export const datei = (name, inhalt) => [new RegExp(`/Muenchen-radar/data/${name.replace(/[.]/g, "\\.")}\\.json(\\?|$)`), inhalt];
 
-// Grundwelt: Wetter, Luft und Warnungen antworten; S-Bahn und Kino sind „nicht erreichbar“ (zählt nicht als fremder Abruf).
+// Regenradar von Bright Sky (api.brightsky.dev/radar, format=compressed) für eine Anfrage der Seite: Bilder alle 5 min von „date“
+// bis „last_date“; gemessen bis 10 min nach „date“ (wie echt: die jüngste Messung ist etwa 5 min alt), danach Vorhersage dieses
+// Laufs (höchstens 2 h). Gitter 1 km, (2 · Umkreis in km + 1)² Punkte, Aubing liegt leicht neben der Mitte (wie echt).
+// regen(t, ost, nord) → mm/h an der Stelle ost/nord km von Aubing zur Zeit t; ohne: überall trocken.
+export const MIN5 = 5 * 60e3;
+export function radar(anfrage, regen = () => 0) {
+  const q = anfrage.url.searchParams, km = Math.round(+q.get("distance") / 1000), von = Date.parse(q.get("date")), bis = Date.parse(q.get("last_date"));
+  if (!(km >= 1 && km <= 60) || !Number.isFinite(von) || !Number.isFinite(bis)) return { status: 400, json: { error: "bad request" } };
+  const n = 2 * km + 1, x = km + 0.367, y = km - 0.422, lauf = von + 2 * MIN5, zeit = t => new Date(t).toISOString().slice(0, 19) + "+00:00";
+  const bilder = [];
+  for (let t = von; t <= Math.min(bis, lauf + 24 * MIN5); t += MIN5) {
+    const w = new Uint16Array(n * n);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) w[r * n + c] = Math.max(0, Math.min(65535, Math.round(regen(t, c - x, y - r) * 100 / 12)));
+    bilder.push({ timestamp: zeit(t), source: "RADARCOMP::RV::" + zeit(Math.min(t, lauf)), precipitation_5: deflateSync(Buffer.from(w.buffer)).toString("base64") });
+  }
+  return { radar: bilder, geometry: { type: "Polygon", coordinates: [] }, bbox: [900, 600, 900 + n - 1, 600 + n - 1], latlon_position: { x, y } };
+}
+
+// Grundwelt: Wetter, Luft, Warnungen und Radar (trocken) antworten; S-Bahn und Kino sind „nicht erreichbar“ (zählt nicht als fremder Abruf).
 // Dienste (Speicher, Heizung, Licht …) gibt es nicht: data/<dienst>.json fehlt, die Seite fragt sie dann gar nicht erst.
-export function grundwelt(uhr, { frost = false, warnungen = [] } = {}) {
+export function grundwelt(uhr, { frost = false, warnungen = [], regen } = {}) {
   return [
     [/^https:\/\/api\.open-meteo\.com\//, () => wetter(uhr, { frost })],
     [/^https:\/\/air-quality-api\.open-meteo\.com\//, LUFT],
     [/^https:\/\/api\.brightsky\.dev\/alerts/, { alerts: warnungen }],
+    [/^https:\/\/api\.brightsky\.dev\/radar\?/, a => radar(a, regen)],
     [/^https:\/\/www\.mvg\.de\//, "aus"],
     [/^https:\/\/kntkapi\.apps\.stroeermb\.de\//, "aus"],
     [/^https:\/\/raw\.githubusercontent\.com\//, { status: 404, text: "fehlt" }],

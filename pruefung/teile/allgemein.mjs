@@ -282,7 +282,7 @@ async function dauerbetrieb(p) {
   let ab = s.abrufe.length;
   await s.zeit(STD);
   const h1 = zaehlen(s, ab), jeStunde = { "www.mvg.de/api/bgw-pt/v3/messages?laufend": 30, "api.open-meteo.com/v1/forecast": 4, "air-quality-api.open-meteo.com/v1/air-quality": 2,
-    "api.brightsky.dev/alerts": 6, "/": 1, "/data/programm.json": 1, "/data/kino.json": 1, "/data/pollen.json": 1, "/data/ferien.json": 1, "kntkapi.apps.stroeermb.de/api/cinema/3209/": 1, "kntkapi.apps.stroeermb.de/api/cinema/1081/": 1 };
+    "api.brightsky.dev/alerts": 6, "api.brightsky.dev/radar": 6, "/": 1, "/data/programm.json": 1, "/data/kino.json": 1, "/data/pollen.json": 1, "/data/ferien.json": 1, "kntkapi.apps.stroeermb.de/api/cinema/3209/": 1, "kntkapi.apps.stroeermb.de/api/cinema/1081/": 1 };
   p.wahr(`Takt je Stunde: Abfahrten alle 30 s (${h1["www.mvg.de/api/bgw-pt/v3/departures"]} Abrufe)`, [120, 121].includes(h1["www.mvg.de/api/bgw-pt/v3/departures"]));
   for (const [k, n] of Object.entries(jeStunde)) p.eq(`Takt je Stunde: ${k}`, h1[k] || 0, n);
   // alle Meldungen (auch geplante): gedacht alle 30 min, geprüft im 2-min-Takt der laufenden Meldungen – ein oder zwei Abrufe je Stunde
@@ -292,8 +292,8 @@ async function dauerbetrieb(p) {
   const gross1 = await s.js(() => ({ zeitgeber: __uhr.zahl(), knoten: document.querySelectorAll("*").length }));
   await s.zeit(3 * STD);
   const h6 = zaehlen(s, ab);
-  p.eq("Takt in 4 Stunden: laufende Meldungen alle 2 min, Wetter alle 15 min, Luft alle 30 min, Warnungen alle 10 min, eigene Fassung stündlich",
-    ["www.mvg.de/api/bgw-pt/v3/messages?laufend", "api.open-meteo.com/v1/forecast", "air-quality-api.open-meteo.com/v1/air-quality", "api.brightsky.dev/alerts", "/"].map(k => h6[k] || 0), [120, 16, 8, 24, 4]);
+  p.eq("Takt in 4 Stunden: laufende Meldungen alle 2 min, Wetter alle 15 min, Luft alle 30 min, Warnungen und Radar (Aubing) alle 10 min, eigene Fassung stündlich",
+    ["www.mvg.de/api/bgw-pt/v3/messages?laufend", "api.open-meteo.com/v1/forecast", "air-quality-api.open-meteo.com/v1/air-quality", "api.brightsky.dev/alerts", "api.brightsky.dev/radar", "/"].map(k => h6[k] || 0), [120, 16, 8, 24, 24, 4]);
   p.wahr("Takt in 4 Stunden: Abfahrten alle 30 s", Math.abs(h6["www.mvg.de/api/bgw-pt/v3/departures"] - 480) <= 2);
   p.eq("Dauerbetrieb: in 4 Stunden kein Abruf bei einem der eigenen Dienste (ohne Passwort)", s.an(/workers\.dev/).length, 0);
   await bis(s, berlin(2027, 1, 14, 0, 7, 20));   // unter Last hält die Uhr während der Abrufe kurz an – auf die volle Minute nachziehen

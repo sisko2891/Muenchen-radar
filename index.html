@@ -987,6 +987,33 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .tg u{text-decoration:none;color:var(--ac);font-weight:600;min-height:1em}
 .tg small{font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .tg small.sturm{color:var(--wa);font-weight:700}
+/* Stündlich, Regenradar und 7 Tage: untereinander (Radar nach „Stündlich“); ab 1000 px links Stündlich und 7 Tage, rechts das
+   Radar – ohne Radar (älteres Gerät) bleibt es untereinander in voller Breite */
+.wx-unten{grid-column:1/-1;display:flex;flex-direction:column;gap:14px;min-width:0}
+@media (min-width:1000px){
+  .wx-unten:has(>#radar:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,33%,420px);grid-template-rows:auto 1fr;align-items:start}
+  .wx-unten>#wx-std{grid-column:1;grid-row:1} .wx-unten>#wx-week{grid-column:1;grid-row:2} .wx-unten>#radar{grid-column:2;grid-row:1/span 2}
+}
+/* Regenradar (js/radar.js): Satz für Aubing, Karte (Zeit des Bildes oben links), Knopf und Zeitleiste, Legende */
+.rd-satz{margin:0 0 10px;font:500 1rem/1.35 var(--f);color:var(--mu2)} .rd-satz b{color:var(--ink);font-weight:700}
+.rd-bild,.rd-leiste{max-width:440px;margin-inline:auto}
+.rd-bild{position:relative}
+.rd-bild canvas{display:block;width:100%;aspect-ratio:1;border-radius:14px;background:rgba(6,10,24,.5);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+.rd-zeit{position:absolute;left:8px;top:8px;padding:3px 8px;border-radius:8px;background:rgba(6,10,24,.62);font:700 .95rem/1.25 var(--f);color:var(--ink);pointer-events:none}
+.rd-zeit small{margin-left:2px;font:500 .74rem var(--f);color:var(--mu)}
+.rd-leiste{display:flex;align-items:center;gap:10px;margin-top:8px}
+.rd-knopf{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:var(--k2);color:var(--ink);cursor:pointer}
+.rd-knopf svg{width:18px;height:18px;fill:currentColor}
+.rd-bahn{--p:0%;position:relative;flex:1;min-width:0;height:44px;touch-action:none;cursor:pointer;outline-offset:2px}
+.rd-bahn>i{position:absolute;top:12px;height:6px;border-radius:3px}
+.rd-spur{left:0;right:0;background:rgba(255,255,255,.12)} .rd-voll{left:0;width:var(--p);background:var(--ac)}
+.rd-bahn>.rd-punkt{top:7px;left:var(--p);width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.rd-ticks{position:absolute;left:0;right:0;top:25px;font:500 .7rem/1.2 var(--f);color:var(--mu);pointer-events:none}
+.rd-ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.rd-ticks span:first-child{transform:none} .rd-ticks span:last-child:not(:first-child){transform:translateX(-100%)}
+.rd-fuss{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;margin-top:6px;font-size:.74rem;color:var(--mu)}
+.rd-lg{display:flex;flex-wrap:wrap;gap:2px 10px} .rd-lg>span{display:inline-flex;align-items:center;gap:4px}
+.rd-lg i{width:12px;height:9px;border-radius:2px} .rd-lg .s1{background:rgba(143,214,255,.6)} .rd-lg .s2{background:#4f8bff} .rd-lg .s3{background:#f2c14e} .rd-lg .s4{background:#ff7a7a}
 
 /* ---------- Heizung (tado) und Licht (Hue) ---------- */
 .heat-msg{font-size:.86rem;color:var(--mu);margin-bottom:8px}
@@ -1865,12 +1892,27 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       <div class="box bd-wahl" id="bd-wahl" hidden></div>
     </section>
 
-    <!-- WETTER: Hinweis (Glätte, Warnung orange), jetzt · Wind · Sonne · Luft & Pollen, 12 Stunden, 7 Tage (app.js wxSeiteZeigen, showWeek) -->
+    <!-- WETTER: Hinweis (Glätte, Warnung orange), jetzt · Wind · Sonne · Luft & Pollen, 12 Stunden, Regenradar, 7 Tage
+         (app.js wxSeiteZeigen, showWeek; js/radar.js) -->
     <section class="seite s-wetter" data-seite="wetter" aria-label="Wetter" hidden>
-      <h2>Wetter Aubing <small>Open-Meteo · Pollen DWD</small></h2>
+      <h2>Wetter Aubing <small>Open-Meteo · Radar und Pollen DWD</small></h2>
       <div class="wx-warn" id="wx-warn" role="status" hidden></div>
       <div class="wx-s" id="wx" aria-label="Wetter Aubing"><div class="box"><div class="empty">Lade Wetter…</div></div></div>
-      <div class="box breit" id="wx-week" aria-label="Wetter der nächsten 7 Tage" hidden></div>
+      <div class="wx-unten">
+        <div class="box" id="wx-std" aria-label="Wetter der nächsten 12 Stunden" hidden></div>
+        <div class="box rd" id="radar" aria-label="Regenradar" hidden>
+          <h3>Regenradar <small>nächste 2 Stunden</small></h3>
+          <div class="empty" id="rd-leer">Lade Radar …</div>
+          <div id="rd-da" hidden>
+            <p class="rd-satz" id="rd-satz"></p>
+            <div class="rd-bild"><canvas id="rd-karte" role="img" aria-label="Regenradar"></canvas><span class="rd-zeit" id="rd-zeit"></span></div>
+            <div class="rd-leiste"><button type="button" class="rd-knopf" id="rd-knopf" aria-label="Abspielen"></button>
+              <div class="rd-bahn" id="rd-bahn" role="slider" tabindex="0" aria-label="Zeitpunkt" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><i class="rd-spur"></i><i class="rd-voll"></i><i class="rd-punkt"></i><div class="rd-ticks" id="rd-ticks"></div></div></div>
+            <div class="rd-fuss"><span class="rd-lg"><span><i class="s1"></i>leicht</span><span><i class="s2"></i>mäßig</span><span><i class="s3"></i>stark</span><span><i class="s4"></i>sehr stark</span></span><span id="rd-stand"></span></div>
+          </div>
+        </div>
+        <div class="box" id="wx-week" aria-label="Wetter der nächsten 7 Tage" hidden></div>
+      </div>
     </section>
 
     <!-- STEUERN: links die Heizung, rechts das Licht -->
@@ -1977,6 +2019,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 </form></div>
 <script src="js/katzinger.js"></script>
 <script src="js/baeder.js"></script>
+<script src="js/radar.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

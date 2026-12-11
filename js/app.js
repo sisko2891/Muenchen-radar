@@ -1912,11 +1912,13 @@ function handyOrt(){
 }
 if(HANDY.addEventListener)HANDY.addEventListener("change",handyOrt);else HANDY.addListener?.(handyOrt);
 handyOrt();
-// Seite „Wetter“: oben vier Kacheln (jetzt groß · Wind · Sonne · Luft & Pollen), darunter die nächsten 12 Stunden (Symbol,
-// Temperatur, Regen, Wind mit Richtung, Böen) – die 7 Tage zeichnet showWeek, Hinweise (Glätte, Warnung orange) warnungZeigen
+// Seite „Wetter“: oben vier Kacheln (jetzt groß · Wind · Sonne · Luft & Pollen), darunter die nächsten 12 Stunden (#wx-std: Symbol,
+// Temperatur, Regen, Wind mit Richtung, Böen) – die 7 Tage zeichnet showWeek, das Regenradar js/radar.js, Hinweise (Glätte,
+// Warnung orange) warnungZeigen
 function wxSeiteZeigen(){
-  const el=$("#wx");if(!el)return;
-  if(!wxRoh){const h=`<div class="box wk-fehl"><div class="empty">${esc(wxFehlTxt())}</div></div>`;if(el._html!==h){el.innerHTML=h;el._html=h;}return;}
+  const el=$("#wx"), es=$("#wx-std");if(!el)return;
+  if(!wxRoh){const h=`<div class="box wk-fehl"><div class="empty">${esc(wxFehlTxt())}</div></div>`;if(el._html!==h){el.innerHTML=h;el._html=h;}
+    if(es){es.hidden=true;es.innerHTML="";es._html="";}return;}
   const {c,h,iNow}=wxRoh, dy=wxDaily, s=wxSatz(), i0=dy.time?dy.time.indexOf(berlinDay()):-1;
   // Spalte „14:00“ = die Stunde 14–15 Uhr: Temperatur zu ihrem Beginn (Augenblickswert bei 14:00), Symbol und Regen aus den
   // Werten bei 15:00 – Wettercode und Niederschlag der Quelle gelten für die Stunde VOR ihrer Zeitmarke (wie regenAb)
@@ -1940,8 +1942,9 @@ function wxSeiteZeigen(){
     +`<span class="sep"></span>`+reihe("Regen",rp)
     +(Array.isArray(h.wind_speed_10m)?`<span class="sep"></span>`+reihe('Wind <small>km/h</small>',i=>`<span class="w">${windPfeil(h.wind_direction_10m?.[i])}${Math.round(h.wind_speed_10m[i]||0)}</span>`)
       +reihe("Böen",i=>{const g=Math.round(h.wind_gusts_10m?.[i]||0);return `<span class="g${g>=50?" wa":""}">${g}</span>`;}):"");
-  const html=`<div class="wk4">${k1}${k2}${k3}${k4}</div><div class="box"><h3>Stündlich</h3><div class="wk-std-w"><div class="wk-std">${std}</div></div></div>`;
+  const html=`<div class="wk4">${k1}${k2}${k3}${k4}</div>`, hs=`<h3>Stündlich</h3><div class="wk-std-w"><div class="wk-std">${std}</div></div>`;
   if(el._html!==html){el.innerHTML=html;el._html=html;}
+  if(es){es.hidden=false;if(es._html!==hs){es.innerHTML=hs;es._html=hs;}}
 }
 function wxZeigen(){wxJetztZeigen();wxSeiteZeigen();showSun();showLuft();showWeek();try{warnungZeigen();}catch{}}   // Glätte-Hinweis hängt am Wetter
 loadWx();setInterval(()=>{if(!document.hidden)loadWx();},15*60000);
@@ -3400,7 +3403,7 @@ function lageBerechnen(jetzt,q){
     if(Math.max(a,b)<jetzt)continue;
     add(Math.max(a,jetzt+5),a<jetzt?"läuft":t.von,rein(t.titel)||"Termin",{s:t.bis&&bis===t.d?"bis "+t.bis:"",ziel:"dienst",kal:{a}});   // kal: Termin aus dem Kalender (Katzinger)
   }
-  if(q.regen&&q.regen.t>=jetzt&&q.regen.t<endeHeute)add(q.regen.t,fmtT(q.regen.t),`☂ ${q.regen.schnee?"Schnee":"Regen"} beginnt`,{s:q.regen.p+" %",regen:true,ziel:"wetter"});
+  if(q.regen&&q.regen.t>=jetzt&&q.regen.t<endeHeute)add(q.regen.t,fmtT(q.regen.t),`☂ ${q.regen.schnee?"Schnee":"Regen"} beginnt`,{s:q.regen.radar?q.regen.staerke+" · Radar":q.regen.p+" %",regen:true,ziel:"wetter"});
   // Merkliste-Kino: je Film und Kino ein Eintrag (erste Vorstellung, die weiteren als „auch 20:30“) – so verdrängt ein Film
   // mit zwei Vorstellungen keinen zweiten Treffer
   const kinoG=[];
@@ -3488,7 +3491,19 @@ function hoWoche(mo,titel,jetzt,ho,cal){
 }
 
 /* ---------- Stand der Seite für die Lage sammeln ---------- */
+// Schnee zur Zeit t laut Stundenwerten (Wettercode der Stunde, Wert am Stundenende wie bei regenAb) – das Radar kennt nur die Menge
+function schneeUm(t){
+  if(!wxRoh||!Array.isArray(wxRoh.h?.time))return false;
+  const h=wxRoh.h, i=h.time.indexOf(bTag(t)+"T"+fmtT(t).slice(0,2)+":00");
+  return i>=0&&[i+1,i].some(k=>/^(7[1-7]|8[56])$/.test(String(h.weather_code?.[k])));
+}
+// Beginn von Regen oder Schnee heute (für „Heute“): Zeigt das Radar (js/radar.js) in den nächsten 2 Stunden Niederschlag über
+// Aubing, gilt dessen Zeit (5-min-Schritte, mit Stärke); regnet es dort laut Radar gerade, gibt es keinen Beginn. Sonst – auch
+// ohne Radar – aus den Stundenwerten (ab REGEN_AB %).
 function regenBeginn(jetzt){
+  let r=null;try{r=typeof radarRegen==="function"?radarRegen(jetzt):null;}catch{r=null;}
+  if(r&&r.jetzt)return null;
+  if(r&&r.beginn)return {t:Math.max(r.beginn,jetzt),staerke:r.staerke,radar:true,schnee:schneeUm(r.beginn)};
   if(!wxRoh)return null;const {c,h,iNow}=wxRoh, ende=berlinMs(dnPlus(bTag(jetzt),1),"00:00");
   if((c.precipitation||0)>0||regenAb(h,iNow)>=REGEN_AB)return null;   // regnet gerade: kein Beginn
   for(let i=iNow+1;i<iNow+24&&h.time[i];i++){
@@ -4272,9 +4287,10 @@ function rechtsEng(){
   katzinger();
 }
 // Pille „Regen ab 13:00 · 70 %“ rechts: nur, wenn der Beginn nicht schon in der Zeitleiste steht (heute, unter den 12 Einträgen)
+// und es laut Radar (js/radar.js) nicht gerade regnet
 function regenPille(L){
   const pr=$("#pill-rain");if(!pr)return;
-  let inZl=false;if(pr._rg)try{inZl=(L||lageJetzt()).zeitleiste.some(x=>x.regen);}catch{}
+  let inZl=false;if(pr._rg)try{inZl=(L||lageJetzt()).zeitleiste.some(x=>x.regen)||!!(typeof radarRegen==="function"&&radarRegen(Date.now())?.jetzt);}catch{}
   const h=!pr._rg||inZl;if(pr.hidden!==h)pr.hidden=h;
 }
 function uebersichtZeigen(){
@@ -4804,7 +4820,7 @@ function route(){
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
   if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="robby")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte), Warnungen stehen nur auf Übersicht und „Wetter“
   if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
-  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();},
+  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:()=>{wxZeigen();if(typeof radarAuf==="function")radarAuf();},steuern:()=>{loadHeat();loadLicht();},
     robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();},baeder:()=>{if(typeof baederAuf==="function")baederAuf();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="haushalt")hhImportWeiter();
