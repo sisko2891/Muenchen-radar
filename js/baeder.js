@@ -179,13 +179,16 @@ function hauptwort(text){
 }
 // Zeitangabe eines Satzes: "" (keine), " heute", " am 11.12.", " zeitweise" – oder null, wenn das genannte Datum vorbei ist
 function sperrZeit(satz){
-  const d=/(?:^|\D)(\d{1,2})\.\s*(?:(\d{1,2})\.|(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember))/i.exec(satz);
+  const d=/(?:^|\D)(\d{1,2})\.\s*(?:(\d{1,2})\.|(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember))(?:\s*(20\d\d)(?!\d))?/i.exec(satz);
   const tag=d?+d[1]:0, mon=d?(d[2]?+d[2]:SP_MONAT.indexOf(d[3].toLowerCase())+1):0;
   if(tag>=1&&tag<=31&&mon>=1&&mon<=12){
     if(/\b(?:bis|vom|seit)\s+(?:zum\s+|dem\s+)?(?:\w+,?\s+)?(?:den\s+)?\d{1,2}\.|\bab\s+(?:dem\s+)?\d{1,2}\./i.test(satz))return " zeitweise";   // Zeitraum
     const h=heuteTag(), hz=Date.UTC(+h.slice(0,4),+h.slice(5,7)-1,+h.slice(8));
-    let z=Date.UTC(+h.slice(0,4),mon-1,tag);
-    if(hz-z>183*864e5)z=Date.UTC(+h.slice(0,4)+1,mon-1,tag);              // Datum ohne Jahr: das nächstliegende
+    const j=+h.slice(0,4);let z=Date.UTC(d[4]?+d[4]:j,mon-1,tag);
+    if(!d[4]){                                                            // Datum ohne Jahr: das nächstliegende
+      if(hz-z>183*864e5)z=Date.UTC(j+1,mon-1,tag);                        // im Dezember ist „6. Januar“ der kommende …
+      else if(z-hz>183*864e5)z=Date.UTC(j-1,mon-1,tag);                   // … im Januar „24. Dezember“ der vergangene
+    }
     return z===hz?" heute":z<hz?null:` am ${tag}.${mon}.`;
   }
   return /\bheute\b/i.test(satz)?" heute":SP_ZEITW.test(satz)?" zeitweise":"";
