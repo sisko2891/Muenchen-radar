@@ -88,6 +88,27 @@ function prognose(schnitt,max,jetzt,ueJetzt,voraus){
   else v=schnitt+(jetzt-ueJetzt)*(1-k);
   return Math.max(0,Math.min(max,v));
 }
+// Ruhigste Zeit des restlichen Tages laut Prognose: nur volle Stunden, in denen der Bereich heute offen ist; dazu bis zu zwei
+// Nachbarstunden, die höchstens RUH_SPIEL Punkte darüber liegen. Ist es jetzt schon so ruhig, heißt es „jetzt“.
+// null: keine solche Stunde mehr, Öffnungszeit unbekannt oder der Bereich laut Hinweis zu
+const RUH_SPIEL=2, RUH_STD=3;
+function ruhigste(bad,ber,bars,wt,m,lv){
+  const hz=heuteZeit(gruppeFuer(bad,ber),wt);
+  if(!hz||hz.zu||(lv&&lv.z===0&&hinweisTrifft(bad,ber)))return null;
+  const offen=h=>h*60>=hz.von&&(h+1)*60<=hz.bis, r=b=>Math.round(b.v);
+  const k=bars.filter(b=>b.art==="prognose"&&b.v!=null&&offen(b.h));
+  if(!k.length)return null;
+  const best=k.reduce((a,b)=>r(b)<r(a)?b:a), jb=bars.find(b=>b.art==="jetzt");
+  if(lv&&jb&&jb.v!=null&&m>=hz.von&&m<hz.bis&&r(jb)<=r(best))return {jetzt:true,p:r(jb)};
+  let i=k.indexOf(best), j=i;
+  const nb=(x,h)=>x&&x.h===h&&r(x)<=r(best)+RUH_SPIEL?x:null;
+  while(j-i+1<RUH_STD){
+    const l=nb(k[i-1],k[i].h-1), rr=nb(k[j+1],k[j].h+1);
+    if(!l&&!rr)break;
+    if(l&&(!rr||r(l)<=r(rr)))i--;else j++;
+  }
+  return {von:k[i].h,bis:k[j].h+1,p:r(best)};
+}
 
 /* ---------- Öffnungszeiten ---------- */
 // Zeiten-Gruppe der Bad-Seite, die zu einem Bereich gehört (gleicher Name, sonst „Sauna“ zur Sauna, sonst die erste fürs Bad)
@@ -314,9 +335,11 @@ function badHtml(bad,nr){
       h+=`<div class="bd-pr">${sp?`${TGS[tag]} am vollsten um <b>${sp.h} Uhr</b> (${Math.round(sp.v)} %) · `:""}Durchschnitt aus ${anz[tag]} ${TGL[tag]}en</div>`;
     }else if(ue!=null){
       const fut=v.bars.filter(b=>b.art==="prognose"&&b.v!=null).slice(0,2), r=v.bars.filter(b=>b.ue!=null), sp=r.length?r.reduce((a,b)=>b.ue>a.ue?b:a):null;
+      const ruh=kannPrognose?ruhigste(bad,sel,v.bars,wt,m,lv):null;
       h+=`<div class="bd-pr"><span class="lg"><i class="g"></i>gemessen</span>${kannPrognose?'<span class="lg"><i class="p"></i>Prognose</span>':""}<span class="lg"><i class="s"></i>üblich</span><br>`+
         (fut.length?"Prognose: "+fut.map((b,i)=>i?`${b.h} Uhr ≈ ${Math.round(b.v)} %`:`<b>${b.h} Uhr ≈ ${Math.round(b.v)} %</b>`).join(" · ")+" · ":kannPrognose?"":`Prognose ab ${AB_PROGNOSE} ${TGL[wt]}en (bisher ${anz[wt]}) · `)+
-        (sp?`${TGS[wt]} am vollsten um ${sp.h} Uhr`:"")+`</div>`;
+        (sp?`${TGS[wt]} am vollsten um ${sp.h} Uhr`:"")+
+        (ruh?`<br><span class="bd-ruh">Am ruhigsten heute: <b>${ruh.jetzt?"jetzt":`${ruh.von}–${ruh.bis} Uhr`}</b> (${ruh.jetzt?"":"≈ "}${ruh.p} %)</span>`:"")+`</div>`;
     }else{
       const seit=/^\d{4}-\d{2}-\d{2}$/.test(D.seit||"")?(D.seit===heuteTag()?"heute":+D.seit.slice(8)+"."+ +D.seit.slice(5,7)+"."):"";
       h+=`<div class="bd-samm"><b>Durchschnitt nach ${AB_UEBLICH} Wochen, Prognose nach ${AB_PROGNOSE}</b>${seit?" · gesammelt seit "+seit:""}</div>`;

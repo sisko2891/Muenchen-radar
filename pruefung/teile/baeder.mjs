@@ -43,7 +43,7 @@ const kasten = (s, k) => s.js(k => {
   const b = document.querySelector(`.bad[data-k="${k}"]`); if (!b) return null;
   const t = q => b.querySelector(q)?.textContent.replace(/\s+/g, " ").trim() ?? null, alle = q => [...b.querySelectorAll(q)].map(x => x.textContent.replace(/\s+/g, " ").trim());
   const svg = b.querySelector(".bd-chw svg"), w = b.querySelector(".bd-chw");
-  return { kopf: t(".bd-kopf b"), pille: t(".bd-offen"), kacheln: [...b.querySelectorAll(".bd-b")].map(x => [".n", ".p", ".z", ".v"].map(q => x.querySelector(q).textContent.replace(/\s+/g, " ").trim()).join(" | ")), titel: t(".bd-ck .h3"), text: t(".bd-pr") ?? t(".bd-samm"), zeilen: alle(".bd-hin p"), mehr: t(".bd-hin .zs"),
+  return { kopf: t(".bd-kopf b"), pille: t(".bd-offen"), kacheln: [...b.querySelectorAll(".bd-b")].map(x => [".n", ".p", ".z", ".v"].map(q => x.querySelector(q).textContent.replace(/\s+/g, " ").trim()).join(" | ")), titel: t(".bd-ck .h3"), text: t(".bd-pr") ?? t(".bd-samm"), ruhig: t(".bd-ruh"), zeilen: alle(".bd-hin p"), mehr: t(".bd-hin .zs"),
     auf: b.querySelector(".bd-hin")?.classList.contains("auf") ?? null, zeiten: alle(".bd-oz dt,.bd-oz dd"), tage: alle(".bd-tg button:not([disabled])"),
     balken: svg ? [...svg.querySelectorAll(":scope > rect")].map(r => r.getAttribute("fill").startsWith("url") ? "p" : r.getAttribute("opacity") === "0.55" ? "a" : "j").join("") : null,
     jetzt: svg ? [...svg.querySelectorAll("text.jetzt")].map(x => x.textContent) : null, striche: svg ? svg.querySelectorAll(":scope > path[stroke='var(--ink)']").length : null,
@@ -123,6 +123,7 @@ export default async function (p) {
     // Stundenwert = Mittel der Stunde, gilt für ihre Mitte: 9:30 → 60, 10:30 → 80, um 10:26 also 78,7 von 400 = 20 %
     p.eq("„üblich“ zwischen den Stundenmitten: 79 von 400 ist wie üblich", q.kacheln[0], "Hallenbad | 20% | 79 von 400 Plätzen belegt | wie üblich (20 %)");
     p.eq("Titel und Text: noch keine Prognose", [k.titel, k.text], ["Heute und üblich Hallenbad", "gemessenüblichPrognose ab 4 Mittwochen (bisher 3) · mittwochs am vollsten um 7 Uhr"]);
+    p.eq("ohne Prognose keine ruhigste Zeit", k.ruhig, null);
     p.eq("Verlauf: keine Prognose-Balken, aber „üblich“-Striche für alle Stunden", [k.balken, k.striche], ["aaaj", 16]);
     p.eq("Woche: „aus 3 Wochen“", await s.js(() => [...document.querySelectorAll('.bad[data-k="musterbad"] .h3')].map(x => x.textContent).find(t => /Woche/.test(t))), "Woche · Durchschnitt je Stunde aus 3 Wochen");
     p.eq("alle Wochentage wählbar, Mittwoch ist an", [k.tage, await s.js(() => document.querySelector('.bad[data-k="musterbad"] .bd-tg .an').textContent)], [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], "Mi"]);
@@ -151,10 +152,52 @@ export default async function (p) {
     await s.warte(() => document.querySelector(".bad .bd-chw svg"), { was: "Verlauf gezeichnet" });
     const k = await kasten(s, "musterbad");
     // jetzt 150 statt üblich 100 (Faktor 1,5); die Abweichung klingt über 4 Stunden ab: 11:30 ist 64 min voraus → 100·(1,5−0,5·0,267) = 137 = 27 %
-    p.eq("Prognose der nächsten zwei Stunden", k.text, "gemessenPrognoseüblichPrognose: 11 Uhr ≈ 27 % · 12 Uhr ≈ 25 % · mittwochs am vollsten um 7 Uhr");
+    p.eq("Prognose der nächsten zwei Stunden", k.text, "gemessenPrognoseüblichPrognose: 11 Uhr ≈ 27 % · 12 Uhr ≈ 25 % · mittwochs am vollsten um 7 Uhr" + "Am ruhigsten heute: 14–17 Uhr (≈ 20 %)");
+    // die Abweichung ist um 14:26 abgeklungen: ab 14 Uhr gilt üblich (20 %); gleich ruhige Stunden – die früheste mit zwei Nachbarn
+    p.eq("ruhigste Zeit: frühestes Fenster mit dem kleinsten Wert, drei Stunden", k.ruhig, "Am ruhigsten heute: 14–17 Uhr (≈ 20 %)");
     p.eq("Verlauf: vergangene Stunden, jetzt, dann Prognose bis 22 Uhr", k.balken, "aaaj" + "p".repeat(12));
     p.eq("Woche: „aus 6 Wochen“", await s.js(() => [...document.querySelectorAll(".bad .h3")].map(x => x.textContent).find(t => /Woche/.test(t))), "Woche · Durchschnitt je Stunde aus 6 Wochen");
     await s.zu();
+  }
+
+  // ---------- ruhigste Zeit heute (Prognose, nur offene Stunden)
+  {
+    const zeit = (h, m) => Date.UTC(2027, 0, 13, h - 1, m);               // Mittwoch, Berliner Winterzeit
+    // Ruhebad: Mittwoch 9 bis 21:30 Uhr, Donnerstag bis 23 Uhr (die Woche zeigt deshalb bis 22 Uhr)
+    const ruhebad = { k: "ruhebad", name: "Ruhebad", kurz: "Ruhebad", url: "", stand: iso(U), bereiche: [{ id: "901", art: "swim", name: "Hallenbad" }], hinweise: [], zu: [],
+      zeiten: [{ name: "Bad", z: [{ t: "Mi: 9 bis 21.30 Uhr", tage: [2], von: 540, bis: 1290 }, { t: "Do: 9 bis 23 Uhr", tage: [3], von: 540, bis: 1380 }] }] };
+    const lauf = async (uhr, o = {}, speicher = wahl("musterbad"), k = "musterbad", vorher = null) => {
+      const d = daten(uhr, { wochen: 6, ...o });
+      if (o.schnitt) d.bereiche[901].schnitt = woche(o.schnitt);
+      const s = await p.seite({ hash: "baeder", uhr, speicher, quellen: [[ROH, () => d]] });
+      await s.warte(() => document.querySelector(".bad .bd-chw svg"), { was: "Verlauf gezeichnet" });
+      if (vorher) await vorher(s);
+      const r = await kasten(s, k); await s.zu(); return r;
+    };
+    // abends ruhig: 19 und 20 Uhr 2 %, 21 Uhr 3 % (im Rahmen), 22 Uhr wieder 20 %
+    let k = await lauf(U, { schnitt: h => h === 19 || h === 20 ? 10 : h === 21 ? 15 : 100 });
+    p.eq("Fenster aus der ruhigsten Stunde und ihren Nachbarn bis 2 Punkte darüber", k.ruhig, "Am ruhigsten heute: 19–22 Uhr (≈ 2 %)");
+    k = await lauf(U, { schnitt: h => h === 19 ? 10 : h === 21 ? 0 : h === 22 ? 0 : 100, baeder: [ruhebad] }, wahl("ruhebad"), "ruhebad");
+    p.eq("Stunde, die nur halb offen ist (21 Uhr, Schluss 21:30), und Stunden nach Schluss zählen nicht", k.ruhig, "Am ruhigsten heute: 19–20 Uhr (≈ 2 %)");
+    k = await lauf(U, { z: { 901: 20, 902: 30 }, schnitt: h => h >= 18 ? 50 : 100 });
+    p.eq("jetzt schon ruhiger als jede kommende Stunde: „jetzt“", k.ruhig, "Am ruhigsten heute: jetzt (4 %)");
+    k = await lauf(U, { z: { 901: 20, 902: 30 }, schnitt: () => 25 });
+    p.eq("jetzt gleich ruhig wie später: ebenfalls „jetzt“", k.ruhig, "Am ruhigsten heute: jetzt (4 %)");
+    k = await lauf(zeit(6, 40), { z: { 901: 0, 902: 0 }, heute: reihe(() => null), schnitt: h => h === 8 ? 10 : 100 });
+    // 0 statt üblich 100 Besucher: die Prognose für 8 Uhr liegt unter üblich (10 → 6 Besucher = 1 %)
+    p.eq("vor der Öffnung: erste Stunde ab 7:30 zählt erst ab 8 Uhr, kein „jetzt“", k.ruhig, "Am ruhigsten heute: 8–9 Uhr (≈ 1 %)");
+    k = await lauf(zeit(21, 50), { z: { 901: 150, 902: 10 } });
+    p.eq("21:50: die letzte volle Stunde (22 Uhr) zählt noch", k.ruhig, "Am ruhigsten heute: 22–23 Uhr (≈ 28 %)");
+    k = await lauf(zeit(22, 10), { z: { 901: 150, 902: 10 } });
+    p.eq("22:10: keine volle offene Stunde mehr – keine Zeile", [k.ruhig, /am vollsten/.test(k.text)], [null, true]);
+    k = await lauf(U, { z: { 901: 150, 902: 0 }, hinweise: ["Die Sauna ist derzeit geschlossen."] }, { baeder: { wahl: ["musterbad"], ber: { musterbad: "902" } } });
+    p.eq("Bereich laut Hinweis zu: keine Zeile", [k.titel, k.ruhig], ["Heute und üblich Sauna", null]);
+    k = await lauf(U, {}, wahl("musterbad"), "musterbad", async s => { await s.tippe('.bd-tg button[data-t="5"]'); });
+    p.eq("anderer Wochentag gewählt: keine Zeile", [k.titel, k.ruhig], ["Üblich am Samstag Hallenbad", null]);
+    k = await lauf(U, {}, wahl("testbad"), "testbad");
+    p.eq("Bad heute zu: keine Zeile", k.ruhig, null);
+    k = await lauf(U, {}, wahl("zusatzbad"), "zusatzbad");
+    p.eq("Öffnungszeit unbekannt: keine Zeile", k.ruhig, null);
   }
 
   // ---------- Alter des Werts, neue Daten, Reserve
