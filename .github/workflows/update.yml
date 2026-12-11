@@ -17,9 +17,9 @@ on:
         default: hand
   push:
     branches: [main]
-    # Änderungen nur an den Cloudflare-Diensten, ihren Abläufen, dem Selbsttest oder der Beschreibung brauchen keinen
+    # Änderungen nur an den Cloudflare-Diensten, ihren Abläufen, dem Selbsttest, den Prüfläufen oder der Beschreibung brauchen keinen
     # Datenabgleich (enthält ein Push auch anderes, läuft er wie bisher)
-    paths-ignore: ["daten/**", "licht/**", "sauger/**", "musik/**", "worker/**", "weg/**", "README.md", ".github/workflows/*-deploy.yml", ".github/workflows/selbsttest.yml", "scripts/selbsttest.py", ".github/workflows/fahrplan.yml", "scripts/fetch_soll.py"]
+    paths-ignore: ["daten/**", "licht/**", "sauger/**", "musik/**", "worker/**", "weg/**", "README.md", ".github/workflows/*-deploy.yml", ".github/workflows/selbsttest.yml", "scripts/selbsttest.py", ".github/workflows/fahrplan.yml", "scripts/fetch_soll.py", "pruefung/**", "scripts/pruefen.py", "scripts/pruefteile/**", ".github/workflows/pruefen.yml"]
 
 permissions:
   contents: read
