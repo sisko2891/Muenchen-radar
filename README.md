@@ -85,6 +85,21 @@ Aufbau: `index.html` (Gerüst und Gestaltung), `js/app.js` (Programm der Seite),
 - Nachtanzeige zu den Zeiten aus den Regeln (Secret `REGELN`; endet schon vor dem Losfahren, wenn ein Dienst ansteht – wie lange vorher, steht ebenfalls dort), Antippen zeigt 2 min die volle Seite. Ohne Regeln keine Nachtanzeige.
 - Einbrennschutz: Die Seite wandert alle 2 min um 1 px (Bereich 7 × 6 px), die Nachtanzeige etwas weiter.
 
+## Prüfläufe
+
+Alles läuft ohne Netz, ohne Zugangsdaten und nur mit erfundenen Daten.
+
+| Was | Befehl | Wann automatisch |
+|---|---|---|
+| Seite (alle Tabs, echter Chrome, gestellte Uhr) | `node pruefung/seite.mjs` (einzeln: `node pruefung/seite.mjs baeder`) | `pruefen.yml` bei jeder Änderung an Seite, Skripten oder Prüfung |
+| Abgleich-Skripte (Python) | `python3 scripts/pruefen.py` | `pruefen.yml` |
+| Dienste (`worker`, `daten`, `licht`, `weg`, `sauger`, `musik`) | `node <ordner>/pruefen.mjs` | im jeweiligen Deploy-Ablauf, vor dem Veröffentlichen |
+
+- Seitenteile liegen in `pruefung/teile/`, je Tab eine Datei. Jede Anfrage der Seite wird abgefangen; eine nicht gestellte Anfrage oder ein Fehler in der Seite lässt den Teil scheitern.
+- Python-Teile liegen in `scripts/pruefteile/`.
+- Letzte Zeile jedes Laufs: `N Prüfungen in Ordnung, M fehlgeschlagen`; bei Fehlern Ende mit Status 1.
+- `pruefen.yml` meldet nur, es hält das Veröffentlichen der Seite nicht auf. Die Prüfläufe der Dienste dagegen stoppen deren Deploy.
+
 ## Offene Ideen (zurückgestellt)
 
 Haushalts-Rad: „Später“-Knopf (Aufgabe 1–3 Tage verschieben) · Gieß-Abstände im Sommer automatisch kürzer, dazu eine Dünge-Erinnerung · Fälliges bevorzugt am freien Tag dessen zeigen, der dran ist · morgen Fälliges in „Nächste Tage“ · Wartung des Saugroboters (Filter, Bürste) als Aufgabe einreihen.
