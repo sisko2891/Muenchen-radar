@@ -15,13 +15,16 @@
    nachts schlafend, morgens mit Tassen, bei Regen unter einem Schirm, bei Sonne ab 20° mit Sonnenbrille, mit Popcorn (Kino/Film
    im Kalender), Hütchen (Geburtstag/Feier) oder Kopfhörern (Konzert). Ist der nächste gemeinsame freie Tag in „Nächste Tage“
    zu sehen, warten die zwei klein in dessen Zeile.
+   Zur Jahreszeit trägt er etwas auf dem Kopf (die zwei Katzen ebenso, außer mit Hütchen oder Kopfhörern): 1.–26. Dezember eine
+   Weihnachtsmütze, an Halloween (31.10.) einen Kürbis, an Silvester und Neujahr und wenn heute ein Geburtstag im Kalender steht
+   ein Hütchen. Nicht in der Nachtanzeige.
    Er verdeckt nichts: Vor dem Zeichnen wird geprüft, ob die Stelle frei von Text, Knöpfen und Kästen ist (hindernisse, passt);
    sonst rückt er an der Kante entlang, wird kleiner oder bleibt weg. Er liest nur, was die Übersicht ohnehin zeigt, sendet
    nichts und ist nicht antippbar. Ohne PIN-Daten und im Besuchsmodus gibt es die zwei Katzen nicht (sie verrieten den Dienstplan).
    Aufruf: kzBald() nach jedem Zeichnen der Übersicht (app.js), dazu bei neuer Größe. Aussehen: index.html (Abschnitt Katzinger). */
 (()=>{
 "use strict";
-const TINTE="#e6ecf7", BLAU="#86b8ff", GRUEN="#63d6a0", ROSA="#ff9db5", GOLD="#f2c14e";
+const TINTE="#e6ecf7", BLAU="#86b8ff", GRUEN="#63d6a0", ROSA="#ff9db5", GOLD="#f2c14e", ROT="#ff6b6b", KUERBIS="#ffa24a";
 const KOPF="l4-32 24 16q24-8 48 0l24-16 4 32", SAUM="q-8.7 12-17.3 0q-8.7 12-17.3 0q-8.7 12-17.4 0q-8.7 12-17.3 0q-8.7 12-17.3 0q-8.7 12-17.4 0";
 const HERZ="M0 9L-9 0A6.4 6.4 0 0 1 0-6A6.4 6.4 0 0 1 9 0Z";
 const AKZENT={ruhig:"#8fd6ff",genervt:"#ff8f8f",friert:"#8fd6ff",feiert:GOLD,besuch:"#ffb070",schlaeft:"#b9b4ff",hunger:"#ffb070",bang:"#ffb070",froh:ROSA,musik:"#c9a0ff",sonne:GOLD,robby:"#6fe0cf"};
@@ -55,26 +58,38 @@ function beiwerk(st,a,o,unten){
   if(st==="musik")return `<g ${A}><path d="M50 84q0-50 50-50t50 50"/><rect x="40" y="76" width="14" height="28" rx="7"/><rect x="146" y="76" width="14" height="28" rx="7"/></g><g fill="${a}" stroke="none" font-family="system-ui" font-weight="800"><text x="166" y="42" font-size="26">♪</text></g>`;
   return "";
 }
+// Kopfschmuck zur Jahreszeit (Maße wie der sitzende Kopf: Mitte x 100, Scheitel y 50; f: Faktor für kleinere Köpfe;
+// sp: gespiegelt – die Mütze fällt dann nach rechts statt nach links)
+function deko(d,cx=100,f=1,sp=false){
+  if(!d)return "";
+  const t=f===1&&cx===100&&!sp?"":` transform="translate(${cx} 50) scale(${sp?-f:f} ${f}) translate(-100 -50)"`;
+  const k={muetze:`<path d="M122 46C120 20 98 6 72 12C58 16 50 26 48 38L54 40C58 30 66 26 74 28C76 34 78 40 78 46Z" fill="${ROT}" stroke="${ROT}"/><rect x="72" y="42" width="56" height="12" rx="6" fill="${TINTE}" stroke="${TINTE}"/><circle cx="50" cy="42" r="6.5" fill="${TINTE}" stroke="${TINTE}"/>`,
+    kuerbis:`<path d="M74 50C66 34 80 18 100 20C120 18 134 34 126 50Q100 58 74 50Z" fill="${KUERBIS}" stroke="${KUERBIS}"/><path d="M100 22C91 30 91 44 95 53M100 22C109 30 109 44 105 53" stroke="#b8561a"/><path d="M100 20C99 14 101 10 106 7" stroke="${GRUEN}"/><path d="M102 14q8-6 12 2q-8 2-12-2z" fill="${GRUEN}" stroke="${GRUEN}"/>`,
+    huetchen:`<path d="M100 10L84 48H116Z" fill="${GOLD}" stroke="${GOLD}"/><path d="M90 36l14-8M88 44l20-11" stroke="${ROSA}"/><circle cx="100" cy="8" r="4.5" fill="${ROSA}" stroke="${ROSA}"/>`}[d];
+  return k?`<g class="deko deko-${d}"${t}>${k}</g>`:"";
+}
 const PFOTEN=y=>`<g class="pfote"><rect x="${y?27:55}" y="${y?10:89}" width="22" height="25" rx="11"/><path d="M${y?34.5:62.5} ${y?15:104}v6M${y?41.5:69.5} ${y?15:104}v6"/><rect x="${y?151:123}" y="${y?10:89}" width="22" height="25" rx="11"/><path d="M${y?158.5:130.5} ${y?15:104}v6M${y?165.5:137.5} ${y?15:104}v6"/></g>`;
 const POSEN={
   // sitzt auf einer Kante: der Saum hängt vorne über, der Schwanz baumelt
-  sitz:(st,a,o)=>({vb:[-10,-4,212,190],an:[100,124],in:`<g class="baumel"><path pathLength="1" class="umr schw" d="M152 112q22 0 23 20v22q0 13-11 11"/></g><path pathLength="1" class="umr koer" d="M48 136V70${KOPF}V136${SAUM}z"/><g class="innen">${gesicht(st,a,o)}${beiwerk(st,a,o,136)}</g>`}),
+  sitz:(st,a,o)=>({vb:[-10,-4,212,190],an:[100,124],in:`<g class="baumel"><path pathLength="1" class="umr schw" d="M152 112q22 0 23 20v22q0 13-11 11"/></g><path pathLength="1" class="umr koer" d="M48 136V70${KOPF}V136${SAUM}z"/><g class="innen">${gesicht(st,a,o)}${beiwerk(st,a,o,136)}</g>${deko(o.deko,100,1,o.dekoSp)}`}),
   // linst über eine Kante: nur der Kopf bis unter die Augen, die Pfoten über der Kante
-  guck:(st,a,o)=>{const id="kzc"+(++nr);return {vb:[10,-4,160,124],an:[100,99],kante:1,in:`<clipPath id="${id}"><rect x="-60" y="-60" width="320" height="159"/></clipPath><g clip-path="url(#${id})"><g class="hoch"><path class="koer" d="M48 150V70${KOPF}V150"/><g class="innen">${gesicht(st,a,{...o,kl:true})}${beiwerk(st,a,o,150)}</g></g></g>${PFOTEN(0)}`};},
+  guck:(st,a,o)=>{const id="kzc"+(++nr);return {vb:[10,-4,160,124],an:[100,99],kante:1,in:`<clipPath id="${id}"><rect x="-60" y="-60" width="320" height="159"/></clipPath><g clip-path="url(#${id})"><g class="hoch"><path class="koer" d="M48 150V70${KOPF}V150"/><g class="innen">${gesicht(st,a,{...o,kl:true})}${beiwerk(st,a,o,150)}</g>${deko(o.deko,100,1,o.dekoSp)}</g></g>${PFOTEN(0)}`};},
   // hängt an einer Kante (hält sich mit beiden Pfoten fest)
-  haeng:(st,a,o)=>({vb:[0,0,200,176],an:[100,22],in:`<g class="pendel"><path pathLength="1" class="umr" d="M48 104C37 90 34 58 38 34M152 104C163 90 166 58 162 34"/><g transform="translate(0 10)"><path pathLength="1" class="umr koer" d="M48 150V70${KOPF}V150${SAUM}z"/><path pathLength="1" class="umr schw" d="M152 132q30 4 32-24q0-14-12-16"/><g class="innen">${gesicht(st,a,o)}</g></g>
+  haeng:(st,a,o)=>({vb:[0,0,200,176],an:[100,22],in:`<g class="pendel"><path pathLength="1" class="umr" d="M48 104C37 90 34 58 38 34M152 104C163 90 166 58 162 34"/><g transform="translate(0 10)"><path pathLength="1" class="umr koer" d="M48 150V70${KOPF}V150${SAUM}z"/><path pathLength="1" class="umr schw" d="M152 132q30 4 32-24q0-14-12-16"/><g class="innen">${gesicht(st,a,o)}</g>${deko(o.deko,100,1,o.dekoSp)}</g>
     <g class="innen"><path d="M22 70q-7 9 0 14q7-5 0-14z" fill="none" stroke="${a}"/></g></g>${PFOTEN(1)}`}),
   // liegt eingerollt und schläft: Kopf links, Rücken, Schwanz
   lieg:(st,a,o)=>({vb:[8,14,204,92],an:[104,96],in:`<g class="atem"><path pathLength="1" class="umr koer" d="M24 96V66l3-25 17 12q18-6 36 0l17-12 3 21q44-13 70 9q13 12 11 25z"/></g><path pathLength="1" class="umr schw" d="M181 94q18-1 17-17q-1-11-11-10"/>
     <g class="innen"><path d="M39 76q6 5 12 0M71 76q6 5 12 0"/><path d="M59.5 83h5l-2.5 3.4z" fill="${a}" stroke="none"/>${o.kl?"":'<path d="M160 96q-2-17-21-19" opacity=".55"/>'}
-    <g class="zzz" fill="${a}" stroke="none" font-family="system-ui" font-weight="800"><text x="118" y="44" font-size="19">z</text><text x="133" y="30" font-size="14">z</text><text x="144" y="20" font-size="10">z</text></g></g>`}),
+    <g class="zzz" fill="${a}" stroke="none" font-family="system-ui" font-weight="800"><text x="118" y="44" font-size="19">z</text><text x="133" y="30" font-size="14">z</text><text x="144" y="20" font-size="10">z</text></g></g>${deko(o.deko,62,.75,o.dekoSp)}`}),
   // fährt auf dem Saugroboter mit
-  robby:(st,a,o)=>({vb:[-10,-4,212,186],an:[100,176],in:`<g class="ruck"><g transform="translate(0 -8)"><path pathLength="1" class="umr koer" d="M48 150V70${KOPF}V150${SAUM}z"/><path pathLength="1" class="umr schw" d="M152 132q30 4 32-24q0-14-12-16"/><g class="innen">${gesicht("robby",a,o)}</g></g>
+  robby:(st,a,o)=>({vb:[-10,-4,212,186],an:[100,176],in:`<g class="ruck"><g transform="translate(0 -8)"><path pathLength="1" class="umr koer" d="M48 150V70${KOPF}V150${SAUM}z"/><path pathLength="1" class="umr schw" d="M152 132q30 4 32-24q0-14-12-16"/><g class="innen">${gesicht("robby",a,o)}</g>${deko(o.deko,100,1,o.dekoSp)}</g>
     <g class="innen"><path d="M36 162q0-12 64-12t64 12v6q0 8-64 8t-64-8z" stroke="${a}"/><path d="M36 163q0 8 64 8t64-8" stroke="${a}"/><circle cx="100" cy="158" r="3.4" fill="${a}" stroke="none"/><path class="wind" d="M22 158H6M26 168H12M18 148H8" stroke="${a}"/></g></g>`}),
 };
 // h = Höhe in px je 118 Einheiten · st Stimmung · c Linie · a Akzent · sp gespiegelt · kl klein (ohne Mund und Schnurrhaare)
 // ob ohne Beiwerk · bl Blick · f feste Füllung (Nachtanzeige) · fuell: Körper verdeckt den Hintergrund · pfoten: Pfoten ebenso
+// deko: Kopfschmuck (ohne Angabe der des Tages, null: keiner) · dekoSp: Kopfschmuck gespiegelt
 function teil(pose,x,y,o={}){
+  if(o.deko===undefined)o={...o,deko:heuteDeko};
   const st=o.st||"ruhig", a=o.a||AKZENT[st]||AKZENT.ruhig, s=(o.h||118)/118, sw=(o.h>=60?2.2:o.h>=40?1.9:1.7)/s;
   if(o.h<50&&o.kl===undefined)o={...o,kl:true};
   const P=POSEN[pose](st,a,o), [vx,vy,vw,vh]=P.vb, [ax,ay]=P.an, w=vw*s, h=vh*s, dx=(o.sp?vx+vw-ax:ax-vx)*s, dy=(ay-vy)*s;
@@ -97,7 +112,7 @@ function gruppe(teile,kl=""){const g=document.createElement("div");g.className="
 /* Die zwei Katzen: links du (blau, gespiegelt), rechts sie (grün); sz = Szene */
 function paar(h,sz,fuell){
   const s=h/118, ab=49*s, k=h/84, nacht=sz==="nacht", T=[];
-  const st={nacht:"schlaeft",sonne:"sonne",feier:"feiert",musik:"musik"}[sz]||"froh", rot=nacht?7:4, A={h,st,fuell,ob:!(sz==="feier"||sz==="musik")};
+  const st={nacht:"schlaeft",sonne:"sonne",feier:"feiert",musik:"musik"}[sz]||"froh", rot=nacht?7:4, ob=!(sz==="feier"||sz==="musik"), A={h,st,fuell,ob,dekoSp:true,...(ob?{}:{deko:null})};   // Mützen fallen nach außen
   T.push(teil("sitz",-ab,0,{...A,c:BLAU,a:BLAU,sp:true,rot,bl:[-1,0]}),teil("sitz",ab,0,{...A,c:GRUEN,a:GRUEN,rot:-rot}));
   const tasse=x=>ding(x,-34,36,36,`<g stroke="#ffb070"><path d="M5 16h18v13q0 5-5 5h-8q-5 0-5-5z"/><path d="M23 20q8 0 8 5t-8 5"/><g class="dampf" opacity=".8"><path d="M10 11q-3-4 0-8"/><path d="M18 11q-3-4 0-8"/></g></g>`,k);
   if(sz==="fruehstueck")T.push(tasse(-122),tasse(84),herz(-74*k,Math.max(6,8*k),"#ffd0c0"));
@@ -187,6 +202,13 @@ function ausrichten(g){
 // Plätze entlang einer Kante von „von“ nach „bis“
 const reihe=(von,bis,y,schritt=16)=>{const P=[], n=Math.max(0,Math.floor(Math.abs(bis-von)/schritt)), v=bis>=von?1:-1;for(let i=0;i<=n;i++)P.push([von+v*i*schritt,y]);return P;};
 const textEnde=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().right;};
+// Kopfschmuck heute: Geburtstag im Kalender (Termin von heute in der Zeitleiste) · Silvester, Neujahr · Halloween · 1.–26. Dezember
+function dekoHeute(L){
+  const md=bTag(Date.now()).slice(5);
+  if((L&&L.zeitleiste||[]).some(x=>x&&x.kal&&/geburtstag/i.test(String(x.b||"")))||md==="12-31"||md==="01-01")return "huetchen";
+  if(md==="10-31")return "kuerbis";
+  return md>="12-01"&&md<="12-26"?"muetze":null;
+}
 const KINO=/kino|film|cinema|imax|sneak/i, FEIER=/geburtstag|party|feier(?!abend|tag)|hochzeit|jubiläum|silvester/i, MUSIK=/konzert|festival|musical|\boper\b/i;
 // Szene der zwei Katzen: Nacht · Kalender (ab 3 h vor Beginn, Ganztägiges den ganzen Tag bzw. Kino ab 16 Uhr) · Regen/Schnee · Frühstück · Sonne
 function paarSzene(L){
@@ -270,7 +292,7 @@ function katzingerStellen(L,paarDa){
 
 /* ----- Zeichnen ----- */
 const Z={p:{el:null,sig:""},k:{el:null,sig:""},n:{el:null,sig:""}}, MASS={};
-let lage=null, bald=0, ebene=null;
+let lage=null, bald=0, ebene=null, heuteDeko=null;
 function schicht(sec){
   if(!ebene||!ebene.isConnected){ebene=document.createElement("div");ebene.id="kz";ebene.setAttribute("aria-hidden","true");sec.append(ebene);}
   return ebene;
@@ -279,7 +301,7 @@ function weg(z){if(!z.el)return;const e=z.el;z.el=null;z.sig="";e.classList.add(
 // erste Stelle, an der die Figur passt
 function waehle(stellen,H,G,E){
   for(const st of stellen)for(const h of st.gr){
-    const key=st.id+"|"+h;let m=MASS[key], el=null;
+    const key=st.id+"|"+h+"|"+(heuteDeko||"");let m=MASS[key], el=null;
     if(!m){el=st.bau(h);el.classList.add("mess");E.append(el);ausschnitte(el);m=MASS[key]={K:messen(el)};el.remove();el.classList.remove("mess");}
     const weit=st.weit?st.weit(h):0;
     let g=G;if(st.innen){const b=R(st.innen);g={l:Math.max(G.l,b.left+6),t:Math.max(G.t,b.top+6),r:Math.min(G.r,b.right-6),b:G.b};}
@@ -301,7 +323,7 @@ function nachtFigur(an){
   const z=Z.n, uhr=$("#nt-clock"), nt=uhr?.parentElement;
   if(!an||!uhr||!nt){if(z.el){z.el.remove();z.el=null;z.sig="";}return;}
   const fs=parseFloat(getComputedStyle(uhr).fontSize)||160, r=R(uhr), o=R(nt), h=Math.round(.49*fs), sig="n|"+h;
-  if(z.sig!==sig||!z.el||!z.el.isConnected){z.el?.remove();z.el=gruppe([teil("lieg",0,0,{h,c:"#6d7692",a:"#6f6aa8",f:"#000",kl:false})]);nt.append(z.el);z.sig=sig;}
+  if(z.sig!==sig||!z.el||!z.el.isConnected){z.el?.remove();z.el=gruppe([teil("lieg",0,0,{h,c:"#6d7692",a:"#6f6aa8",f:"#000",kl:false,deko:null})]);nt.append(z.el);z.sig=sig;}
   z.el.style.left=(r.right-o.left-.325*fs).toFixed(1)+"px";z.el.style.top=(r.top-o.top+.169*fs).toFixed(1)+"px";
 }
 function zeigen(){
@@ -311,6 +333,7 @@ function zeigen(){
     nachtFigur(nacht);
     if(!sec||sec.hidden||nacht||typeof abgemeldet!=="undefined"&&abgemeldet||!matchMedia("(min-width:700px)").matches){weg(Z.p);weg(Z.k);return;}
     let L=lage;if(!L)try{L=lage=lageJetzt();}catch{}
+    try{heuteDeko=dekoHeute(L);}catch{heuteDeko=null;}
     const E=schicht(sec), s=R(sec), G={l:s.left+2,t:Math.max(0,s.top)+2,r:Math.min(s.right,innerWidth)-2,b:Math.min(s.bottom,innerHeight)-2};
     const H=hindernisse(sec);
     const p=waehle(paarStellen(L),H,G,E);setze(Z.p,p,E);

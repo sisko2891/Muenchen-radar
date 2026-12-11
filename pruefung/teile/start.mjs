@@ -17,6 +17,8 @@ const eigen = (U, wochen = {}) => ({ v: 1, wochen, geaendert: U - 5000, namen: {
 
 const szene = s => s.js(() => { const g = document.querySelector("#kz .kzg:not(.ab) svg.p-sitz + *, #kz .kzg:not(.ab)"); const k = document.querySelector("#kz");
   return ["dampf", "tropf", "herz", "konf", "zzz", "arm"].filter(c => k.querySelector(".kzg:not(.ab) ." + c)); });
+// Kopfschmuck zur Jahreszeit (Mütze, Kürbis, Hütchen) an den sichtbaren Figuren
+const schmuck = s => s.js(() => [...document.querySelectorAll(".kzg:not(.ab) .deko")].map(x => (x.closest("#night") ? "Nacht: " : "") + x.getAttribute("class").replace(/^deko /, "")));
 const PRIVAT = ["· Früh", "Früh A", "Spät B", "Frühdienst", "Spätdienst", "Schulung", "Alex", "Kim", "Bergtour", "Feierabend in", "Losfahren in", "06:13", "14:27", "13:42", "21:56", "beide zu Hause", "Januar 2027", "12:34", 'aria-pressed="true" aria-label="Do'];
 // was von den privaten Merkmalen irgendwo in der Seite steht (sichtbar oder nicht)
 const privatDrin = s => s.js(m => { const h = document.documentElement.innerHTML; return m.filter(x => h.includes(x)); }, PRIVAT);
@@ -130,6 +132,50 @@ export default async function (p) {
     s = await frei(U + 7 * H, [[0, "Kino Probefilm", "20:00", "22:00"]], [["[p-sitz s-froh, p-sitz s-froh, kz, kz]"], ["herz"]], "Kino am Abend: Popcorn und Herz"); await s.zu();
     s = await frei(U, [[0, "Geburtstag Tante"]], [["[p-sitz s-feiert, p-sitz s-feiert]"], ["konf"]], "Geburtstag: Feier mit Konfetti"); await s.zu();
     s = await frei(U + 7 * H, [[0, "Konzert im Park", "19:30", "22:00"]], [["[p-sitz s-musik, p-sitz s-musik]"], []], "Konzert am Abend: Kopfhörer"); await s.zu();
+    // Dezember: beide mit Weihnachtsmütze; mit Feier-Hütchen (Geburtstag) keine Mütze darüber
+    const DEZ = Date.UTC(2026, 11, 9, 9, 30);   // Mittwoch, 9.12.2026, 10:30 Uhr
+    s = await frei(DEZ, null, [["[p-sitz s-froh, p-sitz s-froh, kz]"], ["herz"]], "Dezember: Paar mit Herz");
+    p.eq("Dezember: beide tragen die Weihnachtsmütze", await schmuck(s), ["deko-muetze", "deko-muetze"]); await s.zu();
+    s = await frei(DEZ, [[0, "Geburtstag Tante"]], [["[p-sitz s-feiert, p-sitz s-feiert]"], ["konf"]], "Dezember mit Geburtstag: Feier");
+    p.eq("Dezember mit Feier: Hütchen der Feier, keine Mütze darüber", await schmuck(s), []); await s.zu();
+  }
+
+  // ---------- Kopfschmuck zur Jahreszeit: Katzinger (ohne PIN sitzt er ruhig auf „Heute“); nicht in der Nachtanzeige
+  {
+    const am = (j, m, t, h = 10, mi = 30) => Date.UTC(j, m - 1, t, h - 1, mi);   // Berliner Winterzeit
+    const blick = async (uhr, o = {}) => {
+      const s = await p.seite({ uhr, ...o });
+      if (o.termin) await s.warte(tm => document.querySelector("#heute").textContent.includes(tm), { frist: 15000, was: "Termin" }, o.termin);
+      await s.warte(() => document.querySelector("#kz .kzg:not(.ab) svg.kz"), { was: "Katzinger" }); await s.zeit(500);
+      return s;
+    };
+    for (const [name, uhr, soll] of [["1. Dezember: Weihnachtsmütze", am(2026, 12, 1), ["deko-muetze"]], ["26. Dezember: noch die Mütze", am(2026, 12, 26), ["deko-muetze"]],
+      ["27. Dezember: nichts", am(2026, 12, 27), []], ["Silvester: Hütchen", am(2026, 12, 31), ["deko-huetchen"]], ["Neujahr: Hütchen", am(2027, 1, 1), ["deko-huetchen"]],
+      ["30. November: nichts", am(2026, 11, 30), []], ["Halloween: Kürbis", am(2026, 10, 31), ["deko-kuerbis"]], ["1. November: nichts", am(2026, 11, 1), []]]) {
+      const s = await blick(uhr);
+      p.eq("Kopfschmuck " + name, [await katzen(s), await schmuck(s)], [["[p-sitz s-ruhig]"], soll]);
+      await s.zu();
+    }
+    // Mitternacht ohne Neuladen: die Mütze kommt mit dem 1. Dezember (ohne PIN gibt es keine Nachtanzeige)
+    let s = await blick(am(2026, 11, 30, 23, 58));
+    p.eq("30.11., 23:58: noch nichts", await schmuck(s), []);
+    await s.zeit(3 * MIN); await s.warte(() => document.querySelector("#kz .kzg:not(.ab) .deko"), { was: "Mütze nach Mitternacht" }).catch(() => {});
+    p.eq("nach Mitternacht: Mütze ohne Neuladen", [await katzen(s), await schmuck(s)], [["[p-sitz s-ruhig]"], ["deko-muetze"]]);
+    await s.zu();
+    // Geburtstag im Kalender: nur ein Termin von heute zählt
+    for (const [name, tag, soll] of [["Geburtstag heute: Hütchen", 0, ["deko-huetchen"]], ["Geburtstag morgen: nichts", 1, []]]) {
+      const d = speicher({ uhr: U, kalender: termine(U, [[0, "Stadtfest"], [tag, "Geburtstag Kim"]]) });
+      s = await blick(U, { quellen: d.quellen, speicher: { kalenderPass: JSON.stringify(KAL_PASS) }, termin: "Stadtfest" });
+      p.eq(name, [await katzen(s), await schmuck(s)], [["[p-sitz s-ruhig]"], soll]);
+      await s.zu();
+    }
+    // Nachtanzeige im Dezember: die Katze an der Uhr schläft ohne Mütze
+    const UN = am(2026, 12, 9, 22, 20);
+    const d = speicher({ uhr: UN, privat: dienste(UN, [[0, ...FRUEH], [1, ...FRUEH]]), eigen: eigen(UN) });
+    s = await p.seite({ uhr: UN, quellen: d.quellen, speicher: angemeldet() });
+    await s.warte(() => document.querySelector("#night .kzg"), { frist: 15000, was: "Katze an der Nachtuhr" });
+    p.eq("Nacht im Dezember: Katze an der Uhr ohne Mütze", [await katzen(s), await schmuck(s)], [["Nacht: [p-lieg s-ruhig]"], []]);
+    await s.zu();
   }
 
   // ---------- Losfahren: geschätzt, live mit Stau, überfällig

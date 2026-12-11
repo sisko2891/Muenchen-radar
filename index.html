@@ -1448,7 +1448,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 /* ---------- Katzinger, der Hausgeist (js/katzinger.js) ----------
    Strichfigur über der Übersicht: eigene Ebene (#kz), nicht antippbar. Je Figur eine Gruppe (.kzg) am Anker, darin Teile (.kzw)
    mit der Zeichnung (.kz). .kzf: Ausschnitt des Himmels hinter Körper und Pfoten – verdeckt die Kante, auf der er sitzt.
-   .auf: Auftritt (zeichnet sich in einem Zug) · .ab: geht · .mess: unsichtbar zum Messen · .matt: gedimmt (schläft) · .fahrt: fährt hin und her */
+   .deko: Kopfschmuck zur Jahreszeit · .auf: Auftritt (zeichnet sich in einem Zug) · .ab: geht · .mess: unsichtbar zum Messen · .matt: gedimmt (schläft) · .fahrt: fährt hin und her */
 #kz{position:absolute;left:0;top:0;width:0;height:0;z-index:1;pointer-events:none}
 .kzg{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;transition:opacity .4s}
 .kzg.ab{opacity:0} .kzg.matt{opacity:.62} .kzg.mess{visibility:hidden}
@@ -1481,15 +1481,15 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 /* Auftritt: Umriss zeichnet sich, dann erscheinen Gesicht, Pfoten und die Füllung */
 .kzg.auf .umr{stroke-dasharray:1;stroke-dashoffset:1;animation:kz-zeich 1.5s ease-in-out forwards} @keyframes kz-zeich{to{stroke-dashoffset:0}}
 .kzg.auf .umr.koer{fill-opacity:0;animation:kz-zeich 1.5s ease-in-out forwards,kz-fuell .45s 1.05s forwards} @keyframes kz-fuell{to{fill-opacity:1}}
-.kzg.auf :is(.innen,.pfote,.kzf,.herz){opacity:0;animation:kz-ein .5s 1.2s forwards} @keyframes kz-ein{to{opacity:1}}
+.kzg.auf :is(.innen,.pfote,.kzf,.herz,.deko){opacity:0;animation:kz-ein .5s 1.2s forwards} @keyframes kz-ein{to{opacity:1}}
 .kzg.auf .herz{animation:kz-ein .5s 1.2s forwards,kz-herz 1.2s 1.7s ease-in-out infinite}
-.kzg.auf .p-guck .pfote{animation:kz-ein .3s forwards} .kzg.auf .p-guck .innen{animation:none;opacity:1}
+.kzg.auf .p-guck .pfote{animation:kz-ein .3s forwards} .kzg.auf .p-guck :is(.innen,.deko){animation:none;opacity:1}
 .kzg.auf .p-guck .hoch{animation:kz-hoch 1s .35s cubic-bezier(.2,.9,.3,1.15) both} @keyframes kz-hoch{from{transform:translateY(72px)}to{transform:translateY(0)}}
 .kzg.auf .p-guck.s-friert .hoch{animation:kz-hoch 1s .35s cubic-bezier(.2,.9,.3,1.15) both,kz-zitt .2s 1.4s linear infinite}
 /* ohne Bewegung: zum Messen, in der Nachtanzeige, unter der Nachtanzeige und wenn das Gerät weniger Bewegung wünscht */
 .kzg.mess,.kzg.mess *,#night .kzg,#night .kzg *,html.nacht #kz .kzg,html.nacht #kz .kzg *{animation:none!important}
 @media (prefers-reduced-motion:reduce){.kzg,.kzg *{animation:none!important}
-  .kzg.auf :is(.innen,.pfote,.kzf,.herz){opacity:1} .kzg.auf .umr{stroke-dashoffset:0} .kzg.auf .koer{fill-opacity:1}}
+  .kzg.auf :is(.innen,.pfote,.kzf,.herz,.deko){opacity:1} .kzg.auf .umr{stroke-dashoffset:0} .kzg.auf .koer{fill-opacity:1}}
 /* ---------- Seite „Bäder“ (js/baeder.js) ----------
    Je gewähltem Bad ein Kasten (.bad): Kopf mit „geöffnet“, Hinweise (.bd-hin), Kacheln je Bereich (.bd-b), Verlauf (.bd-chw, .bd-ch),
    Woche (.bd-wo), Öffnungszeiten (.bd-oz). .bd-wahl: Auswahl der Bäder (bleibt auf dem Gerät). */
