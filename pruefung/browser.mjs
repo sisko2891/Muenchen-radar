@@ -175,7 +175,7 @@ async function seiteOeffnen(b, { quellen = [], breite = 1180, hoehe = 820, uhr =
     if (m.sessionId !== sessionId) return;
     if (m.method === "Fetch.requestPaused") {
       unterwegs++;
-      antworten(m.params).catch(e => { fehler.push("Prüfgerüst: " + e.message); return s("Fetch.failRequest", { requestId: m.params.requestId, errorReason: "Failed" }).catch(() => {}); })
+      antworten(m.params).catch(e => { if (/Invalid InterceptionId/.test(e.message)) return; fehler.push("Prüfgerüst: " + e.message); return s("Fetch.failRequest", { requestId: m.params.requestId, errorReason: "Failed" }).catch(() => {}); })
         .finally(() => { unterwegs--; zuletzt = Date.now(); });
     } else if (m.method === "Runtime.exceptionThrown") {
       const d = m.params.exceptionDetails; fehler.push("Fehler in der Seite: " + (d.exception?.description || d.text || "").split("\n").slice(0, 2).join(" "));
