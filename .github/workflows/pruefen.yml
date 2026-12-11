@@ -1,0 +1,54 @@
+name: Prüfläufe (Seite und Abgleich-Skripte)
+
+# Prüft bei jeder Änderung an der Seite oder an den Skripten, ob noch alles tut, was es soll – ohne Netz und nur mit
+# erfundenen Daten:
+#  · die Seite im Browser (pruefung/seite.mjs): alle Reiter; Quellen und Dienste sind nachgestellt, die Uhr ist gestellt
+#  · die Abgleich-Skripte (scripts/pruefen.py): Quellen nachgestellt, geschrieben wird nur in Wegwerf-Ordner
+# Die Dienste bei Cloudflare prüfen sich in ihren eigenen Abläufen vor dem Veröffentlichen (<dienst>/pruefen.mjs).
+# Dieser Ablauf hat nur Leserecht und bekommt keine Geheimnisse. Er hält das Veröffentlichen der Seite nicht auf (der
+# Datenabgleich veröffentlicht ohnehin stündlich, was im Projekt steht); ein roter Lauf wird von GitHub gemeldet.
+
+on:
+  push:
+    branches: [main]
+    paths: ["index.html", "js/**", "lib/**", "scripts/**", "pruefung/**", ".github/workflows/pruefen.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruefen
+  cancel-in-progress: true
+
+jobs:
+  seite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      # Chrome ist auf dem Rechner von GitHub schon da; installiert wird nichts (kein npm)
+      - name: Seite im Browser prüfen (ohne Netz, nur erfundene Daten)
+        run: node pruefung/seite.mjs
+        env:
+          PRUEFEN_ZEIT: "1"
+
+  skripte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Pakete installieren (feste Versionen mit Prüfsummen)
+        run: pip install -q --require-hashes -r scripts/requirements.txt
+      - name: Abgleich-Skripte prüfen (ohne Netz, nur erfundene Daten)
+        run: python scripts/pruefen.py
