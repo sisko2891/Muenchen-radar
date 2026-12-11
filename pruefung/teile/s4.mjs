@@ -142,6 +142,12 @@ async function meldungen(p) {
   await auf(s, "start");
   p.eq("Übersicht: Kachel S4 meldet die Störung", await kachel(s), "S4 → Innenstadt 10:35 Störung");
   await s.zu();
+  {                                                    // Takt 2 min: die volle Liste alle 30 min (bei 0, 30, 60), nicht erst nach 32
+    const m = await p.seite({ hash: "s4", quellen: mvg(() => [fahrt(u, 5)], []) });
+    await m.zeit(61 * MIN);
+    p.eq("volle Meldungsliste: in 61 min dreimal abgerufen", m.an(MSG).filter(a => !new URL(a.url).searchParams.has("messageTypes")).length, 3);
+    await m.zu();
+  }
   s = await p.seite({ hash: "s4", speicher: { msgFilter: { now: true } }, quellen: mvg(() => [fahrt(u, 5), fahrt(u, 25)],
     [meldung(u, { title: "Stammstrecke: Sperrung zwischen Pasing und Ostbahnhof", description: "Die Stammstrecke ist gesperrt.", lines: ["S1", "S2", "S3", "S4", "S6", "S8"].map(l => ({ label: l, transportType: "SBAHN" })) })]) });
   p.eq("Stammstrecke gesperrt: roter Hinweis, Meldung mit Marke „Stamm“; gemerkter Filter gilt beim Start", [(await kopf(s)).alarm, await liste(s, "#msgs summary"), await s.js(() => document.querySelector(".board-deps").classList.contains("alarm")), await s.js(() => document.querySelector("#msg-filter .chip").getAttribute("aria-pressed"))],

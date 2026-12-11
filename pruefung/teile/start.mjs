@@ -119,7 +119,7 @@ export default async function (p) {
     let s = await frei(U, null, [["[p-sitz s-froh, p-sitz s-froh, kz]"], ["herz"]], "Vormittag: Paar mit Herz");
     p.eq("beide frei: Heute-Karte hebt es hervor", [await t(s, "#heute"), await s.js(() => [document.querySelector("#heute").classList.contains("gf"), document.querySelector("#heute-ft").textContent])],
       ["HEUTE Mittwoch, 13. Januar beide zu Hause Alex · frei Kim · frei 15:00 ☂ Regen beginnt 60 %", [true, "beide zu Hause"]]);
-    p.eq("beide frei: Fokus und Kacheln", [await t(s, "#fokus"), await t(s, "#fokus-kacheln")], ["", "S4 → Innenstadt – keine Abfahrt in Sicht"]);
+    p.eq("beide frei: Fokus und Kacheln", [await t(s, "#fokus"), await t(s, "#fokus-kacheln")], ["", "S4 → Innenstadt – Abfahrten nicht abrufbar"]);   // die MVG ist in dieser Welt aus
     // Figuren hängen an der Übersicht: Besuch an → winkende Katze statt Paar (ohne PIN-Daten), siehe Besuchsmodus unten
     await s.js(() => { document.querySelector("#kz .kzg:not(.ab)").__selbe = true; }); await s.zeit(30e3);
     p.eq("Paar bleibt beim Neuzeichnen dasselbe", await s.js(() => [...document.querySelectorAll("#kz .kzg:not(.ab)")].map(g => g.__selbe === true)), [true]);

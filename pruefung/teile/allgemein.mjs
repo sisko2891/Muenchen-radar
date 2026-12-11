@@ -327,6 +327,11 @@ async function selbsttestHinweis(p) {
   await auf(s, "start");
   p.eq("Selbsttest: zurück auf der Übersicht steht der Hinweis wieder da", (await pille(s))?.[0], "Selbsttest: 2 Probleme");
   await s.zu();
+  s = await mit(selbsttest(u - 2 * TAG, Array.from({ length: 13 }, (_, i) => ({ k: "p" + i, ok: false, text: "Punkt " + i }))));
+  p.eq("Selbsttest mit 13 Problemen: die Anzahl stimmt (nicht bei 10 gekappt)", await pille(s), ["Selbsttest: 13 Probleme", "pill bad"]);
+  await s.tippe("#pill-selbst");
+  p.eq("Selbsttest: Antippen nennt höchstens 10 und den Rest als Zahl", await s.text("#toast-t"), Array.from({ length: 10 }, (_, i) => "Punkt " + i).join(" · ") + " · und 3 weitere");
+  await s.zu();
   s = await mit(selbsttest(u - 12 * TAG, [{ k: "licht", ok: false, text: "Licht: " + "sehr langer Text ".repeat(20) }]), { breite: 390, hoehe: 844 });
   p.eq("Selbsttest mit einem Problem: Einzahl (geht vor „überfällig“)", await pille(s), ["Selbsttest: 1 Problem", "pill bad"]);
   await s.tippe("#pill-selbst");

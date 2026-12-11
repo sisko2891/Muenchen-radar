@@ -185,6 +185,7 @@ def main():
         print("FEHLER: keine Teile gefunden (scripts/pruefteile/)")
     for teil in teile:
         p.teil = teil
+        sys.argv = ["pruefen"]           # neutral: Skripte, die argv lesen, sollen keine Datei nach dem Teil benennen
         vorher = p.ok + p.fehl
         try:
             importlib.import_module(f"pruefteile.{teil}").lauf(p)

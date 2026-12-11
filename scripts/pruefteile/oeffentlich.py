@@ -19,6 +19,7 @@ import sys
 import traceback
 import types
 import urllib.error
+import urllib.parse
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -336,7 +337,8 @@ def pruefe_baeder(p):
     p.eq("baeder stunden: zur vollen Stunde zählt die neue Stunde schon", b.stunden({"t": [610, 660], "a": {"1": [10, 20]}}, "1", 660), std({10: 10.0, 11: 20.0}))
     p.eq("baeder stunden: eine Minute davor noch nicht", b.stunden({"t": [610, 660], "a": {"1": [10, 20]}}, "1", 659), std({10: 10.0}))
     p.eq("baeder stunden: vor 6 und nach 23 Uhr zählt nichts", b.stunden({"t": [300, 1439], "a": {"1": [5, 7]}}, "1"), std({23: 7.0}))
-    for name, schief in (("unbekannter Bereich", tag), ("Reihe ist keine Liste", {"t": [600], "a": {"2": "x"}}), ("Zeiten sind keine Liste", {"t": "x", "a": {"2": [1]}}), ("leerer Tag", {})):
+    for name, schief in (("unbekannter Bereich", tag), ("Reihe ist keine Liste", {"t": [600], "a": {"2": "x"}}), ("Zeiten sind keine Liste", {"t": "x", "a": {"2": [1]}}), ("leerer Tag", {}),
+                         ("Werte sind kein Objekt (Liste)", {"t": [600], "a": [[1]]}), ("Werte sind kein Objekt (Text)", {"t": [600], "a": "x"})):
         p.eq("baeder stunden: " + name, b.stunden(schief, "2"), [None] * 18)
 
     # Auswertung: Fenster, „üblich“ je Wochentag und Stunde, heute, letzter Wert
@@ -386,6 +388,16 @@ def pruefe_baeder(p):
         with p.ordner() as d, p.setze(b, "OUT", d):
             verlauf(d, {monat: {"v": 1, "max": {"1": 100}, "tage": {tag_: {"t": [600], "a": {"1": [4]}}}}})
             p.eq("baeder auswerten: Zeitpunkt des letzten Werts (10:00 Ortszeit), " + name, b.auswerten(wann, {})[3], {"zeit": soll, "z": {"1": 4}})
+    # beschädigte Einträge einer Monatsdatei: übersprungen, der Lauf bricht nicht ab
+    with p.ordner() as d, p.setze(b, "OUT", d):
+        verlauf(d, {"2027-01": {"v": 1, "max": {"1": 100}, "tage": {
+            "2027-13-45": {"t": [600], "a": {"1": [5]}}, "2027-01-00": {"t": [600], "a": {"1": [5]}},           # unmögliche Tage
+            "2027-01-04": {"t": [600], "a": [[7]]},                                                              # Werte kein Objekt
+            "2027-01-05": {"t": [600], "a": {"1": [20]}}, "2027-01-11": {"t": [600], "a": {"1": [30]}}}}})
+        erg = starte(p, b.auswerten, datetime(2027, 1, 11, 10, 20, tzinfo=BERLIN), {})[1]
+        p.eq("baeder auswerten: beschädigte Tage übersprungen (unmögliches Datum, Werte kein Objekt)",
+             (erg[0]["1"]["anz"], erg[1], erg[2], erg[3]) if isinstance(erg, tuple) else erg,
+             ([0, 1, 0, 0, 0, 0, 0], "2027-01-04", 3, {"zeit": "2027-01-11T09:00:00Z", "z": {"1": 30}}))
 
     # main() von Anfang bis Ende: erfundene Bäder, nachgestellte Zählung und Seiten
     seiten = {"musterbad": bad_seite("Musterbad", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>"),
@@ -497,6 +509,14 @@ def pruefe_baeder(p):
         regeln[1] = (r"/baeder/musterbad$", seiten["freibaeder-beispiel/probebad"])
         aus, r, urls = lauf_main("2027-07-01T00:40")
         p.eq("baeder main (neu): unlesbarer Zeitpunkt -> Seite neu gelesen", (r, [x["stand"] for x in lies(d / "baeder.json")["baeder"]]), (None, ["2027-06-30T22:40:00Z"] * 2))
+    del pausen[:]
+
+    # erster Lauf ohne alte Datei, alle Quellen gestört: keine leere baeder.json, Lauf scheitert (wie „nichts lesbar“)
+    regeln[:] = [(r"/\.rest/bath/visitorCount\?", (503, "")), (r"^https://www\.swm\.de/baeder/", (500, ""))]
+    with p.ordner() as d, p.setze(b, "OUT", d), p.setze(b, "SEITEN", list(seiten)), p.setze(b, "time", zeit_ersatz), p.setze(b, "TEST", None), p.setze(sys, "argv", ["fetch_baeder.py"]):
+        aus, r, urls = lauf_main("2027-07-01T00:30")
+        p.eq("baeder main (erster Lauf, alles gestört): Abbruch mit Meldung, nichts geschrieben",
+             (type(r), "alte Daten bleiben" in str(r), len(urls), sorted(str(x.relative_to(d)) for x in d.rglob("*"))), (SystemExit, True, 3, []))
     del pausen[:]
 
     # Aufruf „--test ORDNER“ mit BAEDER_OUT: alles aus Dateien, kein Netz, keine Pausen
@@ -635,6 +655,19 @@ def pruefe_events(p):
              "location": "", "url": "https://www.olympiapark.de/de/veranstaltungen/?q=Abgesagtes%20Turnier", "cancelled": True}])
     with netz(p, [(r".", "<html><body>neu gestaltet</body></html>")]):
         p.eq("events fetch_olympiapark: Seite ohne Daten", ev.fetch_olympiapark(), [])
+    op_url = lambda name: "https://www.olympiapark.de/de/veranstaltungen/?q=" + urllib.parse.quote(name)
+    schief = ld_seite("42", '"Text"', {"@type": "ItemList", "itemListElement": 7}, {"@type": "ItemList", "itemListElement": [
+        {"@type": "Event", "name": "Ort als Text", "startDate": "2027-03-01T19:00:00+01:00", "location": "Beispielhalle &amp; Foyer"},
+        {"@type": "Event", "startDate": "2027-03-02"}, {"@type": "Event", "name": "  ", "startDate": "2027-03-03"}, {"@type": "Event", "name": 5, "startDate": "2027-03-04"},
+        {"@type": "Event", "name": "Schiefe Felder", "startDate": 20270305, "endDate": ["x"], "location": ["Probebühne"], "eventStatus": {"x": "Cancelled"}}]},
+        [{"@type": "Event", "name": "Ort ohne Namen", "startDate": "2027-03-06", "location": {"name": 3}}])
+    with netz(p, [(r"^https://www\.olympiapark\.de/de/veranstaltungen/$", schief)]):
+        p.eq("events fetch_olympiapark: unpassende Blöcke und Felder übersprungen, Ort als Text, ohne Namen weggelassen", starte(p, ev.fetch_olympiapark)[1], [
+            {"id": "op:ort-als-text:2027-03-01", **op_fest, "title": "Ort als Text", "start": "2027-03-01", "end": None, "when": "19:00 Uhr", "location": "Beispielhalle & Foyer",
+             "url": op_url("Ort als Text"), "cancelled": False},
+            {"id": "op:schiefe-felder:", **op_fest, "title": "Schiefe Felder", "start": None, "end": None, "when": "", "location": "", "url": op_url("Schiefe Felder"), "cancelled": False},
+            {"id": "op:ort-ohne-namen:2027-03-06", **op_fest, "title": "Ort ohne Namen", "start": "2027-03-06", "end": None, "when": "", "location": "", "url": op_url("Ort ohne Namen"),
+             "cancelled": False}])
 
     # MünchenMusik
     quartett = mm_teaser("Quartett <em>Tonleiter</em>", "/mm/veranstaltungen/quartett-tonleiter", "2027-03-03T19:30", "2027-03-04T00:00", "Kleiner Saal, Beispielhaus")
@@ -853,6 +886,16 @@ def pruefe_events(p):
             aus, r, _ = lauf_main(silvester)
             p.eq(f"events main: alte Datei unbrauchbar ({name}) -> wie neu", (r, len(lies(d / "events.json")["events"])), (None, 8))
 
+    # Schlüssel mit Sonderzeichen reist URL-kodiert in der Adresse: auch in dieser Form nie in Datei oder Protokoll
+    sonder = "Probe Schlüssel+1/=&x"
+    formen = {sonder, urllib.parse.quote(sonder), urllib.parse.quote(sonder, safe=""), urllib.parse.quote_plus(sonder)}
+    with p.ordner() as d, p.setze(ev, "OUT", d / "events.json"), p.setze(ev, "SEEN", d / "events-seen.json"):
+        aus, r, abrufe = lauf_main(silvester, key=sonder, tm=lambda a: ValueError("Abruf gescheitert: " + a.full_url))
+        inhalt = (d / "events.json").read_text(encoding="utf-8") + (d / "events-seen.json").read_text(encoding="utf-8") + aus
+        p.eq("events main: Schlüssel mit Sonderzeichen – gesendet, aber in keiner Form in Datei oder Protokoll",
+             (r, any(urllib.parse.quote_plus(sonder) in a["url"] for a in abrufe), sorted(f for f in formen if f in inhalt),
+              "apikey=…&" in lies(d / "events.json")["sources"]["Ticketmaster"].get("error", "")), (None, True, [], True))
+
 
 # ---------- fetch_kino.py
 def kino_film(titel, tage, vorstellungen, orig="", start=""):
@@ -902,6 +945,8 @@ def pruefe_kino(p):
     p.eq("kino preisliste: Tabelle mit Spaltenverbund", k.preisliste("<html>" + preis_tabelle(PREISZEILEN) + "</html>"), (PREISE, "gelesen"))
     pl, quelle = k.preisliste("<html>" + preis_tabelle(PREISZEILEN[:-1] + [("Zuschlag Dolby Cinema", [("45,00 €", 4)]), ("Erwachsene", [("10,00 €", 1), ("12,00 €", 2)])]) + "</html>")
     p.eq("kino preisliste: unlesbare Zeile -> feste Werte gelten, Hinweis „fest“", (quelle, pl["dolby"]), ("fest", k.PREISE["dolby"]))
+    p.eq("kino preisliste: teilweise lesbar -> alle festen Werte, keine Mischung", pl, k.PREISE)
+    p.eq("kino preisliste: doppelte Zeile ersetzt keine fehlende", k.preisliste("<html>" + preis_tabelle(PREISZEILEN[:-1] + [PREISZEILEN[2]]) + "</html>"), (k.PREISE, "fest"))
     for name, seite in (("ohne Tabelle", "<html><p>Preise auf Anfrage</p></html>"), ("leer", ""), ("leere Tabelle", "<table></table>")):
         p.eq("kino preisliste: " + name + " -> feste Werte", k.preisliste(seite), (k.PREISE, "fest"))
     p.eq("kino preisliste: feste Werte im Skript bleiben unberührt", json.dumps(k.PREISE), fest_vorher)
@@ -1499,6 +1544,7 @@ def pruefe_selbsttest(p):
         p.eq("selbsttest holen: höchstens 2 MB", len(st.holen("https://quelle.example/gross")[2]), 2_000_000)
     p.eq("selbsttest holen: Kennung und eigene Kopfzeile", (abrufe[0]["kopf"].get("user-agent"), abrufe[0]["kopf"].get("x-eigen")), (st.UA, "1"))
     p.eq("selbsttest json_von", [st.json_von(b'{"a":1}'), st.json_von(b"kaputt"), st.json_von(b"")], [{"a": 1}, None, None])
+    p.eq("selbsttest json_von: nur Objekte", [st.json_von(x) for x in (b'[{"a":1}]', b"[]", b"7", b'"x"', b"null", b"true")], [None] * 6)
     p.eq("selbsttest alter_h", [st.alter_h("2027-01-11T09:00:00Z", montag), st.alter_h("2027-01-11T09:30:00+01:00", montag), st.alter_h("gestern", montag), st.alter_h(None, montag),
                                 st.alter_h("2027-01-11T09:00:00", montag)], [1.0, 1.5, None, None, None])
 
@@ -1574,7 +1620,17 @@ def pruefe_selbsttest(p):
         ("DB-Fahrplan alt, Soll hat Fahrten", {"s4": s4(db={"plan": ms(vor(hours=27))})}, {}, dict(dbecht=kein_plan)),
         ("DB-Fahrplan alt, Fahrt vor 22 h", {"s4": s4(db={"plan": ms(vor(hours=27))}), "soll": {"tage": {tag(7): [[1, 0]], tag(-1): [[minute(vor(hours=22)), 0]]}}}, {}, dict(dbecht=kein_plan)),
         ("DB-Fahrplan alt, aber keine Fahrten im Fenster", {"s4": s4(db={"plan": ms(vor(hours=27))}), "soll": leer_tage}, {}, {}),
-        ("DB-Fahrplan alt, Abruf auch", {"s4": s4(db={"plan": ms(vor(hours=27)), "abruf": ms(vor(hours=3))}), "soll": leer_tage}, {}, dict(dbecht=kein_plan))]
+        ("DB-Fahrplan alt, Abruf auch", {"s4": s4(db={"plan": ms(vor(hours=27)), "abruf": ms(vor(hours=3))}), "soll": leer_tage}, {}, dict(dbecht=kein_plan)),
+        # Antwort ist JSON, aber kein Objekt (z. B. eine Liste): kein Absturz, sondern ein Fehlerpunkt
+        ("Daten als Liste", {"events": [{"updated": iso(vor(hours=1))}]}, {}, dict(veroeffentlichung=alt_text)),
+        ("Adresse als Liste", {"adr_heizung": [{"url": f"https://heizung.{konto}.workers.dev"}]}, {}, dict(heizung=fremd)),
+        ("Adresse unlesbar", {"adr_heizung": "kaputt"}, {}, dict(heizung=fremd)),
+        ("Speicher-Adresse als Liste", {"adr_daten": [1]}, {}, {k: v for k, v in ohne_seite.items() if k in ("s4", "speicher", "eigen", "freigabe", "fahrplan", "dbecht")}),
+        ("Abläufe als Liste", {"laeufe": [{"id": 1}]}, {}, dict(zeitgeber=None, abgleich=(False, "Datenabgleich nicht prüfbar (Abläufe nicht lesbar)"))),
+        ("Anstöße als Liste", {"anstoesse": [1]}, {}, dict(zeitgeber=(False, "Zeitgeber stößt den Abgleich nicht mehr an"))),
+        ("Aufträge als Liste", {"jobs1": [1]}, {}, dict(abgleich=(False, "Datenabgleich lief länger nicht"))),
+        ("Zähler antwortet mit Liste", {"s4": (200, [1], cors)}, {}, dict(s4=(False, "S4-Zähler steht"), fahrplan=(False, "S4-Zähler kennt den Soll-Fahrplan nicht"), dbecht=kein_echt)),
+        ("Fahrplan als Liste", {"soll": [1]}, {}, dict(fahrplan=veraltet))]
     for name, anders, env, neu in faelle:
         punkte, r, abrufe, aus, datei, gemeldet = lauf(anders, **env)
         p.eq("selbsttest – " + name, punkte, soll(**neu))
@@ -1596,7 +1652,8 @@ def pruefe_selbsttest(p):
     frisch, reif = json.dumps({"t": iso(vor(hours=19, minutes=59)), "ok": True, "punkte": []}), json.dumps({"t": iso(vor(hours=20)), "ok": True, "punkte": []})
     punkte, r, abrufe, aus, datei, gemeldet = lauf(alt=frisch, SELBSTTEST_ANLASS="zeitplan")
     p.eq("selbsttest zeitplan: jüngerer Test -> nichts tun, nichts melden", (r, abrufe, datei, gemeldet, "nichts zu tun" in aus), (0, [], json.loads(frisch), None, True))
-    for name, alt, anlass in (("Test 20 h alt", reif, "zeitplan"), ("Start von Hand trotz frischem Test", frisch, "hand"), ("kein früherer Test", None, "zeitplan"), ("früherer Test unlesbar", "{halb", "zeitplan")):
+    for name, alt, anlass in (("Test 20 h alt", reif, "zeitplan"), ("Start von Hand trotz frischem Test", frisch, "hand"), ("kein früherer Test", None, "zeitplan"), ("früherer Test unlesbar", "{halb", "zeitplan"),
+                            ("früherer Test als Liste", '[{"t": "2027-01-11T09:00:00Z"}]', "zeitplan")):
         punkte, r, abrufe, aus, datei, gemeldet = lauf(alt=alt, SELBSTTEST_ANLASS=anlass)
         p.eq("selbsttest: es wird geprüft – " + name, (punkte, r, gemeldet), (GRUEN, 0, "geprueft=1\n"))
     punkte, *_ = lauf(GITHUB_REPOSITORY=None, GH_TOKEN=None, SELBSTTEST_SEITE=seite)
@@ -1607,11 +1664,31 @@ def pruefe_selbsttest(p):
     p.eq("selbsttest: Datei und Protokoll ohne Adressen und Geheimnisse", sorted({v for t in texte for v in verboten if v in t}), [])
 
 
+# ---------- alle Skripte: Kodierung
+def pruefe_kodierung(p):
+    """Textdateien werden ausdrücklich als UTF-8 gelesen und geschrieben – sonst entschiede die Einstellung des Rechners
+    (Umlaute in Titeln, Namen, Hinweisen). Geprüft am Quelltext: read_text, write_text und open() im Textmodus."""
+    import ast
+    ohne = []
+    for datei in sorted(Path(__file__).resolve().parent.parent.glob("*.py")):
+        for k in ast.walk(ast.parse(datei.read_text(encoding="utf-8"))):
+            if not isinstance(k, ast.Call):
+                continue
+            f = k.func
+            modus = (k.args[1:2] or [kw.value for kw in k.keywords if kw.arg == "mode"] or [None])[0]
+            text = (isinstance(f, ast.Attribute) and f.attr in ("read_text", "write_text")) or (
+                isinstance(f, ast.Name) and f.id == "open" and not (isinstance(modus, ast.Constant) and "b" in str(modus.value)))
+            if text and not any(kw.arg == "encoding" for kw in k.keywords):
+                ohne.append(f"{datei.name}:{k.lineno}")
+    p.eq("Kodierung: jede Textdatei mit encoding (Skripte unter scripts/)", ohne, [])
+
+
 # ---------- Ablauf
-TEILE = (pruefe_baeder, pruefe_events, pruefe_kino, pruefe_germering, pruefe_soll, pruefe_pollen, pruefe_ferien, pruefe_selbsttest)
+TEILE = (pruefe_baeder, pruefe_events, pruefe_kino, pruefe_germering, pruefe_soll, pruefe_pollen, pruefe_ferien, pruefe_selbsttest, pruefe_kodierung)
 
 
 def lauf(p):
+    p.eq("Prüflauf: sys.argv neutral (kein Teilname, den ein Skript als Datei nähme)", sys.argv, ["pruefen"])
     for teil in TEILE:
         try:
             teil(p)

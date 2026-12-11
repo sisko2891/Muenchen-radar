@@ -309,7 +309,8 @@ def stunden(tag, nr, bis_minute=None):
     """Wert je Stunde (H0 … H1): das Mittel aller Messungen der Stunde (h:00 bis h:59). Ohne Messung in der Stunde
        (ausgefallene Läufe) der Wert zur halben Stunde aus den Nachbarn, siehe wert_um. Mit bis_minute (heute): Stunden,
        die noch nicht begonnen haben, bleiben leer; die laufende ist das Mittel ihrer bisherigen Messungen."""
-    reihe, ts = tag.get("a", {}).get(nr) or [], tag.get("t") or []
+    a = tag.get("a")
+    reihe, ts = (a.get(nr) if isinstance(a, dict) else None) or [], tag.get("t") or []   # beschädigter Tag: keine Werte
     if not isinstance(reihe, list) or not isinstance(ts, list):
         return [None] * (H1 - H0 + 1)
     aus = []
@@ -322,6 +323,17 @@ def stunden(tag, nr, bis_minute=None):
     return aus
 
 
+def datum_ok(k):
+    """Tagesschlüssel JJJJ-MM-TT eines echten Datums? Beschädigte (z. B. „2026-13-45“) werden übersprungen."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", k):
+        return False
+    try:
+        date.fromisoformat(k)
+        return True
+    except ValueError:
+        return False
+
+
 def auswerten(zeit, namen):
     heute = zeit.date()
     monate, tage = sorted({(heute - timedelta(days=n)).strftime("%Y-%m") for n in range(FENSTER + 1)}), {}
@@ -330,7 +342,7 @@ def auswerten(zeit, namen):
         d = monat_lesen(m)
         maxe.update({k: v for k, v in d["max"].items() if isinstance(v, int) and v > 0})
         for k, v in d["tage"].items():
-            if isinstance(v, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", k):
+            if isinstance(v, dict) and datum_ok(k):
                 tage[k] = v
     fenster = {k: v for k, v in tage.items() if 0 < (heute - date.fromisoformat(k)).days <= FENSTER}
     bereiche = {}
@@ -354,7 +366,7 @@ def auswerten(zeit, namen):
             b["schnitt"] = [[round(summe[wt][i] / zahl[wt][i], 1) if zahl[wt][i] else None for i in range(H1 - H0 + 1)] for wt in range(7)]
         bereiche[nr] = b
     erste = sorted((OUT / "baeder").glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].json"))
-    seit = min((k for k in monat_lesen(erste[0].stem)["tage"]), default=None) if erste else None
+    seit = min((k for k in monat_lesen(erste[0].stem)["tage"] if datum_ok(k)), default=None) if erste else None
     # der jüngste Wert mit seinem Zeitpunkt: daraus zeigt die Seite „jetzt“
     letzter = None
     mit_wert = [k for k, v in tage.items() if isinstance(v.get("t"), list) and v["t"] and isinstance(v.get("a"), dict)]
@@ -409,11 +421,12 @@ def main():
             time.sleep(0.5)             # die Seiten der SWM nicht im Sekundentakt abfragen
     print("Seiten: gelesen", gelesen, "· unverändert übernommen", len(baeder) - gelesen, "· Fehler", fehler)
 
-    if not neu_wert and not gelesen and "letzter" in alt:      # (ohne „letzter“: Datei eines älteren Stands, einmal neu schreiben)
-        if werte is None and fehler:
+    if not neu_wert and not gelesen:
+        if werte is None and fehler:   # auch beim ersten Lauf ohne alte Datei: keine leere baeder.json schreiben
             raise SystemExit("weder Zählung noch Seiten lesbar – alte Daten bleiben")
-        print("nichts Neues – nichts geschrieben")
-        return
+        if "letzter" in alt:           # (ohne „letzter“: Datei eines älteren Stands, einmal neu schreiben)
+            print("nichts Neues – nichts geschrieben")
+            return
     bereiche, seit, tage, letzter = auswerten(zeit, namen)
     schreiben(OUT / "baeder.json", {"stand": zeit.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "h0": H0, "h1": H1,
                                     "seit": seit, "tage": tage, "letzter": letzter, "baeder": baeder, "bereiche": bereiche})

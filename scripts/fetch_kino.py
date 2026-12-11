@@ -54,12 +54,13 @@ def euro(s):
 
 
 def preisliste(seite):
-    """Preistabelle lesen (mit Spaltenverbund). Bei unerwartetem Aufbau bleiben die festen Werte."""
+    """Preistabelle lesen (mit Spaltenverbund). Bei unerwartetem Aufbau bleiben die festen Werte – alle oder keiner:
+    fehlt auch nur einer, gilt die ganze feste Liste (keine Mischung aus gelesenen und festen Preisen)."""
     p = dict(PREISE)
     tab = re.search(r"<table.*?</table>", seite, flags=re.S)
     if not tab:
         return p, "fest"
-    gelesen = 0
+    gelesen = set()
     for tr in re.findall(r"<tr.*?</tr>", tab.group(0), flags=re.S):
         cells = re.findall(r"<t[hd]([^>]*)>(.*?)</t[hd]>", tr, flags=re.S)
         if len(cells) < 2:
@@ -76,12 +77,12 @@ def preisliste(seite):
                else "kind" if label.startswith(("kinder", "kids")) and "ab 18" not in label else None)   # die Zeile hieß erst „Kinder …“, dann „Kids- & Family Ticket“
         if key and len(werte) == 4 and all(v and 3 < v < 30 for v in werte):
             p[key] = werte
-            gelesen += 1
+            gelesen.add(key)
         for k, wort in (("premium", "premium-sessel"), ("k6", "(m)k6"), ("dolby", "dolby cinema")):
             if wort in label and len(werte) >= 1 and werte[0] and 0 < werte[0] < 15:
                 p[k] = werte[0]
-                gelesen += 1
-    return p, ("gelesen" if gelesen >= 8 else "fest")
+                gelesen.add(k)
+    return (p, "gelesen") if gelesen == set(PREISE) else (dict(PREISE), "fest")
 
 
 def feiertage(y):
@@ -249,7 +250,7 @@ def main():
     out, zaehl, zuschlag = rechne(vs, p)
     out.sort(key=lambda x: (x["d"], x["z"], x["t"]))
     OUT.write_text(json.dumps({"stand": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "preisliste": quelle,
-                               "zuschlag_premium": p["premium"], "mathaeser": out}, ensure_ascii=False, separators=(",", ":")))
+                               "zuschlag_premium": p["premium"], "mathaeser": out}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"Mathäser: {len(out)} Vorstellungen, {len({x['t'] for x in out})} Filme, Tage {out[0]['d']} bis {out[-1]['d']} | Preisliste {quelle} |",
           dict(zaehl), "| Filme mit Zuschlag:", sum(1 for v in zuschlag.values() if v > 0))
 

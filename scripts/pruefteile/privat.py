@@ -8,6 +8,7 @@ echten Einträgen nichts zu tun. Dienstplan-Portal, TimeTree und Speicher-Dienst
 """
 import base64
 import contextlib
+import email.message
 import hashlib
 import io
 import json
@@ -17,6 +18,8 @@ import sys
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
+import urllib.response
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -439,6 +442,7 @@ def sauber(p, name, *laeufe):
 
 
 def lauf(p):
+    p.eq("Prüflauf: sys.argv neutral (kein Teilname, den ein Skript als Datei nähme)", sys.argv, ["pruefen"])
     with p.umgebung(**{k: None for k in UMGEBUNG}), p.setze(time, "sleep", SCHLAF.append):
         m = SimpleNamespace(daten=p.modul("daten", neu=True))     # frisch und in dieser Reihenfolge: die drei hängen zusammen
         m.fp = p.modul("fetch_privat", neu=True)
@@ -481,6 +485,12 @@ def daten_pruefen(p, m):
         p.eq("url: leere Adresse bleibt leer, auch im Test", url("", DATEN_TEST="1"), None)
         datei.write_text("kein JSON")
         p.eq("url: unlesbare Datei", daten.url(), None)
+        p.eq("url: Adresse ist kein Text – keine Adresse statt Absturz", [url(a, DATEN_TEST=t) for a in (123, 1.5, True, [SPEICHER], {"url": SPEICHER}) for t in (None, "1")], [None] * 10)
+        kein_objekt = []
+        for inhalt in ([{"url": SPEICHER}], SPEICHER, 7, None):
+            datei.write_text(json.dumps(inhalt))
+            kein_objekt.append(daten.url())
+        p.eq("url: Datei ist kein Objekt – keine Adresse", kein_objekt, [None] * 4)
         url(SPEICHER)
 
         def bei(name, werte, fn):
@@ -537,6 +547,32 @@ def daten_pruefen(p, m):
         p.eq("Netzfehler, dann erreichbar", versuche(urllib.error.URLError("nachgestellt"), ok), (ok, 2, [3]))
         p.eq("erst Störung, dann Netzfehler", versuche((500, {}), (500, {}), OSError("nachgestellt")), ("Speicher nicht erreichbar (OSError)", 3, [3, 6]))
         p.wirft("200 ohne JSON ist ein Fehler", lambda: versuche("<html>kein JSON</html>"), ValueError)
+
+        # Weiterleitungen: nicht folgen (die Schlüssel in den Kopfzeilen gingen sonst mit an die neue Adresse), sondern Fehler.
+        # Nachgestellt ist hier die unterste Ebene von urllib – so entscheidet der Opener des Skripts selbst, ob er folgt.
+        def umgeleitet(code, fn):
+            gefragt = []
+
+            def https_open(_handler, anfrage):
+                gefragt.append((anfrage.full_url, anfrage.get_header("X-upload-key"), anfrage.get_header("X-castle-key")))
+                kopf = email.message.Message()
+                kopf["Location"] = "https://fremd.example.com/sammeln"
+                antwort = urllib.response.addinfourl(io.BytesIO(b"{}"), kopf, anfrage.full_url, code)
+                antwort.msg = "nachgestellt"
+                return antwort
+
+            with p.setze(urllib.request.HTTPSHandler, "https_open", https_open):
+                try:
+                    fn()
+                    erg = "kein Fehler"
+                except RuntimeError as e:
+                    erg = str(e)
+            return erg, gefragt
+
+        p.eq("Weiterleitung (301, 302, 303, 307, 308): Fehler, kein Abruf bei der neuen Adresse", [umgeleitet(c, lambda: daten.stand("privat")) for c in (301, 302, 303, 307, 308)],
+             [(f"Speicher antwortet mit {c}", [(SPEICHER + "/stand/privat", UPLOAD, None)]) for c in (301, 302, 303, 307, 308)])
+        p.eq("Weiterleitung beim Lesen: Fehler, Zugangsschlüssel bleibt beim eigenen Dienst", umgeleitet(302, lambda: daten.lesen("privat", PIN)),
+             ("Speicher antwortet mit 302", [(SPEICHER + "/blob/privat", UPLOAD, zugang_soll(PIN, "privat", RUNDEN)[0])]))
 
         key = zugang_soll(PIN, "privat", RUNDEN)
         with p.netz([(MS, {"inhalt": {"v": 1}, "t": 5})]) as abrufe:
@@ -1320,6 +1356,7 @@ def kalender_teile(p, m):
     fk = m.fk
     p.eq("color_css", [fk.color_css(c) for c in (0x0A0B0C, 0xFF123456, 0, "aabbcc", "#AABBCC", "rot", "#abc", "aabbccdd", None, 1.5, ["aabbcc"])],
          ["#0a0b0c", "#123456", "#000000", "#aabbcc", "#AABBCC", None, None, None, None, None, None])
+    p.eq("color_css: Zeilenumbruch am Ende ist keine Farbe", [fk.color_css(c) for c in ("aabbcc\n", "#aabbcc\n", "\naabbcc")], [None, None, None])
     p.eq("Zeitraum: 16 Tage ab heute, feste Größe der Ablage", (fk.DAYS, fk.PAD_TO, fk.BASE), (16, 64000, TIMETREE))
 
     # Vorkommen im Zeitraum (ab Mitternacht in München am 24.03.2031, über die Zeitumstellung am 30.03. hinweg)
@@ -1340,6 +1377,16 @@ def kalender_teile(p, m):
           "ohne Dauer am Beginn": ["24.03. 00:00"], "ohne Dauer davor": []})
     p.eq("expand: ganztägig – erster und letzter Tag des Zeitraums, mehrtägig von davor", [wann(ganztag("Probe", (2031, *v), (2031, *b)), UTC) for v, b in (
         ((3, 22), (3, 22)), ((3, 24), (3, 24)), ((4, 8), (4, 8)), ((4, 9), (4, 9)), ((3, 20), (3, 25)))], [[], ["24.03. 00:00"], ["08.04. 00:00"], [], ["20.03. 00:00"]])
+    # ganztägig gilt bis zum Ende des (letzten) Tages in München, Ende exklusiv: gestern ist vorbei, heute zählt
+    p.eq("expand: ganztägig – gestern vorbei, heute im Zeitraum (auch mehrtägig)", [wann(ganztag("Probe", (2031, *v), (2031, *b)), UTC) for v, b in (
+        ((3, 23), (3, 23)), ((3, 20), (3, 23)), ((3, 24), (3, 24)), ((3, 20), (3, 24)))], [[], [], ["24.03. 00:00"], ["20.03. 00:00"]])
+    ortszeit = lambda tag: {**ganztag("Probe", (2031, 3, tag)), "start_at": ms(2031, 3, tag, zone=BERLIN), "end_at": ms(2031, 3, tag, zone=BERLIN)}
+    p.eq("expand: ganztägig um Mitternacht Ortszeit – ebenso", [wann(ortszeit(23), UTC), wann(ortszeit(24), UTC)], [[], ["23.03. 23:00"]])
+    p.eq("expand: ganztägige Serie – das Vorkommen von gestern zählt nicht mehr",
+         [wann(ganztag("Probe", (2031, 3, 20), recurrences=[f"RRULE:FREQ=DAILY;COUNT={n}"]), UTC) for n in (4, 5)], [[], ["24.03. 00:00"]])
+    sommer = datetime(2031, 6, 9, 22, 0, tzinfo=UTC)   # Mitternacht in München zur Sommerzeit
+    p.eq("expand: ganztägig zur Sommerzeit – gestern vorbei, heute im Zeitraum",
+         [wann(ganztag("Probe", (2031, 6, t)), UTC, sommer, sommer + timedelta(days=16)) for t in (9, 10)], [[], ["10.06. 00:00"]])
     woche = probe((1, 8, 18, 0), (1, 8, 19, 0), recurrences=["RRULE:FREQ=WEEKLY"])
     p.eq("expand: wöchentlich – die Ortszeit bleibt über die Umstellung auf Sommerzeit gleich", (wann(woche), wann(woche, UTC)),
          (["26.03. 18:00", "02.04. 18:00"], ["26.03. 17:00", "02.04. 16:00"]))
@@ -1516,6 +1563,22 @@ def kalender_ablauf(p, m):
         p.eq("Termine: nichts erhalten sieht aus wie jede andere unerwartete Antwort (kein leerer Stand)", leer,
              [("", "Abruf der Termine gescheitert (Antwort unerwartet) – der bisherige Stand bleibt", ["verlauf"])] * 3)
         sauber(p, "Termine mit Störung", *laeufe)
+
+        # Speicher gestört (vor oder nach dem Abruf): kurze, neutrale Meldung, roter Lauf, kein Traceback
+        speicher_rot = "Termine nicht abgeglichen: geschützter Speicher gestört (RuntimeError)"
+        sp, tt = neu()
+        sp.anders["blob"] = (500, {"error": "nachgestellt"})
+        r = termine(p, m, sp, tt, KT)
+        p.eq("Termine: Speicher beim Lesen gestört – rot, neutral, kein Abruf bei TimeTree", (r.aus, r.ende, r.fern), ("", speicher_rot, []))
+        sp, tt = neu()
+        sp.zu = True
+        r2 = termine(p, m, sp, tt, KT)
+        p.eq("Termine: Speichern abgelehnt – rot, neutral, nichts abgelegt", (r2.aus, r2.ende, sorted(sp.b)), ("", speicher_rot, []))
+        sp, tt = neu()
+        sp.anders["stand"] = sp.anders["blob"] = sp.anders["zugang"] = TimeoutError(SPEICHER)
+        r3 = termine(p, m, sp, tt, KT)
+        p.eq("Termine: Speicher nicht erreichbar – rot, ohne Adresse", (r3.aus, r3.ende, r3.fern), ("", speicher_rot, []))
+        sauber(p, "Termine mit gestörtem Speicher", r, r2, r3)
 
         # fehlende Secrets
         sp, tt = neu()

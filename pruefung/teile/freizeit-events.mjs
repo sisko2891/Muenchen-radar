@@ -185,13 +185,14 @@ export default async function (p) {
     const s = await p.seite({ hash: "freizeit", quellen: [KINO_LEER, datei("events", () => was === "aus" ? "aus" : was === "kaputt" ? { events: 5 } :
       events(U, was === "neu" ? { stand: U + 50 * MIN, mehr: [{ title: "Frisch dazugekommen", tag: "konzert", firstSeen: iso(U + 50 * MIN), presale: iso(U + 90 * MIN).slice(0, 16) }] } : { stand: U - 5 * TAG }))] });
     await da(s);
-    p.eq("alte Datei: der Stand nennt ihr Datum", await s.text("#ev-stamp"), "Stand 08.01., 10:30 · muenchen.de ✓ · Ticketmaster ✗");
+    p.eq("alte Datei: der Stand nennt ihr Datum und warnt", [await s.text("#ev-stamp"), await s.js(() => document.querySelector("#ev-stamp").classList.contains("alt"))], ["Stand 08.01., 10:30 · veraltet · muenchen.de ✓ · Ticketmaster ✗", true]);
     await filter(s, "konzert");
     was = "neu"; await s.zeit(STD); await s.gehe("freizeit");
     p.eq("nach einer Stunde: neue Datei geladen (neuer Eintrag mit Vorverkauf, neuer Stand)", [(await zeilen(s)).filter(z => /Frisch/.test(z)), await s.text("#ev-stamp"), s.an("data/events.json").length],
       [["13Jan 27 | Frisch dazugekommen | neu,VVK ab 13.01., 12:00 | Beispielhalle · muenchen.de"], "Stand 13.01., 11:20 · muenchen.de ✓ · Ticketmaster ✗", 2]);
     was = "aus"; await s.zeit(STD); await s.gehe("freizeit");
-    p.eq("Ausfall beim Nachladen: Liste und Stand bleiben", [(await titel(s)).length, await s.text("#ev-stamp")], [8, "Stand 13.01., 11:20 · muenchen.de ✓ · Ticketmaster ✗"]);
+    p.eq("Ausfall beim Nachladen: Liste und Stand bleiben", [(await titel(s)).length, await s.text("#ev-stamp"), await s.js(() => document.querySelector("#ev-stamp").classList.contains("alt"))], [8, "Stand 13.01., 11:20 · muenchen.de ✓ · Ticketmaster ✗", false]);
+    p.eq("Ausfall beim Nachladen: trotzdem neu gezeichnet (begonnener Vorverkauf ohne „ab“, ohne Tipp)", (await zeilen(s)).filter(z => /Frisch/.test(z)), ["13Jan 27 | Frisch dazugekommen | neu | Beispielhalle · muenchen.de"]);
     await filter(s, "konzert");                        // neu zeichnen wie nach jedem Tipp
     p.eq("begonnener Vorverkauf steht nicht mehr als „ab“ da", [(await zeilen(s)).filter(z => /Frisch/.test(z)), await s.text("#ev-stamp"), s.an("data/events.json").length],
       [["13Jan 27 | Frisch dazugekommen | neu | Beispielhalle · muenchen.de"], "Stand 13.01., 11:20 · muenchen.de ✓ · Ticketmaster ✗", 3]);
@@ -212,7 +213,9 @@ export default async function (p) {
     await zeitraum(s, "we");
     p.eq("Freitag: Wochenende ist 1./2.1.2028", (await titel(s)).includes("Neujahrskonzert") && (await s.text("#ev-count")) === "3 Events", true);
     await zeitraum(s, "heute");
-    await s.zeit(STD); await s.gehe("freizeit");       // 00:30 Uhr am 1.1.; die Liste kommt mit dem stündlichen Laden neu
+    await s.zeit(31 * MIN); await s.gehe("freizeit");  // 00:01 Uhr am 1.1., vor dem stündlichen Laden: neu gezeichnet, nicht neu geladen
+    p.eq("kurz nach Mitternacht: „heute“ ist schon der 1.1.2028", [await titel(s), s.an("data/events.json").length], [["Konzert der Kartografen", "Silvestergala", "Neujahrskonzert"], 1]);
+    await s.zeit(30 * MIN); await s.gehe("freizeit");  // 00:31 Uhr; die Liste kommt mit dem stündlichen Laden neu
     p.eq("nach Mitternacht: „heute“ ist der 1.1.2028", await titel(s), ["Konzert der Kartografen", "Silvestergala", "Neujahrskonzert"]);
     await s.zu();
   }

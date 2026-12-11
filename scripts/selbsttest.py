@@ -33,10 +33,12 @@ def holen(url, kopf=None, zeit=25):
 
 
 def json_von(inhalt):
+    """JSON-Objekt oder None – auch eine Liste, Zahl o. Ä. gilt als unlesbar (die Prüfungen melden das als Fehler)"""
     try:
-        return json.loads(inhalt)
+        d = json.loads(inhalt)
     except Exception:
         return None
+    return d if isinstance(d, dict) else None
 
 
 def alter_h(iso, jetzt):
@@ -76,12 +78,13 @@ def seite_pruefen(t, seite, herkunft, jetzt):
     dienste = {}
     for name in ("daten", "heizung", "licht", "weg", "sauger", "musik"):
         c, _, d = holen(seite + f"data/{name}.json")
-        u = (json_von(d) or {}).get("url") if c == 200 else None
+        obj = json_von(d) if c == 200 else {}          # None: Datei da, aber kein JSON-Objekt
+        u = obj.get("url") if obj is not None else None
         # Passwörter gehen nur an die eigenen Dienste (wie in daten.py): genau ein Rechnername unter dem eigenen workers.dev-Konto
         if isinstance(u, str) and re.fullmatch(r"https://[a-z0-9-]+\.katzingers-castle\.workers\.dev", u):
             dienste[name] = u
-        elif u:
-            dienste[name] = False                      # Adresse da, aber nicht die eines eigenen Dienstes: melden, nichts hinschicken
+        elif u or obj is None:
+            dienste[name] = False                      # Adresse da, aber nicht die eines eigenen Dienstes (oder unlesbar): melden, nichts hinschicken
     return dienste
 
 
@@ -239,7 +242,7 @@ def db_pruefen(t, seite, dienste, herkunft, jetzt):
 def main():
     jetzt = datetime.now(timezone.utc)
     if os.environ.get("SELBSTTEST_ANLASS") == "zeitplan" and OUT.exists():
-        a = alter_h((json_von(OUT.read_text()) or {}).get("t"), jetzt)
+        a = alter_h((json_von(OUT.read_text(encoding="utf-8")) or {}).get("t"), jetzt)
         if a is not None and a < 20:
             print("Selbsttest: letzter Test ist jünger als 20 Stunden – nichts zu tun")
             return 0
@@ -255,9 +258,10 @@ def main():
     db_pruefen(t, seite, dienste, herkunft, jetzt)
     ok = all(p["ok"] for p in t.punkte)
     if os.environ.get("GITHUB_OUTPUT"):   # nur ein echter Test bewertet den Lauf (ein übersprungener meldet nichts doppelt)
-        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
             f.write("geprueft=1\n")
-    OUT.write_text(json.dumps({"t": jetzt.strftime("%Y-%m-%dT%H:%M:%SZ"), "ok": ok, "punkte": t.punkte}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    OUT.write_text(json.dumps({"t": jetzt.strftime("%Y-%m-%dT%H:%M:%SZ"), "ok": ok, "punkte": t.punkte}, ensure_ascii=False, separators=(",", ":")) + "\n",
+                   encoding="utf-8")
     print(f"Selbsttest: {sum(p['ok'] for p in t.punkte)} von {len(t.punkte)} in Ordnung")
     for p in t.punkte:
         if not p["ok"]:

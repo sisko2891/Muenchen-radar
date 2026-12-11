@@ -98,7 +98,7 @@ def events(cal_id):
 def color_css(c):
     if isinstance(c, int):
         return "#%06x" % (c & 0xFFFFFF)
-    if isinstance(c, str) and re.match(r"^#?[0-9a-fA-F]{6}$", c):
+    if isinstance(c, str) and re.fullmatch(r"#?[0-9a-fA-F]{6}", c):   # fullmatch: auch kein Zeilenumbruch am Ende
         return c if c.startswith("#") else "#" + c
     return None
 
@@ -114,10 +114,18 @@ def expand(ev, start, end):
     except Exception:
         pass
     s_local, dur = s.astimezone(tz), e - s
-    ex = timedelta(days=1) if ev.get("all_day") else timedelta(0)  # ganztägig: Ende ist inklusive
+    ex = timedelta(days=1) if ev.get("all_day") else timedelta(0)  # ganztägig: Ende ist inklusive (Suchfenster für Vorkommen)
+
+    def bis(t):
+        """Ende (exklusiv): ganztägig gilt der letzte Tag bis Mitternacht in München (Tag wie in build(): +12 h), sonst t"""
+        if not ev.get("all_day"):
+            return t
+        tag = (t + timedelta(hours=12)).date() + timedelta(days=1)
+        return datetime(tag.year, tag.month, tag.day, tzinfo=TZ).astimezone(timezone.utc)
+
     rec = [r for r in (ev.get("recurrences") or []) if r]
     # im Zeitraum: endet nach dessen Beginn – oder hat keine Dauer und liegt darin (z. B. eine Erinnerung um 0:00 Uhr heute)
-    einzeln = [(s, e)] if s < end and (e + ex > start or (e == s and s >= start)) else []
+    einzeln = [(s, e)] if s < end and (bis(e) > start or (e == s and s >= start)) else []
     if not rec:
         return einzeln
     lokal = lambda m: datetime.strptime(m, "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc).astimezone(tz).replace(tzinfo=None)
@@ -153,7 +161,7 @@ def expand(ev, start, end):
         if occ in aus_zeit or occ.strftime("%Y%m%d") in aus_tag:
             continue
         o = occ.replace(tzinfo=tz).astimezone(timezone.utc)
-        if o < end and (o + dur + ex > start or (not dur and o >= start)):   # gleiche Grenzen wie bei Einzelterminen
+        if o < end and (bis(o + dur) > start or (not dur and o >= start)):   # gleiche Grenzen wie bei Einzelterminen
             res.append((o, o + dur))
     return res
 
@@ -215,6 +223,15 @@ def main():
         return
     if not daten.aktiv():
         raise SystemExit("Schlüssel für den geschützten Speicher fehlt (wird aus CLOUDFLARE_API_TOKEN abgeleitet)")
+    try:
+        abgleich(pw)
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001 – Speicher gestört: kurze Meldung statt Traceback, ohne Inhalte (das Protokoll ist öffentlich)
+        raise SystemExit(f"Termine nicht abgeglichen: geschützter Speicher gestört ({type(e).__name__})") from None
+
+
+def abgleich(pw):
     verlauf = verlauf_lesen()
     if not SOFORT and jetzt() - (verlauf.get("kal_fehler_t") or 0) < FEHLER_PAUSE_H * 3600:
         print(f"Letzter Abruf ist gescheitert – nächster Versuch frühestens {FEHLER_PAUSE_H} h danach (oder manuell starten)")

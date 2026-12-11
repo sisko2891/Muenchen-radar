@@ -118,14 +118,14 @@ def main():
             pass
     alt = None
     try:
-        alt = json.loads(OUT.read_text())
+        alt = json.loads(OUT.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     if alt == d:
         print("Soll-Fahrplan unverändert")
         return
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n")
+    OUT.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     n = sum(len(v) for v in d["tage"].values())
     print(f"Soll-Fahrplan gespeichert: {len(d['tage'])} Tage, {n} Fahrten, Version {d['version'] or '?'}")
 

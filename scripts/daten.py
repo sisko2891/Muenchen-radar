@@ -23,9 +23,13 @@ UA = "katzingers-castle-abgleich/1.0"
 def url():
     """Adresse des Dienstes (schreibt der Ablauf daten-deploy.yml nach data/daten.json) oder None."""
     try:
-        u = (json.loads((ROOT / "data" / "daten.json").read_text()).get("url") or "").rstrip("/")
+        d = json.loads((ROOT / "data" / "daten.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    u = d.get("url") if isinstance(d, dict) else None
+    if not isinstance(u, str):      # keine oder keine lesbare Adresse (Zahl, Liste …)
+        return None
+    u = u.rstrip("/")
     # der Schreibschlüssel geht nur an den eigenen Dienst: genau ein Rechnername unter dem eigenen workers.dev-Konto,
     # nichts dahinter (für lokale Tests: DATEN_TEST=1)
     ok = re.fullmatch(r"https://[a-z0-9-]+\.katzingers-castle\.workers\.dev", u) or os.environ.get("DATEN_TEST") == "1"
@@ -68,6 +72,16 @@ def zugang(geheimnis, name):
     return hashlib.sha256(zugangsschluessel(geheimnis, name)).hexdigest()
 
 
+class _OhneWeiterleitung(urllib.request.HTTPRedirectHandler):
+    """Weiterleitungen nie folgen: die Schlüssel in den Kopfzeilen gingen sonst mit an die neue Adresse."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
+
+
+_opener = urllib.request.build_opener(_OhneWeiterleitung)
+
+
 def _call(methode, pfad, kopf=None, body=None):
     data = json.dumps(body, separators=(",", ":")).encode() if body is not None else None
     letzter = None
@@ -75,7 +89,7 @@ def _call(methode, pfad, kopf=None, body=None):
         req = urllib.request.Request(url() + pfad, method=methode, data=data,
                                      headers={"User-Agent": UA, "Content-Type": "application/json", "X-Upload-Key": _key(), **(kopf or {})})
         try:
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with _opener.open(req, timeout=40) as r:   # Weiterleitung -> HTTPError 3xx -> Fehler beim Aufrufer
                 return r.status, json.loads(r.read().decode() or "{}")
         except urllib.error.HTTPError as e:
             if e.code >= 500 and versuch < 2:      # Störung beim Dienst: kurz warten, erneut versuchen

@@ -248,8 +248,8 @@ export default async function (p) {
     await s.tippe('#musik [data-mu="blatt-raum"]'); await s.warte(() => document.querySelectorAll("#mu-s .mu-raum").length > 5, { was: "viele Räume" });
     for (const [b, h] of [[1180, 820], [390, 844]]) {
       await s.groesse(b, h);
-      p.eq(`${b}×${h}: höchstens 16 Räume, Fenster nicht breiter als das Bild, Liste rollt, Namen gekürzt`, await s.js(() => { const k = document.querySelector(".mu-s-k").getBoundingClientRect(), i = document.querySelector("#mu-s-i");
-        return [document.querySelectorAll("#mu-s .mu-raum").length, k.left >= 0 && k.right <= innerWidth, i.scrollHeight > i.clientHeight, i.scrollWidth <= i.clientWidth + 1,
+      p.eq(`${b}×${h}: höchstens 16 Räume, Fenster nicht breiter als das Bild, Liste rollt, Namen gekürzt, Fenster ganz im Bild`, await s.js(() => { const k = document.querySelector(".mu-s-k").getBoundingClientRect(), i = document.querySelector("#mu-s-i");
+        return [document.querySelectorAll("#mu-s .mu-raum").length, k.left >= 0 && k.right <= innerWidth && k.top >= 0 && k.bottom <= innerHeight, i.scrollHeight > i.clientHeight, i.scrollWidth <= i.clientWidth + 1,
           [...document.querySelectorAll("#mu-s .mu-raum button")].every(x => { const r = x.getBoundingClientRect(); return r.right <= innerWidth && r.width >= 44; })]; }), [16, true, true, true, true]);
     }
     await s.groesse(1180, 820); await s.taste("Escape");
@@ -375,6 +375,7 @@ export default async function (p) {
     p.eq("Handy: Musik öffnet sich nicht von selbst, die Kachel steht da", [await offen(s), await s.js(() => document.querySelector("#fokus-kacheln .mu-k b")?.textContent)], [false, "Nordlicht über Aubing"]);
     await s.tippe("#fokus-kacheln .mu-k");
     p.eq("Handy: Kachel antippen zeigt groß", [await offen(s), (await gross(s)).titel], [true, "Nordlicht über Aubing"]);
+    p.eq("Handy: große Ansicht ragt nirgends über den Rand", await s.js(() => [...document.querySelectorAll("#mu-g *")].filter(x => !x.closest("#mu-hg")).filter(x => { const r = x.getBoundingClientRect(); return r.width && (r.right > innerWidth + 0.5 || r.left < -0.5); }).map(x => x.id || x.className || x.tagName)), []);
     await s.tippe('#mu-g [data-mu="zu"]'); await s.gehe("freizeit");
     p.eq("Handy: Kasten auf „Freizeit“ passt ins Bild", await s.js(() => { const b = document.querySelector("#musik").getBoundingClientRect(); return [document.documentElement.scrollWidth <= innerWidth, b.left >= 0 && b.right <= innerWidth, document.querySelector("#musik .mu-jetzt b").textContent]; }), [true, true, "Nordlicht über Aubing"]);
     await s.zu();

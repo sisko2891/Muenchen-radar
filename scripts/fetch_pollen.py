@@ -16,7 +16,7 @@ NAME = {"Graeser": "Gräser", "Beifuss": "Beifuß"}
 
 def laden():
     if len(sys.argv) > 1:
-        return json.loads(Path(sys.argv[1]).read_text())
+        return json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0 (compatible; Datenabruf/1.0)"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read().decode("utf-8"))
@@ -48,7 +48,7 @@ def main():
         raise SystemExit("keine Werte für die Region – alte Datei bleibt")
     OUT.write_text(json.dumps({"stand": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                                "ausgabe": d.get("last_update"), "region": reg.get("partregion_name") or reg.get("region_name"),
-                               "tage": tage}, ensure_ascii=False, indent=1))
+                               "tage": tage}, ensure_ascii=False, indent=1), encoding="utf-8")
     print("Pollen gespeichert:", len(tage), "Tage,", reg.get("partregion_name"),
           "| belastet heute:", sum(1 for v in tage.get(tag0.isoformat(), {}).values() if v > 0))
 

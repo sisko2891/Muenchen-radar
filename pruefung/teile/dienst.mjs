@@ -249,7 +249,8 @@ export default async function (p) {
     p.wahr("Gerätekennung im Kopf, wie gespeichert", /^[0-9a-f]{32}$/.test(g.geraet) && g.geraet === geraet);
     p.eq("falsche PIN: nichts gezeigt, nichts gemerkt", [await zeilen(s), Object.keys(await lager(s)).filter(k => /privatPin|ablage|zugang/.test(k)), await s.js(() => document.querySelector("#pin-input").value)], [[], [], "pin-9999-falsch"]);
     p.eq("dieselbe falsche PIN zählt nicht doppelt", await pinTippen(s, "pin-9999-falsch"), "PIN falsch (noch 4 Versuche)");
-    for (const n of [1, 2, 3]) await pinTippen(s, "pin-falsch-" + n);
+    for (const n of [1, 2]) await pinTippen(s, "pin-falsch-" + n);
+    p.eq("vierter Fehlversuch: Einzahl", await pinTippen(s, "pin-falsch-3"), "PIN falsch (noch 1 Versuch)");
     p.eq("fünfter Fehlversuch", await pinTippen(s, "pin-falsch-4"), "PIN falsch (noch 0 Versuche)");
     p.eq("gesperrt: auch die richtige PIN öffnet nicht", await pinTippen(s, PIN), "Zu viele Fehlversuche – gesperrt bis 10:45");
     p.eq("gesperrt: nichts gezeigt, nichts gemerkt", [await zeilen(s), Object.keys(await lager(s)).filter(k => /privatPin|ablage:privat/.test(k))], [[], []]);
@@ -274,6 +275,16 @@ export default async function (p) {
     await frisch(s); await offen(s, "nach Neuladen ohne PIN-Eingabe");
     p.wahr("Neuladen: Dienste frisch geholt", d.gesehen.slice(vor).some(x => x.pfad === "/blob/privat" && x.key === zugangSchluessel(PIN, "privat")));
     p.eq("Neuladen: kein PIN-Feld", await s.sichtbar("#pin-form"), false);
+    await s.zu();
+  }
+
+  // ---------- Ablage passt nicht zur (vom Speicher bestätigten) PIN: ehrliche Meldung statt „PIN falsch“
+  {
+    const d = speicher({ uhr: U, privat: null });
+    d.ablegen("privat", plan(U), "andere-pin-erfunden", { p: zugangHash(PIN, "privat") });
+    const s = await p.seite({ hash: "dienst", quellen: d.quellen });
+    p.eq("Ablage nicht lesbar: Meldung nennt die Ablage, nicht die PIN", await pinTippen(s, PIN), "Abgelegte Dienste nicht lesbar – nach dem nächsten Abgleich erneut versuchen");
+    p.eq("Ablage nicht lesbar: nichts gezeigt, weder PIN noch Ablage gemerkt", [await zeilen(s), Object.keys(await lager(s)).filter(k => /privatPin|ablage:privat/.test(k))], [[], []]);
     await s.zu();
   }
 
@@ -325,6 +336,10 @@ export default async function (p) {
     await s.groesse(1180, 820);
     await neu({ stand: new Date(U).toISOString(), eintraege: [] }, "keine Einträge");
     p.eq("keine Einträge: nur heute, ohne Eintrag", await zeilen(s), ["Heute Mi 13.01. kein Eintrag Büro"]);
+    // formfremde Ablage (Einträge keine Liste): die Seite bleibt offen statt abzustürzen; kleines Minus im Konto ohne „−0:00“
+    await neu({ stand: new Date(U).toISOString(), eintraege: { kaputt: true }, konto: { z: [{ k: "Z1", m: -0.4 }, { k: "Z2", m: -0.6 }] } }, "Einträge keine Liste");
+    p.eq("Einträge keine Liste: nur heute, ohne Eintrag", await zeilen(s), ["Heute Mi 13.01. kein Eintrag Büro"]);
+    p.wahr("Stundenkonto: −0,4 min zeigt 0:00h, −0,6 min zeigt −0:01h", /Z1 0:00h Z2 −0:01h/.test(kurz(await s.text("#dn-konto"))));
     await s.zu();
   }
 

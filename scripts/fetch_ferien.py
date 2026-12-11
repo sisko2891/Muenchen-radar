@@ -44,7 +44,7 @@ def main():
         if f:
             f.sort(key=lambda x: x["von"])
             OUT.write_text(json.dumps({"stand": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                       "quelle": quelle.__name__, "ferien": f}, ensure_ascii=False, indent=1))
+                                       "quelle": quelle.__name__, "ferien": f}, ensure_ascii=False, indent=1), encoding="utf-8")
             print("Ferien gespeichert:", len(f), "über", quelle.__name__)
             return
     print("keine Ferien erhalten, alte Datei bleibt")

@@ -9,6 +9,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // Adressen aus fremden Quellen: nur http(s) wird zum Link, alles andere (z. B. javascript:) nicht
 const safeUrl = u => /^https?:\/\//i.test(String(u ?? "")) ? String(u) : "#";
+// Link mit unsicherer oder fehlender Adresse (safeUrl ergab „#“): Antippen tut nichts – sonst öffnete sich die Seite selbst in einem neuen Tab
+document.addEventListener("click", e => { if (e.target.closest?.('a[href="#"][target="_blank"]')) e.preventDefault(); }, true);
 const fmtT = ms => new Date(ms).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"});
 const fmtD = ms => new Date(ms).toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"Europe/Berlin"});
 let abgemeldet=false;   // nach „Dieses Gerät abmelden“ schreibt bis zum Neuladen nichts mehr auf das Gerät (auch kein noch laufender Abruf)
@@ -192,7 +194,7 @@ function besuchWas(ho,namen){
 }
 async function besuchBeenden(pin){
   const d=await datenHolen("privat",pin);   // 404 (noch keine Dienste im Speicher): ohne sie lässt sich die PIN nirgends prüfen
-  let klar=null;try{klar=await decryptPriv(d.inhalt,pin);}catch{}
+  let klar=null;try{klar=await entPriv(d.inhalt,pin);}catch{}
   if(!besuch)return;   // inzwischen anders beendet (weiterer Tab)
   besuch=false;store.set("besuch",false);
   store.set(PIN_KEY,pin);zugangMerken("privat");store.set("falsch:privat",0);
@@ -292,7 +294,8 @@ async function datenHolen(name,geheim,id=name){
 // Passte ein gespeichertes Geheimnis nicht (z. B. nach PIN-Wechsel), wird es 6 Stunden nicht von selbst erneut probiert –
 // sonst würde die Seite ihre eigenen Fehlversuche aufbrauchen. Eine neue Eingabe gilt sofort.
 const falschGemerkt=n=>Date.now()-(store.get("falsch:"+n,0)||0)<6*3600e3;
-const sperrText=e=>e.status===401?`falsch${e.data?.rest!=null?` (noch ${e.data.rest} Versuche)`:""}`
+const sperrText=e=>e.status===401?`falsch${e.data?.rest!=null?` (noch ${e.data.rest} ${e.data.rest===1?"Versuch":"Versuche"})`:""}`
+  :e.status===-2?"Abgelegte Dienste nicht lesbar – nach dem nächsten Abgleich erneut versuchen"
   :e.status===429?`Zu viele Fehlversuche – gesperrt bis ${e.data?.bis?fmtT(e.data.bis):"später"}`
   :e.status===404?"Noch keine Daten abgelegt":"Keine Verbindung zum Speicher";
 // Wiederholung in kurzen Abständen, solange beim Start noch nichts geladen werden konnte (danach reicht der Stundentakt)
@@ -306,6 +309,13 @@ async function decryptPriv(enc,pin){
   const key=await c.deriveKey({name:"PBKDF2",salt:b64(enc.salt),iterations:enc.iter,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
   return JSON.parse(new TextDecoder().decode(await c.decrypt({name:"AES-GCM",iv:b64(enc.iv)},key,b64(enc.ct))));
 }
+// Ablage „privat“ nach dem Entschlüsseln in Form bringen: ein Objekt, eintraege nur als Liste von Einträgen mit Tag
+// (eine formfremde Ablage ließ die Seite sonst gesperrt stehen)
+function privForm(k){
+  if(!k||typeof k!=="object"||Array.isArray(k))throw new Error("Ablage: unerwartetes Format");
+  return {...k,eintraege:(Array.isArray(k.eintraege)?k.eintraege:[]).filter(e=>e&&typeof e==="object"&&typeof e.d==="string")};
+}
+const entPriv=async(enc,pin)=>privForm(await decryptPriv(enc,pin));
 // Kalendertag in München, um off Tage verschoben. Gerechnet wird mit Kalendertagen (nicht mit 24-Stunden-Blöcken),
 // damit rund um die Zeitumstellung kein Tag übersprungen oder doppelt gezählt wird.
 const berlinDay=(off=0)=>{const [y,m,d]=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"}).split("-").map(Number);return new Date(Date.UTC(y,m-1,d+off)).toISOString().slice(0,10);};
@@ -509,7 +519,7 @@ const ICON_PAUSE='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5
 const ICON_PLAY='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>';
 let dnFehler="";
 // ---------- Stundenkonto: Z1–Z3 und die Nachtstunden (kommt verschlüsselt mit den Diensten) ----------
-const ktZeit=(m,vz)=>{const a=Math.abs(Math.round(m));return (m<0?"−":vz&&m>0?"+":"")+Math.floor(a/60)+":"+String(a%60).padStart(2,"0");};
+const ktZeit=(m,vz)=>{const g=Math.round(m), a=Math.abs(g);return (g<0?"−":vz&&g>0?"+":"")+Math.floor(a/60)+":"+String(a%60).padStart(2,"0");};
 const ICON_MOND='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a.6.6 0 0 0-.8-.7A9.5 9.5 0 1 0 21.2 15.4a.6.6 0 0 0-.7-.8z"/></svg>';
 function kontoZeigen(){
   const el=$("#dn-konto");if(!el)return;
@@ -734,7 +744,9 @@ binde("#pill-duty","click",()=>{zeige("dienst");if(!privData)setTimeout(()=>$("#
 async function privHolen(pin){
   const d=await datenHolen("privat",pin);
   if(besuch){for(const k of BESUCH_ZUGANG)delete zugangNeu[k];throw Object.assign(new Error("Besuchsmodus"),{status:-1,besuch:true});}   // inzwischen Besuchsmodus: nichts übernehmen
-  const klar=d.t&&d.t===privHolen.t&&privData?privData:await decryptPriv(d.inhalt,pin);   // unverändert: nicht erneut entschlüsseln
+  // Der Speicher hat die PIN schon bestätigt – scheitert jetzt das Entschlüsseln, liegt es an der Ablage, nicht an der PIN
+  let klar=d.t&&d.t===privHolen.t&&privData?privData:null;   // unverändert: nicht erneut entschlüsseln
+  if(!klar){try{klar=await entPriv(d.inhalt,pin);}catch{throw Object.assign(new Error("Ablage nicht lesbar"),{status:-2});}}
   privHolen.t=d.t;store.set("ablage:privat",d.inhalt);store.set("falsch:privat",0);privFrisch=Date.now();   // frisch vom Speicher (für den Absenkplan)
   regelnSetzen(klar?.regeln);
   return klar;
@@ -759,13 +771,13 @@ async function loadPriv(){
       if(e.status===401)pinUngueltig();   // PIN passt nicht (mehr): neu eingeben – auch eine offene Homeoffice-Auswahl verwerfen
       else if(!privData){   // Netzaussetzer o. Ä.: den zuletzt geholten Stand vom Gerät zeigen
         const alt=store.get("ablage:privat",null);
-        if(alt){try{const k=await decryptPriv(alt,pin);if(!besuch){privData=k;regelnSetzen(k?.regeln);}}catch{}}
+        if(alt){try{const k=await entPriv(alt,pin);if(!besuch){privData=k;regelnSetzen(k?.regeln);}}catch{}}
         offen=e.status!==404;
       }
     }
   }
   // Adresse des Speichers gerade nicht abrufbar (Aussetzer beim Laden): den auf dem Gerät gemerkten Stand zeigen
-  if(!privDa&&pin&&!privData&&!falschGemerkt("privat")){const alt=store.get("ablage:privat",null);if(alt){try{const k=await decryptPriv(alt,pin);if(!besuch){privData=k;regelnSetzen(k?.regeln);}}catch{}}}
+  if(!privDa&&pin&&!privData&&!falschGemerkt("privat")){const alt=store.get("ablage:privat",null);if(alt){try{const k=await entPriv(alt,pin);if(!besuch){privData=k;regelnSetzen(k?.regeln);}}catch{}}}
   if(besuch){privData=null;return;}
   nightRefresh();
   renderDuty();if(typeof renderCal==="function"&&calData)renderCal();
@@ -852,7 +864,7 @@ binde("#pill-fenster","click",()=>{zeige("steuern");loadHeat();});
 /* ---------- Wöchentlicher Selbsttest (Ablauf „Wöchentlicher Selbsttest“ → data/selbsttest.json, öffentlich und neutral) ----------
    Ein Hinweis erscheint nur, wenn etwas nicht stimmt oder der letzte Test älter als 9 Tage ist; Antippen nennt die Punkte. */
 let selbst=null;
-const selbstFehler=()=>(selbst&&Array.isArray(selbst.punkte)?selbst.punkte:[]).filter(x=>x&&x.ok===false&&typeof x.text==="string").map(x=>x.text.slice(0,120)).slice(0,10);
+const selbstFehler=()=>(selbst&&Array.isArray(selbst.punkte)?selbst.punkte:[]).filter(x=>x&&x.ok===false&&typeof x.text==="string").map(x=>x.text.slice(0,120));   // Anzahl ehrlich; angezeigt werden höchstens 10
 function showSelbst(){
   const p=$("#pill-selbst"), t=Date.parse(selbst?.t), f=selbstFehler(), alt=Number.isFinite(t)&&Date.now()-t>9*864e5;if(!p)return;
   p.hidden=!selbst||!(f.length||alt);
@@ -860,7 +872,7 @@ function showSelbst(){
 }
 async function loadSelbst(){try{const d=await getJSON("data/selbsttest.json");selbst=d&&typeof d==="object"?d:null;}catch{selbst=null;}showSelbst();}
 binde("#pill-selbst","click",()=>{const f=selbstFehler();
-  toast(f.length?f.join(" · "):"Der letzte Selbsttest ist älter als 9 Tage – Ablauf „Wöchentlicher Selbsttest“ bei GitHub prüfen.");});
+  toast(f.length?f.slice(0,10).join(" · ")+(f.length>10?` · und ${f.length-10} weitere`:""):"Der letzte Selbsttest ist älter als 9 Tage – Ablauf „Wöchentlicher Selbsttest“ bei GitHub prüfen.");});
 setTimeout(loadSelbst,4000);setInterval(()=>{if(!document.hidden)loadSelbst();else showSelbst();},6*3600e3);
 setInterval(showFenster,60000);
 function renderHeat(){
@@ -1562,6 +1574,7 @@ let calDa=false, calData=null;
 function renderCal(){
   const box=$("#cal");
   if(uebBereit)uebersichtZeigen();   // „Heute“ und „Nächste Tage“ zeigen die Termine
+  try{hoSeiteZeigen();}catch{}   // Urlaub aus dem Kalender gleich in der Homeoffice-Auswahl (kam der Kalender später als sie)
   if(!box)return;
   const alt=!!calData&&Date.now()-Date.parse(calData.stand)>12*3600e3, schwach=calData?.pwSchwach===true;   // pwSchwach: vom Abgleich, nur verschlüsselt
   const st=calData?"Stand "+new Date(calData.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"";
@@ -2171,7 +2184,7 @@ const msgNorm=a=>a.filter(m=>m&&typeof m==="object").map(m=>({...m,title:String(
 // (SCHEDULE_CHANGE, Tage vorher veröffentlicht) holt die Seite nur alle 30 min mit der vollen Liste.
 async function loadMsgs(){
   try{
-    if(Date.now()-msgsPlanOk>30*60000){try{const alle=await getJSON(`${MVG}/messages`);if(Array.isArray(alle)){msgsPlan=msgNorm(alle).filter(m=>m.type!=="INCIDENT");msgsPlanOk=Date.now();}}catch{}}
+    if(Date.now()-msgsPlanOk>=29*60000){try{const alle=await getJSON(`${MVG}/messages`);if(Array.isArray(alle)){msgsPlan=msgNorm(alle).filter(m=>m.type!=="INCIDENT");msgsPlanOk=Date.now();}}catch{}}
     const neu=await getJSON(`${MVG}/messages?messageTypes=INCIDENT`);if(!Array.isArray(neu))throw new Error("unerwartete Antwort");
     msgs=[...msgNorm(neu).filter(m=>m.type==="INCIDENT"),...msgsPlan];   // falls die MVG den Filter einmal nicht beachtet: nichts doppelt
     msgsOk=Date.now();renderMsgs();}
@@ -2276,9 +2289,12 @@ async function loadEvents(){
     events=d.events.filter(e=>e&&typeof e.title==="string"&&typeof e.tag==="string").map(e=>({...e,start:txt(e.start),end:txt(e.end),presale:txt(e.presale)}));baseSeen=Math.min(...events.map(e=>Date.parse(e.firstSeen)));
     const s=Object.entries(d.sources||{}).map(([k,v])=>`${k} ${v?.ok?"✓":"✗"}`).join(" · ");
     const up=Date.parse(d.updated);   // kurz wie überall: „Stand 30.11., 10:00“ (ohne Jahr und Sekunden)
-    setzT("#ev-stamp",[Number.isFinite(up)?"Stand "+new Date(up).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"",s].filter(Boolean).join(" · "));
+    const alt=!Number.isFinite(up)||Date.now()-up>26*3600e3;   // länger als einen Tag nicht abgeglichen: Liste kann Vergangenes enthalten
+    setzT("#ev-stamp",[Number.isFinite(up)?"Stand "+new Date(up).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"",alt?"veraltet":"",s].filter(Boolean).join(" · "));
+    $("#ev-stamp")?.classList.toggle("alt",alt);
     renderEvents();renderHits();renderKev();
-  }catch(e){if(!events.length){const l=$("#ev-list");if(l)l.innerHTML=`<div class="empty">Events nicht geladen (${esc(errTxt(e))}).</div>`;}}
+  }catch(e){if(!events.length){const l=$("#ev-list");if(l)l.innerHTML=`<div class="empty">Events nicht geladen (${esc(errTxt(e))}).</div>`;}
+    else{renderEvents();renderHits();}}   // alte Liste bleibt, aber zeitabhängige Marken („VVK ab“, „Heute“) neu rechnen
 }
 function renderEvents(){
   renderKev();
@@ -2348,7 +2364,7 @@ if(!["3209","1081"].includes(cinema))cinema="3209";
 // Antwort des Kinoprogramms nur übernehmen, wenn sie die erwartete Form hat
 const kinoOk=d=>{if(!Array.isArray(d?.movies)||!Array.isArray(d?.showtimes))throw new Error("unerwartete Antwort");d.name=typeof d.name==="string"&&d.name?d.name:"Kino";
   d.movies=d.movies.filter(m=>m&&typeof m==="object"&&typeof m.title==="string");
-  d.showtimes=d.showtimes.filter(s=>s&&typeof s==="object"&&typeof s.showtime==="string"&&s.movie&&typeof s.movie==="object"&&(s.version==null||Array.isArray(s.version)));return d;};
+  d.showtimes=d.showtimes.filter(s=>s&&typeof s==="object"&&typeof s.showtime==="string"&&Number.isFinite(Date.parse(s.showtime))&&s.movie&&typeof s.movie==="object"&&(s.version==null||Array.isArray(s.version)));return d;};
 // Treffer aus Merkliste/„Neu im Kino“ öffnet das Kino, in dem der Film läuft
 function kinoWahl(id){if(!["3209","1081"].includes(id))return;cinema=id;store.set("cinema",cinema);if(seite==="freizeit")loadCinema(cinema);}
 function dayKey(iso){return new Date(iso).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"});}
@@ -2390,10 +2406,11 @@ const GER={erw:10,recliner:5.5,sofa:3,ueber:m=>m>=181?3:m>=151?2:m>=121?1:0,raba
 const eur=v=>Number(v).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+" €";
 const berlinWochentag=iso=>new Date(dayKey(iso)+"T12:00:00").getDay();
 const KINO_SEITE={"3209":["https://www.cineplex.de/germering/","cineplex.de/germering"],"1081":["https://www.mathaeser.de/","mathaeser.de"]};   // Programm beim Kino selbst
-let kinoPreise=null, kinoIdx=null;
-function loadKinoPreise(){getJSON("data/kino.json").then(x=>{const t=v=>typeof v==="string"?v:"";
+let kinoPreise=null, kinoIdx=null, kinoPreisFehler=false;
+function loadKinoPreise(){getJSON("data/kino.json").then(x=>{kinoPreisFehler=!(x&&typeof x==="object");const t=v=>typeof v==="string"?v:"";
   if(x&&typeof x==="object"&&Array.isArray(x.mathaeser))x.mathaeser=x.mathaeser.filter(v=>v&&typeof v==="object"&&typeof v.t==="string").map(v=>({...v,o:t(v.o),s:t(v.s),g:t(v.g),a:t(v.a),v:Array.isArray(v.v)?v.v.filter(y=>typeof y==="string"):[]}));
-  kinoPreise=x&&typeof x==="object"?x:null;kinoIdx=null;renderFilms();}).catch(()=>{});}
+  kinoPreise=x&&typeof x==="object"?x:null;kinoIdx=null;renderFilms();})
+  .catch(()=>{if(kinoPreise)return;kinoPreisFehler=true;try{renderFilms();}catch{}});}   // eine ältere Preisliste bleibt; ohne steht „nicht verfügbar“ statt „wird geladen“
 const K_STOP=new Set(["der","die","das","the","und","and","ov","omu","3d","in","a","of"]);
 const kNorm=t=>(t||"").toLowerCase().replace(/ß/g,"ss").replace(/\([^()]*\)/g," ").replace(/[^a-z0-9äöü ]+/g," ").split(" ").filter(w=>w&&!K_STOP.has(w));
 function kAehn(a,b){const A=new Set(kNorm(a)),B=new Set(kNorm(b));if(!A.size||!B.size)return 0;let n=0;A.forEach(w=>{if(B.has(w))n++;});return n/Math.min(A.size,B.size);}
@@ -2463,7 +2480,7 @@ function renderFilms(){
       <span class="times">${st.map(({s,pi})=>`<a class="${Date.parse(s.showtime)<now?"past":""}" href="${esc(safeUrl(s.ticket_purchase_url))}" target="_blank" rel="noopener noreferrer" title="${esc([pi.saal,...(s.version||[])].filter(Boolean).join(", "))}">${fmtT(Date.parse(s.showtime))}${(s.version||[]).length?`<i>${esc(s.version.join("/"))}</i>`:""}</a>`).join("")}</span></div>`).join("")}</div></div>`;
   }).filter(Boolean);
   const hinweis=cinema==="1081"
-    ?(kinoPreise?`Preise für den <b>Premium-Sessel</b>, berechnet aus Programm und Preisliste des Kinos (Stand ${new Date(kinoPreise.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})}). Grün = günstiger als der Abendpreis des Tages. 3D ist ausgeblendet. Der genaue Preis steht beim Ticketkauf.`:"Preise werden geladen …")
+    ?(kinoPreise?`Preise für den <b>Premium-Sessel</b>, berechnet aus Programm und Preisliste des Kinos (Stand ${new Date(kinoPreise.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})}). Grün = günstiger als der Abendpreis des Tages. 3D ist ausgeblendet. Der genaue Preis steht beim Ticketkauf.`:kinoPreisFehler?"Preise gerade nicht verfügbar – der genaue Preis steht beim Ticketkauf.":"Preise werden geladen …")
     :`Preise für den <b>Premium-Recliner</b> (Sofa klein daneben) laut Online-Preisliste: ${eur(GER.erw)} + Überlänge + Sitz. Nicht enthalten: Saalzuschlag Ultimate Studio (+2 €) bzw. ICE (+5 €). <b>Dienstag −50 %</b> mit Cineplex PLUS.`;
   const reserve=c.reserve?` Programm laut ${esc(c.reserve)} (Stand ${new Date(c.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})}), weil kino.de zurzeit nichts liefert.`:"";
   $("#films").innerHTML=karten.length?`<p class="muted kino-hinweis">${hinweis}${reserve}</p>`+karten.join(""):'<div class="empty">Keine Vorstellungen an diesem Tag.</div>';
@@ -2481,7 +2498,7 @@ loadCinemas();loadKinoPreise();
 setInterval(()=>{loadEvents();loadCinemas();loadKinoPreise();loadPollen();loadFerien();},60*60000);
 // Uhrzeit-Wechsel: nach Mitternacht Kino-Tag neu wählen
 let lastDay=dayKey(new Date().toISOString());
-setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDay=d;day=null;renderFilms();renderHits();}},60000);
+setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDay=d;day=null;renderFilms();renderHits();renderEvents();}},60000);
 // Seite aktuell halten, ohne dass die Wand-Anzeige je leer bleibt:
 // – neu geladen wird nur, wenn die Seite gerade erreichbar ist (sonst stünde bei einem WLAN-Aussetzer eine Fehlerseite da)
 // – stündlich wird geprüft, ob eine neue Version online ist; dann lädt die Seite neu, sobald 2 min niemand bedient hat
@@ -3211,7 +3228,8 @@ function lageBerechnen(jetzt,q){
   const kS4=()=>{
     if(!passend&&kurzErste){const sp=Math.round(+kurzErste.delayInMinutes||0);
       return {o:"S4 → Innenstadt",w:fmtT(depT(kurzErste)),u:[kurzBis(kurzErste),sp>0?`+${sp} min`:""].filter(Boolean).join(" · "),wkl:sp>0?"late":"",kl:"kurz",ziel:"s4"};}
-    return {o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?(passend?"Störung":rein(st.grund)||"Störung"):alarm?rein(alarm.t):passend?(pSp>0?`^^+${pSp} min^^`:"keine Störung"):"keine Abfahrt in Sicht",wkl:st?"rot":pSp>0?"late":"",ziel:"s4"};};
+    return {o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?(passend?"Störung":rein(st.grund)||"Störung"):alarm?rein(alarm.t):passend?(pSp>0?`^^+${pSp} min^^`:"keine Störung")
+      :deps.ok&&Date.now()-deps.ok<180000?"keine Abfahrt in Sicht":deps.ok||deps.fehler?"Abfahrten nicht abrufbar":"Lade Abfahrten …",wkl:st?"rot":pSp>0?"late":"",ziel:"s4"};};
   // nächster Dienst nur, wenn er nicht schon unter „Heute“/„Nächste Tage“ steht (heute und 4 Tage) – z. B. nach dem Urlaub
   const kFern=()=>{if(!naechster||naechster.d<=dnPlus(heute,WW_TAGE-1))return null;
     return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};};

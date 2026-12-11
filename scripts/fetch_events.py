@@ -116,28 +116,34 @@ def fetch_mde():
 def fetch_olympiapark():
     h = get("https://www.olympiapark.de/de/veranstaltungen/")
     out = []
+    text = lambda v: v if isinstance(v, str) else ""   # unpassende Werte (Zahl, Liste …) zählen als fehlend
     for b in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>', h, re.S):
         try:
             d = json.loads(b)
         except ValueError:
             continue
         items = d.get("itemListElement", []) if isinstance(d, dict) else d
+        if not isinstance(items, list):      # nackte Zahl, Text o. Ä.: kein Termin darin
+            continue
         for ev in items:
             if not isinstance(ev, dict) or ev.get("@type") != "Event":
                 continue
-            name = clean(ev.get("name"))
-            start = (ev.get("startDate") or "")
+            name = clean(text(ev.get("name")))
+            if not name:                     # ohne Namen nichts anzuzeigen
+                continue
+            start = text(ev.get("startDate"))
+            ort = ev.get("location")         # Ort als Objekt mit Namen oder nur als Text
             out.append({
                 "id": "op:" + slug(name) + ":" + start[:10],
                 "source": "Olympiapark",
                 "tag": "konzert",
                 "title": name,
                 "start": start[:10] or None,
-                "end": (ev.get("endDate") or "")[:10] or None,
+                "end": text(ev.get("endDate"))[:10] or None,
                 "when": start[11:16] + " Uhr" if len(start) >= 16 else "",
-                "location": clean((ev.get("location") or {}).get("name")),
+                "location": clean(text(ort.get("name")) if isinstance(ort, dict) else text(ort)),
                 "url": "https://www.olympiapark.de/de/veranstaltungen/?q=" + urllib.request.quote(name),
-                "cancelled": "Cancelled" in (ev.get("eventStatus") or ""),
+                "cancelled": "Cancelled" in text(ev.get("eventStatus")),
             })
     return out
 
@@ -339,12 +345,12 @@ def dedupe(evs):
 def main():
     stamp = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        alt = json.loads(OUT.read_text())
+        alt = json.loads(OUT.read_text(encoding="utf-8"))
         old = {e["id"]: e for e in alt["events"]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         alt, old = {}, {}
     try:   # Kennung -> [zuerst, zuletzt gesehen]; eigene Datei, die die Seite nie lädt
-        roh = json.loads(SEEN.read_text()) if SEEN.exists() else None
+        roh = json.loads(SEEN.read_text(encoding="utf-8")) if SEEN.exists() else None
         seen = {k: list(v) for k, v in (roh or {}).items()}
     except (OSError, ValueError, TypeError, AttributeError):
         seen = {}
@@ -370,9 +376,11 @@ def main():
             events += got
         except Exception as e:
             text = str(e)
-            for geheim in (os.environ.get("TICKETMASTER_KEY", "").strip(),):   # der Schlüssel reist in der Adresse – nie in die öffentliche Datei
-                if geheim:
-                    text = text.replace(geheim, "…")
+            key = os.environ.get("TICKETMASTER_KEY", "").strip()
+            # der Schlüssel reist in der Adresse (dort URL-kodiert) – in keiner Form in die öffentliche Datei
+            formen = {key, urllib.parse.quote(key), urllib.parse.quote(key, safe=""), urllib.parse.quote_plus(key)} if key else set()
+            for geheim in sorted(formen, key=len, reverse=True):
+                text = text.replace(geheim, "…")
             print(name, "FEHLER", text, file=sys.stderr)
             status[name] = {"ok": False, "error": text[:200]}
             # alte Daten dieser Quelle behalten
@@ -402,8 +410,8 @@ def main():
     OUT.parent.mkdir(exist_ok=True)
     # ohne Einrückung und ohne die Merkliste „seen“: Die Seite lädt diese Datei stündlich, gebraucht wird nur das hier
     kompakt = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
-    SEEN.write_text(kompakt(seen))
-    OUT.write_text(kompakt({"updated": stamp, "sources": status, "events": keep}))
+    SEEN.write_text(kompakt(seen), encoding="utf-8")
+    OUT.write_text(kompakt({"updated": stamp, "sources": status, "events": keep}), encoding="utf-8")
     print(f"{len(keep)} Events gespeichert", status)
 
 

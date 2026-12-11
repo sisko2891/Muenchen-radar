@@ -182,7 +182,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         run: python scripts/fetch_germering.py
-      # ohne Bedingung: das Skript hält selbst Abstand (ein Wert je Stunde, Bad-Seiten höchstens alle 2,5 Stunden)
+      # ohne Bedingung: das Skript hält selbst Abstand (neuer Wert frühestens 10 min nach dem letzten, Bad-Seiten höchstens alle 2,5 Stunden)
       - name: Bäder (Auslastung, Öffnungszeiten, Hinweise)
         id: baeder
         continue-on-error: true
@@ -241,9 +241,9 @@ jobs:
           echo "::error::Nicht alles hat geklappt – Pakete: ${{ steps.pakete.outcome }}, Events: ${{ steps.events.outcome }}, Dienste: ${{ steps.privat.outcome }}, Termine: ${{ steps.kalender.outcome }}, Speichern im Projekt: ${{ steps.speichern.outputs.fehler == '1' && 'gescheitert' || 'ok' }}. Die Seite zeigt den bisherigen Stand."
           exit 1
 
-  # Bäder-Auslastung in den Stunden ohne Abgleich: nur der eine Wert je Stunde wird gespeichert, veröffentlicht wird
-  # nichts (das übernimmt der nächste Abgleich). So entsteht ein stündlicher Verlauf, obwohl alles andere nur etwa alle
-  # 2,5 Stunden geholt wird.
+  # Bäder-Auslastung zwischen den Abgleichen (der Ablauf startet alle 15 min): nur der neue Wert wird gespeichert (frühestens
+  # 10 min nach dem letzten), veröffentlicht wird nichts (das übernimmt der nächste Abgleich). So entsteht ein Verlauf im
+  # Viertelstundentakt, obwohl alles andere nur etwa alle 2,5 Stunden geholt wird.
   zaehlen:
     needs: takt
     if: needs.takt.outputs.arbeit == '0'
@@ -297,7 +297,7 @@ jobs:
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-  # Läufe und ihre Protokolle sammeln sich sonst unbegrenzt an (der Zeitgeber startet stündlich einen).
+  # Läufe und ihre Protokolle sammeln sich sonst unbegrenzt an (der Zeitgeber startet alle 15 min einen).
   aufraeumen:
     needs: [update, veroeffentlichen]
     if: always() && needs.update.result != 'skipped'

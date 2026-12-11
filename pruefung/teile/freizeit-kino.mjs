@@ -189,6 +189,11 @@ export default async function (p) {
     await s.zeit(STD);                                 // (dabei springt die Seite nach 2 min Ruhe zur Übersicht)
     p.eq("Kino: stündlich neu geladen – je Kino ein Abruf", api().slice(vor).map(a => a.url.slice(-6)).sort(), ["/1081/", "/3209/"]);
     p.eq("Kino: Preise ebenfalls stündlich", s.an("data/kino.json").length, 3);
+    await s.gehe("freizeit"); await s.tippe('#cinema-pick .chip[data-c="3209"]');
+    await s.warte(() => document.querySelector('#films a[href="#"][target="_blank"]'), { was: "Germering mit unsicherem Link" });
+    p.eq("unsicherer Ticket-Link: Antippen öffnet nichts (auch nicht die Seite selbst in einem neuen Tab)", await s.js(() => {
+      const a = document.querySelector('#films a[href="#"][target="_blank"]'), e = new MouseEvent("click", { bubbles: true, cancelable: true });
+      return a ? [a.dispatchEvent(e), e.defaultPrevented] : "kein Link"; }), [false, true]);
     await s.zu();
   }
 
@@ -210,6 +215,7 @@ export default async function (p) {
     await s.tippe('#cinema-pick .chip[data-c="1081"]');
     await s.warte(() => document.querySelector("#cinema-pick .chip[data-c='1081']").getAttribute("aria-pressed") === "true" && document.querySelector("#films .film"), { was: "Mathäser ohne Preise" });
     p.eq("Mathäser ohne Preisdatei: Programm ohne Preise", (await filme(s)).slice(0, 2), ["Ärger im Stellwerk | Drama · 118 min · FSK 12 | –: 18:00", "Der letzte Fahrplan | Drama · 118 min · FSK 12 | –: 14:30, 20:15 OV, 20:15"]);
+    p.eq("Mathäser ohne Preisdatei: sagt „nicht verfügbar“ statt ewig „wird geladen“", await s.text("#films .kino-hinweis"), "Preise gerade nicht verfügbar – der genaue Preis steht beim Ticketkauf.");
     await s.zu();
   }
 
@@ -304,9 +310,10 @@ export default async function (p) {
   {
     const T0 = mitternacht(U);
     const s = await p.seite({ hash: "freizeit", quellen: [KEINE_EVENTS(U), kino(1081, LEER_M), kino(3209, { movies: [null, 5, { id: 1, title: 7 }, film(2, "Echt")],
-      showtimes: [null, 7, { showtime: 5 }, { movie: null, showtime: iso(T0 + 12 * STD) }, { movie: { id: 2 }, showtime: iso(T0 + 13 * STD), version: "OV" }, { movie: { id: 2 }, showtime: iso(T0 + 20 * STD), version: null }] })] });
+      showtimes: [null, 7, { showtime: 5 }, { movie: null, showtime: iso(T0 + 12 * STD) }, { movie: { id: 2 }, showtime: iso(T0 + 13 * STD), version: "OV" }, { movie: { id: 2 }, showtime: iso(T0 + 20 * STD), version: null }, { movie: { id: 2 }, showtime: "morgen abend" }] })] });
     await da(s);
     p.eq("Bruchstücke: der brauchbare Rest wird gezeigt", await filme(s), ["Echt | Drama · 118 min · FSK 12 | 15,50 € (Recliner / Sofa 13,00 €): 20:00"]);
+    p.eq("Bruchstücke: unlesbare Zeit ergibt keinen Tag „Invalid Date“", (await tage(s)).filter(x => /Invalid|NaN/.test(x)), []);
     await s.zu();
   }
   {
@@ -323,7 +330,9 @@ export default async function (p) {
   {
     const LANG = "Die außergewöhnlich lange Reise des Regionalexpress von Geltendorf nach Ebersberg und wieder zurück – Teil 2: Schienenersatzverkehr zwischen Pasing und Ostbahnhof";
     const prog = () => { const g = germering(U), T0 = mitternacht(U); g.movies.push(film(51, LANG, { genres: { names: ["Dokumentarfilm", "Eisenbahnfilm", "Komödie", "Abenteuer"] }, release_date: iso(U) }));
-      for (let h = 11; h <= 22; h++) g.showtimes.push(vorst(51, T0 + h * STD, { version: ["OmU", "Dolby Atmos"] })); return g; };
+      for (let h = 11; h <= 22; h++) g.showtimes.push(vorst(51, T0 + h * STD, { version: ["OmU", "Dolby Atmos"] }));
+      g.movies.push(film(52, "Schienen".repeat(10)));  // ein Wort ohne Lücke (80 Zeichen) muss umbrechen
+      g.showtimes.push(vorst(52, T0 + 21 * STD)); return g; };
     const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, prog), kino(1081, () => mathaeser(U)), datei("kino", () => preise(U)), PLAKAT, KEINE_EVENTS(U)] });
     await da(s);
     for (const [b, h] of [[1180, 820], [1024, 768], [820, 1180], [390, 844]]) {

@@ -248,8 +248,9 @@ export default async function (p) {
       [false, "„Bettwäsche wechseln " + XSS + "“ angelegt", "wa | Bettwäsche wechseln " + XSS + " | noch nie erledigt · sie ist dran · Hinweis ›", true]);
 
     // ändern über das Hinweisfenster
-    await s.zeit(10100);                                               // die Meldung unten (10 s) läge sonst über „Speichern“ – siehe Bericht
     await tippe(s, `#hh-l [data-hh-info="${hid(1)}"]`);
+    p.eq("Fenster offen: die Meldung „angelegt“ (noch keine 10 s alt) liegt nicht darüber", [await s.sichtbar("#hh-info"), await s.sichtbar("#toast")], [true, false]);
+    await s.zeit(10100);                                               // Meldung abgelaufen, damit spätere Meldungen eindeutig sind
     await tippe(s, "#hh-info-ed");
     p.eq("„Ändern“: Fenster mit den Werten der Aufgabe und „Löschen“", [await s.text("#hh-ed-t"), await s.js(() => document.querySelector("#hh-name").value + "|" + document.querySelector("#hh-tage").value + "|" + document.querySelector("#hh-zul").value), await gedrueckt(s, "#hh-wer-ch"), await s.sichtbar("#hh-ed-weg"), await s.sichtbar("#hh-info")],
       ["Aufgabe ändern", "Bad putzen|7|2027-01-03", "egal", true, false]);
