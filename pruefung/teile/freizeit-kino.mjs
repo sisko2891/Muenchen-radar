@@ -11,7 +11,7 @@ const mitternacht = t => { const [h, m, s] = new Date(t).toLocaleTimeString("en-
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");   // ein Bildpunkt
 const PLAKAT = [/^https:\/\/static\.kino\.de\//, { kopf: { "content-type": "image/png" }, bytes: PNG }];
 const kino = (id, antwort) => [new RegExp(`^https://kntkapi\\.apps\\.stroeermb\\.de/api/cinema/${id}/$`), antwort];   // genau diese Adresse, ohne Anhang
-const KEINE_EVENTS = t => datei("events", { updated: iso(t), sources: {}, events: [] });
+const KEIN_PROGRAMM = t => datei("programm", { stand: iso(t), quellen: {}, kinoevents: [], bergson: [] });
 const XSS = "<img src=x onerror=alert(1)>";
 
 const film = (id, title, o = {}) => ({ type: "movie", id, title, duration: 118, fsk: 12, genres: { names: ["Drama"] }, media: { poster_url: "" }, ...o });
@@ -104,9 +104,9 @@ export default async function (p) {
   // ---------- Programm, Tage, Preise, Plakate, Links, Kinowahl (Wandtablett)
   {
     const s = await p.seite({ hash: "freizeit", speicher: { keywords: ["fahrplan"] },
-      quellen: [kino(3209, () => germering(U)), kino(1081, () => mathaeser(U)), datei("kino", () => preise(U)), PLAKAT, KEINE_EVENTS(U)] });
+      quellen: [kino(3209, () => germering(U)), kino(1081, () => mathaeser(U)), datei("kino", () => preise(U)), PLAKAT, KEIN_PROGRAMM(U)] });
     await da(s);
-    p.eq("Kino: Germering ist vorgewählt", await kinos(s), ["Cineplex Germering ✓", "Mathäser"]);
+    p.eq("Kino: Germering ist vorgewählt", await kinos(s), ["Cineplex Germering ✓", "Mathäser", "Kino-Events", "Bergson"]);
     p.eq("Kino: heute und die nächsten Tage, höchstens acht, Dienstag mit −50 %", await tage(s),
       ["Heute ✓", "Do., 14.01.", "Fr., 15.01.", "Sa., 16.01.", "So., 17.01.", "Mo., 18.01.", "Di., 19.01. · −50 %", "Mi., 20.01."]);
     p.eq("Kino: Kinotag ist am Tag markiert und erklärt", await s.js(() => [...document.querySelectorAll("#day-pick .chip.kt")].map(c => c.textContent + " | " + c.title)), ["Di., 19.01. · −50 % | Best Price Day: −50 % mit Cineplex PLUS"]);
@@ -156,7 +156,7 @@ export default async function (p) {
     // anderes Kino
     await s.tippe('#cinema-pick .chip[data-c="1081"]');
     await s.warte(() => document.querySelector("#films .kino-hinweis")?.textContent.includes("Premium-Sessel"), { was: "Mathäser gezeigt" });
-    p.eq("Mathäser gewählt: Reiter und Tag (wieder heute)", [await kinos(s), await tage(s)], [["Cineplex Germering", "Mathäser ✓"], ["Heute ✓"]]);
+    p.eq("Mathäser gewählt: Reiter und Tag (wieder heute)", [await kinos(s), await tage(s)], [["Cineplex Germering", "Mathäser ✓", "Kino-Events", "Bergson"], ["Heute ✓"]]);
     p.eq("Mathäser: Preise aus data/kino.json – günstig grün, Saal K6, Dolby, Sonderpreis, ohne Premium, Preis offen; 3D fehlt", await filme(s), [
       "Ärger im Stellwerk | Drama · 118 min · FSK 12 | ab 12,00 € (Sonderpreis): 18:00",
       "Der letzte Fahrplan [Treffer] | Drama · 118 min · FSK 12 | grün 14,49 € (vor 18 Uhr): 14:30 | 17,49 € (ab 18 Uhr): 20:15 OV | 18,99 € (ab 18 Uhr · Kino 6): 20:15",
@@ -169,22 +169,22 @@ export default async function (p) {
     p.eq("Kinowahl: kein neuer Abruf (Programm war schon da), Wahl steht im Speicher des Geräts", [api().length, await s.js(() => localStorage.getItem("cinema"))], [2, '"1081"']);
 
     // Merkliste: Treffer im Kino, Sprung zum Kino des Films
-    p.eq("Merkliste: Film-Treffer je Kino", await s.js(() => [...document.querySelectorAll("#kw-hits .ev.hit")].map(e => e.textContent.replace(/\s+/g, " ").trim())), ["🎬Der letzte FahrplanMathäser Filmpalast", "🎬Der letzte FahrplanCineplex Germering"]);
+    p.eq("Merkliste: Film-Treffer je Kino", await s.js(() => [...document.querySelectorAll("#kw-hits .pz.hit")].map(e => e.textContent.replace(/\s+/g, " ").trim())), ["🎬Der letzte FahrplanMathäser Filmpalast", "🎬Der letzte FahrplanCineplex Germering"]);
     p.eq("Merkliste: Zahl der Treffer am Symbol „Freizeit“", await s.js(() => [document.querySelector("#nav-freizeit").dataset.n, document.querySelector("#nav-freizeit").getAttribute("aria-label")]), ["2", "Freizeit – 2 Treffer der Merkliste"]);
     await s.tippe('#kw-hits a[data-c="3209"]');
     await s.warte(() => document.querySelector("#films .kino-hinweis")?.textContent.includes("Recliner"), { was: "Germering gezeigt" });
-    p.eq("Merkliste: Tipp auf den Treffer öffnet das Kino des Films", [await kinos(s), await s.js(() => location.hash)], [["Cineplex Germering ✓", "Mathäser"], "#freizeit"]);
+    p.eq("Merkliste: Tipp auf den Treffer öffnet das Kino des Films", [await kinos(s), await s.js(() => location.hash)], [["Cineplex Germering ✓", "Mathäser", "Kino-Events", "Bergson"], "#freizeit"]);
 
     // „Neu im Kino“: Start in den letzten 7 bzw. nächsten 21 Tagen, aus beiden Kinos, das Nächste zuerst
     p.eq("Neu im Kino: Liste", await neuImKino(s), ["Weiche SiebenStart 15.01. · Mathäser", "Der letzte Fahrplanseit So., 10.01. · Mathäser, Cineplex [Treffer]", "Nordlicht über AubingStart 23.01. · Cineplex"]);
     await s.tippe('#kev a.film-n[data-c="1081"]');
     await s.warte(() => document.querySelector("#films .kino-hinweis")?.textContent.includes("Premium-Sessel"), { was: "Mathäser gezeigt" });
-    p.eq("Neu im Kino: Tipp öffnet das Kino, in dem der Film läuft", await kinos(s), ["Cineplex Germering", "Mathäser ✓"]);
+    p.eq("Neu im Kino: Tipp öffnet das Kino, in dem der Film läuft", await kinos(s), ["Cineplex Germering", "Mathäser ✓", "Kino-Events", "Bergson"]);
 
     // Neuladen: Kinowahl bleibt, Tag beginnt wieder bei heute
     await s.neuLaden(); await da(s);
     await s.warte(() => document.querySelector("#films .kino-hinweis")?.textContent.includes("Premium-Sessel"), { was: "Mathäser nach dem Neuladen" });
-    p.eq("Neuladen: gewähltes Kino bleibt", [await kinos(s), (await filme(s)).length], [["Cineplex Germering", "Mathäser ✓"], 5]);
+    p.eq("Neuladen: gewähltes Kino bleibt", [await kinos(s), (await filme(s)).length], [["Cineplex Germering", "Mathäser ✓", "Kino-Events", "Bergson"], 5]);
     const vor = api().length;
     await s.zeit(STD);                                 // (dabei springt die Seite nach 2 min Ruhe zur Übersicht)
     p.eq("Kino: stündlich neu geladen – je Kino ein Abruf", api().slice(vor).map(a => a.url.slice(-6)).sort(), ["/1081/", "/3209/"]);
@@ -201,7 +201,7 @@ export default async function (p) {
   {
     let frei; const tor = new Promise(r => { frei = r; });
     const prog = () => { const g = germering(U); g.showtimes.push(vorst(12, U + MIN)); return g; };
-    const s = await p.seite({ laden: false, quellen: [kino(3209, async () => { await tor; return prog(); }), kino(1081, async () => { await tor; return mathaeser(U); }), PLAKAT, KEINE_EVENTS(U)] });
+    const s = await p.seite({ laden: false, quellen: [kino(3209, async () => { await tor; return prog(); }), kino(1081, async () => { await tor; return mathaeser(U); }), PLAKAT, KEIN_PROGRAMM(U)] });
     await s.cdp("Page.navigate", { url: BASIS + "#freizeit" });   // (ohne s.lade: das wartete auf die zurückgehaltene Antwort)
     await s.warte(() => document.readyState === "complete" && /Lade Kinoprogramm/.test(document.querySelector("#kev")?.textContent || ""), { was: "Seite steht, Kino lädt noch" });
     p.eq("Kino lädt: Hinweis statt Liste, keine Tage", await s.js(() => [document.querySelector("#films").textContent, document.querySelector("#day-pick").children.length]), ["Lade Programm…", 0]);
@@ -224,16 +224,16 @@ export default async function (p) {
     const N = Date.UTC(2027, 0, 13, 22, 59, 10), T0 = mitternacht(N);          // Mittwoch, 23:59:10 Uhr
     const prog = { name: "Cineplex Germering", movies: [film(31, "Nachtzug nach Gestern"), film(32, "Der letzte Fahrplan")],
       showtimes: [vorst(31, T0 + 21 * STD), vorst(32, T0 + 20 * STD), vorst(32, T0 + TAG + 14 * STD), vorst(32, T0 + TAG + 15 * MIN)] };
-    const s = await p.seite({ hash: "freizeit", uhr: N, speicher: { keywords: ["nachtzug", "fahrplan"] }, quellen: [kino(3209, prog), kino(1081, { name: "Mathäser Filmpalast", movies: [], showtimes: [] }), KEINE_EVENTS(N)] });
+    const s = await p.seite({ hash: "freizeit", uhr: N, speicher: { keywords: ["nachtzug", "fahrplan"] }, quellen: [kino(3209, prog), kino(1081, { name: "Mathäser Filmpalast", movies: [], showtimes: [] }), KEIN_PROGRAMM(N)] });
     await da(s);
     p.eq("vor Mitternacht: heute (alles vorbei) und morgen", [await tage(s), await filme(s)], [["Heute ✓", "Do., 14.01."],
       ["Der letzte Fahrplan [Treffer] | Drama · 118 min · FSK 12 | 15,50 € (Recliner / Sofa 13,00 €): 20:00 vorbei", "Nachtzug nach Gestern [Treffer] | Drama · 118 min · FSK 12 | 15,50 € (Recliner / Sofa 13,00 €): 21:00 vorbei"]]);
-    p.eq("vor Mitternacht: beide Filme sind Treffer der Merkliste", await s.js(() => [...document.querySelectorAll("#kw-hits .ev.hit a")].map(a => a.textContent)), ["Nachtzug nach Gestern", "Der letzte Fahrplan"]);
+    p.eq("vor Mitternacht: beide Filme sind Treffer der Merkliste", await s.js(() => [...document.querySelectorAll("#kw-hits .pz.hit a")].map(a => a.textContent)), ["Nachtzug nach Gestern", "Der letzte Fahrplan"]);
     await s.zeit(40e3); await s.taste("Shift"); await s.zeit(40e3);            // 00:00:30 Uhr; die Taste hält die Seite auf „Freizeit“
     p.eq("nach Mitternacht: die Seite bleibt auf „Freizeit“", await s.js(() => location.hash), "#freizeit");
     p.eq("nach Mitternacht: der neue Tag ist „Heute“, der alte ist weg", [await tage(s), await filme(s)], [["Heute ✓"],
       ["Der letzte Fahrplan [Treffer] | Drama · 118 min · FSK 12 | 15,50 € (Recliner / Sofa 13,00 €): 00:15, 14:00"]]);
-    p.eq("nach Mitternacht: Film ohne kommende Vorstellung ist kein Treffer mehr", await s.js(() => [[...document.querySelectorAll("#kw-hits .ev.hit a")].map(a => a.textContent), document.querySelector("#nav-freizeit").dataset.n]), [["Der letzte Fahrplan"], "1"]);
+    p.eq("nach Mitternacht: Film ohne kommende Vorstellung ist kein Treffer mehr", await s.js(() => [[...document.querySelectorAll("#kw-hits .pz.hit a")].map(a => a.textContent), document.querySelector("#nav-freizeit").dataset.n]), [["Der letzte Fahrplan"], "1"]);
     await s.zu();
   }
 
@@ -242,7 +242,7 @@ export default async function (p) {
     const S = Date.UTC(2027, 5, 26, 22, 30), T0 = mitternacht(S);              // Sonntag, 27.6.2027, 00:30 Uhr (MESZ)
     const prog = { name: "Cineplex Germering", movies: [film(41, "Der letzte Fahrplan")],
       showtimes: [vorst(41, T0 - 60 * MIN), vorst(41, T0 + 45 * MIN), vorst(41, T0 + 20 * STD), vorst(41, T0 + 2 * TAG + 15 * MIN), vorst(41, T0 + TAG + 23 * STD + 50 * MIN)] };
-    const s = await p.seite({ hash: "freizeit", uhr: S, zone: "America/Los_Angeles", quellen: [kino(3209, prog), kino(1081, "aus"), KEINE_EVENTS(S)] });
+    const s = await p.seite({ hash: "freizeit", uhr: S, zone: "America/Los_Angeles", quellen: [kino(3209, prog), kino(1081, "aus"), KEIN_PROGRAMM(S)] });
     await da(s);
     p.eq("Sommerzeit: Tage nach Münchner Kalender (gestern 23:00 Uhr fehlt)", await tage(s), ["Heute ✓", "Mo., 28.06.", "Di., 29.06. · −50 %"]);
     p.eq("Sommerzeit: Uhrzeiten in Münchner Zeit", await filme(s), ["Der letzte Fahrplan | Drama · 118 min · FSK 12 | 15,50 € (Recliner / Sofa 13,00 €): 00:45, 20:00"]);
@@ -256,7 +256,7 @@ export default async function (p) {
   // ---------- Reserve-Programm Germering: kino.de liefert nichts → eigene Datei; kino.de liefert wieder → kino.de; Ausfall → das Alte bleibt
   {
     let api = "leer";
-    const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, () => api === "aus" ? "aus" : api === "leer" ? LEER_G : germering(U)), kino(1081, LEER_M), datei("kino-germering", () => reserve(U, U - 4 * STD)), PLAKAT, KEINE_EVENTS(U)] });
+    const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, () => api === "aus" ? "aus" : api === "leer" ? LEER_G : germering(U)), kino(1081, LEER_M), datei("kino-germering", () => reserve(U, U - 4 * STD)), PLAKAT, KEIN_PROGRAMM(U)] });
     await da(s);
     p.eq("Reserve: nur heute und kommende Tage (gestern fehlt)", await tage(s), ["Heute ✓", "Do., 14.01."]);
     p.eq("Reserve: Programm aus der eigenen Datei, Laufzeit offen", await filme(s), ["Der letzte Fahrplan |  | ab 15,50 € (Recliner / Sofa 13,00 € / Laufzeit offen, ggf. + Überlänge): 09:00 vorbei, 20:00"]);
@@ -289,7 +289,7 @@ export default async function (p) {
     ["kino.de antwortet mit Unsinn: Fehler", { name: "Cineplex Germering", movies: "nein", showtimes: [] }, { status: 404, text: "fehlt" }, "Programm nicht abrufbar (unerwartete Antwort)."],
     ["kino.de antwortet mit HTML statt JSON: Fehler", { text: "<html>Wartung</html>" }, { status: 404, text: "fehlt" }, null],
   ]) {
-    const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, api), kino(1081, LEER_M), datei("kino-germering", datei_), KEINE_EVENTS(U)] });
+    const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, api), kino(1081, LEER_M), datei("kino-germering", datei_), KEIN_PROGRAMM(U)] });
     await da(s);
     const ist = (await filme(s)).length ? (await filme(s)).length + " Film" : await leer(s);
     if (soll === null) p.wahr(name, /^Programm nicht abrufbar \(.+\)\.$/.test(ist)); else p.eq(name, ist, soll);
@@ -298,7 +298,7 @@ export default async function (p) {
   }
   // Reserve läuft ab, während die Seite offen ist
   {
-    const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, LEER_G), kino(1081, LEER_M), datei("kino-germering", reserve(U, U - 29.5 * STD)), KEINE_EVENTS(U)] });
+    const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, LEER_G), kino(1081, LEER_M), datei("kino-germering", reserve(U, U - 29.5 * STD)), KEIN_PROGRAMM(U)] });
     await da(s);
     p.eq("Reserve 29,5 h alt: gilt noch", (await filme(s)).length, 1);
     await s.zeit(STD); await s.gehe("freizeit"); await da(s);
@@ -309,7 +309,7 @@ export default async function (p) {
   // ---------- Bruchstücke in der Antwort von kino.de stören nicht; hängende Verbindung endet nach 20 s
   {
     const T0 = mitternacht(U);
-    const s = await p.seite({ hash: "freizeit", quellen: [KEINE_EVENTS(U), kino(1081, LEER_M), kino(3209, { movies: [null, 5, { id: 1, title: 7 }, film(2, "Echt")],
+    const s = await p.seite({ hash: "freizeit", quellen: [KEIN_PROGRAMM(U), kino(1081, LEER_M), kino(3209, { movies: [null, 5, { id: 1, title: 7 }, film(2, "Echt")],
       showtimes: [null, 7, { showtime: 5 }, { movie: null, showtime: iso(T0 + 12 * STD) }, { movie: { id: 2 }, showtime: iso(T0 + 13 * STD), version: "OV" }, { movie: { id: 2 }, showtime: iso(T0 + 20 * STD), version: null }, { movie: { id: 2 }, showtime: "morgen abend" }] })] });
     await da(s);
     p.eq("Bruchstücke: der brauchbare Rest wird gezeigt", await filme(s), ["Echt | Drama · 118 min · FSK 12 | 15,50 € (Recliner / Sofa 13,00 €): 20:00"]);
@@ -317,7 +317,7 @@ export default async function (p) {
     await s.zu();
   }
   {
-    const s = await p.seite({ laden: false, quellen: [kino(3209, () => new Promise(() => {})), kino(1081, LEER_M), KEINE_EVENTS(U)] });   // Germering antwortet nie
+    const s = await p.seite({ laden: false, quellen: [kino(3209, () => new Promise(() => {})), kino(1081, LEER_M), KEIN_PROGRAMM(U)] });   // Germering antwortet nie
     await s.cdp("Page.navigate", { url: BASIS + "#freizeit" });
     await s.warte(() => document.readyState === "complete" && document.querySelector("#films")?.textContent === "Lade Programm…", { was: "Seite steht, Kino hängt" });
     await s.js("__uhr.vor(21000)");                    // (nicht s.zeit: das wartete auf die Antwort, die nie kommt)
@@ -333,7 +333,7 @@ export default async function (p) {
       for (let h = 11; h <= 22; h++) g.showtimes.push(vorst(51, T0 + h * STD, { version: ["OmU", "Dolby Atmos"] }));
       g.movies.push(film(52, "Schienen".repeat(10)));  // ein Wort ohne Lücke (80 Zeichen) muss umbrechen
       g.showtimes.push(vorst(52, T0 + 21 * STD)); return g; };
-    const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, prog), kino(1081, () => mathaeser(U)), datei("kino", () => preise(U)), PLAKAT, KEINE_EVENTS(U)] });
+    const s = await p.seite({ hash: "freizeit", quellen: [kino(3209, prog), kino(1081, () => mathaeser(U)), datei("kino", () => preise(U)), PLAKAT, KEIN_PROGRAMM(U)] });
     await da(s);
     for (const [b, h] of [[1180, 820], [1024, 768], [820, 1180], [390, 844]]) {
       await s.groesse(b, h); await s.taste("Shift");

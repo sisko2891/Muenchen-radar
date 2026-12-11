@@ -708,7 +708,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .dn-kopf{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .dn-kopf h3{margin:0}
 .dn-stand{font-size:.78rem;color:var(--mu);margin-left:auto;text-align:right}
-.dn-stand.alt,#ev-stamp.alt{color:var(--ba);font-weight:700}
+.dn-stand.alt,.prog-stand.alt{color:var(--ba);font-weight:700}
 .dn-zu{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:0;background:var(--k2);color:var(--mu);cursor:pointer;padding:0}
 .dn-zu svg{width:11px;height:11px}
 #s4-info[aria-pressed="true"]{background:var(--sel);color:var(--sel-ink)}
@@ -883,7 +883,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 #cal-t{margin:0 0 8px;font-size:.86rem}
 #cal-t.alt{color:var(--ba);font-weight:600;margin:0}
 
-/* ---------- Kino, Events, Merkliste, Neu angekündigt ---------- */
+/* ---------- Kino (mit Kino-Events und Bergson), Merkliste, Neu im Kino ---------- */
 .kino-wahl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 #films{container-type:inline-size}
 .film{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:6px 12px;padding:10px 0;border-top:1px solid var(--rand)}
@@ -891,7 +891,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .film img{width:56px;height:80px;object-fit:cover;border-radius:6px;background:var(--k2)}
 .film strong{font-weight:600}
 /* sehr lange Wörter in Titeln umbrechen statt den Kasten seitlich zu schieben */
-.film,.kev-item,.ev{overflow-wrap:anywhere}
+.film,.kev-item,.pz{overflow-wrap:anywhere}
 .fp{display:grid;gap:6px;align-content:start;width:300px}
 .pg{display:grid;grid-template-columns:6.2rem minmax(0,1fr);gap:8px;align-items:start}
 .pg .pr{font:700 .92rem var(--f);text-align:right;line-height:1.15;padding-top:3px;white-space:nowrap}
@@ -907,15 +907,19 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .kino-leer{line-height:1.45}.kino-leer b{color:var(--ink)}.kino-leer a{color:var(--ac);font-weight:700}
 #day-pick .chip.kt{box-shadow:inset 0 -3px 0 var(--ok)}
 @container (max-width:600px){.film{grid-template-columns:56px minmax(0,1fr)}.film>img,.film>span:first-child{grid-row:1/3}.fp{grid-column:2;width:auto}.pg{grid-template-columns:5.6rem minmax(0,1fr)}.pg .pr{text-align:left}}
-.ev{display:grid;grid-template-columns:3.4rem minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--rand)}
-.ev:first-child{border-top:0}
-.ev.hit{padding-inline:8px}
-.ev a{position:relative;color:var(--ink);text-decoration:none;font-weight:600}
-.ev a::after{content:"";position:absolute;inset:-12px -10px}   /* Tippfläche mindestens 40 px hoch, ohne die Zeile zu vergrößern */
+/* Zeilen im Programm (Kino-Events, Bergson) und in der Merkliste: Datum links, Titel als Link, Angaben darunter */
+.pz{display:grid;grid-template-columns:3.4rem minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--rand)}
+.pz:first-child,.pz.gleich{border-top:0}
+.pz.gleich{padding-top:3px}
+.pz.hit{padding-inline:8px}
+.pz.past{opacity:.45}
+.pz a{position:relative;color:var(--ink);text-decoration:none;font-weight:600}
+.pz a::after{content:"";position:absolute;inset:-12px -10px}   /* Tippfläche mindestens 40 px hoch, ohne die Zeile zu vergrößern */
+.pz-u{font-size:.86rem;line-height:1.3;color:var(--mu2)}
+.kino-hinweis a{color:var(--ac);font-weight:700;text-decoration:none}
 .date{text-align:center;line-height:1.1}
 .date b{display:block;font-size:1.2rem}
 .date span{font-size:.7rem;color:var(--mu);text-transform:uppercase}
-.ev-dates{margin:8px 0}
 .kev-list{display:grid;min-width:0}
 .kev h3{margin-top:12px}
 .kev h3:first-child{margin-top:0}
@@ -1821,48 +1825,28 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </div>
     </section>
 
-    <!-- FREIZEIT: Kino, Events, Merkliste, Neu angekündigt -->
+    <!-- FREIZEIT: Kino (Cineplex Germering, Mathäser, Kino-Events, Bergson), Musik, Merkliste, Neu im Kino -->
     <section class="seite s-freizeit" data-seite="freizeit" aria-label="Freizeit" hidden>
-      <h2>Freizeit <small>Kino · Events · Merkliste</small></h2>
+      <h2>Freizeit <small>Kino · Bergson · Merkliste</small></h2>
       <div class="box" id="kino-box">
         <div class="kino-wahl"><div class="chips" id="cinema-pick">
           <button class="chip" data-c="3209" aria-pressed="true">Cineplex Germering</button>
           <button class="chip" data-c="1081" aria-pressed="false">Mathäser</button>
+          <button class="chip" data-c="kinoevents" aria-pressed="false">Kino-Events</button>
+          <button class="chip" data-c="bergson" aria-pressed="false">Bergson</button>
         </div><div class="chips" id="day-pick"></div></div>
         <div id="films"><div class="empty">Lade Programm…</div></div>
       </div>
       <div class="spalte">
-        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort; steht über den Events): Inhalt aus app.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
+        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort; steht über der Merkliste): Inhalt aus app.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
         <section class="box" id="musik" aria-label="Musik" hidden>
           <div class="kopf"><h3>Musik</h3><span class="muted">Sonos</span></div>
           <div class="mu-box" id="mu-box"></div>
           <div id="mu-msg" class="heat-msg" hidden></div>
         </section>
-        <div class="box" id="ev-box">
-          <h3>Events</h3>
-          <div class="chips" id="ev-filter">
-            <button class="chip" data-f="woche" aria-pressed="true">Diese Woche</button>
-            <button class="chip" data-f="konzert" aria-pressed="false">Konzerte &amp; Shows</button>
-            <button class="chip" data-f="vvk" aria-pressed="false">Neu im VVK</button>
-            <button class="chip" data-f="vvkbald" aria-pressed="false">VVK startet bald</button>
-            <button class="chip" data-f="neu" aria-pressed="false">Neu angekündigt</button>
-            <button class="chip" data-f="kino" aria-pressed="false">Kino-Events</button>
-          </div>
-          <div class="row ev-dates">
-            <select class="pill" id="ev-when" aria-label="Zeitraum">
-              <option value="alle">📅 Alle Termine</option><option value="heute">Heute</option><option value="morgen">Morgen</option>
-              <option value="we">Nächstes Wochenende</option><option value="7">Nächste 7 Tage</option><option value="30">Nächste 30 Tage</option>
-              <option value="tag">Bestimmter Tag …</option>
-            </select>
-            <input type="date" id="ev-day" class="pill" aria-label="Tag" hidden>
-            <span class="muted" id="ev-count"></span>
-          </div>
-          <div id="ev-list"><div class="empty">Lade Events…</div></div>
-          <p class="muted" id="ev-stamp"></p>
-        </div>
         <div class="box" id="kw-box">
           <h3>Merkliste</h3>
-          <p class="muted">Stichwörter wie „Harry Potter“ oder Künstlernamen. Treffer in Events und Kino werden markiert und auf der Übersicht gemeldet. Gespeichert nur in diesem Browser.</p>
+          <p class="muted">Stichwörter wie „Harry Potter“ oder Künstlernamen. Treffer im Kino, bei den Kino-Events und im Bergson werden markiert und auf der Übersicht gemeldet. Gespeichert nur in diesem Browser.</p>
           <form class="row" id="kw-form">
             <input type="text" id="kw-input" placeholder="z. B. Harry Potter" aria-label="Stichwort">
             <button class="btn" type="submit">Hinzufügen</button>
@@ -1870,7 +1854,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <div class="chips" id="kw-list"></div>
           <div id="kw-hits"></div>
         </div>
-        <section class="box kev" aria-label="Neu angekündigt"><div class="kev-list" id="kev"><div class="empty">Lade…</div></div></section>
+        <section class="box kev" aria-label="Neu im Kino"><div class="kev-list" id="kev"><div class="empty">Lade…</div></div></section>
       </div>
     </section>
 

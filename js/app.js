@@ -2250,93 +2250,110 @@ const kwRe=()=>keywords.length?new RegExp(keywords.map(k=>k.replace(/[.*+?^${}()
 function renderKw(){
   if(!$("#kw-list")){renderHits();return;}
   $("#kw-list").innerHTML=keywords.map((k,i)=>`<span class="chip kw" aria-pressed="true">${esc(k)}<button type="button" data-i="${i}" aria-label="${esc(k)} entfernen">×</button></span>`).join("")||'<span class="empty">Noch keine Stichwörter.</span>';
-  $("#kw-list").querySelectorAll("button").forEach(b=>b.onclick=()=>{keywords.splice(+b.dataset.i,1);store.set("keywords",keywords);renderKw();renderEvents();renderFilms();});
+  $("#kw-list").querySelectorAll("button").forEach(b=>b.onclick=()=>{keywords.splice(+b.dataset.i,1);store.set("keywords",keywords);renderKw();renderFilms();renderKev();});
   renderHits();
 }
-binde("#kw-form","submit",e=>{e.preventDefault();const v=$("#kw-input").value.trim();if(v&&!keywords.includes(v)){keywords.push(v);store.set("keywords",keywords);}$("#kw-input").value="";renderKw();renderEvents();renderFilms();});
+binde("#kw-form","submit",e=>{e.preventDefault();const v=$("#kw-input").value.trim();if(v&&!keywords.includes(v)){keywords.push(v);store.set("keywords",keywords);}$("#kw-input").value="";renderKw();renderFilms();renderKev();});
+// Datumsfeld links: Tag und darunter Monat (oder Wochentag)
+const MON=["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"], PWT=["So","Mo","Di","Mi","Do","Fr","Sa"];
+const pWt=d=>PWT[new Date(d+"T12:00:00Z").getUTCDay()];
+const pDatum=(d,unten)=>d?`<div class="date"><b>${+d.slice(8,10)}</b><span>${unten==="wt"?pWt(d):MON[+d.slice(5,7)-1]}</span></div>`:'<div class="date"><span>offen</span></div>';
 function renderHits(){
   const re=kwRe();const hits=[];
   if(re){
-    events.filter(e=>re.test(e.title)).forEach(e=>hits.push(`<div class="ev hit">${evDate(e)}<div><a href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a><div class="muted">${esc(e.location)} · ${esc(e.source)}</div></div></div>`));
+    // Kino-Events und Bergson: je Titel ein Treffer (der nächste Termin, dazu „+N weitere Termine“)
+    const g=new Map(), ab=berlinDay();
+    for(const x of progTermine())if(x.tag>=ab&&re.test(x.titel)&&(!x.t||x.t>Date.now()-30*60e3)){const k=x.q+"|"+x.titel;if(!g.has(k))g.set(k,{x});}
+    for(const {x} of [...g.values()].sort((a,b)=>a.x.tag<b.x.tag?-1:a.x.tag>b.x.tag?1:(a.x.t||0)-(b.x.t||0))){
+      const tage=new Set(progTermine().filter(y=>y.q===x.q&&y.titel===x.titel&&y.tag>=x.tag).map(y=>y.tag)).size;
+      hits.push(`<div class="pz hit">${pDatum(x.tag)}<div><a href="#freizeit" data-c="${x.q}" data-m="${esc(x.tag.slice(0,7))}">${esc(x.titel)}</a><div class="muted">${esc([x.ort,x.t?fmtT(x.t):"",tage>1?`+${tage-1} ${tage===2?"weiterer Tag":"weitere Tage"}`:""].filter(Boolean).join(" · "))}</div></div></div>`);}
     // Filme, deren Vorstellungen alle vor heute liegen (Reserve über Mitternacht), sind keine Treffer mehr
     const heute=dayKey(new Date().toISOString());
     Object.entries(cinemaCache).forEach(([id,c])=>{const laeuft=new Map();c.showtimes.forEach(s=>{const k=String(s.movie?.id);laeuft.set(k,laeuft.get(k)||dayKey(s.showtime)>=heute);});
-      c.movies.filter(m=>laeuft.get(String(m.id))!==false&&re.test(m.title)).forEach(m=>hits.push(`<div class="ev hit"><div class="date"><b>🎬</b></div><div><a href="#freizeit" data-c="${esc(id)}">${esc(m.title)}</a><div class="muted">${esc(c.name)}</div></div></div>`));});
+      c.movies.filter(m=>laeuft.get(String(m.id))!==false&&re.test(m.title)).forEach(m=>hits.push(`<div class="pz hit"><div class="date"><b>🎬</b></div><div><a href="#freizeit" data-c="${esc(id)}">${esc(m.title)}</a><div class="muted">${esc(c.name)}</div></div></div>`));});
   }
   const kh=$("#kw-hits");
   if(kh){kh.innerHTML=hits.length?hits.join(""):(re?'<div class="empty">Aktuell keine Treffer. Die Liste wird mehrmals täglich aktualisiert.</div>':"");
-    kh.querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));}
+    kh.querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c,a.dataset.m));}
   // Anzahl der Treffer als Zahl am Symbol „Freizeit“ in der Leiste (die heutigen stehen in der Zeitleiste der Übersicht)
   const nf=$("#nav-freizeit");if(nf){const n=hits.length?(hits.length>99?"99+":String(hits.length)):"";
     if((nf.dataset.n||"")!==n){if(n)nf.dataset.n=n;else delete nf.dataset.n;}
     const al=n?`Freizeit – ${n} Treffer der Merkliste`:"Freizeit";if(nf.getAttribute("aria-label")!==al)nf.setAttribute("aria-label",al);}
 }
 
-/* ---------- Events ---------- */
-let events=[], evFilter=store.get("evFilter","woche");
-const MON=["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
-// Datum links: bei laufenden Events der Tag im gewählten Zeitraum (sonst heute), nicht der längst vergangene Starttag
-function evShownDay(e){if(!e.start)return null;const rg=typeof evRange==="function"?evRange():null;const ab=rg?rg[0]:berlinDay();return e.start<ab&&(e.end||e.start)>=ab?ab:e.start;}
-function evDate(e){const t=evShownDay(e);if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(t))return '<div class="date"><span>offen</span></div>';const [y,m,d]=t.split("-");return `<div class="date"><b>${d}</b><span>${MON[+m-1]} ${y.slice(2)}</span></div>`;}
-let baseSeen=0;
-// Vorverkauf: Zeitpunkt (Europe/Berlin, ohne Zone aus Ticketmaster als UTC geliefert)
-const presaleTs=e=>e.presale?Date.parse(e.presale+(e.presale.length===16?":00Z":"")):NaN;
-function presaleTxt(e){const t=presaleTs(e);if(isNaN(t))return "";return t>Date.now()?"VVK ab "+new Date(t).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"";}
-const isNew=e=>e.tag!=="woche"&&Date.parse(e.firstSeen)>baseSeen+864e5&&Date.now()-Date.parse(e.firstSeen)<14*864e5;
-async function loadEvents(){
-  try{const d=await getJSON("data/events.json");if(!Array.isArray(d.events))throw new Error("unerwartete Antwort");
-    const txt=v=>typeof v==="string"?v:"";   // Datumsfelder nur als Text übernehmen (sonst scheitert das Zeichnen an split/Vergleich)
-    events=d.events.filter(e=>e&&typeof e.title==="string"&&typeof e.tag==="string").map(e=>({...e,start:txt(e.start),end:txt(e.end),presale:txt(e.presale)}));baseSeen=Math.min(...events.map(e=>Date.parse(e.firstSeen)));
-    const s=Object.entries(d.sources||{}).map(([k,v])=>`${k} ${v?.ok?"✓":"✗"}`).join(" · ");
-    const up=Date.parse(d.updated);   // kurz wie überall: „Stand 30.11., 10:00“ (ohne Jahr und Sekunden)
-    const alt=!Number.isFinite(up)||Date.now()-up>26*3600e3;   // länger als einen Tag nicht abgeglichen: Liste kann Vergangenes enthalten
-    setzT("#ev-stamp",[Number.isFinite(up)?"Stand "+new Date(up).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"",alt?"veraltet":"",s].filter(Boolean).join(" · "));
-    $("#ev-stamp")?.classList.toggle("alt",alt);
-    renderEvents();renderHits();renderKev();
-  }catch(e){if(!events.length){const l=$("#ev-list");if(l)l.innerHTML=`<div class="empty">Events nicht geladen (${esc(errTxt(e))}).</div>`;}
-    else{renderEvents();renderHits();}}   // alte Liste bleibt, aber zeitabhängige Marken („VVK ab“, „Heute“) neu rechnen
+/* ---------- Programm: Kino-Events (Mathäser) und Bergson – im Kino-Kasten als eigene Chips neben den Kinos ----------
+   data/programm.json aus scripts/fetch_programm.py: {stand, quellen {kinoevents|bergson: {ok}}, kinoevents [{titel, ort, url,
+   termine [{tag, zeiten}]}], bergson [{titel, unter, tag, von, bis, ort, rubriken, url, karten, hinweis}]}. Kino-Events stehen als
+   Liste (je Event die nächsten Spieltage), das Bergson nach Monaten (Chips statt der Spieltage: die nächsten fünf und „Später“)
+   und darin nach Tagen. */
+const PROG={kinoevents:"Kino-Events",bergson:"Bergson"};
+const PROG_SEITE={kinoevents:["https://www.mathaeser.de/mm/events","mathaeser.de"],bergson:["https://bergson.com/programm","bergson.com"]};
+let programm=null, progFehler="", progMonat=null, progListe=null;
+const pTag=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v), pZeit=v=>typeof v==="string"&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v), pTxt=v=>typeof v==="string"?v:"";
+const bgOrt=o=>!o?"Bergson":/bergson/i.test(o)?o:"Bergson · "+o;
+async function loadProgramm(){
+  try{const d=await getJSON("data/programm.json");if(!d||typeof d!=="object"||!Array.isArray(d.kinoevents)||!Array.isArray(d.bergson))throw new Error("unerwartete Antwort");
+    programm={stand:Date.parse(d.stand),quellen:d.quellen&&typeof d.quellen==="object"?d.quellen:{},
+      kinoevents:d.kinoevents.filter(e=>e&&typeof e.titel==="string"&&e.titel).map(e=>({titel:e.titel,ort:pTxt(e.ort)||"Mathäser Filmpalast",url:pTxt(e.url),
+        termine:(Array.isArray(e.termine)?e.termine:[]).filter(t=>t&&pTag(t.tag)).map(t=>({tag:t.tag,zeiten:(Array.isArray(t.zeiten)?t.zeiten:[]).filter(pZeit)}))})),
+      bergson:d.bergson.filter(e=>e&&typeof e.titel==="string"&&e.titel&&pTag(e.tag)).map(e=>({titel:e.titel,unter:pTxt(e.unter),tag:e.tag,von:pZeit(e.von)?e.von:"",bis:pZeit(e.bis)?e.bis:"",
+        ort:pTxt(e.ort),rubriken:(Array.isArray(e.rubriken)?e.rubriken:[]).filter(r=>typeof r==="string"&&r),url:pTxt(e.url),karten:pTxt(e.karten),hinweis:pTxt(e.hinweis)}))};
+    progFehler="";progListe=null;
+  }catch(e){progFehler=errTxt(e);}   // ein älteres Programm bleibt stehen
+  renderHits();if(PROG[cinema])renderFilms();
 }
-function renderEvents(){
-  renderKev();
-  if(!$("#ev-list"))return;
-  document.querySelectorAll("#ev-filter .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f===evFilter));
-  const re=kwRe();
-  let list=evFilter==="vvkbald"
-    ? events.filter(e=>presaleTs(e)>Date.now()).sort((a,b)=>presaleTs(a)-presaleTs(b))
-    : events.filter(e=>{const t=e.tag.split(",");return evFilter==="neu"?isNew(e):evFilter==="konzert"?t.includes("konzert")||t.includes("show"):t.includes(evFilter);});   // „Konzerte & Shows“: auch Musicals/Theater
-  const rg=evRange();
-  if(rg)list=list.filter(e=>e.start&&e.start<=rg[1]&&(e.end||e.start)>=rg[0]);
-  setzT("#ev-count",rg?`${list.length} ${list.length===1?"Event":"Events"}`:"");
-  $("#ev-list").innerHTML=list.length?list.map(e=>`<div class="ev ${re&&re.test(e.title)?"hit":""}">${evDate(e)}<div style="min-width:0">
-    <a href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a> ${isNew(e)?'<span class="tag new">neu</span>':""}${e.cancelled?' <span class="tag now">abgesagt</span>':""}${presaleTxt(e)?` <span class="tag plan">${esc(presaleTxt(e))}</span>`:""}
-    <div class="muted">${esc([e.when,e.location].filter(Boolean).join(" · "))}${e.end&&e.end!==e.start?` · bis ${esc(e.end.split("-").reverse().join("."))}`:""} · ${esc(e.source)}</div></div></div>`).join("")
-    :`<div class="empty">${evFilter==="neu"?"Keine neu angekündigten Events in den letzten 14 Tagen.":evFilter==="vvkbald"?"Kein bekannter VVK-Start in nächster Zeit (Quelle: Ticketmaster).":"Keine Einträge."}</div>`;
+// alle Termine einzeln: {q, titel, tag, t (Beginn, ms oder null), ende (ms oder null), ort} – Grundlage für Merkliste und Übersicht
+function progTermine(){
+  if(!programm)return [];
+  if(progListe)return progListe;
+  const out=[];
+  for(const e of programm.kinoevents)for(const t of e.termine)(t.zeiten.length?t.zeiten:[""]).forEach(z=>out.push({q:"kinoevents",titel:e.titel,tag:t.tag,t:z?berlinMs(t.tag,z):null,ende:null,ort:e.ort}));
+  for(const e of programm.bergson){const t=e.von?berlinMs(e.tag,e.von):null;let ende=e.bis?berlinMs(e.tag,e.bis):null;if(t&&ende&&ende<=t)ende+=864e5;   // bis nach Mitternacht
+    out.push({q:"bergson",titel:e.titel,tag:e.tag,t,ende,ort:bgOrt(e.ort)});}
+  return progListe=out;
 }
-document.querySelectorAll("#ev-filter .chip").forEach(b=>b.onclick=()=>{evFilter=b.dataset.f;store.set("evFilter",evFilter);renderEvents();});
-// Datumsfilter: Zeitraum als [von, bis] (JJJJ-MM-TT) oder null
-function evRange(){
-  const w=$("#ev-when")?.value||"alle", d0=berlinDay();
-  if(w==="alle")return null;
-  if(w==="heute")return [d0,d0];
-  if(w==="morgen"){const d=berlinDay(1);return [d,d];}
-  if(w==="7")return [d0,berlinDay(6)];
-  if(w==="30")return [d0,berlinDay(29)];
-  if(w==="we"){const wd=new Date(d0+"T12:00:00").getDay();const sa=wd===0?-1:wd===6?0:6-wd;return [wd===0?d0:berlinDay(sa),berlinDay(sa+1)];}
-  if(w==="tag"){const v=$("#ev-day")?.value||d0;return [v,v];}
-  return null;
+const monatName=m=>m==="spaeter"?"Später":new Date(m+"-15T12:00:00Z").toLocaleDateString("de-DE",{month:"long",timeZone:"UTC"});   // ohne Jahr: es sind nur die nächsten fünf
+const tagKz=d=>`${pWt(d)} ${d.slice(8,10)}.${d.slice(5,7)}.`;   // „Sa 12.12.“
+// Zeiten eines Spieltags kurz: „19:00“, „19:00, 21:30“ oder „ab 10:00 (41×)“
+const zeitenKz=z=>!z.length?"":z.length<=3?z.join(", "):`ab ${z[0]} (${z.length}×)`;
+function bgHinweis(h){if(!h)return "";if(/ausverkauft/i.test(h))return ' <span class="tag now">ausverkauft</span>';
+  return ` <span class="tag plan">${esc(/wenige/i.test(h)?"wenige Tickets":h.slice(0,30))}</span>`;}
+function renderProgramm(){
+  const f=$("#films"), dp=$("#day-pick");if(!f||!dp)return;
+  if(!programm){dp.innerHTML="";f.innerHTML=progFehler?`<div class="empty">Programm nicht abrufbar (${esc(progFehler)}).</div>`:'<div class="empty">Lade Programm…</div>';return;}
+  const heute=berlinDay(), jetzt=Date.now(), re=kwRe(), hit=t=>re&&re.test(t)?" hit":"", [url,txt]=PROG_SEITE[cinema];
+  const alt=!Number.isFinite(programm.stand)||jetzt-programm.stand>26*3600e3;   // länger als einen Tag nicht abgeglichen
+  const stand=[Number.isFinite(programm.stand)?"Stand "+new Date(programm.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"",
+    alt?"veraltet":"",programm.quellen[cinema]?.ok===false?"Quelle gerade gestört":"",progFehler?"nicht neu geladen":""].filter(Boolean).join(" · ");
+  const kopf=`<p class="muted kino-hinweis prog-stand${alt?" alt":""}">Programm laut <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(txt)}</a>${stand?" · "+esc(stand):""}</p>`;
+  let zeilen=[];
+  if(cinema==="kinoevents"){
+    dp.innerHTML="";
+    zeilen=programm.kinoevents.map(e=>({e,t:e.termine.filter(x=>x.tag>=heute)})).filter(x=>x.t.length||!x.e.termine.length).map(({e,t})=>
+      `<div class="pz${hit(e.titel)}">${pDatum(t[0]?.tag)}<div style="min-width:0"><a href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer">${esc(e.titel)}</a>
+      <div class="muted">${esc(t.length?t.slice(0,4).map(x=>[tagKz(x.tag),zeitenKz(x.zeiten)].filter(Boolean).join(" ")).join(" · ")+(t.length>5?` · +${t.length-4} weitere Tage`:t.length===5?" · +1 weiterer Tag":""):"Termine beim Kino")}</div></div></div>`);
+  }else{
+    const l=programm.bergson.filter(e=>e.tag>=heute), alle=[...new Set(l.map(e=>e.tag.slice(0,7)))].sort();
+    const monate=alle.length>5?[...alle.slice(0,5),"spaeter"]:alle, gruppe=m=>alle.indexOf(m)>=5?"spaeter":m;
+    if(progMonat&&progMonat!=="spaeter")progMonat=gruppe(progMonat);   // Sprung aus der Merkliste in einen späteren Monat
+    if(!monate.includes(progMonat))progMonat=monate[0]||null;
+    dp.innerHTML=monate.map(m=>`<button class="chip" data-m="${m}" aria-pressed="${m===progMonat}">${esc(monatName(m))}</button>`).join("");
+    dp.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{progMonat=b.dataset.m;renderProgramm();});
+    let vor=null;
+    zeilen=l.filter(e=>gruppe(e.tag.slice(0,7))===progMonat).map(e=>{
+      const neu=e.tag!==vor;vor=e.tag;
+      const t=e.von?berlinMs(e.tag,e.von):null;let ende=e.bis?berlinMs(e.tag,e.bis):null;if(t&&ende&&ende<=t)ende+=864e5;
+      const vorbei=(ende??(t!=null?t+2*3600e3:Infinity))<jetzt;
+      return `<div class="pz${hit(e.titel)}${neu?"":" gleich"}${vorbei?" past":""}">${neu?pDatum(e.tag,progMonat==="spaeter"?"":"wt"):'<div class="date"></div>'}<div style="min-width:0"><a href="${esc(safeUrl(e.url||e.karten))}" target="_blank" rel="noopener noreferrer">${esc(e.titel)}</a>${bgHinweis(e.hinweis)}
+      ${e.unter?`<div class="pz-u">${esc(e.unter)}</div>`:""}<div class="muted">${esc([e.von?(e.bis?e.von+"–"+e.bis:e.von+" Uhr"):"",e.ort,e.rubriken.join(", ")].filter(Boolean).join(" · "))}</div></div></div>`;});
+  }
+  f.innerHTML=kopf+(zeilen.length?`<div class="prog">${zeilen.join("")}</div>`:'<div class="empty">Keine kommenden Termine.</div>');
 }
-(()=>{const w=$("#ev-when"),d=$("#ev-day");if(!w||!d)return;
-  w.value=store.get("evWhen","alle");if(!w.value)w.value="alle";d.value=store.get("evDay","")||berlinDay();d.hidden=w.value!=="tag";
-  w.onchange=()=>{store.set("evWhen",w.value);d.hidden=w.value!=="tag";if(w.value==="tag"&&!d.value)d.value=berlinDay();renderEvents();};
-  // iPad: Auswahl im Kalender sofort übernehmen (input), alter gespeicherter Tag wird auf heute gesetzt
-  if(d.value<berlinDay())d.value=berlinDay();
-  d.oninput=d.onchange=()=>{store.set("evDay",d.value);renderEvents();};})();
 
+/* ---------- Neu im Kino: Filmstarts der letzten 7 und nächsten 21 Tage aus beiden Kinos ---------- */
 function renderKev(){
+  if(!$("#kev"))return;
   const re=kwRe(), hit=t=>re&&re.test(t)?"hit":"";
-  // Konzerte: erst seit dem letzten Abgleich neu aufgetauchte (inkl. Neu im VVK)
-  const conc=events.filter(e=>isNew(e)&&/konzert|vvk|show/.test(e.tag)).sort((a,b)=>Date.parse(b.firstSeen)-Date.parse(a.firstSeen)).slice(0,8);
-  // Filme: Kinostart in den letzten 7 Tagen oder demnächst, aus beiden Kinos
   const now=Date.now(), films=Object.create(null);   // ohne Grundobjekt: eine Kennung wie "constructor" trifft nichts Eingebautes
   Object.entries(cinemaCache).forEach(([id,c])=>c.movies.forEach(m=>{
     const r=Date.parse(m.release_date);
@@ -2348,10 +2365,7 @@ function renderKev(){
   const fl=Object.values(films).sort((a,b)=>nah(a)-nah(b)).slice(0,6);
   const fdate=iso=>{const r=Date.parse(iso);return r>now?"Start "+new Date(r).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit"}):"seit "+new Date(r).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin",weekday:"short",day:"2-digit",month:"2-digit"});};
   const loaded=Object.keys(cinemaCache).length;
-  if(!$("#kev"))return;
-  $("#kev").innerHTML=`<h3>Neu angekündigt · Konzerte</h3>`+(conc.length?conc.map(e=>`<a class="kev-item ${hit(e.title)}" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer"><span class="tag new">neu</span> ${esc(e.title)}<div class="muted" style="font-weight:400">${esc([e.start?e.start.split("-").reverse().join("."):"",e.location,presaleTxt(e)].filter(Boolean).join(" · "))}</div></a>`).join("")
-      :`<div class="empty">Seit dem letzten Abgleich nichts Neues. Neue Ankündigungen erscheinen hier 14 Tage lang.</div>`)
-    +`<h3>Neu im Kino</h3>`+(fl.length?fl.map(({m,where,ids})=>`<a class="kev-item film-n ${hit(m.title)}" href="#freizeit" data-c="${esc(ids.has(cinema)?cinema:[...ids][0])}">${/^https:\/\//i.test(m.media?.poster_url||"")?`<img src="${esc(m.media.poster_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:"<span></span>"}<span style="min-width:0">${esc(m.title)}<div class="muted" style="font-weight:400">${esc(fdate(m.release_date))} · ${esc([...where].join(", "))}</div></span></a>`).join("")
+  $("#kev").innerHTML=`<h3>Neu im Kino</h3>`+(fl.length?fl.map(({m,where,ids})=>`<a class="kev-item film-n ${hit(m.title)}" href="#freizeit" data-c="${esc(ids.has(cinema)?cinema:[...ids][0])}">${/^https:\/\//i.test(m.media?.poster_url||"")?`<img src="${esc(m.media.poster_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:"<span></span>"}<span style="min-width:0">${esc(m.title)}<div class="muted" style="font-weight:400">${esc(fdate(m.release_date))} · ${esc([...where].join(", "))}</div></span></a>`).join("")
       :`<div class="empty">${loaded?"Keine neuen Filmstarts.":"Lade Kinoprogramm…"}</div>`);
   $("#kev").querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));
 }
@@ -2360,13 +2374,13 @@ document.addEventListener("error",e=>{const t=e.target;if(t&&t.tagName==="IMG"&&
 
 /* ---------- Kino ---------- */
 let cinema=store.get("cinema","3209"), day=null; const cinemaCache={};
-if(!["3209","1081"].includes(cinema))cinema="3209";
+if(!["3209","1081"].includes(cinema)&&!PROG[cinema])cinema="3209";
 // Antwort des Kinoprogramms nur übernehmen, wenn sie die erwartete Form hat
 const kinoOk=d=>{if(!Array.isArray(d?.movies)||!Array.isArray(d?.showtimes))throw new Error("unerwartete Antwort");d.name=typeof d.name==="string"&&d.name?d.name:"Kino";
   d.movies=d.movies.filter(m=>m&&typeof m==="object"&&typeof m.title==="string");
   d.showtimes=d.showtimes.filter(s=>s&&typeof s==="object"&&typeof s.showtime==="string"&&Number.isFinite(Date.parse(s.showtime))&&s.movie&&typeof s.movie==="object"&&(s.version==null||Array.isArray(s.version)));return d;};
-// Treffer aus Merkliste/„Neu im Kino“ öffnet das Kino, in dem der Film läuft
-function kinoWahl(id){if(!["3209","1081"].includes(id))return;cinema=id;store.set("cinema",cinema);if(seite==="freizeit")loadCinema(cinema);}
+// Treffer aus Merkliste/„Neu im Kino“ öffnet das Kino, in dem der Film läuft (bzw. Kino-Events oder das Bergson im Monat des Termins)
+function kinoWahl(id,monat){if(!["3209","1081"].includes(id)&&!PROG[id])return;cinema=id;store.set("cinema",cinema);if(id==="bergson"&&monat)progMonat=monat;if(seite==="freizeit")loadCinema(cinema);}
 function dayKey(iso){return new Date(iso).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"});}
 // Reserve: liefert kino.de für ein Kino kein Programm (oder ist nicht erreichbar), gilt die eigene Datei aus dem Datenabgleich –
 // gleiche Form wie die kino.de-Antwort, dazu stand (Abrufzeit) und quelle (Name der Quelle). Älter als 30 h oder ohne
@@ -2391,6 +2405,7 @@ const kinoLauf=Object.create(null);
 const kinoLaden=id=>kinoLauf[id]??=kinoHolen(id,cinemaCache[id]).finally(()=>{delete kinoLauf[id];});
 async function loadCinema(id){
   if(!$("#films")||!$("#day-pick"))return;
+  if(PROG[id]){renderFilms();return;}   // Kino-Events und Bergson: aus data/programm.json (lädt loadProgramm)
   if(!cinemaCache[id]){
     if(id===cinema){document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===id));$("#day-pick").innerHTML="";}
     $("#films").innerHTML='<div class="empty">Lade Programm…</div>';
@@ -2442,6 +2457,7 @@ function kinoPreis(m,s){
 }
 function renderFilms(){
   document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===cinema));
+  if(PROG[cinema]){renderProgramm();return;}
   const c=cinemaCache[cinema];if(!c||!$("#films")||!$("#day-pick"))return;
   // Die Quelle (kino.de) liefert für dieses Kino gar kein Programm: das klar sagen und zum Kino selbst verweisen –
   // „keine Vorstellungen“ wäre falsch. Stündlich wird neu geladen; liefert kino.de wieder, steht das Programm von selbst da.
@@ -2488,17 +2504,17 @@ function renderFilms(){
 document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.onclick=()=>{cinema=b.dataset.c;store.set("cinema",cinema);loadCinema(cinema);});
 
 
-renderKw();loadEvents();
+renderKw();renderKev();loadProgramm();   // „Neu im Kino“ sagt gleich, dass das Kinoprogramm lädt
 // beide Kinos im Hintergrund laden, damit die Merkliste Filme findet
 function loadCinemas(){["3209","1081"].forEach(id=>kinoLaden(id).then(d=>{cinemaCache[id]=d;renderHits();renderKev();if(id===cinema)renderFilms();}).catch(()=>{}));}
 loadCinemas();loadKinoPreise();
 
 /* ---------- Dauerbetrieb (iPad an der Wand) ---------- */
-// Events, Kino, Pollen und Ferien stündlich neu laden; fehlgeschlagene Abrufe behalten die alten Daten
-setInterval(()=>{loadEvents();loadCinemas();loadKinoPreise();loadPollen();loadFerien();},60*60000);
-// Uhrzeit-Wechsel: nach Mitternacht Kino-Tag neu wählen
+// Programm, Kino, Pollen und Ferien stündlich neu laden; fehlgeschlagene Abrufe behalten die alten Daten
+setInterval(()=>{loadProgramm();loadCinemas();loadKinoPreise();loadPollen();loadFerien();},60*60000);
+// Uhrzeit-Wechsel: nach Mitternacht Kino-Tag neu wählen, Vergangenes aus Programm und Merkliste nehmen
 let lastDay=dayKey(new Date().toISOString());
-setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDay=d;day=null;renderFilms();renderHits();renderEvents();}},60000);
+setInterval(()=>{const d=dayKey(new Date().toISOString());if(d!==lastDay){lastDay=d;day=null;renderFilms();renderHits();}},60000);
 // Seite aktuell halten, ohne dass die Wand-Anzeige je leer bleibt:
 // – neu geladen wird nur, wenn die Seite gerade erreichbar ist (sonst stünde bei einem WLAN-Aussetzer eine Fehlerseite da)
 // – stündlich wird geprüft, ob eine neue Version online ist; dann lädt die Seite neu, sobald 2 min niemand bedient hat
@@ -3077,7 +3093,7 @@ function s4Stoerung(zuege,meld,alarm){
    daten (siehe lageDaten): besuch, priv (Dienste), cal (Termine), ho (Homeoffice-Auswahl), hoGeladen, pin (PIN fehlt),
    weg {info,key,min}, zuege (S4 Richtung Innenstadt), deps {frisch,ok,fehler}, alarm (depAlarm), stoerung (s4Stoerung),
    bus (busAktuell), wx {satz,heute,morgen}, regen {t,p,schnee}, kino [{t,titel,kino}] (nur Merkliste),
-   events [{t,titel,ort,hit}], evNext {titel,start,ort}, abs {aktiv,naechste};
+   programm [{t,titel,ort}] (Bergson heute, nur Merkliste), progNext {titel,start,t,ort}, abs {aktiv,naechste};
    für „Nächste Tage“: merk {Tag: [{art,t,titel,ort}]}. */
 function lageBerechnen(jetzt,q){
   q=q||{};
@@ -3220,8 +3236,8 @@ function lageBerechnen(jetzt,q){
   }
   else wahl=null;
   // Kacheln für Abend und Tag: nur, was nicht schon in „Heute“, „Nächste Tage“ oder rechter Spalte steht (keine Doppelungen)
-  // kino, evs: Treffer der eigenen Merkliste von heute (allgemeine Vorschläge stehen nur unter „Freizeit“)
-  const kino=Array.isArray(q.kino)?q.kino:[], evs=Array.isArray(q.events)?q.events:[];
+  // kino, evs: Treffer der eigenen Merkliste von heute – Kino (mit Kino-Events) und Bergson; das ganze Programm steht unter „Freizeit“
+  const kino=Array.isArray(q.kino)?q.kino:[], evs=Array.isArray(q.programm)?q.programm:[];
   const pSp=passend?Math.round(+passend.delayInMinutes||0):0;
   // Enden alle nächsten S4 vor dem Marienplatz (Bauarbeiten, Sperrung der Stammstrecke), gibt es keine passende Fahrt: dann die
   // nächste fahrende S4 mit „nur bis …“ (rot) statt nur „–“ und „Störung“; fallen alle aus, steht der Grund („S4 fällt aus“)
@@ -3271,13 +3287,13 @@ function lageBerechnen(jetzt,q){
   // ruhig: mit PIN-Daten steht heute nichts mehr an – dann gibt es keinen Fokus (fokus = null, keine Meldung „nichts geplant“);
   // wer wann wo ist, steht darunter unter „Heute“ und „Nächste Tage“
   let ruhig=false;
-  // ---- 4. ABEND (ab 17 Uhr): Merkliste-Kino heute, nächstes Merkliste-Event, sonst mit PIN „Als Nächstes“, ohne PIN „Morgen“ (Wetter)
+  // ---- 4. ABEND (ab 17 Uhr): Merkliste-Kino heute, nächster Merkliste-Treffer im Programm, sonst mit PIN „Als Nächstes“, ohne PIN „Morgen“ (Wetter)
   if(!fokus&&min>=17*60){
     art="ABEND";
-    const k=kino[0], ev=q.evNext;
+    const k=kino[0], ev=q.progNext;
     if(k){const mehr=kino.filter(x=>x!==k&&x.titel===k.titel).slice(0,2).map(x=>fmtT(x.t));
       fokus={lab:"Heute Abend · Merkliste",kl:"lila",ziel:"freizeit",titel:`**${rein(k.titel)}** um ${fmtT(k.t)}`,sub:[rein(k.kino),mehr.length?"auch "+mehr.join(", "):""].filter(Boolean).join(" · ")};}
-    else if(ev){fokus={lab:"Merkliste · nächstes Event",kl:"lila",ziel:"freizeit",titel:`**${rein(ev.titel)}**`,sub:[ev.start===heute?"heute":ev.start===morgen?"morgen":tagKurz(ev.start),rein(ev.ort)].filter(Boolean).join(" · ")};}
+    else if(ev){fokus={lab:"Merkliste · demnächst",kl:"lila",ziel:"freizeit",titel:`**${rein(ev.titel)}**`,sub:[(ev.start===heute?"heute":ev.start===morgen?"morgen":tagKurz(ev.start))+(Number.isFinite(ev.t)?" "+fmtT(ev.t):""),rein(ev.ort)].filter(Boolean).join(" · ")};}
     // mit PIN: was morgen ist (Dienst, Büro), steht unter „Nächste Tage“ – hier nur noch, was heute noch ansteht
     else if(mitPriv){fokus=alsNaechstes();ruhig=!fokus;}
     else fokus={lab:`Morgen · ${WT_LANG[wTag(morgen)]}`,kl:"mu",ziel:"wetter",
@@ -3396,7 +3412,7 @@ function lageBerechnen(jetzt,q){
     const zm=tagZeiten(morgen,k), zu=tagZeiten(dnPlus(heute,2),k);
     add(k.t,k.t>=jetzt?fmtT(k.t):"läuft",rein(k.titel),{tag:"Merkliste",kino:k.titel+"|"+k.kino,s:[rein(k.kino),k.mehr.length?"auch "+k.mehr.slice(0,2).join(", "):"",
       zm.length?"morgen "+zm.slice(0,2).join(", ")+(zm.length>2?" …":""):"",zu.length?WT_KURZ[wTag(dnPlus(heute,2))]+" "+zu.slice(0,2).join(", ")+(zu.length>2?" …":""):""].filter(Boolean).join(" · "),ziel:"freizeit"});}
-  // Events nur als Treffer der eigenen Merkliste – allgemeine Vorschläge stehen unter „Freizeit“
+  // Bergson nur als Treffer der eigenen Merkliste – das ganze Programm steht unter „Freizeit“
   for(const e of evs.slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:"Merkliste",s:rein(e.ort),ziel:"freizeit"});
   // Heizungs-Absenkung (mit PIN-Daten; im Besuchsmodus der zuletzt gesendete Plan – er läuft beim Heizungsdienst weiter)
   if((mitPriv||q.besuch)&&q.abs){
@@ -3422,7 +3438,7 @@ function lageBerechnen(jetzt,q){
   return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,werwo,namen,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
 }
 /* ---------- Nächste Tage (Übersicht, unter „Heute“): die nächsten vier Tage, je Tag eine Zeile ----------
-   Für alle: Wochentag und Datum, Feiertag, Treffer der eigenen Merkliste (q.merk: Kino/Events des Tages) und die Termine
+   Für alle: Wochentag und Datum, Feiertag, Treffer der eigenen Merkliste (q.merk: Kino, Kino-Events und Bergson des Tages) und die Termine
    (höchstens 3, dazu „+N weitere“; ohne PIN und im Besuch ohne Urlaub). Dienst und Büro je Tag kommen aus werwo (lageBerechnen). */
 const TK_TERMINE=3, WW_TAGE=5;   // WW_TAGE: Tage von „Wer ist wo“ (heute und die nächsten vier) – „Nächste Tage“ zeigt die vier
 function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
@@ -3434,7 +3450,7 @@ function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
   return Array.from({length:WW_TAGE-1},(_,j)=>j+1).map(i=>{
     const d=dnPlus(heute,i), k={d,tag:`${WT_KURZ[wTag(d)]} ${+d.slice(8,10)}.${+d.slice(5,7)}.`,ft:feiertag(d)||"",
       privat:mitPriv,termine:[],mehr:0,merk:[]};
-    // Merkliste: je Film und Kino ein Eintrag (die erste Vorstellung, weitere als „auch …“), dazu Events
+    // Merkliste: je Film und Kino ein Eintrag (die erste Vorstellung, weitere als „auch …“), dazu das Bergson
     const mg=[];
     for(const x of Array.isArray(q.merk?.[d])?q.merk[d]:[]){if(!x||typeof x.titel!=="string")continue;
       const g=x.art==="kino"&&mg.find(y=>y.art==="kino"&&y.roh===x.titel+"|"+x.ort);if(g){g.mehr.push(fmtT(x.t));continue;}
@@ -3481,7 +3497,7 @@ function regenBeginn(jetzt){
   }
   return null;
 }
-// Merkliste-Treffer im Kino heute (noch nicht begonnen bzw. höchstens 10 min her)
+// Merkliste-Treffer im Kino heute (noch nicht begonnen bzw. höchstens 10 min her): Filme beider Kinos und Kino-Events
 function kinoHeute(jetzt){
   const re=kwRe();if(!re)return [];
   const heute=bTag(jetzt), out=[];
@@ -3490,24 +3506,26 @@ function kinoHeute(jetzt){
     for(const s of c.showtimes){const t=Date.parse(s.showtime);if(!(t>jetzt-10*60e3)||bTag(t)!==heute)continue;
       const m=mv.get(String(s.movie?.id));if(m&&re.test(m.title))out.push({t,titel:m.title,kino:c.name});}
   }
+  for(const x of progTermine())if(x.q==="kinoevents"&&x.t>jetzt-10*60e3&&bTag(x.t)===heute&&re.test(x.titel))out.push({t:x.t,titel:x.titel,kino:x.ort});
   return out.sort((a,b)=>a.t-b.t);
 }
-// Treffer der Merkliste unter den Events, die heute beginnen; Uhrzeit aus dem Freitext „20:00 Uhr“
-function eventsHeute(jetzt){
-  const heute=bTag(jetzt), re=kwRe();if(!re)return [];
-  const zeit=w=>{const m=/(\d{1,2})[:.](\d{2})/.exec(w||"");return m&&+m[1]<24&&+m[2]<60?berlinMs(heute,m[1].padStart(2,"0")+":"+m[2]):null;};
-  return events.filter(e=>!e.cancelled&&e.start===heute&&re.test(e.title)).map(e=>({t:zeit(e.when),titel:e.title,ort:e.location||""}))
-    .filter(e=>!e.t||e.t>jetzt-30*60e3).sort((a,b)=>(a.t||0)-(b.t||0));
+// Treffer der Merkliste im Bergson heute, die noch nicht vorbei sind (ohne Ende: bis 30 min nach Beginn)
+function bergsonHeute(jetzt){
+  const re=kwRe();if(!re)return [];
+  const heute=bTag(jetzt);
+  return progTermine().filter(x=>x.q==="bergson"&&x.tag===heute&&re.test(x.titel)&&!(x.ende?x.ende<=jetzt:x.t&&x.t<jetzt-30*60e3))
+    .map(x=>({t:x.t,titel:x.titel,ort:x.ort})).sort((a,b)=>(a.t||0)-(b.t||0));
 }
-// nächstes Event der Merkliste (in den nächsten 14 Tagen)
-function eventNaechstes(jetzt){
+// nächster Treffer der Merkliste im Programm (Kino-Events, Bergson) in den nächsten 14 Tagen, der noch nicht begonnen hat
+function merkNaechstes(jetzt){
   const re=kwRe();if(!re)return null;
   const heute=bTag(jetzt), bis=dnPlus(heute,14);
-  const e=events.filter(e=>!e.cancelled&&e.start&&(e.end||e.start)>=heute&&e.start<=bis&&re.test(e.title)).sort((a,b)=>a.start<b.start?-1:1)[0];
-  return e?{titel:e.title,start:e.start<heute?heute:e.start,ort:e.location||""}:null;
+  const x=progTermine().filter(x=>x.tag>=heute&&x.tag<=bis&&(x.t?x.t>jetzt:x.tag>heute)&&re.test(x.titel))
+    .sort((a,b)=>a.tag<b.tag?-1:a.tag>b.tag?1:(a.t||0)-(b.t||0))[0];
+  return x?{titel:x.titel,start:x.tag,t:x.t,ort:x.ort}:null;
 }
-// Merkliste-Treffer für „Nächste Tage“ (die vier Tage nach heute und der Tag danach, für „auch …“): Kino-Vorstellungen und
-// Events, die an dem Tag beginnen → {"JJJJ-MM-TT": [{art, t, titel, ort}]}
+// Merkliste-Treffer für „Nächste Tage“ (die vier Tage nach heute und der Tag danach, für „auch …“): Kino-Vorstellungen (mit
+// Kino-Events) und Termine im Bergson → {"JJJJ-MM-TT": [{art, t, titel, ort}]}
 function merkTage(jetzt){
   const re=kwRe();if(!re)return {};
   const heute=bTag(jetzt), tage=Array.from({length:WW_TAGE},(_,i)=>dnPlus(heute,i+1)), out={};
@@ -3517,8 +3535,7 @@ function merkTage(jetzt){
     for(const s of c.showtimes){const t=Date.parse(s?.showtime);if(!Number.isFinite(t)||!tage.includes(bTag(t)))continue;
       const m=mv.get(String(s.movie?.id));if(m&&typeof m.title==="string"&&re.test(m.title))(out[bTag(t)]??=[]).push({art:"kino",t,titel:m.title,ort:c.name||""});}
   }
-  const zeit=(d,w)=>{const m=/(\d{1,2})[:.](\d{2})/.exec(w||"");return m&&+m[1]<24&&+m[2]<60?berlinMs(d,m[1].padStart(2,"0")+":"+m[2]):null;};
-  for(const e of events)if(!e.cancelled&&tage.includes(e.start)&&re.test(e.title))(out[e.start]??=[]).push({art:"event",t:zeit(e.start,e.when),titel:e.title,ort:e.location||""});
+  for(const x of progTermine())if(tage.includes(x.tag)&&re.test(x.titel))(out[x.tag]??=[]).push({art:x.q==="kinoevents"?"kino":"event",t:x.t,titel:x.titel,ort:x.ort});
   for(const l of Object.values(out))l.sort((a,b)=>(a.t??0)-(b.t??0));
   return out;
 }
@@ -3532,7 +3549,7 @@ function lageDaten(jetzt=Date.now()){
     zuege,deps:{frisch:depsFrisch(),ok:depsOk,fehler:depsFehler},alarm,stoerung:s4Stoerung(zuege,msgsAkt(),alarm),bus:busAktuell(jetzt),
     wx:wxRoh?{satz:wxSatz(),morgen:wxState?.morgen||null,heute:i0>=0?{max:Math.round(dy.temperature_2m_max[i0]),min:Math.round(dy.temperature_2m_min[i0])}:null}:null,
     regen:regenBeginn(jetzt),
-    kino:kinoHeute(jetzt),events:eventsHeute(jetzt),evNext:eventNaechstes(jetzt),
+    kino:kinoHeute(jetzt),programm:bergsonHeute(jetzt),progNext:merkNaechstes(jetzt),
     abs:absenkAnzeige(),sauger:saZl()};
 }
 
@@ -4790,7 +4807,6 @@ function route(){
   const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:wxZeigen,steuern:()=>{loadHeat();loadLicht();},
     robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();},baeder:()=>{if(typeof baederAuf==="function")baederAuf();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
-  if(h==="events")$("#ev-box")?.scrollIntoView({block:"start"});
   if(h==="haushalt")hhImportWeiter();
 }
 addEventListener("hashchange",route);

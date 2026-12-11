@@ -72,8 +72,8 @@ def seite_pruefen(t, seite, herkunft, jetzt):
         if c != 200 or hashlib.sha256(js).hexdigest()[:12] != marke:
             falsch.append(pfad)
     t.p("seite", not falsch, "Seite erreichbar, Skripte passen" if not falsch else "Seite: Skript passt nicht zur Seite (" + ", ".join(falsch) + ")")
-    c, _, ev = holen(seite + "data/events.json")
-    a = alter_h((json_von(ev) or {}).get("updated"), jetzt) if c == 200 else None
+    c, _, pr = holen(seite + "data/programm.json")     # schreibt jeder Abgleich der öffentlichen Quellen (scripts/fetch_programm.py)
+    a = alter_h((json_von(pr) or {}).get("stand"), jetzt) if c == 200 else None
     t.p("veroeffentlichung", a is not None and a < 8, "Seite wird regelmäßig veröffentlicht" if a is not None and a < 8 else "Seite wurde länger nicht neu veröffentlicht")
     dienste = {}
     for name in ("daten", "heizung", "licht", "weg", "sauger", "musik"):

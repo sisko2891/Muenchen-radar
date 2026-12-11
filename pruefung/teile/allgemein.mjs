@@ -47,7 +47,7 @@ const volleWelt = (uhr, zeit) => [
   [/^https:\/\/www\.mvg\.de\/api\/bgw-pt\/v3\/messages/, []],
   [/^https:\/\/katzingers-daten\.katzingers-castle\.workers\.dev\/s4$/, { status: 502, json: { error: "Zähler gerade nicht erreichbar" } }],
   ...ADRESSEN, selbsttest(uhr - TAG, [{ k: "seite", ok: true, text: "Seite erreichbar, Skripte passen" }]),
-  datei("pollen", { stand: iso(uhr), tage: {} }), datei("ferien", { stand: iso(uhr), ferien: [] }), datei("events", { updated: iso(uhr), sources: {}, events: [] }), datei("kino", { stand: iso(uhr), mathaeser: [] }),
+  datei("pollen", { stand: iso(uhr), tage: {} }), datei("ferien", { stand: iso(uhr), ferien: [] }), datei("programm", { stand: iso(uhr), quellen: {}, kinoevents: [], bergson: [] }), datei("kino", { stand: iso(uhr), mathaeser: [] }),
 ];
 // Zähler der Abrufe je Quelle (Rechner + Weg, Meldungen getrennt nach „nur laufende“ und „alle“)
 const zaehlen = (s, ab = 0) => { const z = {};
@@ -282,7 +282,7 @@ async function dauerbetrieb(p) {
   let ab = s.abrufe.length;
   await s.zeit(STD);
   const h1 = zaehlen(s, ab), jeStunde = { "www.mvg.de/api/bgw-pt/v3/messages?laufend": 30, "api.open-meteo.com/v1/forecast": 4, "air-quality-api.open-meteo.com/v1/air-quality": 2,
-    "api.brightsky.dev/alerts": 6, "/": 1, "/data/events.json": 1, "/data/kino.json": 1, "/data/pollen.json": 1, "/data/ferien.json": 1, "kntkapi.apps.stroeermb.de/api/cinema/3209/": 1, "kntkapi.apps.stroeermb.de/api/cinema/1081/": 1 };
+    "api.brightsky.dev/alerts": 6, "/": 1, "/data/programm.json": 1, "/data/kino.json": 1, "/data/pollen.json": 1, "/data/ferien.json": 1, "kntkapi.apps.stroeermb.de/api/cinema/3209/": 1, "kntkapi.apps.stroeermb.de/api/cinema/1081/": 1 };
   p.wahr(`Takt je Stunde: Abfahrten alle 30 s (${h1["www.mvg.de/api/bgw-pt/v3/departures"]} Abrufe)`, [120, 121].includes(h1["www.mvg.de/api/bgw-pt/v3/departures"]));
   for (const [k, n] of Object.entries(jeStunde)) p.eq(`Takt je Stunde: ${k}`, h1[k] || 0, n);
   // alle Meldungen (auch geplante): gedacht alle 30 min, geprüft im 2-min-Takt der laufenden Meldungen – ein oder zwei Abrufe je Stunde
@@ -378,7 +378,7 @@ async function ausfall(p) {
   p.eq("Ausfall: die Übersicht zeigt Uhr und Datum, kein Wetter", [await s.text("#clock"), await s.text("#heute-dat"), await s.sichtbar("#wx-jetzt"), (await s.text("#fokus h1")).replace(/\s+/g, " ")], ["10:30", "Mittwoch, 13. Januar", false, "Mittwoch, 13. Januar"]);
   const erwartet = { wetter: ["Wetter gerade nicht abrufbar, neuer Versuch läuft."],
     s4: ["Abfahrten gerade nicht abrufbar (keine Verbindung). Neuer Versuch in 30 s.", "Störungsmeldungen nicht abrufbar (keine Verbindung).", "Statistik nicht abrufbar (Zähler nicht erreichbar)."],
-    freizeit: ["Programm nicht abrufbar (keine Verbindung).", "Events nicht geladen (keine Verbindung)."], robby: ["Saugroboter-Dienst gerade nicht erreichbar – neuer Versuch läuft."], dienst: ["Dienste gerade nicht erreichbar – neuer Versuch läuft."] };
+    freizeit: ["Programm nicht abrufbar (keine Verbindung)."], robby: ["Saugroboter-Dienst gerade nicht erreichbar – neuer Versuch läuft."], dienst: ["Dienste gerade nicht erreichbar – neuer Versuch läuft."] };
   for (const r of REITER) {
     await auf(s, r);
     const t = await text(r);
@@ -399,9 +399,10 @@ async function ausfall(p) {
 
   // Quellen antworten, aber unbrauchbar: Die Seite darf an keiner Antwort scheitern (s.zu prüft „keine Fehler in der Seite“)
   const unsinn = { "Fehler 500": { status: 500, text: "Internal Server Error" }, "kein JSON": { text: "<html><body>Wartung</body></html>" }, "leeres Objekt": { json: {} }, "Liste aus Unsinn": { json: [null, 7, "x", {}, []] },
-    "falsche Formen": { json: { url: 7, current: "x", hourly: { time: "x", temperature_2m: 5 }, daily: 3, alerts: {}, events: "x", tage: [], punkte: {}, t: 5, z: 3, k: 1, baeder: 5, movies: {}, showtimes: 1, stand: [], mathaeser: 5, ferien: "x", seit: {} } },
+    "falsche Formen": { json: { url: 7, current: "x", hourly: { time: "x", temperature_2m: 5 }, daily: 3, alerts: {}, kinoevents: "x", bergson: 3, tage: [], punkte: {}, t: 5, z: 3, k: 1, baeder: 5, movies: {}, showtimes: 1, stand: [], mathaeser: 5, ferien: "x", seit: {} } },
     "halbe Formen": { json: { url: dienstAdresse("daten"), current: {}, hourly: { time: [], temperature_2m: [] }, daily: { time: [null], temperature_2m_max: ["x"], temperature_2m_min: [{}] }, alerts: [null, 5, { severity: "severe" }, { severity: "constructor" }],
-      events: [null, { title: 5 }, { title: "Chorprobe", tag: 3 }], tage: { "2027-01-13": "x" }, punkte: [null], z: { 7: null, 30: 5, alle: "x" }, wochen: "x", movies: [null], showtimes: [null, {}], baeder: [null, {}], bereiche: [], letzter: 5 } } };
+      kinoevents: [null, { titel: 5 }, { titel: "Chorprobe", termine: [null, { tag: 5 }, { tag: "2027-01-13", zeiten: "x" }] }],
+      bergson: [null, { titel: "Chorprobe", tag: 3 }, { titel: "Probe", tag: "2027-01-13", rubriken: "x", von: 5, bis: "25:00" }], tage: { "2027-01-13": "x" }, punkte: [null], z: { 7: null, 30: 5, alle: "x" }, wochen: "x", movies: [null], showtimes: [null, {}], baeder: [null, {}], bereiche: [], letzter: 5 } } };
   for (const [name, antwort] of Object.entries(unsinn)) {
     s = await p.seite({ quellen: [[NUR_SEITE, antwort]] });
     await s.zeit(6 * SEK);
@@ -549,7 +550,7 @@ async function himmel(p) {
 
 // ---------- kaputter Gerätespeicher: unlesbare Werte und falsche Typen in allen Schlüsseln der Seite
 async function speicher(p) {
-  const SCHLUESSEL = ["msgFilter", "keywords", "cinema", "evDay", "evFilter", "evWhen", "regeln", "regenNass", "sonne", "himmel", "zugang", "geraet", "wegMin", "baeder", "besuch", "abPlan", "abWeg", "saPlan",
+  const SCHLUESSEL = ["msgFilter", "keywords", "cinema", "regeln", "regenNass", "sonne", "himmel", "zugang", "geraet", "wegMin", "baeder", "besuch", "abPlan", "abWeg", "saPlan",
     "falsch:privat", "falsch:kalender", "dienstGesehen", "nzVon", "nzEigen", "muKlein", "grrPause", "skin", "privatPin", "kalenderPass", "heizungPass", "lichtPass", "wegPass", "ablage:privat", "ablage:kalender", "ablage:kater", "ablage:eigen"];
   const werte = { "kein JSON": "{kaputt", "Text": "kaputt", "Liste": [1, "x", null, {}], "Objekt": { a: 1, wahl: 5, now: "x", t: "x", du: 3 }, "wahr": true,
     "geschachtelt": { wahl: [null, 5, {}], ber: 7, now: {}, grau: {}, t: {}, privat: 5, v: 1, k: [], enc: 5, inhalt: { img: 7 }, plan: [null], bis: "x" } };

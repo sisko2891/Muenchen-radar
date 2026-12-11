@@ -1,6 +1,6 @@
 """Prüfteil „öffentlich“: die Abgleich-Skripte für öffentliche Quellen und der Selbsttest – ohne Netz.
 
-Geprüft werden fetch_baeder, fetch_events, fetch_kino, fetch_germering, fetch_soll, fetch_pollen, fetch_ferien und
+Geprüft werden fetch_baeder, fetch_programm, fetch_kino, fetch_germering, fetch_soll, fetch_pollen, fetch_ferien und
 selbsttest: jede Lese- und Auswertefunktion mit üblichen und schiefen Eingaben (leer, anderer Aufbau, Unsinn, fehlende
 Felder, Umlaute, Jahreswechsel, Sommer-/Winterzeit, Doppelte, Reihenfolge, Obergrenzen) und main() von Anfang bis Ende
 gegen nachgestellte Quellen – auch wenn eine Quelle ausfällt.
@@ -538,32 +538,7 @@ def pruefe_baeder(p):
                 p.modul("fetch_baeder", neu=True)                                # Modul wieder im üblichen Zustand
 
 
-# ---------- fetch_events.py
-def mde_eintrag(titel, wann="", ort="", seite=None, ende=None, karten=None):
-    """Listeneintrag im erwarteten Aufbau; seite = eigene Seite des Termins (sonst nur Überschrift, ggf. Ticket-Verweis)"""
-    kopf = f'<a itemprop="url" href="{seite}"><span>{titel}</span></a>' if seite else f"<span>{titel}</span>"
-    return ('<li class="m-listing__list-item"><div class="m-event-list-item"><h3 class="m-event-list-item__headline">' + kopf + "</h3>"
-            + (f'<p><svg class="icon"><use xlink:href="#icon-calendar"></use></svg>{wann}</p>' if wann else "")
-            + (f'<time itemprop="endDate" datetime="{ende}"></time>' if ende else "")
-            + (f'<p itemprop="location">{ort}</p>' if ort else "")
-            + (f'<a href="{karten}" class="knopf"><span>Tickets</span></a>' if karten else "") + "</div></li>")
-
-
-def mde_seite(*eintraege, seiten=()):
-    return ("<html><body><ul>" + "".join(eintraege) + "</ul><nav>"
-            + "".join(f'<a href="?search=1&amp;page={n}">{n + 1}</a>' for n in seiten) + "</nav></body></html>")
-
-
-def ld_seite(*bloecke):
-    return "<html><head>" + "".join('<script type="application/ld+json">' + (x if isinstance(x, str) else json.dumps(x)) + "</script>" for x in bloecke) + "</head></html>"
-
-
-def mm_teaser(titel, pfad, von="", bis="", ort=""):
-    return ('<article class="event-teaser event-teaser--klein"><a href="' + pfad + '"><h3 class="event-teaser--content-headline">' + titel + "</h3></a>"
-            + (f'<time class="date-start" datetime="{von}"></time>' if von else "") + (f'<time class="date-end" datetime="{bis}"></time>' if bis else "")
-            + (f'<address class="ort">{ort}</address>' if ort else "") + "</article>")
-
-
+# ---------- fetch_programm.py
 def kino_tage(tage):
     """Tagesleiste eines Films: [(Beschriftung, [Kennungen der Vorstellungen])]"""
     return '<ul class="prog-nav">' + "".join(f'<li data-performance-ids=[{",".join(ids)}]><span class="prog-nav__day">{lab}</span></li>' for lab, ids in tage) + "</ul>"
@@ -575,326 +550,178 @@ def kino_vorstellung(nr, zeit, saal="Kino 3", fassung=(), ab=None, premium=False
             + (f'<div class="prog2__price">ab <b>{ab}</b> €</div>' if ab else "") + "</div>")
 
 
-def pruefe_events(p):
-    ev = p.modul("fetch_events")
+def bg_tag(kopf):
+    return f'<div class="program-day">\n    {kopf}\n</div>'
+
+
+def bg_eintrag(titel, datum="", zeit="", ort="", rubriken=(), unter=None, pfad=None, karten=None, hinweis=None, knopf="Tickets"):
+    """ein Termin im Aufbau der Programmseite (Merkmale mit „->“ wie im Original, Untertitel, Rubriken, Karten, Hinweis)"""
+    return ('<div class="program-item theme-card theme-hover-bounce"\n     data-action="click->util#openUrl"\n'
+            + (f'     data-util-url-param="{pfad}"\n' if pfad else "") + '>\n<div class="program"><div class="program-container"><div class="program-date">'
+            + (f'<div class="event-date">\n        {datum}\n    </div>' if datum else "") + (f'<div class="time">{zeit}</div>' if zeit else "")
+            + (f'<div class="location">\n   {ort}\n</div>' if ort else "") + '<div class="program-hashtags">'
+            + "".join(f'<div class="hashtag hover-invert" data-action="click->filter-events#filterForTag" data-filter-events-mood-slug-param="x">\n {r}\n</div>' for r in rubriken)
+            + "</div></div>" + (f'<div class="program-title">{titel}</div>' if titel is not None else "") + (f'<div class="program-subtitle">{unter}</div>' if unter is not None else "")
+            + '</div><div class="program-info"><div class="program-specials">'
+            + (f'<a class="program-ticket color-cta hover-invert" href="{karten}" data-action="click->filter-events#openTicketUrl">{knopf}</a>' if karten else "")
+            + (f'<div class="program-extra">{hinweis}</div>' if hinweis else "") + '</div></div></div><div class="program-image"><img src="/x.png" alt=""></div></div>')
+
+
+def bg_seite(*teile):
+    return '<html><body><div class="program-filter"></div><div class="block-program">' + "".join(teile) + "</div></body></html>"
+
+
+def pruefe_programm(p):
+    pg = p.modul("fetch_programm")
     silvester = datetime(2026, 12, 31, 23, 30, tzinfo=UTC)          # in München schon der 1. Januar
-    schluessel = "PROBE-SCHLUESSEL-123"
 
     # holen, Text, Kennung
     with netz(p, [(r".", "Grüße".encode() + b"\xff")]) as abrufe:
-        p.eq("events get: UTF-8, kaputte Bytes ersetzt", ev.get("https://quelle.example/a"), "Grüße�")
-    p.eq("events get: Kennung und Sprache", (abrufe[0]["kopf"].get("user-agent"), abrufe[0]["kopf"].get("accept-language")), (ev.UA, "de-DE,de;q=0.9"))
-    with p.setze(ev, "MAX_BYTES", 10), netz(p, [(r"/passt$", b"x" * 10), (r"/gross$", b"x" * 11)]):
-        p.eq("events get: Antwort bis zur Obergrenze", ev.get("https://quelle.example/passt"), "x" * 10)
-        p.wirft("events get: zu große Antwort ist ein Fehler", lambda: ev.get("https://quelle.example/gross"), ValueError)
-    p.eq("events clean", [ev.clean("  <b>Gr&ouml;&szlig;e</b>\n &amp;  mehr "), ev.clean(None), ev.clean("")], ["Größe & mehr", "", ""])
-    p.eq("events slug", [ev.slug("Die Beispielband & Gäste!"), ev.slug("  ---  "), len(ev.slug("ab " * 60))], ["die-beispielband-g-ste", "", 80])
-
-    # muenchen.de: Liste lesen
-    seite = mde_seite(
-        mde_eintrag("Stra&szlig;enfest &amp; <b>Markt</b>", "Sa, 02.01.2027, 20:00 Uhr", "Beispielhalle, M&uuml;nchen", seite="/veranstaltungen/event/1001"),
-        mde_eintrag("Winterzauber", "26.12.2026 &ndash; 06.01.2027", "Beispielpark", ende="2027-01-06T23:59:00+01:00", karten="https://karten.example/kauf?a=1&amp;b=2"),
-        mde_eintrag("Lesung ohne Datum", seite="https://anderswo.example/lesung"),
-        mde_eintrag("Nur ein Titel"),
-        mde_eintrag(" "))
-    fest = {"source": "muenchen.de", "tag": "probe"}
-    p.eq("events parse_mde: Einträge mit und ohne eigene Seite", ev.parse_mde(seite, "probe"), [
-        {"id": "mde:/veranstaltungen/event/1001", **fest, "title": "Straßenfest & Markt", "start": "2027-01-02", "end": "2027-01-02", "when": "Sa, 02.01.2027, 20:00 Uhr",
-         "location": "Beispielhalle, München", "url": "https://www.muenchen.de/veranstaltungen/event/1001"},
-        {"id": "mde:winterzauber:2027-01-06:beispielpark", **fest, "title": "Winterzauber", "start": "2026-12-26", "end": "2027-01-06", "when": "26.12.2026 – 06.01.2027",
-         "location": "Beispielpark", "url": "https://karten.example/kauf?a=1&b=2", "fenster": True},
-        {"id": "mde:https://anderswo.example/lesung", **fest, "title": "Lesung ohne Datum", "start": None, "end": None, "when": "", "location": "", "url": "https://anderswo.example/lesung"},
-        {"id": "mde:nur-ein-titel::", **fest, "title": "Nur ein Titel", "start": None, "end": None, "when": "", "location": "", "url": "https://www.muenchen.de/veranstaltungen/event", "fenster": True}])
-    p.eq("events parse_mde: leere Seite, anderer Aufbau", (ev.parse_mde("", "x"), ev.parse_mde("<html><ul><li class='termin'>Konzert</li></ul></html>", "x")), ([], []))
-
-    # muenchen.de: Wochenliste blättern, Rubriken
-    A = mde_eintrag("Neujahrskonzert", "Fr, 01.01.2027, 11:00 Uhr", "Beispielsaal", seite="/veranstaltungen/event/1001")
-    B = mde_eintrag("Winterzauber im Beispielpark", "26.12.2026 &ndash; 06.01.2027", "Beispielpark", ende="2027-01-06T22:00:00+01:00", karten="https://karten.example/winter")
-    C = mde_eintrag("Später Termin", "Fr, 08.01.2027", "Beispielsaal", seite="/veranstaltungen/event/1002")
-    D = mde_eintrag("Die Beispielband: Abschiedstour", "Fr, 15.01.2027, 20:00 Uhr", "Beispielhalle", seite="/veranstaltungen/event/2001")
-    E = mde_eintrag("Das Musterical", "Sa, 20.02.2027", "Probebühne", seite="/veranstaltungen/event/3001")
-    F = mde_eintrag("Stück von gestern", "Mi, 30.12.2026", "Probebühne", seite="/veranstaltungen/event/4001")
-    G7 = mde_eintrag("Letzter Tag der Woche", "Do, 07.01.2027", "Beispielsaal", seite="/veranstaltungen/event/1003")
-    woche = r"^https://www\.muenchen\.de/veranstaltungen/event/termine-der-woche\?"
-    rubriken = [(r"/veranstaltungen/event/rock-pop$", mde_seite(D)), (r"/veranstaltungen/event/konzerte$", mde_seite(D, A)),
-                (r"/veranstaltungen/event/musical$", mde_seite(E)), (r"/veranstaltungen/event/theater$", mde_seite(F))]
-    with p.setze(ev, "NOW", silvester):
-        with netz(p, [(woche + r".*&page=0$", mde_seite(A, C, seiten=(1, 2))), (woche + r".*&page=1$", mde_seite(B)), (woche + r".*&page=2$", mde_seite(G7))] + rubriken) as abrufe:
-            got = ev.fetch_mde()
-        p.eq("events fetch_mde: Woche ab heute (Ortszeit, über den Jahreswechsel), Seite für Seite", [a["url"] for a in abrufe][:3],
-             ["https://www.muenchen.de/veranstaltungen/event/termine-der-woche?search=1&type=intro&field_subevent_start_date_value_1=2027-01-01"
-              f"&field_subevent_end_date_value=2027-01-07&page={n}" for n in range(3)])
-        p.eq("events fetch_mde: danach die vier Rubriken", [a["url"].rsplit("/", 1)[1] for a in abrufe][3:], ["rock-pop", "konzerte", "musical", "theater"])
-        p.eq("events fetch_mde: Termine nach der Woche entfallen, Rubriken mit Kennzeichen", [(e["title"], e["tag"]) for e in got],
-             [("Neujahrskonzert", "woche"), ("Winterzauber im Beispielpark", "woche"), ("Letzter Tag der Woche", "woche"), ("Die Beispielband: Abschiedstour", "konzert"),
-              ("Die Beispielband: Abschiedstour", "konzert"), ("Neujahrskonzert", "konzert"), ("Das Musterical", "show"), ("Stück von gestern", "show")])
-        with netz(p, [(woche + r".*&page=0$", mde_seite(A, seiten=(5,))), (woche, mde_seite())] + rubriken) as abrufe:
-            ev.fetch_mde()
-        p.eq("events fetch_mde: Seite ohne Einträge beendet die Liste", sum("termine-der-woche" in a["url"] for a in abrufe), 2)
-        with netz(p, [(woche, mde_seite(A, seiten=(99,)))] + rubriken) as abrufe:
-            ev.fetch_mde()
-        p.eq("events fetch_mde: höchstens 25 Seiten", sum("termine-der-woche" in a["url"] for a in abrufe), 25)
-        with netz(p, [(woche, mde_seite(A))] + rubriken[:3] + [(r"/event/theater$", mde_seite())]):
-            p.wirft("events fetch_mde: leere Rubrik lässt die ganze Quelle scheitern", ev.fetch_mde, RuntimeError, lambda e: "theater" in str(e))
-        with netz(p, [(woche, mde_seite(A)), (r"/event/rock-pop$", (500, ""))]):
-            p.wirft("events fetch_mde: gestörte Rubrik ist ein Fehler", ev.fetch_mde, urllib.error.HTTPError)
-
-    # Olympiapark
-    op_fest = {"source": "Olympiapark", "tag": "konzert"}
-    band = {"@type": "Event", "name": "Die Beispielband", "startDate": "2027-01-15T20:00:00+01:00", "location": {"@type": "Place", "name": "Beispielhalle"}}
-    seite = ld_seite({"@type": "ItemList", "itemListElement": [
-        {"@type": "Event", "name": "Die Beispielband &amp; G&auml;ste", "startDate": "2027-01-15T20:00:00+01:00", "endDate": "2027-01-16T01:00:00+01:00",
-         "location": {"@type": "Place", "name": "Beispielhalle"}, "eventStatus": "https://schema.org/EventScheduled"},
-        {"@type": "Place", "name": "kein Termin"}, "Unsinn"]}, "{kaputt", [{"@type": "Event", "name": "Abgesagtes Turnier", "startDate": "2027-02-01", "eventStatus": "https://schema.org/EventCancelled"}],
-        {"@type": "WebSite"})
-    with netz(p, [(r"^https://www\.olympiapark\.de/de/veranstaltungen/$", seite)]):
-        p.eq("events fetch_olympiapark: Termine aus den eingebetteten Daten", ev.fetch_olympiapark(), [
-            {"id": "op:die-beispielband-g-ste:2027-01-15", **op_fest, "title": "Die Beispielband & Gäste", "start": "2027-01-15", "end": "2027-01-16", "when": "20:00 Uhr",
-             "location": "Beispielhalle", "url": "https://www.olympiapark.de/de/veranstaltungen/?q=Die%20Beispielband%20%26%20G%C3%A4ste", "cancelled": False},
-            {"id": "op:abgesagtes-turnier:2027-02-01", **op_fest, "title": "Abgesagtes Turnier", "start": "2027-02-01", "end": None, "when": "",
-             "location": "", "url": "https://www.olympiapark.de/de/veranstaltungen/?q=Abgesagtes%20Turnier", "cancelled": True}])
-    with netz(p, [(r".", "<html><body>neu gestaltet</body></html>")]):
-        p.eq("events fetch_olympiapark: Seite ohne Daten", ev.fetch_olympiapark(), [])
-    op_url = lambda name: "https://www.olympiapark.de/de/veranstaltungen/?q=" + urllib.parse.quote(name)
-    schief = ld_seite("42", '"Text"', {"@type": "ItemList", "itemListElement": 7}, {"@type": "ItemList", "itemListElement": [
-        {"@type": "Event", "name": "Ort als Text", "startDate": "2027-03-01T19:00:00+01:00", "location": "Beispielhalle &amp; Foyer"},
-        {"@type": "Event", "startDate": "2027-03-02"}, {"@type": "Event", "name": "  ", "startDate": "2027-03-03"}, {"@type": "Event", "name": 5, "startDate": "2027-03-04"},
-        {"@type": "Event", "name": "Schiefe Felder", "startDate": 20270305, "endDate": ["x"], "location": ["Probebühne"], "eventStatus": {"x": "Cancelled"}}]},
-        [{"@type": "Event", "name": "Ort ohne Namen", "startDate": "2027-03-06", "location": {"name": 3}}])
-    with netz(p, [(r"^https://www\.olympiapark\.de/de/veranstaltungen/$", schief)]):
-        p.eq("events fetch_olympiapark: unpassende Blöcke und Felder übersprungen, Ort als Text, ohne Namen weggelassen", starte(p, ev.fetch_olympiapark)[1], [
-            {"id": "op:ort-als-text:2027-03-01", **op_fest, "title": "Ort als Text", "start": "2027-03-01", "end": None, "when": "19:00 Uhr", "location": "Beispielhalle & Foyer",
-             "url": op_url("Ort als Text"), "cancelled": False},
-            {"id": "op:schiefe-felder:", **op_fest, "title": "Schiefe Felder", "start": None, "end": None, "when": "", "location": "", "url": op_url("Schiefe Felder"), "cancelled": False},
-            {"id": "op:ort-ohne-namen:2027-03-06", **op_fest, "title": "Ort ohne Namen", "start": "2027-03-06", "end": None, "when": "", "location": "", "url": op_url("Ort ohne Namen"),
-             "cancelled": False}])
-
-    # MünchenMusik
-    quartett = mm_teaser("Quartett <em>Tonleiter</em>", "/mm/veranstaltungen/quartett-tonleiter", "2027-03-03T19:30", "2027-03-04T00:00", "Kleiner Saal, Beispielhaus")
-    with netz(p, [(r"^https://www\.muenchenmusik\.de/$", "<html>" + quartett + mm_teaser("Ohne Datum", "/mm/veranstaltungen/ohne") + mm_teaser("Fremder Verweis", "/anderes/x") + "</html>")]):
-        p.eq("events fetch_muenchenmusik", ev.fetch_muenchenmusik(), [
-            {"id": "mm:/mm/veranstaltungen/quartett-tonleiter", "source": "MünchenMusik", "tag": "vvk", "title": "Quartett Tonleiter", "start": "2027-03-03", "end": "2027-03-04",
-             "when": "", "location": "Kleiner Saal, Beispielhaus", "url": "https://www.muenchenmusik.de/mm/veranstaltungen/quartett-tonleiter"},
-            {"id": "mm:/mm/veranstaltungen/ohne", "source": "MünchenMusik", "tag": "vvk", "title": "Ohne Datum", "start": None, "end": None, "when": "", "location": "",
-             "url": "https://www.muenchenmusik.de/mm/veranstaltungen/ohne"}])
+        p.eq("programm get: UTF-8, kaputte Bytes ersetzt", pg.get("https://quelle.example/a"), "Grüße�")
+    p.eq("programm get: neutrale Kennung und Sprache", (abrufe[0]["kopf"].get("user-agent"), abrufe[0]["kopf"].get("accept-language")), (pg.UA, "de-DE,de;q=0.9"))
+    p.wahr("programm get: Kennung ohne Namen oder Projekt", pg.UA.startswith("Mozilla/5.0") and not re.search(r"katzinger|radar|github|python", pg.UA, re.I))
+    with p.setze(pg, "MAX_BYTES", 10), netz(p, [(r"/passt$", b"x" * 10), (r"/gross$", b"x" * 11)]):
+        p.eq("programm get: Antwort bis zur Obergrenze", pg.get("https://quelle.example/passt"), "x" * 10)
+        p.wirft("programm get: zu große Antwort ist ein Fehler", lambda: pg.get("https://quelle.example/gross"), ValueError)
+    p.eq("programm clean", [pg.clean("  <b>Gr&ouml;&szlig;e</b>\n &amp;  mehr "), pg.clean(None), pg.clean("")], ["Größe & mehr", "", ""])
 
     # Mathäser: Spieltage einer Eventseite
     seite = (kino_tage([("Heute", ["p1", "p2"]), ("Morgen", ["p3"]), ("Sa 02.01.", ["p4", "p9"]), ("So 15.11.", ["p5"]), ("Mo 31.02.", ["p6"]), ("irgendwann", ["p7"]), ("Di 05.01.", ["p10"])])
              + kino_tage([("Heute", ["p8"])])
              + "".join(kino_vorstellung(nr, zeit) for nr, zeit in (("p1", "20:15"), ("p2", "17:00"), ("p3", "9:30"), ("p4", "11:00"), ("p5", "12:00"), ("p6", "13:00"), ("p7", "14:00"), ("p8", "22:45"), ("p10", None))))
-    with p.setze(ev, "NOW", datetime(2026, 12, 30, 10, 0, tzinfo=UTC)):
-        p.eq("events _mat_termine: je Spieltag die Zeiten, Jahreswechsel, unmögliche Tage entfallen", ev._mat_termine(seite), [
-            (date(2026, 11, 15), ["12:00"]), (date(2026, 12, 30), ["17:00", "20:15", "22:45"]), (date(2026, 12, 31), ["9:30"]), (date(2027, 1, 2), ["11:00"]), (date(2027, 1, 5), [])])
-    with p.setze(ev, "NOW", silvester):
-        p.eq("events _mat_termine: „Heute“ ist der Tag in München", [d for d, _ in ev._mat_termine(seite)][:2], [date(2027, 1, 1), date(2027, 1, 2)])
-        p.eq("events _mat_termine: leere Seite", ev._mat_termine(""), [])
+    with p.setze(pg, "NOW", datetime(2026, 12, 30, 10, 0, tzinfo=UTC)):
+        p.eq("programm _mat_termine: je Spieltag die Zeiten (zweistellig, nach der Uhr), Jahreswechsel, unmögliche Tage entfallen", pg._mat_termine(seite), [
+            (date(2026, 11, 15), ["12:00"]), (date(2026, 12, 30), ["17:00", "20:15", "22:45"]), (date(2026, 12, 31), ["09:30"]), (date(2027, 1, 2), ["11:00"]), (date(2027, 1, 5), [])])
+    with p.setze(pg, "NOW", silvester):
+        p.eq("programm _mat_termine: „Heute“ ist der Tag in München", [d for d, _ in pg._mat_termine(seite)][:2], [date(2027, 1, 1), date(2027, 1, 2)])
+        p.eq("programm _mat_termine: leere Seite", pg._mat_termine(""), [])
         liste = ('<a href="/mm/events/detail/filmnacht"><img src="bild.jpg"></a><a href="/mm/events/detail/filmnacht" class="titel">Lange <b>Filmnacht</b></a>'
                  '<a href="/mm/events/detail/filmnacht">Lange Filmnacht</a><a href="/mm/events/detail/ueberraschung">&Uuml;berraschungsfilm</a>'
                  '<a href="/mm/events/detail/kurz">ab</a><a href="/mm/anderes">Anderes</a>')
-        filmnacht = kino_tage([("Heute", ["f1"]), ("Morgen", ["f2"])]) + kino_vorstellung("f1", "20:15") + kino_vorstellung("f2", "19:00")
+        filmnacht = kino_tage([("Heute", ["f1"]), ("Morgen", ["f2", "f3"])]) + kino_vorstellung("f1", "20:15") + kino_vorstellung("f2", "19:00") + kino_vorstellung("f3", "9:00")
         mat = [(r"^https://www\.mathaeser\.de/mm/events$", liste), (r"/mm/events/detail/filmnacht$", filmnacht), (r"/mm/events/detail/ueberraschung$", (500, ""))]
-        mat_fest = {"source": "Mathäser", "tag": "kino", "location": "Mathäser Filmpalast"}
+        fest = {"ort": "Mathäser Filmpalast"}
         with netz(p, mat) as abrufe:
-            p.eq("events fetch_mathaeser_events: je Event ein Eintrag; gestörte Eventseite -> ohne Datum", ev.fetch_mathaeser_events(), [
-                {"id": "mat:/mm/events/detail/filmnacht", **mat_fest, "title": "Lange Filmnacht", "start": "2027-01-01", "end": "2027-01-02", "when": "20:15 Uhr · 2 Termine",
-                 "url": "https://www.mathaeser.de/mm/events/detail/filmnacht"},
-                {"id": "mat:/mm/events/detail/ueberraschung", **mat_fest, "title": "Überraschungsfilm", "start": None, "end": None, "when": "",
-                 "url": "https://www.mathaeser.de/mm/events/detail/ueberraschung"}])
-        p.eq("events fetch_mathaeser_events: jede Eventseite nur einmal", len(abrufe), 3)
-        with netz(p, [(r"/mm/events$", '<a href="/mm/events/detail/einmal">Einmalige Schau</a>'), (r"/detail/einmal$", kino_tage([("Morgen", ["e1"])]) + kino_vorstellung("e1", "18:00"))]):
-            p.eq("events fetch_mathaeser_events: ein Termin", [(e["start"], e["end"], e["when"]) for e in ev.fetch_mathaeser_events()], [("2027-01-02", "2027-01-02", "18:00 Uhr")])
+            p.eq("programm fetch_kinoevents: je Event ein Eintrag mit Spieltagen; gestörte Eventseite -> ohne Termine", pg.fetch_kinoevents(), [
+                {"id": "mat:/mm/events/detail/filmnacht", "titel": "Lange Filmnacht", **fest, "url": "https://www.mathaeser.de/mm/events/detail/filmnacht",
+                 "termine": [{"tag": "2027-01-01", "zeiten": ["20:15"]}, {"tag": "2027-01-02", "zeiten": ["09:00", "19:00"]}]},
+                {"id": "mat:/mm/events/detail/ueberraschung", "titel": "Überraschungsfilm", **fest, "url": "https://www.mathaeser.de/mm/events/detail/ueberraschung", "termine": []}])
+        p.eq("programm fetch_kinoevents: jede Eventseite nur einmal", len(abrufe), 3)
+        alt = {"mat:/mm/events/detail/ueberraschung": {"termine": [{"tag": "2027-01-03", "zeiten": ["21:00"]}]}, "mat:/mm/events/detail/filmnacht": {"termine": [{"tag": "2027-01-09", "zeiten": []}]}}
+        with netz(p, [mat[0], (r"/detail/filmnacht$", "<html>umgebaut</html>"), mat[2]]):
+            p.eq("programm fetch_kinoevents: Eventseite gestört oder ohne Tage -> Termine des letzten Stands", [e["termine"] for e in pg.fetch_kinoevents(alt)],
+                 [[{"tag": "2027-01-09", "zeiten": []}], [{"tag": "2027-01-03", "zeiten": ["21:00"]}]])
+        with netz(p, [(r"/mm/events$", "<html>keine Events</html>")]):
+            p.eq("programm fetch_kinoevents: Liste ohne Events", pg.fetch_kinoevents(), [])
+        with netz(p, [(r"/mm/events$", (503, ""))]):
+            p.wirft("programm fetch_kinoevents: Liste gestört ist ein Fehler", pg.fetch_kinoevents, urllib.error.HTTPError)
 
-    # Ticketmaster
-    tm1 = {"id": "Z1", "name": "DIE BEISPIELBAND", "url": "https://karten.example/z1", "dates": {"start": {"localDate": "2027-01-15", "localTime": "20:00:00"}, "status": {"code": "onsale"}},
-           "sales": {"public": {"startDateTime": "2026-11-01T09:00:00Z"}}, "_embedded": {"venues": [{"name": "Beispielhalle M&uuml;nchen"}]}}
-    tm2 = {"id": "Z2", "name": "Solo für Tuba", "dates": {"start": {"localDate": "2027-02-02"}, "status": {"code": "cancelled"}}, "sales": {"public": {"startDateTime": "1900-01-01T06:00:00Z"}}}
-    tm_fest = {"source": "Ticketmaster", "tag": "konzert"}
-    tm_url = r"^https://app\.ticketmaster\.com/discovery/v2/events\.json\?"
-    with p.umgebung(TICKETMASTER_KEY=" " + schluessel + "\n"):
-        with netz(p, [(tm_url + r".*&page=0&", {"_embedded": {"events": [tm1, tm2]}, "page": {"totalPages": 2}}), (tm_url + r".*&page=1&", {"_embedded": {"events": [{"id": "Z3"}]}, "page": {"totalPages": 2}})]) as abrufe:
-            p.eq("events fetch_ticketmaster: Felder, Vorverkauf, Absage, karger Eintrag", ev.fetch_ticketmaster(), [
-                {"id": "tm:Z1", **tm_fest, "title": "DIE BEISPIELBAND", "start": "2027-01-15", "end": "2027-01-15", "when": "20:00 Uhr", "location": "Beispielhalle München",
-                 "url": "https://karten.example/z1", "presale": "2026-11-01T09:00", "cancelled": False},
-                {"id": "tm:Z2", **tm_fest, "title": "Solo für Tuba", "start": "2027-02-02", "end": "2027-02-02", "when": "", "location": "", "url": "", "presale": None, "cancelled": True},
-                {"id": "tm:Z3", **tm_fest, "title": "", "start": None, "end": None, "when": "", "location": "", "url": "", "presale": None, "cancelled": False}])
-        p.eq("events fetch_ticketmaster: Schlüssel (ohne Leerraum) in der Adresse, zwei Seiten", [f"apikey={schluessel}&" in a["url"] for a in abrufe], [True, True])
-        with netz(p, [(tm_url, {"_embedded": {"events": [tm2]}, "page": {"totalPages": 99}})]) as abrufe:
-            p.eq("events fetch_ticketmaster: höchstens 5 Seiten", (len(ev.fetch_ticketmaster()), [re.search(r"&page=(\d+)", a["url"]).group(1) for a in abrufe]), (5, list("01234")))
-        with netz(p, [(tm_url, {"page": {"totalPages": 1}})]):
-            p.eq("events fetch_ticketmaster: Antwort ohne Termine", ev.fetch_ticketmaster(), [])
-        with netz(p, [(tm_url, "<html>Wartung</html>")]):
-            p.wirft("events fetch_ticketmaster: Unsinn ist ein Fehler", ev.fetch_ticketmaster, ValueError)
-    with p.umgebung(TICKETMASTER_KEY=None), netz(p, []) as abrufe:
-        p.wirft("events fetch_ticketmaster: ohne Schlüssel kein Abruf", ev.fetch_ticketmaster, RuntimeError)
-    p.eq("events fetch_ticketmaster: … wirklich keiner", abrufe, [])
+    # Bergson: Datum, Uhrzeit, sichere Adressen
+    for roh, soll in (("Fr. 11. Dez. 2026", date(2026, 12, 11)), ("Freitag, 11. Dezember 2026", date(2026, 12, 11)), ("Mo. 1. März 2027", date(2027, 3, 1)),
+                      ("Mo. 1. Maerz 2027", date(2027, 3, 1)), ("So. 6. Juni 2027", date(2027, 6, 6)), ("Do. 1. Juli 2027", date(2027, 7, 1)), ("Mi. 1. Sept. 2027", date(2027, 9, 1)),
+                      ("Mi. 1. Sep. 2027", date(2027, 9, 1)), ("Di. 29. Feb. 2028", date(2028, 2, 29)), ("Mi. 31. Feb. 2027", None), ("Fr. 11. Brumaire 2026", None), ("demnächst", None), ("", None), (None, None)):
+        p.eq(f"programm _datum: {roh!r}", pg._datum(roh), soll)
+    for roh, soll in (("18.30 Uhr - 22.00 Uhr", ("18:30", "22:00")), ("9.00 Uhr - 10.15 Uhr", ("09:00", "10:15")), ("20:00 Uhr", ("20:00", "")), ("23.00 Uhr - 02.00 Uhr", ("23:00", "02:00")),
+                      ("25.00 Uhr - 7.70 Uhr", ("", "")), ("ganztägig", ("", "")), ("", ("", "")), (None, ("", ""))):
+        p.eq(f"programm _uhr: {roh!r}", pg._uhr(roh), soll)
+    for roh, soll in (("https://bergson.com/event/a", "https://bergson.com/event/a"), ("https://tickets.bergson.com/k/1?x=1&amp;y=2", "https://tickets.bergson.com/k/1?x=1&y=2"),
+                      ("http://bergson.com/event/a", ""), ("https://bergson.com.example.net/a", ""), ("https://evil.example/https://bergson.com/", ""), ("javascript:alert(1)", ""),
+                      ("https://BERGSON.com", "https://BERGSON.com"), ("https://bergson.com:8443/a", ""), ("", ""), (None, "")):
+        p.eq(f"programm _https: {roh!r}", pg._https(roh, "bergson.com", "tickets.bergson.com"), soll)
 
-    # Doppelte über Quellen hinweg
-    for roh, soll in (("Rock & Pop (Zusatzshow) [live] – Straße", "rock und pop strasse"), ("Ärger: 100% Öl!", "ärger 100 öl"), (None, ""), ("", "")):
-        p.eq(f"events _norm: {roh!r}", ev._norm(roh), soll)
-    for roh, soll in (("Die Beispielband: Abschiedstour 2027", "die beispielband"), ("Beispielband - Live", "beispielband"), ("Beispielband | Open Air", "beispielband"),
-                      ("Beispielband – Tour", "beispielband"), ("Rock-Nacht", "rock nacht"), (None, "")):
-        p.eq(f"events _kern: {roh!r}", ev._kern(roh), soll)
-    for roh, soll in (("Beispielhalle München", "beispielhalle"), ("Die Beispielhalle", "beispielhalle"), ("München", ""), (None, "")):
-        p.eq(f"events _ort: {roh!r}", ev._ort(roh), soll)
-    e = lambda title, start="2027-01-15", source="Olympiapark", when="", location="": {"title": title, "start": start, "source": source, "when": when, "location": location}
-    for name, a, b_, soll in (
-            ("gleicher Titel, zwei Quellen", e("Die Beispielband"), e("DIE BEISPIELBAND", source="Ticketmaster"), True),
-            ("anderer Tag", e("Die Beispielband"), e("Die Beispielband", start="2027-01-16", source="Ticketmaster"), False),
-            ("ohne Datum nie", e("Die Beispielband", start=None), e("Die Beispielband", start=None, source="Ticketmaster"), False),
-            ("eine Quelle, zwei Uhrzeiten = zwei Vorstellungen", e("Die Beispielband", when="15:00 Uhr"), e("Die Beispielband", when="20:00 Uhr"), False),
-            ("eine Quelle, gleiche Uhrzeit", e("Die Beispielband", when="20:00 Uhr"), e("Die Beispielband", when="20:00 Uhr"), True),
-            ("zwei Quellen, zwei Uhrzeiten", e("Die Beispielband", when="19:00 Uhr"), e("Die Beispielband", when="20:00 Uhr", source="Ticketmaster"), True),
-            ("anderer Ort", e("Die Beispielband", location="Beispielhalle"), e("Die Beispielband", source="Ticketmaster", location="Probebühne"), False),
-            ("Ort ausführlicher", e("Die Beispielband", location="Beispielhalle"), e("Die Beispielband", source="Ticketmaster", location="Die Beispielhalle München"), True),
-            ("Ort fehlt einmal", e("Die Beispielband", location="Beispielhalle"), e("Die Beispielband", source="Ticketmaster"), True),
-            ("Titel mit Zusatz", e("Die Beispielband: Abschiedstour"), e("Die Beispielband", source="muenchen.de"), True),
-            ("Wörter des kürzeren Titels im längeren", e("Beispielband Sommer Tour"), e("Große Sommer Tour Beispielband 2027", source="muenchen.de"), True),
-            ("ein einzelnes gemeinsames Wort reicht nicht", e("Beispielband"), e("Beispielband und Gäste", source="muenchen.de"), False),
-            ("verschiedene Titel", e("Die Beispielband"), e("Quartett Tonleiter", source="muenchen.de"), False)):
-        p.eq("events _gleich: " + name, (ev._gleich(a, b_), ev._gleich(b_, a)), (soll, soll))
-    gruppe = [
-        {"id": "tm:Z1", "source": "Ticketmaster", "tag": "konzert", "title": "DIE BEISPIELBAND", "start": "2027-01-15", "when": "20:00 Uhr", "location": "Beispielhalle München",
-         "presale": "2026-11-01T09:00", "cancelled": False, "firstSeen": "2026-12-01T00:00:00Z"},
-        {"id": "mde:/e/2001", "source": "muenchen.de", "tag": "konzert,woche", "title": "Die Beispielband: Abschiedstour", "start": "2027-01-15", "when": "Fr, 15.01.2027, 20:00 Uhr",
-         "location": "Beispielhalle", "firstSeen": "2026-11-01T00:00:00Z"},
-        {"id": "op:x", "source": "Olympiapark", "tag": "konzert", "title": "Die Beispielband", "start": "2027-01-15", "when": "20:00 Uhr", "location": "Beispielhalle", "cancelled": False,
-         "firstSeen": "2026-12-05T00:00:00Z"},
-        {"id": "mm:solo", "source": "MünchenMusik", "tag": "vvk", "title": "Solo für Tuba", "start": "2027-02-02", "when": "", "location": ""}]
-    p.eq("events dedupe: beste Fassung, älteste Kennung, Quellen und Kennzeichen vereint", ev.dedupe([dict(x) for x in gruppe]), [
-        {"id": "mde:/e/2001", "source": "Olympiapark, muenchen.de, Ticketmaster", "tag": "konzert,woche", "title": "Die Beispielband", "start": "2027-01-15", "when": "20:00 Uhr",
-         "location": "Beispielhalle", "cancelled": False, "firstSeen": "2026-11-01T00:00:00Z", "presale": "2026-11-01T09:00"}, gruppe[3]])
-    p.eq("events dedupe: abgesagt nur, wenn alle absagen; ohne Vorverkauf kein Feld", ev.dedupe([
-        {"id": "a", "source": "Mathäser", "tag": "kino", "title": "Filmnacht", "start": "2027-03-01", "cancelled": True},
-        {"id": "b", "source": "Unbekannt", "tag": "", "title": "Filmnacht", "start": "2027-03-01", "cancelled": True}]),
-        [{"id": "a", "source": "Mathäser, Unbekannt", "tag": "kino", "title": "Filmnacht", "start": "2027-03-01", "cancelled": True, "firstSeen": None}])
-    p.eq("events dedupe: leer", ev.dedupe([]), [])
+    # Bergson: Programmseite lesen
+    seite = bg_seite(
+        bg_tag("Freitag, 11. Dezember 2026"),
+        bg_eintrag("Jazz Dinner in der Probehalle", "Fr. 11. Dez. 2026", "18.30 Uhr - 22.00 Uhr", "Probehalle", ["Jazz"], "Livemusik &amp; Essen", "/event/jazz-dinner-11-dezember-2026",
+                   "https://tickets.bergson.com/de/buyingflow/tickets/1/", "Ausverkauft", knopf="Weitere Termine"),
+        bg_eintrag("Bigband: <b>Am Abend</b>", "Fr. 11. Dez. 2026", "20.00 Uhr - 21.15 Uhr", "Großer Saal", ["Jazz", "Jazz", "Klassik", "Pop", "Wort", "Yoga"], "", "/event/bigband-1",
+                   "https://karten.example.net/b", "Nur noch wenige <br/>Tickets verfügbar"),
+        bg_tag("Samstag, 12. Dezember 2026"),
+        bg_eintrag("Ohne eigenes Datum", "", "10.00 Uhr - 15.00 Uhr", pfad="/event/brunch"),
+        bg_eintrag("Ohne Seite", "Sa. 12. Dez. 2026", "", "", (), None, None, "javascript:alert(1)"),
+        bg_eintrag(None, "Sa. 12. Dez. 2026", "11.00 Uhr - 12.00 Uhr", pfad="/event/ohne-titel"),
+        bg_eintrag("Bigband: <b>Am Abend</b>", "Fr. 11. Dez. 2026", "20.00 Uhr - 21.15 Uhr", pfad="/event/bigband-1"),       # dieselbe Kennung noch einmal
+        bg_eintrag("Lange Nacht", "So. 3. Jan. 2027", "23.00 Uhr - 02.00 Uhr", "Bergson Kunstkraftwerk, Atrium", pfad="/event/nacht?x=1&amp;y=2"),
+        bg_eintrag("Datum kaputt", "Mi. 31. Feb. 2027", "19.00 Uhr - 20.00 Uhr", pfad="/event/kaputt"))
+    soll_bg = [
+        {"id": "bg:/event/jazz-dinner-11-dezember-2026:2026-12-11:18:30", "titel": "Jazz Dinner in der Probehalle", "unter": "Livemusik & Essen", "tag": "2026-12-11", "von": "18:30", "bis": "22:00",
+         "ort": "Probehalle", "rubriken": ["Jazz"], "url": "https://bergson.com/event/jazz-dinner-11-dezember-2026", "karten": "https://tickets.bergson.com/de/buyingflow/tickets/1/", "hinweis": "Ausverkauft"},
+        {"id": "bg:/event/bigband-1:2026-12-11:20:00", "titel": "Bigband: Am Abend", "unter": "", "tag": "2026-12-11", "von": "20:00", "bis": "21:15", "ort": "Großer Saal",
+         "rubriken": ["Jazz", "Klassik", "Pop", "Wort"], "url": "https://bergson.com/event/bigband-1", "karten": "", "hinweis": "Nur noch wenige Tickets verfügbar"},
+        {"id": "bg:/event/brunch:2026-12-12:10:00", "titel": "Ohne eigenes Datum", "unter": "", "tag": "2026-12-12", "von": "10:00", "bis": "15:00", "ort": "", "rubriken": [],
+         "url": "https://bergson.com/event/brunch", "karten": "", "hinweis": ""},
+        {"id": "bg:ohne-seite:2026-12-12:", "titel": "Ohne Seite", "unter": "", "tag": "2026-12-12", "von": "", "bis": "", "ort": "", "rubriken": [], "url": "", "karten": "", "hinweis": ""},
+        {"id": "bg:/event/nacht?x=1&y=2:2027-01-03:23:00", "titel": "Lange Nacht", "unter": "", "tag": "2027-01-03", "von": "23:00", "bis": "02:00", "ort": "Bergson Kunstkraftwerk, Atrium",
+         "rubriken": [], "url": "https://bergson.com/event/nacht?x=1&y=2", "karten": "", "hinweis": ""},
+        {"id": "bg:/event/kaputt:2026-12-12:19:00", "titel": "Datum kaputt", "unter": "", "tag": "2026-12-12", "von": "19:00", "bis": "20:00", "ort": "", "rubriken": [],
+         "url": "https://bergson.com/event/kaputt", "karten": "", "hinweis": ""},
+    ]
+    p.eq("programm parse_bergson: Felder, Tag aus der Überschrift, nur sichere Adressen, Rubriken einmal (höchstens 4), ohne Titel weggelassen, Doppeltes einmal",
+         pg.parse_bergson(seite), soll_bg)
+    p.eq("programm parse_bergson: leere Seite, anderer Aufbau", (pg.parse_bergson(""), pg.parse_bergson("<html><div class='programm'>Konzert</div></html>"),
+                                                                 pg.parse_bergson(bg_seite(bg_eintrag("Ohne Tag", "", "19.00 Uhr")))), ([], [], []))
+    with netz(p, [(r"^https://bergson\.com/programm$", seite)]) as abrufe:
+        p.eq("programm fetch_bergson: eine Seite, gelesen", (len(pg.fetch_bergson()), [a["url"] for a in abrufe]), (6, ["https://bergson.com/programm"]))
 
     # main() von Anfang bis Ende
-    tm_antwort = {"_embedded": {"events": [tm1, tm2]}, "page": {"totalPages": 1}}
-    basis = [("woche", woche, mde_seite(A, B, C)), ("rock", r"/veranstaltungen/event/rock-pop$", mde_seite(D)), ("konzerte", r"/veranstaltungen/event/konzerte$", mde_seite(D, A)),
-             ("musical", r"/veranstaltungen/event/musical$", mde_seite(E)), ("theater", r"/veranstaltungen/event/theater$", mde_seite(F)),
-             ("op", r"^https://www\.olympiapark\.de/de/veranstaltungen/$", ld_seite([band])), ("mm", r"^https://www\.muenchenmusik\.de/$", "<html>" + quartett + "</html>"),
-             ("mat", r"^https://www\.mathaeser\.de/mm/events$", liste), ("filmnacht", r"/mm/events/detail/filmnacht$", filmnacht), ("ueberraschung", r"/mm/events/detail/ueberraschung$", (500, "")),
-             ("tm", tm_url, tm_antwort)]
+    jan = lambda n: f"2027-01-{n:02d}"
+    berg = bg_seite(bg_tag("Freitag, 1. Januar 2027"),
+                    bg_eintrag("Neujahrskonzert", "Fr. 1. Jan. 2027", "11.00 Uhr - 13.00 Uhr", "Großer Saal", ["Klassik"], pfad="/event/neujahr"),
+                    bg_eintrag("Abendjazz", "Fr. 1. Jan. 2027", "20.00 Uhr - 22.00 Uhr", pfad="/event/abendjazz"),
+                    bg_eintrag("Frühschoppen", "Fr. 1. Jan. 2027", "10.00 Uhr - 12.00 Uhr", pfad="/event/fruehschoppen"),
+                    bg_eintrag("Altjahrsabend", "Do. 31. Dez. 2026", "20.00 Uhr - 23.00 Uhr", pfad="/event/altjahr"),
+                    bg_eintrag("Februarfest", "Fr. 5. Feb. 2027", "19.00 Uhr - 23.00 Uhr", pfad="/event/februar"))
+    basis = [("liste", r"^https://www\.mathaeser\.de/mm/events$", liste), ("filmnacht", r"/mm/events/detail/filmnacht$", filmnacht), ("ueberraschung", r"/mm/events/detail/ueberraschung$", (500, "")),
+             ("bergson", r"^https://bergson\.com/programm$", berg)]
 
-    def lauf_main(jetzt, key=schluessel, **anders):
-        with p.setze(ev, "NOW", jetzt), p.umgebung(TICKETMASTER_KEY=key), netz(p, [(m, anders.get(k, a)) for k, m, a in basis]) as abrufe:
-            aus, r = starte(p, ev.main)
+    def lauf_main(jetzt, **anders):
+        with p.setze(pg, "NOW", jetzt), netz(p, [(m, anders.get(k, a)) for k, m, a in basis]) as abrufe:
+            aus, r = starte(p, pg.main)
         return aus, r, abrufe
 
-    alle_aus = {k: (500, "") for k, _, _ in basis}
-    with p.ordner() as d, p.setze(ev, "OUT", d / "data" / "events.json"), p.setze(ev, "SEEN", d / "data" / "events-seen.json"):
-        ziel, merk = d / "data" / "events.json", d / "data" / "events-seen.json"
-        (d / "data").mkdir()
-        s1, s2, s3 = "2026-12-31T23:30:00Z", "2027-01-01T02:30:00Z", "2027-02-20T12:00:00Z"
+    with p.ordner() as d, p.setze(pg, "OUT", d / "data" / "programm.json"):
+        ziel = d / "data" / "programm.json"
+        s1, s2, s3 = "2026-12-31T23:30:00Z", "2027-01-01T02:30:00Z", "2027-01-03T12:00:00Z"
         aus, r, abrufe = lauf_main(silvester)
-        p.eq("events main (1): läuft durch", r, None)
         neu = lies(ziel)
-        p.eq("events main (1): Zeitstempel und Zustand der Quellen", (neu["updated"], neu["sources"]), (s1, {
-            "muenchen.de": {"ok": True, "count": 7}, "Olympiapark": {"ok": True, "count": 1}, "MünchenMusik": {"ok": True, "count": 1},
-            "Mathäser": {"ok": True, "count": 2}, "Ticketmaster": {"ok": True, "count": 2}}))
-        p.eq("events main (1): nach Datum und Titel geordnet, Vergangenes entfällt, ohne Datum am Ende", [(x["start"], x["title"]) for x in neu["events"]], [
-            ("2026-12-26", "Winterzauber im Beispielpark"), ("2027-01-01", "Lange Filmnacht"), ("2027-01-01", "Neujahrskonzert"), ("2027-01-15", "Die Beispielband"),
-            ("2027-02-02", "Solo für Tuba"), ("2027-02-20", "Das Musterical"), ("2027-03-03", "Quartett Tonleiter"), (None, "Überraschungsfilm")])
-        nach_titel = {x["title"]: x for x in neu["events"]}
-        p.eq("events main (1): Termin aus zwei Listen trägt beide Kennzeichen", nach_titel.get("Neujahrskonzert"), {
-            "id": "mde:/veranstaltungen/event/1001", "source": "muenchen.de", "tag": "konzert,woche", "title": "Neujahrskonzert", "start": "2027-01-01", "end": "2027-01-01",
-            "when": "Fr, 01.01.2027, 11:00 Uhr", "location": "Beispielsaal", "url": "https://www.muenchen.de/veranstaltungen/event/1001", "firstSeen": s1})
-        p.eq("events main (1): Eintrag ohne eigene Seite (Hilfsfeld entfernt)", nach_titel.get("Winterzauber im Beispielpark"), {
-            "id": "mde:winterzauber-im-beispielpark:2027-01-06:beispielpark", "source": "muenchen.de", "tag": "woche", "title": "Winterzauber im Beispielpark", "start": "2026-12-26",
-            "end": "2027-01-06", "when": "26.12.2026 – 06.01.2027", "location": "Beispielpark", "url": "https://karten.example/winter", "firstSeen": s1})
-        band_soll = {"id": "mde:/veranstaltungen/event/2001", "source": "Olympiapark, muenchen.de, Ticketmaster", "tag": "konzert", "title": "Die Beispielband", "start": "2027-01-15",
-                     "end": None, "when": "20:00 Uhr", "location": "Beispielhalle", "url": "https://www.olympiapark.de/de/veranstaltungen/?q=Die%20Beispielband", "cancelled": False,
-                     "firstSeen": s1, "presale": "2026-11-01T09:00"}
-        p.eq("events main (1): derselbe Termin aus drei Quellen wird einer", nach_titel.get("Die Beispielband"), band_soll)
-        p.eq("events main (1): Absage bleibt erhalten", nach_titel.get("Solo für Tuba", {}).get("cancelled"), True)
-        seen_soll = {k: [s1, s1] for k in ("mde:/veranstaltungen/event/1001", "mde:winterzauber-im-beispielpark:2027-01-06:beispielpark", "mde:/veranstaltungen/event/2001",
-                                           "mde:/veranstaltungen/event/3001", "mde:/veranstaltungen/event/4001", "op:die-beispielband:2027-01-15", "mm:/mm/veranstaltungen/quartett-tonleiter",
-                                           "mat:/mm/events/detail/filmnacht", "mat:/mm/events/detail/ueberraschung", "tm:Z1", "tm:Z2")}
-        p.eq("events main (1): Merkliste (zuerst, zuletzt gesehen)", lies(merk), seen_soll)
-        p.eq("events main (1): Dateien kompakt, Schlüssel nirgends", (ziel.read_text(encoding="utf-8").startswith('{"updated":"'), "\n" in ziel.read_text(encoding="utf-8"),
-                                                                     schluessel in ziel.read_text(encoding="utf-8") + merk.read_text(encoding="utf-8") + aus), (True, False, False))
+        p.eq("programm main (1): läuft durch, Stand und Quellen", (r, neu["stand"], neu["quellen"]),
+             (None, s1, {"kinoevents": {"ok": True, "anzahl": 2}, "bergson": {"ok": True, "anzahl": 5}}))
+        p.eq("programm main (1): Kino-Events nach erstem Termin, ohne Termine am Ende", [(e["titel"], [t["tag"] for t in e["termine"]]) for e in neu["kinoevents"]],
+             [("Lange Filmnacht", [jan(1), jan(2)]), ("Überraschungsfilm", [])])
+        p.eq("programm main (1): Bergson nach Tag und Uhrzeit, Vergangenes (31.12.) entfällt", [(e["tag"], e["von"], e["titel"]) for e in neu["bergson"]],
+             [(jan(1), "10:00", "Frühschoppen"), (jan(1), "11:00", "Neujahrskonzert"), (jan(1), "20:00", "Abendjazz"), ("2027-02-05", "19:00", "Februarfest")])
+        p.eq("programm main (1): Datei kompakt, Abrufe", (ziel.read_text(encoding="utf-8").startswith('{"stand":"'), "\n" in ziel.read_text(encoding="utf-8"), len(abrufe)), (True, False, 4))
+        p.wahr("programm main (1): Ausgabe nennt die Zahlen", "2 Kino-Events, 4 Termine im Bergson" in aus)
 
-        # drei Stunden später: Quellen fallen einzeln aus – alte Einträge bleiben, Neues wird als neu gemerkt
-        neue_schau = {"@type": "Event", "name": "Neue Schau", "startDate": "2027-04-04T18:00:00+02:00"}
-        ohne_tag = {"@type": "Event", "name": "Irgendwann einmal", "startDate": "demnächst"}
-        aus, r, abrufe = lauf_main(datetime(2027, 1, 1, 2, 30, tzinfo=UTC), theater=mde_seite(), op=ld_seite([band, neue_schau, ohne_tag]), mm="<html>neu gestaltet</html>", filmnacht=(500, ""),
-                                   ueberraschung=kino_tage([("Sa 02.01.", ["u1"])]) + kino_vorstellung("u1", "21:00"),
-                                   tm=lambda a: ValueError("Abruf gescheitert: " + a.full_url + " " + "x" * 300))
+        # drei Stunden später: Bergson gestört, eine Eventseite gestört, die andere liefert wieder
+        aus, r, abrufe = lauf_main(datetime(2027, 1, 1, 2, 30, tzinfo=UTC), bergson=(503, ""), filmnacht=(500, ""),
+                                   ueberraschung=kino_tage([("Sa 02.01.", ["u1"])]) + kino_vorstellung("u1", "21:00"))
         neu = lies(ziel)
-        nach_titel = {x["title"]: x for x in neu["events"]}
-        p.eq("events main (2): läuft durch", (r, neu["updated"]), (None, s2))
-        p.eq("events main (2): gestörte Quellen gemeldet", {k: v["ok"] for k, v in neu["sources"].items()},
-             {"muenchen.de": False, "Olympiapark": True, "MünchenMusik": False, "Mathäser": True, "Ticketmaster": False})
-        p.eq("events main (2): Fehlertexte", (neu["sources"]["muenchen.de"].get("error"), neu["sources"]["MünchenMusik"].get("error")),
-             ("Rubrik theater: 0 Einträge gelesen (Seite geändert?)", "0 Events gelesen (Seite geändert?) – alte Einträge bleiben"))
-        fehler = neu["sources"]["Ticketmaster"].get("error", "")
-        p.eq("events main (2): Schlüssel weder in der Datei noch im Protokoll, Fehlertext gekürzt",
-             (schluessel in ziel.read_text(encoding="utf-8") + aus, "apikey=…&" in fehler, len(fehler)), (False, True, 200))
-        p.eq("events main (2): alte Einträge gestörter Quellen bleiben, Neues kommt dazu", [(x["start"], x["title"]) for x in neu["events"]], [
-            ("2026-12-26", "Winterzauber im Beispielpark"), ("2027-01-01", "Lange Filmnacht"), ("2027-01-01", "Neujahrskonzert"), ("2027-01-02", "Überraschungsfilm"),
-            ("2027-01-15", "Die Beispielband"), ("2027-02-02", "Solo für Tuba"), ("2027-02-20", "Das Musterical"), ("2027-03-03", "Quartett Tonleiter"), ("2027-04-04", "Neue Schau"),
-            (None, "Irgendwann einmal")])
-        p.eq("events main (2): zuerst gesehen – Bekanntes behält den Zeitpunkt, Neues bekommt den jetzigen", {x["title"]: x["firstSeen"] for x in neu["events"]},
-             {**{x: s1 for x in nach_titel}, "Neue Schau": s2, "Irgendwann einmal": s2})
-        p.eq("events main (2): zusammengeführter Termin bleibt derselbe", nach_titel.get("Die Beispielband"), band_soll)
-        p.eq("events main (2): Eventseite kurz gestört -> Datum und Zeiten des letzten Stands",
-             [nach_titel["Lange Filmnacht"].get(k) for k in ("start", "end", "when")], ["2027-01-01", "2027-01-02", "20:15 Uhr · 2 Termine"])
-        p.eq("events main (2): Datum nur in der Form JJJJ-MM-TT", (nach_titel["Irgendwann einmal"]["start"], nach_titel["Irgendwann einmal"]["end"]), (None, None))
-        merkliste = lies(merk)
-        p.eq("events main (2): Merkliste fortgeschrieben", (merkliste["mde:/veranstaltungen/event/1001"], merkliste["mde:/veranstaltungen/event/4001"], merkliste["tm:Z1"],
-                                                           merkliste["op:neue-schau:2027-04-04"]), ([s1, s2], [s1, s1], [s1, s1], [s2, s2]))
+        p.eq("programm main (2): läuft durch, Bergson als gestört gemeldet (kurzer Fehlertext)", (r, neu["stand"], neu["quellen"]["kinoevents"], neu["quellen"]["bergson"]["ok"], len(neu["quellen"]["bergson"]["fehler"]) <= 200, "503" in neu["quellen"]["bergson"]["fehler"]),
+             (None, s2, {"ok": True, "anzahl": 2}, False, True, True))
+        p.eq("programm main (2): Bergson behält den letzten Stand", [e["titel"] for e in neu["bergson"]], ["Frühschoppen", "Neujahrskonzert", "Abendjazz", "Februarfest"])
+        p.eq("programm main (2): gestörte Eventseite behält ihre Termine, die andere hat jetzt welche", [(e["titel"], [t["tag"] for t in e["termine"]]) for e in neu["kinoevents"]],
+             [("Lange Filmnacht", [jan(1), jan(2)]), ("Überraschungsfilm", [jan(2)])])
+        p.wahr("programm main (2): Fehler steht im Protokoll", "bergson FEHLER" in aus)
 
-        # Wochen später fällt alles aus (Fehlerstatus, Zeitüberschreitung, kein Schlüssel): Bestand bleibt, Vergangenes entfällt
-        aus, r, abrufe = lauf_main(datetime(2027, 2, 20, 12, 0, tzinfo=UTC), key=None, **{**alle_aus, "op": TimeoutError("timed out"), "mm": ""})
+        # zwei Tage später: Bergson liefert eine leere Seite (Umbau?), Mathäser ganz weg – der letzte Stand bleibt, Vergangenes fällt
+        aus, r, abrufe = lauf_main(datetime(2027, 1, 3, 12, 0, tzinfo=UTC), bergson=bg_seite(), liste=TimeoutError("timed out"))
         neu = lies(ziel)
-        p.eq("events main (3): läuft trotz Ausfall aller Quellen durch", (r, neu["updated"], [v["ok"] for v in neu["sources"].values()]), (None, s3, [False] * 5))
-        p.eq("events main (3): Fehler je Quelle", (neu["sources"]["Ticketmaster"]["error"], "timed out" in neu["sources"]["Olympiapark"]["error"], "500" in neu["sources"]["muenchen.de"]["error"]),
-             ("kein TICKETMASTER_KEY hinterlegt", True, True))
-        p.eq("events main (3): nur noch Kommendes (heute zählt mit) und Termine ohne Datum", [(x["start"], x["title"], x["firstSeen"]) for x in neu["events"]],
-             [("2027-02-20", "Das Musterical", s1), ("2027-03-03", "Quartett Tonleiter", s1), ("2027-04-04", "Neue Schau", s2), (None, "Irgendwann einmal", s2)])
-        p.eq("events main (3): Merkliste vergisst, was 45 Tage nicht mehr gesehen wurde", sorted(k for k, v in lies(merk).items() if v[1] != s3), [])
-        p.eq("events main (3): … und behält den ersten Zeitpunkt", lies(merk).get("op:neue-schau:2027-04-04"), [s2, s3])
+        p.eq("programm main (3): beide Quellen gestört gemeldet", (r, neu["stand"], [v["ok"] for v in neu["quellen"].values()], neu["quellen"]["bergson"]["fehler"]),
+             (None, s3, [False, False], "0 Einträge gelesen (Seite geändert?) – der letzte Stand bleibt"))
+        p.eq("programm main (3): nur noch Kommendes – Kino-Events ohne kommenden Spieltag entfallen",
+             ([e["titel"] for e in neu["kinoevents"]], [e["titel"] for e in neu["bergson"]]), ([], ["Februarfest"]))
 
-    # Merkliste: Grenze 45 Tage; fehlende oder kaputte Merkliste; Einträge ohne eigene Seite gelten nie als neu
-    jetzt = datetime(2027, 3, 1, 9, 0, tzinfo=UTC)
-    alt_events = {"updated": "2027-03-01T06:00:00Z", "sources": {}, "events": [
-        {"id": "op:alt:2027-05-05", "source": "Olympiapark", "tag": "konzert", "title": "Alt", "start": "2027-05-05", "end": None, "when": "", "location": "", "url": "", "firstSeen": "2026-12-01T00:00:00Z"},
-        {"id": "mde:/veranstaltungen/event/1", "source": "muenchen.de", "tag": "show", "title": "Dauerbrenner", "start": "2027-06-06", "end": "2027-06-06", "when": "", "location": "", "url": "",
-         "firstSeen": "2026-12-10T00:00:00Z"}]}
-    op_neu = ld_seite([{"@type": "Event", "name": "Alt", "startDate": "2027-05-05"}, {"@type": "Event", "name": "Neu", "startDate": "2027-05-06"}])
-    for name, merkliste, soll in (("Merkliste fehlt -> Unbekanntes gilt nicht als neu", None, "2026-12-01T00:00:00Z"), ("Merkliste kaputt -> ebenso", "{kaputt", "2026-12-01T00:00:00Z"),
-                                  ("mit Merkliste -> neu", json.dumps({"op:alt:2027-05-05": ["2026-12-01T00:00:00Z", "2027-03-01T06:00:00Z"], "x:knapp": ["2026-11-01T00:00:00Z", "2027-01-15T09:00:00Z"],
-                                                                       "x:vergessen": ["2026-11-01T00:00:00Z", "2027-01-15T08:59:59Z"]}), "2027-03-01T09:00:00Z")):
-        with p.ordner() as d, p.setze(ev, "OUT", d / "events.json"), p.setze(ev, "SEEN", d / "events-seen.json"):
-            (d / "events.json").write_text(json.dumps(alt_events), encoding="utf-8")
-            if merkliste:
-                (d / "events-seen.json").write_text(merkliste, encoding="utf-8")
-            eigen = mde_eintrag("Markt ohne eigene Seite", "Fr, 05.03.2027", "Beispielplatz")
-            aus, r, _ = lauf_main(jetzt, **{**alle_aus, "op": op_neu, "woche": mde_seite(eigen), "rock": mde_seite(D), "konzerte": mde_seite(D), "musical": mde_seite(E), "theater": mde_seite(E)})
-            zuerst = {x["title"]: x["firstSeen"] for x in lies(d / "events.json")["events"]}
-            p.eq("events main: " + name, (r, zuerst.get("Neu"), zuerst.get("Alt")), (None, soll, "2026-12-01T00:00:00Z"))
-            p.eq("events main: Eintrag ohne eigene Seite bekommt den ältesten Zeitpunkt (" + name.split(" ->")[0] + ")", zuerst.get("Markt ohne eigene Seite"), "2026-12-01T00:00:00Z")
-            if merkliste and merkliste.startswith('{"'):
-                p.eq("events main: Merkliste – genau 45 Tage bleibt, älter entfällt", ("x:knapp" in lies(d / "events-seen.json"), "x:vergessen" in lies(d / "events-seen.json")), (True, False))
-            p.eq("events main: verschwundener Termin einer laufenden Quelle entfällt (" + name.split(" ->")[0] + ")", "Dauerbrenner" in zuerst, False)
-
-    # alte Datei unbrauchbar: wie ein erster Lauf
-    for name, inhalt in (("kaputt", "{halb"), ("anderer Aufbau", '{"events":"x"}'), ("Liste", "[1]")):
-        with p.ordner() as d, p.setze(ev, "OUT", d / "events.json"), p.setze(ev, "SEEN", d / "events-seen.json"):
-            (d / "events.json").write_text(inhalt, encoding="utf-8")
-            aus, r, _ = lauf_main(silvester)
-            p.eq(f"events main: alte Datei unbrauchbar ({name}) -> wie neu", (r, len(lies(d / "events.json")["events"])), (None, 8))
-
-    # Schlüssel mit Sonderzeichen reist URL-kodiert in der Adresse: auch in dieser Form nie in Datei oder Protokoll
-    sonder = "Probe Schlüssel+1/=&x"
-    formen = {sonder, urllib.parse.quote(sonder), urllib.parse.quote(sonder, safe=""), urllib.parse.quote_plus(sonder)}
-    with p.ordner() as d, p.setze(ev, "OUT", d / "events.json"), p.setze(ev, "SEEN", d / "events-seen.json"):
-        aus, r, abrufe = lauf_main(silvester, key=sonder, tm=lambda a: ValueError("Abruf gescheitert: " + a.full_url))
-        inhalt = (d / "events.json").read_text(encoding="utf-8") + (d / "events-seen.json").read_text(encoding="utf-8") + aus
-        p.eq("events main: Schlüssel mit Sonderzeichen – gesendet, aber in keiner Form in Datei oder Protokoll",
-             (r, any(urllib.parse.quote_plus(sonder) in a["url"] for a in abrufe), sorted(f for f in formen if f in inhalt),
-              "apikey=…&" in lies(d / "events.json")["sources"]["Ticketmaster"].get("error", "")), (None, True, [], True))
+    # alte Datei unbrauchbar oder mit Bruchstücken: wie ein erster Lauf bzw. nur das Brauchbare
+    for name, inhalt in (("kaputt", "{halb"), ("Liste", "[1]"), ("anderer Aufbau", '{"kinoevents":"x","bergson":{}}'),
+                         ("Bruchstücke", json.dumps({"kinoevents": [None, {"id": "mat:x", "titel": "Alt", "termine": [{"tag": "2027-01-05"}]}, {"id": "mat:y", "titel": "Gut", "termine": [{"tag": "2027-01-05", "zeiten": []}]}],
+                                                    "bergson": [None, {"id": "bg:x", "titel": "Ohne Tag"}, {"id": "bg:y", "titel": "Gut", "tag": "2027-01-06"}]}))):
+        with p.ordner() as d, p.setze(pg, "OUT", d / "programm.json"):
+            (d / "programm.json").write_text(inhalt, encoding="utf-8")
+            aus, r, _ = lauf_main(silvester, liste=(500, ""), bergson=(500, ""))
+            neu = lies(d / "programm.json")
+            p.eq(f"programm main: alte Datei {name}, Quellen gestört -> nur Brauchbares bleibt", (r, [e["titel"] for e in neu["kinoevents"]], [e["titel"] for e in neu["bergson"]]),
+                 (None, ["Gut"], ["Gut"]) if name == "Bruchstücke" else (None, [], []))
 
 
 # ---------- fetch_kino.py
@@ -1502,7 +1329,7 @@ def pruefe_selbsttest(p):
     adr = lambda name: rf"^https://{name}\.{re.escape(konto)}\.workers\.dev"
     welt = {
         "seite": ("^" + re.escape(seite) + "$", html()), "js": ("^" + re.escape(seite) + r"js/app\.js\?v=[0-9a-f]{12}$", js),
-        "events": (r"/radar/data/events\.json$", {"updated": iso(vor(hours=1))}),
+        "programm": (r"/radar/data/programm\.json$", {"stand": iso(vor(hours=1))}),
         "soll": (r"/radar/data/s4-soll\.json$", {"tage": {tag(): [[minute(vor(minutes=30)), 0]], tag(7): [[minute(montag) + 7 * 1440, 0]]}}),
         **{"adr_" + n: (rf"/radar/data/{n}\.json$", {"url": f"https://{n}.{konto}.workers.dev"}) for n in ("daten", "heizung", "licht", "weg", "sauger", "musik")},
         "laeufe": (api + r"workflows/update\.yml/runs\?per_page=40$", {"workflow_runs": [{"id": 3, "status": "in_progress"}, {"id": 2, "status": "completed"}, {"id": 1, "status": "completed"}]}),
@@ -1575,9 +1402,9 @@ def pruefe_selbsttest(p):
         ("Seite ohne Schutzregel", {"seite": html(kopf="")}, {}, dict(seite=(False, "Seite ohne Schutzregel (CSP)"), **ohne_seite)),
         ("Skript passt nicht", {"js": b"anderes"}, {}, dict(seite=(False, "Seite: Skript passt nicht zur Seite (js/app.js)"))),
         ("Skript fehlt", {"js": (404, "")}, {}, dict(seite=(False, "Seite: Skript passt nicht zur Seite (js/app.js)"))),
-        ("Daten 8 h alt", {"events": {"updated": iso(vor(hours=8))}}, {}, dict(veroeffentlichung=alt_text)),
-        ("Daten knapp unter 8 h alt", {"events": {"updated": iso(vor(hours=7, minutes=59))}}, {}, {}),
-        ("Daten fehlen", {"events": (404, "")}, {}, dict(veroeffentlichung=alt_text)), ("Daten unlesbar", {"events": "kaputt"}, {}, dict(veroeffentlichung=alt_text)),
+        ("Daten 8 h alt", {"programm": {"stand": iso(vor(hours=8))}}, {}, dict(veroeffentlichung=alt_text)),
+        ("Daten knapp unter 8 h alt", {"programm": {"stand": iso(vor(hours=7, minutes=59))}}, {}, {}),
+        ("Daten fehlen", {"programm": (404, "")}, {}, dict(veroeffentlichung=alt_text)), ("Daten unlesbar", {"programm": "kaputt"}, {}, dict(veroeffentlichung=alt_text)),
         *[("fremde Adresse " + u, {"adr_heizung": {"url": u}}, {}, dict(heizung=fremd)) for u in (
             "https://heizung.fremd.example", f"https://heizung.{konto}.workers.dev/pfad", f"http://heizung.{konto}.workers.dev", f"https://heizung.{konto}.workers.dev.fremd.example",
             f"https://a.b.{konto}.workers.dev")],
@@ -1622,7 +1449,7 @@ def pruefe_selbsttest(p):
         ("DB-Fahrplan alt, aber keine Fahrten im Fenster", {"s4": s4(db={"plan": ms(vor(hours=27))}), "soll": leer_tage}, {}, {}),
         ("DB-Fahrplan alt, Abruf auch", {"s4": s4(db={"plan": ms(vor(hours=27)), "abruf": ms(vor(hours=3))}), "soll": leer_tage}, {}, dict(dbecht=kein_plan)),
         # Antwort ist JSON, aber kein Objekt (z. B. eine Liste): kein Absturz, sondern ein Fehlerpunkt
-        ("Daten als Liste", {"events": [{"updated": iso(vor(hours=1))}]}, {}, dict(veroeffentlichung=alt_text)),
+        ("Daten als Liste", {"programm": [{"stand": iso(vor(hours=1))}]}, {}, dict(veroeffentlichung=alt_text)),
         ("Adresse als Liste", {"adr_heizung": [{"url": f"https://heizung.{konto}.workers.dev"}]}, {}, dict(heizung=fremd)),
         ("Adresse unlesbar", {"adr_heizung": "kaputt"}, {}, dict(heizung=fremd)),
         ("Speicher-Adresse als Liste", {"adr_daten": [1]}, {}, {k: v for k, v in ohne_seite.items() if k in ("s4", "speicher", "eigen", "freigabe", "fahrplan", "dbecht")}),
@@ -1684,7 +1511,7 @@ def pruefe_kodierung(p):
 
 
 # ---------- Ablauf
-TEILE = (pruefe_baeder, pruefe_events, pruefe_kino, pruefe_germering, pruefe_soll, pruefe_pollen, pruefe_ferien, pruefe_selbsttest, pruefe_kodierung)
+TEILE = (pruefe_baeder, pruefe_programm, pruefe_kino, pruefe_germering, pruefe_soll, pruefe_pollen, pruefe_ferien, pruefe_selbsttest, pruefe_kodierung)
 
 
 def lauf(p):
