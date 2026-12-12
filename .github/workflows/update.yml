@@ -189,7 +189,9 @@ jobs:
         run: |
           # neuesten Stand der Bäder-Dateien holen (der andere Auftrag schreibt sie auch, öffentlich, ohne Schlüssel): sonst
           # übernähme das Speichern eine Fassung ohne dessen letzten Wert
-          if git fetch -q --depth=1 origin main 2>/dev/null; then
+          # ohne --depth: eine flache Spitze hätte keine Vorfahren, und der Schutz in werkzeug/git-speichern.sh hielte den
+          # Verlauf dann für neu angelegt (nichts gespeichert), sobald main während des Laufs weitergerückt ist
+          if git fetch -q origin main 2>/dev/null; then
             git checkout FETCH_HEAD -- data/baeder.json 2>/dev/null || true
             git checkout FETCH_HEAD -- data/baeder 2>/dev/null || true
           fi
@@ -269,7 +271,9 @@ jobs:
         run: |
           # neuesten Stand der Bäder-Dateien holen (der andere Auftrag schreibt sie auch, öffentlich, ohne Schlüssel): sonst
           # übernähme das Speichern eine Fassung ohne dessen letzten Wert
-          if git fetch -q --depth=1 origin main 2>/dev/null; then
+          # ohne --depth: eine flache Spitze hätte keine Vorfahren, und der Schutz in werkzeug/git-speichern.sh hielte den
+          # Verlauf dann für neu angelegt (nichts gespeichert), sobald main während des Laufs weitergerückt ist
+          if git fetch -q origin main 2>/dev/null; then
             git checkout FETCH_HEAD -- data/baeder.json 2>/dev/null || true
             git checkout FETCH_HEAD -- data/baeder 2>/dev/null || true
           fi

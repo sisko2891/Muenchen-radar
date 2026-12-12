@@ -1372,6 +1372,8 @@ def privat_start(p, m):
         if ablauf.exists():   # die Skripte laufen dort mit genau diesen Namen der Umgebung
             text = ablauf.read_text(encoding="utf-8")
             p.eq("Ablauf update.yml reicht alle Secrets unter den erwarteten Namen durch", [k for k in UMGEBUNG if k not in ("DATEN_TEST", "GITHUB_ACTIONS", "RUHIG_WARTEN") and f"{k}: " not in text], [])
+            # flache Abrufe von main (--depth) machten die Spitze vorfahrenlos – werkzeug/git-speichern.sh speicherte dann nicht mehr
+            p.eq("Ablauf update.yml holt main nie flach nach", [z.strip() for z in text.splitlines() if "git fetch" in z and "--depth" in z], [])
 
 
 # ---------- fetch_kalender.py: Lesen und Auswerten
