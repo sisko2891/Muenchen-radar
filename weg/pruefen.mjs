@@ -241,7 +241,9 @@ try {
     const w = welt(), t0 = uhr, ank = t0 + 2 * STD + 30123;   // Ankunft 08:00:30,123 Uhr (UTC)
     let n = w.seit(), r = await ruf(w, an(ank));
     eq("Fahrzeit mit Prognose: nur Minuten, Stau, Abfahrt und Stand", [r.status, r.d], [200, { minuten: 30, stau: 4, los: "2026-12-09T08:30:10+01:00", stand: iso(t0) }]);
-    eq("erste Abfrage: beide Adressen auflösen, dann die Strecke", n(), ["Ort " + START, "Ort " + ZIEL, STRECKE]);
+    // beide Adressen werden gleichzeitig aufgelöst – ihre Reihenfolge ist zufällig, die Strecke kommt danach
+    const erste = n();
+    eq("erste Abfrage: beide Adressen auflösen, dann die Strecke", [erste.slice(0, 2).sort(), erste.slice(2)], [["Ort " + START, "Ort " + ZIEL].sort(), [STRECKE]]);
     const [o1, o2, rt] = w.anfragen.slice(-3);
     eq("Adress-Anfragen: Angaben", [o1, o2].map(a => [a.m, Object.fromEntries(a.frage)]), Array(2).fill(["GET", { key: KEY, limit: "1", countrySet: "DE", language: "de-DE" }]));
     eq("Strecken-Anfrage: Angaben (Ankunft ohne Millisekunden)", [rt.m, Object.fromEntries(rt.frage)],
