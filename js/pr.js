@@ -96,20 +96,18 @@ function ueblichUm(a,m){
   return k[k.length-1][1];
 }
 
-// Fenster [von, bis] (Minuten) einer Veranstaltung heute an Anlage a: mit Uhrzeit Beginn −4 h … +1 h, sonst die Fenster mit
-// Veranstaltung im 7-Tage-Streifen (3 h je Fenster), ohne sie 9–24 Uhr
-function evFenster(a,ev,heute,mitZeit){
-  if(mitZeit)return [ev.beginn-240,ev.beginn+60];
-  const tg=(Array.isArray(a.tage)?a.tage:[]).find(x=>x&&x.tag===heute), e=tg&&Array.isArray(tg.e)?tg.e.filter(w=>Number.isInteger(w)&&w>=0&&w<8):[];
-  return e.length?[Math.min(...e)*180,Math.max(...e)*180+180]:[540,1440];
-}
+// „voll ab“ einer Veranstaltung an Anlage k (Minuten) laut Auswertung – voll_ab: Beginn + typischer Abstand der ersten vollen
+// Minute, mehrtägig deren Uhrzeit, nur wo es sonst nicht voll ist –, nur bei belegter Wirkung und fester Uhrzeit, sonst null.
+// Die einzige Quelle für „voll ab“ in „Heute“ und „voll erwartet“ in „Nächste Tage“: beide sagen so immer dasselbe, unabhängig
+// von Uhrzeit, Prognose, eigenem „üblich“ und dem Tag der Auswertung
+const vollAbEv=(ev,k)=>{const x=ev.anlagen[k];return x&&x.stand==="belegt"&&!ev.uhrzeit_offen&&minOk(x.voll_ab)&&x.voll_ab<1440?x.voll_ab:null;};
 /* ---------- Übersicht: „Heute“ und „Nächste Tage“ (app.js lageDaten/lageBerechnen) ----------
    → null oder {heute: [{t, u, b, s}], tage: {"JJJJ-MM-TT": [{u, titel, s}]}} – nur für gewählte Anlagen und nur bei Anlass:
    eine Veranstaltung mit vermuteter oder belegter Wirkung (nicht „keine“), eine Anlage jetzt deutlich voller als üblich.
    Texte mit Auszeichnung für fett() (**…**, ^^…^^), fremde Texte darin mit rein() bereinigt. */
 window.prUebersicht=jetzt=>{
   const ids=gewaehlt();if(!ids.length)return null;
-  const heute=bTag(jetzt), jm=bMin(jetzt), H=[], T={}, name=k=>"P+R "+rein(anl(k).name);
+  const heute=bTag(jetzt), H=[], T={}, name=k=>"P+R "+rein(anl(k).name);
   for(const k of ids){
     const a=anl(k), j=jetztVon(a,jetzt), ue=j&&!j.alt&&gilt(jetzt)?ueblichUm(a,j.min):null;
     if(ue!=null&&j.proz-ue>=DEUTLICH)H.push({t:jetzt+3,u:"jetzt",b:`${name(k)} ^^deutlich voller als üblich^^`,s:`${j.proz} % belegt · üblich ${ue} %`});
@@ -123,17 +121,13 @@ window.prUebersicht=jetzt=>{
       if(!i){
         const t=mitZeit&&ev.tag===heute?berlinMs(heute,hm(ev.beginn)):null;
         if(t!=null&&jetzt>t+60*60e3)continue;   // eine Stunde nach Beginn ist der Andrang vorbei
-        // voll ab: erste Halbstunde der Prognose ab jetzt mit „voll“ im Fenster der Veranstaltung (Beginn −4 h … +1 h; ohne
-        // Uhrzeit ihre Fenster im 7-Tage-Streifen, sonst 9–24 Uhr) – nur bei belegter Wirkung, die dann in der Prognose steckt
-        // (sonst nennte es die übliche Morgenspitze einer Pendleranlage)
-        const s=an.map(k=>{const a=anl(k), [von,bis]=evFenster(a,ev,heute,t!=null);
-          const p=gilt(jetzt)&&ev.anlagen[k].stand==="belegt"&&!ev.uhrzeit_offen?reihe(a.prognose).find(x=>x[0]>=Math.max(jm-15,von)&&x[0]<=bis&&x[1]>=vollAb()):null;
-          return name(k)+(p?" voll ab ca. "+hm(p[0]):" mehr Andrang erwartet");});
+        // voll ab: das „voll ab“ der Auswertung (vollAbEv), sonst „mehr Andrang erwartet“
+        const s=an.map(k=>{const v=vollAbEv(ev,k);return name(k)+(v!=null?" voll ab ca. "+hm(v):" mehr Andrang erwartet");});
         H.push({t:t??jetzt+4.2,u:t!=null?hm(ev.beginn):"heute",b:was,s:s.join(" · ")});
       }else{
-        // voll erwartet: an diesem Tag steht in einem Fenster der Veranstaltung „voll“ (eigene Werte mit belegter Wirkung)
-        const s=an.map(k=>{const tg=(Array.isArray(anl(k).tage)?anl(k).tage:[]).find(x=>x&&x.tag===d), e=tg&&Array.isArray(tg.e)?tg.e:[];
-          return name(k)+(tg&&Array.isArray(tg.f)&&e.some(w=>tg.f[w]==="v")?" voll erwartet":" mehr Andrang erwartet");});
+        // voll erwartet: aus derselben Quelle wie „voll ab“ in „Heute“ (vollAbEv) – nicht aus den 3-h-Fenstern des
+        // Streifens, in denen auch die übliche Pendlerspitze stehen kann
+        const s=an.map(k=>name(k)+(vollAbEv(ev,k)!=null?" voll erwartet":" mehr Andrang erwartet"));
         (T[d]??=[]).push({u:d>ev.tag?"läuft":mitZeit?hm(ev.beginn):"",titel:was,s:s.join(" · ")});
       }
     }

@@ -1800,6 +1800,47 @@ def pruefe_pr(p):
                                                                             m.versatz(ev(None, "mehrtaegig"), 1200)], [-30, 0, -30, 1200])
     p.eq("pr mess_fenster: Beginn −4 h … +2 h, mehrtägig 9–24 Uhr", [m.mess_fenster(ev(1200)), m.mess_fenster(ev(60)), m.mess_fenster(ev(None, "mehrtaegig"))],
          [list(range(960, 1321, 30)), [], list(range(540, 1440, 30))])
+    gv = lambda n, w, k, voll_v: {"n": n, "w": w, "k": k, "frueh": None, "voll_v": voll_v}
+    p.eq("pr voll_ab_event: Median relativ zum Beginn, nur belegt und meist voll; mehrtägig die Uhrzeit; Uhrzeit offen oder vor 0 Uhr: None",
+         [m.voll_ab_event(gv(5, 5, 4, [-90, -60, -120, -60]), ev(1170)), m.voll_ab_event(gv(5, 5, 3, [-90, -60, -120]), ev(1170)),
+          m.voll_ab_event(gv(4, 4, 4, [-90] * 4), ev(1170)), m.voll_ab_event(gv(5, 5, 5, [600, 660, 700, 720, 900]), ev(None, "mehrtaegig")),
+          m.voll_ab_event(gv(5, 5, 5, [-60] * 5), ev(1170, offen=True)), m.voll_ab_event(gv(5, 5, 5, [-240] * 5), ev(120))],
+         [1095, None, None, 700, None, None])
+    p.eq("pr voll_ab_event: Uhrzeit offen gibt nie ein „voll ab“, auch mehrtägig nicht",
+         [m.voll_ab_event(gv(5, 5, 5, [600, 660, 700, 720, 900]), ev(None, "mehrtaegig", offen=True)),
+          m.voll_ab_event(gv(5, 5, 5, [600, 660, 700, 720, 900]), ev(None, "mehrtaegig"))], [None, 700])
+    # „voll“ durch ein Event nur als echter Übergang ins Volle (Fenster 16:00–22:30, üblich überall unter „voll“)
+    oben, spitze = {h: 50 for h in range(300, 1440, 30)}, [(t, 100) for t in range(480, 960, 10)]
+    vu = lambda punkte, o=oben: m.voll_uebergang(punkte, 960, 1350, o)
+    p.eq("pr voll_uebergang: Pendlerspitze bis in das Fenster samt später Flanke und Pendeln um 95 % ist kein Übergang; ein "
+         "Event, das nach der Spitze erneut füllt, schon (erst nach einem Wert ≤ 90 %, gerundet); ohne vollen Wert davor die erste "
+         "volle Minute; nicht wo das 75-%-Quantil voll ist",
+         [vu(spitze + [(t, 100) for t in range(960, 1040, 10)] + [(1040, 93), (1050, 85), (1060, 70)]),
+          vu(spitze + [(960, 94), (970, 95), (980, 93), (990, 96), (1000, 91), (1010, 95), (1020, 80)]),
+          vu(spitze + [(960, 92), (970, 90.4), (980, 85), (1070, 80), (1080, 100), (1090, 100)]),
+          vu(spitze + [(960, 92), (970, 90.5), (980, 91), (1070, 94), (1080, 100)]),
+          vu([(t, 40) for t in range(300, 1080, 10)] + [(1080, 96), (1090, 100)]),
+          vu([(1000, 100), (1010, 100)]),
+          vu([(900, 100), (930, 60), (950, 100), (960, 100)]),
+          vu(spitze + [(960, 60), (1080, 100), (1090, 80), (1100, 100)], {**oben, 1080: 96, 1110: 96}),
+          vu([(t, 40) for t in range(300, 1350, 10)] + [(1350, 100)]), m.UNTER_VOLL],
+         [None, None, 1080, None, 1080, 1000, None, None, None, 90])
+    p.eq("pr voll_uebergang: 90,4 % gilt gerundet als 90 % (Übergang); ohne Vergleichswert zählt die Minute nicht; das Fenster "
+         "endet vor bis (die Minute davor zählt noch)",
+         [vu(spitze + [(960, 92), (970, 90.4), (980, 100)]), vu(spitze + [(960, 92), (970, 90.5), (980, 100)]),
+          vu([(t, 40) for t in range(300, 1080, 10)] + [(1080, 100)], {}),
+          vu([(t, 40) for t in range(300, 1345, 10)] + [(1345, 100)])],
+         [980, None, None, 1345])
+    p.eq("pr ist_voll: auf ganze Prozent gerundet ab 95 % (wie die Seite)", [m.ist_voll(x) for x in (94.4, 94.5, 94.6, 95, 100)], [False, True, True, True, True])
+    gh = lambda dx, a, q: {"delta": {0: dx}, "abs": {0: a}, "oben": {0: q}}
+    p.eq("pr hebt: ≥ 15 Punkte über üblich oder voll, wo es sonst nicht voll ist – auch das 75-%-Quantil nicht (nicht die ohnehin "
+         "volle Pendlerspitze, nicht ihre Flanke); alles auf ganzen Prozent",
+         [m.hebt(gh(dx, a, q), 0) for dx, a, q in ((15, 60, 50), (14, 60, 50), (0, 100, 100), (10, 98, 90), (3, 98, 98), (7, 98, 100),
+                                                   (14.8, 55, 30), (10, 94.6, 90), (10, 94.4, 90), (10, 98, 94.6))]
+         + [m.hebt({"delta": {}, "abs": {}, "oben": {}}, 0)],
+         [True, False, False, True, False, False, True, True, False, False, False])
+    p.eq("pr ueblich_um: zwischen den Halbstunden, nach der letzten ihr Wert, sonst die Vorgabe",
+         [m.ueblich_um({600: 80, 630: 90}, 615), m.ueblich_um({1410: 50}, 1425), m.ueblich_um({600: 80}, 700, 100.0), m.ueblich_um({}, 5)], [85.0, 50, 100.0, None])
     p.eq("pr streifen_fenster: Beginn −3 h … +1 h, Uhrzeit offen oder mehrtägig 9–24 Uhr",
          [m.streifen_fenster(ev(x)) for x in (1230, 1200, 60, 1439)] + [m.streifen_fenster(ev(1230, offen=True)), m.streifen_fenster(ev(None, "mehrtaegig"))],
          [[5, 6, 7], [5, 6], [0], [6, 7], [3, 4, 5, 6, 7], [3, 4, 5, 6, 7]])
@@ -1930,6 +1971,8 @@ def pruefe_pr_lauf(p):
         ist, soll = schema(daten), schema(lies(WURZEL / "pruefung" / "vorlagen" / "pr-beispiel.json"))
         p.eq("pr main (1): Schlüssel wie die Vorlage pr-beispiel.json", sorted({x for x, _ in ist} ^ {x for x, _ in soll}), [])
         p.eq("pr main (1): Typen wie die Vorlage (Trend auch null)", sorted(ist - soll - {(".anlagen.*.jetzt.trend", "NoneType")}), [])
+        p.eq("pr main (1): voll_ab je Event und Anlage – Minuten oder null, in Lauf und Vorlage",
+             [sorted(t for x, t in s if x == ".ereignisse.[].anlagen.*.voll_ab") for s in (ist, soll)], [["NoneType", "int"]] * 2)
         p.eq("pr main (1): Kopf", {k: daten[k] for k in ("v", "stand", "quelle", "stufen")},
              {"v": 1, "stand": "2027-03-10T10:23:00+01:00", "quelle": "P+R Park & Ride GmbH", "stufen": {"m": 75, "v": 95}})
         p.eq("pr main (1): alle gezählten Anlagen", list(daten["anlagen"]), ["musterplatz", "beispielhof", "uebungsfeld"])
@@ -1957,12 +2000,13 @@ def pruefe_pr_lauf(p):
         bh = daten["anlagen"]["beispielhof"]
         p.eq("pr Beispielhof: nicht lesbar – Plätze aus dem Verlauf, kein Wert", (bh["gesamt"], bh["jetzt"], bh["heute"], bh["ueblich"]["n"], bh["voll"], bh["sicher_bis"], bh["auffaellig"]),
              (120, None, [], 6, None, 1440, []))
-        p.eq("pr Beispielhof: belegte Event-Wirkung in der Prognose (heute Konzert um 20 Uhr)", bh["prognose"], [[h, 86 if 1020 <= h <= 1320 else 30] for h in range(630, 1440, 30)])
+        p.eq("pr Beispielhof: belegte Event-Wirkung in der Prognose (heute Konzert um 20 Uhr) – Median über die Konzerte: an 4 von 5 voll, also "
+             "voll wie „voll ab 17:00“", bh["prognose"], [[h, 100 if 1020 <= h <= 1320 else 30] for h in range(630, 1440, 30)])
         p.eq("pr Beispielhof: 7 Tage (Event-Wirkung hebt auch das Betreiber-Muster; Muster endet am So)", streifen(bh), [
-            ("2027-03-10", "eigen", "?ggggmmm", [5, 6]), ("2027-03-11", "eigen", "?ggggggg", []), ("2027-03-12", "betreiber", "gggggmmm", [5, 6]),
+            ("2027-03-10", "eigen", "?ggggvvv", [5, 6]), ("2027-03-11", "eigen", "?ggggggg", []), ("2027-03-12", "betreiber", "gggggvvv", [5, 6]),
             ("2027-03-13", "betreiber", "gggggggg", []), ("2027-03-14", "betreiber", "gg??????", []), ("2027-03-15", "eigen", "?ggggggg", []),
             ("2027-03-16", "eigen", "?ggggggg", [])])
-        p.eq("pr Beispielhof: Ausblick", bh["ausblick"], ausblick("m", "g", {"2027-03-10", "2027-03-12"}))
+        p.eq("pr Beispielhof: Ausblick", bh["ausblick"], ausblick("v", "g", {"2027-03-10", "2027-03-12"}))
 
         uf = daten["anlagen"]["uebungsfeld"]
         n_uf = sum(1 for i in range(1, 57) if (heute - timedelta(days=i)).weekday() < 4)     # Festtage ohne Wirkung (Stand „keine“) zählen mit
@@ -1974,14 +2018,14 @@ def pruefe_pr_lauf(p):
         p.eq("pr Übungsfeld: Ausblick (Fest 20.–28.3.)", uf["ausblick"], ausblick("g", "g", {f"2027-03-{t}" for t in range(20, 29)}))
 
         mehr = " · Betreiber: bei Veranstaltungen in der Arena höhere Auslastung"
-        konzert = {"beispielhof": {"stand": "belegt", "text": "bei 4 von 5 Abendterminen unter der Woche voll, frühestens 17:00"}}
-        spiel = {"musterplatz": {"stand": "vermutet", "text": "noch zu wenig gemessen (1 von 1)" + mehr}}
+        konzert = {"beispielhof": {"stand": "belegt", "text": "bei 4 von 5 Abendterminen unter der Woche voll, frühestens 17:00", "voll_ab": 1020}}
+        spiel = {"musterplatz": {"stand": "vermutet", "text": "noch zu wenig gemessen (1 von 1)" + mehr, "voll_ab": None}}
         p.eq("pr main (1): Ereignisse der nächsten 28 Tage mit Stand je Anlage (schiefe und ferne entfallen)", daten["ereignisse"], [
             {"tag": "2027-03-10", "beginn": 1200, "ende": None, "ort": "Probehalle", "titel": "Probekonzert", "art": "konzert", "uhrzeit_offen": False, "anlagen": konzert},
             {"tag": "2027-03-11", "beginn": 1230, "ende": None, "ort": "Musterarena", "titel": "FC Muster – SV Beispiel", "art": "fussball", "uhrzeit_offen": False, "anlagen": spiel},
             {"tag": "2027-03-12", "beginn": 1200, "ende": None, "ort": "Probehalle", "titel": "Probekonzert", "art": "konzert", "uhrzeit_offen": False, "anlagen": konzert},
             {"tag": "2027-03-20", "beginn": None, "ende": "2027-03-28", "ort": "Testwiese", "titel": "Probefest", "art": "fest", "uhrzeit_offen": False,
-             "anlagen": {"uebungsfeld": {"stand": "keine", "text": "keine messbare Wirkung (8 Tage)"}}},
+             "anlagen": {"uebungsfeld": {"stand": "keine", "text": "keine messbare Wirkung (8 Tage)", "voll_ab": None}}},
             {"tag": "2027-04-06", "beginn": 1230, "ende": None, "ort": "Musterarena", "titel": "FC Muster – SV Übung", "art": "fussball", "uhrzeit_offen": True, "anlagen": spiel}])
 
         # 9 min später: nicht gefragt, nichts geschrieben
@@ -2057,15 +2101,16 @@ def pruefe_pr_faelle(p):
     ev = lambda eid, tag, beginn, ort, titel, ende=None: {"id": eid, "tag": tag.isoformat(), "beginn": beginn, "ende": ende and ende.isoformat(), "ort": ort,
                                                          "titel": titel, "art": "konzert" if beginn else "fest", "quelle": "hand", "uhrzeit_offen": False}
 
-    def welt(d, kennung, gesamt, von, bis, proz, liste):
-        """Rohverlauf einer Anlage von … bis (ohne bis) im 15-min-Raster – proz(Tag, Minute) -> % oder None –, dazu die Events"""
+    def welt(d, kennung, gesamt, von, bis, proz, liste, muster=None):
+        """Rohverlauf einer Anlage von … bis (ohne bis) im 15-min-Raster – proz(Tag, Minute) -> % oder None –, dazu die Events
+        und die Prognose des Betreibers (muster {Tag: {Kennung: Kette}})"""
         tage, t = {}, von
         while t < bis:
             werte = {x: round(gesamt * proz(t, x) / 100) for x in range(300, 1426, 15) if proz(t, x) is not None}
             if werte:
                 tage[t] = {kennung: (werte, gesamt)}
             t += timedelta(days=1)
-        pr_verlauf(d, tage)
+        pr_verlauf(d, tage, muster)
         (d / "ferien.json").write_text('{"ferien": []}', encoding="utf-8")
         (d / "ereignisse.json").write_text(json.dumps({"v": 1, "stand": "x", "quellen": {}, "orte": PR_ORTE, "liste": liste}), encoding="utf-8")
 
@@ -2099,7 +2144,7 @@ def pruefe_pr_faelle(p):
                  [ev("w", D("2026-11-24"), None, "Testwiese", "Winterfest", D("2026-12-23")), ev("h", D("2027-09-18"), None, "Testwiese", "Herbstfest", D("2027-10-03"))])
             daten = m.auswerten(T(2027, 9, 10, 12, 0), {}, {})
         p.eq("pr Feste je Fest gemessen: das Herbstfest ist noch nicht gemessen (nicht „keine Wirkung“ wegen des Winterfests)",
-             [(e["titel"], e["anlagen"]) for e in daten["ereignisse"]], [("Herbstfest", {"uebungsfeld": {"stand": "vermutet", "text": "noch nicht gemessen"}})])
+             [(e["titel"], e["anlagen"]) for e in daten["ereignisse"]], [("Herbstfest", {"uebungsfeld": {"stand": "vermutet", "text": "noch nicht gemessen", "voll_ab": None}})])
 
         # Konzert an jedem Samstag der letzten zehn Wochen (davor Samstage ohne): gemessen wird gegen die nächsten Samstage
         # ohne Event, auch wenn sie mehr als 4 Wochen zurückliegen
@@ -2115,7 +2160,125 @@ def pruefe_pr_faelle(p):
             mp, heute_ev = daten["anlagen"]["musterplatz"], daten["ereignisse"][0]["anlagen"]["musterplatz"]
             p.eq(f"pr Events an jedem Samstag ({name}): gemessen; ohne Wirkung zählen die Samstage für „üblich“, sonst trägt die Event-Kurve die Prognose",
                  (heute_ev, mp["ueblich"]["n"], mp["tage"][0]["q"], len(mp["prognose"]) > 0, max(x for _, x in mp["prognose"]) if mp["prognose"] else None),
-                 ({"stand": stand, "text": text}, n, "eigen" if n else "keine", True, 30 if n else 70))
+                 ({"stand": stand, "text": text, "voll_ab": None}, n, "eigen" if n else "keine", True, 30 if n else 70))
+
+        # Pendler-Anlage, werktags 8–16 Uhr ohnehin voll, sechs Abendtermine um 19:30 (Fenster ab 15:30): Die Pendlerspitze im
+        # Fenster ist keine Wirkung – „voll“ und „frühestens“ zählen nur, wo es sonst nicht voll ist, „voll_ab“ nur dann
+        pendler = lambda x: 10 if x < 420 else 10 + (x - 420) * 1.5 if x < 480 else 100 if x <= 960 else max(30, 100 - (x - 960) * 0.5)
+        heute = D("2027-03-10")                                     # Mittwoch
+        abende = [heute - timedelta(days=x) for x in (1, 7, 8, 14, 15, 21)]
+        for name, abend, soll in (
+                ("abends +20 Punkte", lambda x: min(100, pendler(x) + (20 if 1050 <= x <= 1380 else 0)),
+                 {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche deutlich voller als üblich", "voll_ab": None}),
+                ("abends 18–21 Uhr voll", lambda x: 100 if 1080 <= x <= 1260 else pendler(x),
+                 {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche voll, frühestens 18:00", "voll_ab": 1080})):
+            with p.ordner() as d, p.setze(m, "OUT", d):
+                welt(d, "musterplatz", 400, heute - timedelta(days=56), heute,
+                     lambda t, x: (abend(x) if t in abende else pendler(x)) if t.weekday() < 4 else None,
+                     [ev(f"p{i}", t, 1170, "Musterarena", "Abendkonzert") for i, t in enumerate(abende + [heute])])
+                daten = m.auswerten(T(2027, 3, 10, 12, 0), {}, {})
+            p.eq(f"pr Pendler-Anlage ({name}): „voll“ und „frühestens“ nicht aus der Pendlerspitze im Fenster",
+                 [(e["tag"], e["anlagen"]["musterplatz"]) for e in daten["ereignisse"]], [("2027-03-10", soll)])
+
+        # dieselbe Anlage ohne eigenes „üblich“ (Termin an jedem Samstag, dazu das Muster des Betreibers): Im Streifen und in der
+        # Prognose zählt die Event-Wirkung nur, wo sie über üblich hebt – nicht die Pendlerspitze 15–16 Uhr im Fenster des Termins
+        heute = D("2027-03-13")
+        samstage = [heute - timedelta(days=7 * i) for i in range(0, 11)]
+        with p.ordner() as d, p.setze(m, "OUT", d):
+            welt(d, "musterplatz", 400, D("2026-10-01"), heute,
+                 lambda t, x: min(100, pendler(x) + (25 if t in samstage and 1050 <= x <= 1380 else 0)) if t.weekday() == 5 else None,
+                 [ev(f"s{i}", t, 1170, "Musterarena", "Abendkonzert") for i, t in enumerate(samstage)],
+                 {heute - timedelta(days=1): {"musterplatz": "2027-03-12T00:00 " + "g" * 56}})
+            daten = m.auswerten(T(2027, 3, 13, 12, 0), {}, {})
+        mp = daten["anlagen"]["musterplatz"]
+        p.eq("pr Pendler-Anlage ohne eigenes „üblich“: Streifen (Betreiber-Muster) und Prognose nur mit der Wirkung über üblich",
+             (daten["ereignisse"][0]["anlagen"]["musterplatz"], mp["ueblich"]["n"], mp["tage"][0], [h for h, x in mp["prognose"] if x >= 95], mp["prognose"][0]),
+             ({"stand": "belegt", "text": "bei 10 von 10 Abendterminen am Wochenende deutlich voller als üblich", "voll_ab": None}, 0,
+              {"tag": "2027-03-13", "f": list("gggggmgg"), "q": "betreiber", "e": [5, 6]}, [], [1050, 80]))
+
+        # Pendler-Anlage, deren Spitze je Tag verschieden spät endet (um 16 Uhr ±40 min; üblich um 16 Uhr im Median 92,5 %, im
+        # 75-%-Quantil 100 %), sechs Abendtermine um 19:30 mit +20 Punkten ab 17:30, an fünf davon endete die Spitze spät: Ihre
+        # Flanke ist weder „voll“ noch „frühestens“ noch „voll_ab“, und sie hebt am Event-Tag die Prognose nicht auf „voll“
+        heute = D("2027-03-10")                                     # Mittwoch
+        abende = dict(zip((heute - timedelta(days=x) for x in (1, 7, 8, 14, 15, 21)), (10, 20, 20, 30, 40, -20)))
+        spitze = lambda t, x, sp: pendler(x - sp)
+        with p.ordner() as d, p.setze(m, "OUT", d):
+            welt(d, "musterplatz", 1000, heute - timedelta(days=56), heute,
+                 lambda t, x: (min(100, spitze(t, x, abende[t]) + (20 if 1050 <= x <= 1380 else 0)) if t in abende
+                               else spitze(t, x, (-40, -20, -15, 20, 40)[t.toordinal() % 5])) if t.weekday() < 4 else None,
+                 [ev(f"p{i}", t, 1170, "Musterarena", "Abendkonzert") for i, t in enumerate(list(abende) + [heute])])
+            daten = m.auswerten(T(2027, 3, 10, 12, 0), {}, {})
+        mp = daten["anlagen"]["musterplatz"]
+        p.eq("pr Pendler-Anlage, Spitze endet je Tag verschieden: ihre Flanke zählt nicht als „voll“, hebt die Prognose nicht",
+             (daten["ereignisse"][0]["anlagen"]["musterplatz"], [h for h, x in mp["prognose"] if h >= 960 and x >= 95], mp["prognose"][7]),
+             ({"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche deutlich voller als üblich", "voll_ab": None}, [], [960, 93]))
+
+        # „voll“ durch das Event nur als echter Übergang ins Volle (voll_uebergang) – Vergleichstage wie eben (Spitze endet um
+        # 16 Uhr ±40 min, im 75-%-Quantil ab etwa 16:45 nicht mehr voll), sechs Abendtermine um 19:30: Endet die Spitze an den
+        # Event-Tagen erst um 17:20 und das Event füllt nicht (+20 ab 18:30), oder pendelt die Auslastung nach der Spitze um
+        # 95 %, ist das kein „voll“; füllt das Event die Anlage nach der späten Spitze erneut (18–21 Uhr), zählt erst das
+        abende = [heute - timedelta(days=x) for x in (1, 7, 8, 14, 15, 21)]
+        deutlich = {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche deutlich voller als üblich", "voll_ab": None}
+        for name, abend, soll in (
+                ("Spitze endet spät, Event füllt nicht", lambda x: min(100, pendler(x - 80) + (20 if 1110 <= x <= 1380 else 0)), deutlich),
+                ("Pendeln um 95 % an der Flanke", lambda x: pendler(x) if x <= 960 else (96 if x // 15 % 2 else 93) if x <= 1050
+                 else min(100, pendler(x) + 20), deutlich),
+                ("Spitze endet spät, danach füllt das Event erneut", lambda x: 100 if 1080 <= x <= 1260 else pendler(x - 80),
+                 {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche voll, frühestens 18:00", "voll_ab": 1080})):
+            with p.ordner() as d, p.setze(m, "OUT", d):
+                welt(d, "musterplatz", 1000, heute - timedelta(days=56), heute,
+                     lambda t, x: (abend(x) if t in abende else spitze(t, x, (-40, -20, -15, 20, 40)[t.toordinal() % 5])) if t.weekday() < 4 else None,
+                     [ev(f"p{i}", t, 1170, "Musterarena", "Abendkonzert") for i, t in enumerate(abende + [heute])])
+                daten = m.auswerten(T(2027, 3, 10, 12, 0), {}, {})
+            p.eq(f"pr Übergang ins Volle ({name}): Stand, Text und voll_ab", [(e["tag"], e["anlagen"]["musterplatz"]) for e in daten["ereignisse"]],
+                 [("2027-03-10", soll)])
+
+        # fünf von sechs Abendterminen füllen die Anlage (18–21:30 Uhr), einer hebt nur um 20 Punkte: Die Event-Wirkung je Versatz
+        # ist wie voll_ab der Median über die Events – Prognose und Streifen sind am Event-Tag ab 18 Uhr voll, wie „voll ab 18:00“
+        with p.ordner() as d, p.setze(m, "OUT", d):
+            welt(d, "musterplatz", 1000, heute - timedelta(days=56), heute,
+                 lambda t, x: ((60 if t == abende[2] else 100) if t in abende and 1080 <= x <= 1290 else 40) if t.weekday() < 4 else None,
+                 [ev(f"f{i}", t, 1170, "Musterarena", "Abendkonzert") for i, t in enumerate(abende + [heute])])
+            daten = m.auswerten(T(2027, 3, 10, 12, 0), {}, {})
+        mp = daten["anlagen"]["musterplatz"]
+        p.eq("pr fünf von sechs Terminen voll: Prognose und Streifen am Event-Tag ab 18 Uhr voll, wie voll_ab (Median über die Events)",
+             (daten["ereignisse"][0]["anlagen"]["musterplatz"], [h for h, x in mp["prognose"] if x >= 95], mp["tage"][0]["f"][6]),
+             ({"stand": "belegt", "text": "bei 5 von 6 Abendterminen unter der Woche voll, frühestens 18:00", "voll_ab": 1080}, list(range(1080, 1291, 30)), "v"))
+
+        # „frühestens“ ist die früheste erste volle Minute über alle Events, voll_ab ihr Median; das Messfenster endet 2 h nach
+        # Beginn (19:30 → bis 21:30, die Halbstunde ab 21:30 zählt noch, 22:00 nicht mehr)
+        for name, abend, soll in (
+                ("ein Termin füllt früher", lambda t, x: 100 if 1050 + 30 * (t != abende[0]) <= x <= 1290 else 40,
+                 {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche voll, frühestens 17:30", "voll_ab": 1080}),
+                ("voll erst 21:45, noch im Fenster", lambda t, x: 100 if x >= 1305 else 60 if x >= 1170 else 40,
+                 {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche voll, frühestens 21:45", "voll_ab": 1305}),
+                ("voll erst 22:00, nach dem Fenster", lambda t, x: 100 if x >= 1320 else 60 if x >= 1170 else 40,
+                 {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche deutlich voller als üblich", "voll_ab": None})):
+            with p.ordner() as d, p.setze(m, "OUT", d):
+                welt(d, "musterplatz", 1000, heute - timedelta(days=56), heute,
+                     lambda t, x: (abend(t, x) if t in abende else 40) if t.weekday() < 4 else None,
+                     [ev(f"r{i}", t, 1170, "Musterarena", "Abendkonzert") for i, t in enumerate(abende + [heute])])
+                daten = m.auswerten(T(2027, 3, 10, 12, 0), {}, {})
+            p.eq(f"pr frühestens und Fensterende ({name}): Stand, Text und voll_ab", daten["ereignisse"][0]["anlagen"]["musterplatz"], soll)
+
+        # Grenze „voll“ auf ganzen Prozent wie auf der Seite: üblich 94,6 % zeigt die Seite als 95 % = voll – ein Event, das die
+        # Anlage abends füllt, ist dort kein „voll, wo es sonst nicht voll ist“; bei 94,4 % (= 94 %) schon. „wirkt“ ebenso:
+        # 55,0 % gegenüber 40,4 % sind auf der Seite 15 Punkte
+        abende = [heute - timedelta(days=x) for x in (1, 7, 8, 14, 15, 21)]
+        for name, ueb, abend, soll, voll in (
+                ("üblich 94,6 %", 94.6, 100, {"stand": "vermutet", "voll_ab": None,
+                                               "text": "noch zu wenig gemessen (0 von 6) · Betreiber: bei Veranstaltungen in der Arena höhere Auslastung"}, (300, 26)),
+                ("üblich 94,4 %", 94.4, 100, {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche voll, frühestens 18:00", "voll_ab": 1080}, None),
+                ("üblich 40,4 %, abends 55 %", 40.4, 55,
+                 {"stand": "belegt", "text": "bei 6 von 6 Abendterminen unter der Woche deutlich voller als üblich", "voll_ab": None}, None)):
+            with p.ordner() as d, p.setze(m, "OUT", d):
+                welt(d, "musterplatz", 1000, heute - timedelta(days=56), heute,
+                     lambda t, x: (abend if t in abende and 1080 <= x <= 1290 else ueb) if t.weekday() < 4 else None,
+                     [ev(f"g{i}", t, 1170, "Musterarena", "Abendkonzert") for i, t in enumerate(abende + [heute])])
+                daten = m.auswerten(T(2027, 3, 10, 12, 0), {}, {})
+            mp = daten["anlagen"]["musterplatz"]
+            p.eq(f"pr Grenze auf ganzen Prozent ({name}): Stand, Text und voll_ab wie die Seite die Werte zeigt; „voll ab“ der Tagesart",
+                 (daten["ereignisse"][0]["anlagen"]["musterplatz"], mp["voll"] and (mp["voll"]["ab"], mp["voll"]["k"])), (soll, voll))
 
 
 # ---------- fetch_ereignisse.py

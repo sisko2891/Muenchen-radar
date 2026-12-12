@@ -193,10 +193,16 @@ jobs:
 """
 
 
+# data/ereignisse.json zurück auf HEAD – Index und Arbeitskopie; fehlt sie in HEAD, aus beiden entfernen
+EREIGNISSE_ZURUECK = re.compile(r"if git cat-file -e HEAD:data/ereignisse\.json 2>/dev/null; then\s*\n\s*git checkout -q HEAD -- data/ereignisse\.json\s*\n"
+                                r"\s*else\s*\n\s*git rm -q --cached --ignore-unmatch data/ereignisse\.json; rm -f data/ereignisse\.json\s*\n\s*fi\b")
+
+
 def verstoesse_pr(text):
     """Auslastung der P+R-Anlagen und Ereignisse in update.yml: eigene Schritte nach den Bädern im Vollauf („update“) und im
     Zählauftrag („zaehlen“), je mit continue-on-error und Zeitlimit ≤ 3 min, neuester Stand vorher von FETCH_HEAD, gespeichert
-    mit neutralem Text, Rohverlauf nicht auf der Seite, Ausfall im Hinweis-Schritt gemeldet."""
+    mit neutralem Text, Rohverlauf nicht auf der Seite, Ausfall im Hinweis-Schritt gemeldet; im Zählauftrag
+    data/ereignisse.json nach dem Skript und zu Beginn des Speicherns zurück auf HEAD (sie kommt nie in seinen Commit)."""
     v = []
     jobs = {j["name"]: j for j in zerlegen(text)[1]}
     for auftrag in ("update", "zaehlen"):
@@ -219,8 +225,23 @@ def verstoesse_pr(text):
                 v.append(f"{auftrag}: P+R holt {pfad} nicht von FETCH_HEAD")
         if not re.search(r"\bpython3? scripts/fetch_pr\.py\b", t):
             v.append(f"{auftrag}: P+R startet fetch_pr.py nicht")
+        elif auftrag == "zaehlen":
+            # die Ereignisse liest der Zählauftrag nur: danach Index und Arbeitskopie zurück auf HEAD (auch wenn das Skript
+            # scheitert – der Aufruf darf den Schritt dann nicht vorher beenden), sonst kämen sie in „Auslastung gezählt“
+            aufruf = re.search(r"^.*\bpython3? scripts/fetch_pr\.py\b.*$", t, re.M)
+            danach = t[aufruf.end():]
+            if ("||" not in aufruf.group(0) or "git checkout -q HEAD -- data/ereignisse.json" not in danach
+                    or not re.search(r"git rm -q --cached --ignore-unmatch data/ereignisse\.json; rm -f data/ereignisse\.json", danach)):
+                v.append("zaehlen: P+R setzt data/ereignisse.json danach nicht auf HEAD zurück (käme in den Commit)")
         speichern = [s["text"] for s in schritte[i + 1:] if "speichern" in s["name"].lower()]
         sp = speichern[0] if speichern else ""
+        if auftrag == "zaehlen":
+            # und noch einmal zu Beginn des Speicherns, vor jedem git add: Bricht „P+R“ an seinem Zeitlimit ab, entfällt das
+            # Zurücksetzen dort, und die geholte Fassung käme sonst in den Commit
+            zurueck = EREIGNISSE_ZURUECK.search(sp)
+            vorher = [x.start() for x in re.finditer(r"\bgit add\b|git-speichern\.sh", sp)]
+            if not zurueck or (vorher and zurueck.start() > min(vorher)):
+                v.append("zaehlen: Speichern setzt data/ereignisse.json nicht zuerst auf HEAD zurück (Abbruch von P+R am Zeitlimit)")
         liste = re.search(r"for f in ([^\n;]*);[^\n]*git add", sp)
         dateien = "git add data/pr.json" in sp if auftrag == "zaehlen" else bool(liste and {"pr", "ereignisse"} <= set(liste.group(1).split()))
         if not re.search(r"git add data/pr(\s|$)", sp, re.M) or not dateien:
@@ -244,6 +265,26 @@ def verstoesse_pr(text):
     hinweis = [s["text"] for s in u if s["name"] == "Hinweis auf ausgefallene Nebenquellen"]
     if not hinweis or "steps.pr.outcome == 'failure'" not in hinweis[0] or "steps.ereignisse.outcome == 'failure'" not in hinweis[0]:
         v.append("update: Ausfall von P+R oder Ereignissen nicht im Hinweis")
+    return v
+
+
+PUFFER = 3          # min, die ein Auftrag über die Summe seiner Schrittlimits hinaus mindestens hat
+VORGABE_LIMIT = 360 # min: Limit eines Auftrags ohne eigenes (Vorgabe von GitHub)
+
+
+def verstoesse_zeit(text):
+    """Zeitlimits: In jedem Auftrag mit Schrittlimits bleiben diese zusammen mindestens PUFFER min unter dem Limit des
+    Auftrags – sonst bräche er ab, bevor die Schritte ohne eigenes Limit (Speichern, Veröffentlichen) drankommen, obwohl jeder
+    Schritt sein eigenes Limit einhält."""
+    v = []
+    for j in zerlegen(text)[1]:
+        schritte = [int(m.group(1)) for s in j["schritte"] for m in [re.search(r"^      (?:- |  )timeout-minutes:\s*(\d+)", s["text"], re.M)] if m]
+        if not schritte:
+            continue
+        m = re.search(r"^    timeout-minutes:\s*(\d+)", j["kopf"], re.M)
+        limit = int(m.group(1)) if m else VORGABE_LIMIT
+        if sum(schritte) + PUFFER > limit:
+            v.append(f'{j["name"]}: Schrittlimits zusammen {sum(schritte)} min, mit {PUFFER} min Puffer über dem Limit des Auftrags ({limit} min)')
     return v
 
 
@@ -300,6 +341,16 @@ def lauf(p):
     sb = zerlegen((ABLAEUFE / "selbsttest.yml").read_text(encoding="utf-8"))[1]
     p.eq("Selbsttest: Prüfen ohne, Speichern mit Schreibrecht", [(j["name"], j["schreibt"]) for j in sb], [("pruefen", False), ("speichern", True)])
 
+    # Zeitlimits: Summe der Schrittlimits + Puffer höchstens das Limit des Auftrags
+    p.eq("Abläufe: Schrittlimits zusammen mit 3 min Puffer im Limit ihres Auftrags",
+         {d.name: verstoesse_zeit(d.read_text(encoding="utf-8")) for d in dateien if verstoesse_zeit(d.read_text(encoding="utf-8"))}, {})
+    p.eq("Abläufe: zu knappes Auftragslimit fällt auf (auch ohne eigenes Limit: 360 min)", verstoesse_zeit(
+        "jobs:\n  a:\n    timeout-minutes: 10\n    steps:\n      - name: x\n        timeout-minutes: 5\n        run: echo\n      - timeout-minutes: 3\n        run: echo\n"
+        "  b:\n    timeout-minutes: 10\n    steps:\n      - name: y\n        timeout-minutes: 7\n        run: echo\n"
+        "  c:\n    steps:\n      - name: z\n        timeout-minutes: 358\n        run: echo\n  d:\n    steps:\n      - run: echo\n"),
+        ["a: Schrittlimits zusammen 8 min, mit 3 min Puffer über dem Limit des Auftrags (10 min)",
+         "c: Schrittlimits zusammen 358 min, mit 3 min Puffer über dem Limit des Auftrags (360 min)"])
+
     # P+R-Auslastung und Ereignisse: neue Schritte im Vollauf und im Zählauftrag
     upd = (ABLAEUFE / "update.yml").read_text(encoding="utf-8")
     p.eq("Abläufe P+R: eigene Schritte, Zeitlimit, FETCH_HEAD, Speichern, Commit-Text, Seite, Hinweis", verstoesse_pr(upd), [])
@@ -312,6 +363,28 @@ def lauf(p):
     kaputt = zaehl_pr[0] + "\n  zaehlen:\n" + zaehl_pr[1].replace("timeout-minutes: 3", "timeout-minutes: 9", 1).replace('"Auslastung gezählt"', '"P+R gezählt"')
     p.eq("Abläufe P+R: zu langes Zeitlimit und verräterischer Commit-Text fallen auf", verstoesse_pr(kaputt),
          ["zaehlen: P+R ohne Zeitlimit bis 3 min", "zaehlen: Commit-Text nicht „Auslastung gezählt“"])
+    p.eq("Abläufe: Vollauf mit dem alten Limit (45 min) fällt auf, Zählauftrag mit zu langem P+R-Schritt auch",
+         verstoesse_zeit(upd.replace("\n    timeout-minutes: 50\n", "\n    timeout-minutes: 45\n", 1)) + verstoesse_zeit(kaputt), [
+        "update: Schrittlimits zusammen 46 min, mit 3 min Puffer über dem Limit des Auftrags (45 min)",
+        "zaehlen: Schrittlimits zusammen 13 min, mit 3 min Puffer über dem Limit des Auftrags (10 min)"])
+    zaehl = upd.split("\n  zaehlen:\n", 1)
+    for name, ersatz in (("ohne Zurücksetzen", lambda t: re.sub(r"\n +# die Ereignisse liest dieser Auftrag nur.*?\n +exit \$rc\n", "\n", t, flags=re.S)),
+                         ("Skript beendet den Schritt vorher", lambda t: t.replace("rc=0; python3 scripts/fetch_pr.py || rc=$?", "python3 scripts/fetch_pr.py", 1)),
+                         ("nur aus dem Index", lambda t: t.replace("git checkout -q HEAD -- data/ereignisse.json", "git rm -q --cached data/ereignisse.json", 1))):
+        p.eq(f"Abläufe P+R: Zählauftrag nimmt die geholten Ereignisse in den Commit ({name})", verstoesse_pr(zaehl[0] + "\n  zaehlen:\n" + ersatz(zaehl[1])),
+             ["zaehlen: P+R setzt data/ereignisse.json danach nicht auf HEAD zurück (käme in den Commit)"])
+    # … und zu Beginn von „Wert speichern“ noch einmal, vor jedem git add (bricht „P+R“ am Zeitlimit ab, entfällt es dort)
+    block = re.search(r"\n( +# zuerst die Ereignisse zurück auf HEAD.*?\n +fi)\n", zaehl[1], re.S)
+    p.eq("Abläufe P+R: „Wert speichern“ setzt data/ereignisse.json zuerst zurück (Block gefunden)", bool(block), True)
+    block = block.group(1) if block else "\0"
+    for name, ersatz in (("ohne Zurücksetzen beim Speichern", lambda t: t.replace("\n" + block, "", 1)),
+                         ("Zurücksetzen erst nach git add", lambda t: t.replace("\n" + block, "", 1).replace(
+                             "[ -d data/pr ] && git add data/pr\n", "[ -d data/pr ] && git add data/pr\n" + block + "\n", 1)),
+                         ("beim Speichern nur aus dem Index", lambda t: t.replace(block, block.replace(
+                             "git checkout -q HEAD -- data/ereignisse.json", "git rm -q --cached data/ereignisse.json"), 1))):
+        p.eq(f"Abläufe P+R: Abbruch von P+R am Zeitlimit – Ereignisse kämen in den Commit ({name})",
+             verstoesse_pr(zaehl[0] + "\n  zaehlen:\n" + ersatz(zaehl[1])),
+             ["zaehlen: Speichern setzt data/ereignisse.json nicht zuerst auf HEAD zurück (Abbruch von P+R am Zeitlimit)"])
     kaputt = (upd.replace("          rm -rf _site/data/pr  ", "          true  ").replace("|| steps.pr.outcome == 'failure'", "")
               .replace("            git checkout FETCH_HEAD -- data/pr 2>/dev/null || true\n", "", 1))
     p.eq("Abläufe P+R: Rohverlauf auf der Seite, fehlender Hinweis und fehlendes Holen fallen auf", verstoesse_pr(kaputt),
