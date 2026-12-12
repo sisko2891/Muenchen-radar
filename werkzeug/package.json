@@ -3,6 +3,6 @@
   "private": true,
   "description": "Fest eingefrorenes Werkzeug zum Veröffentlichen der Cloudflare-Dienste",
   "devDependencies": {
-    "wrangler": "4.168.0"
+    "wrangler": "4.171.0"
   }
 }
