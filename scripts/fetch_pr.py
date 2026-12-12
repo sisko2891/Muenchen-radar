@@ -20,7 +20,8 @@ höchstens RADIUS km Luftlinie vom Ort entfernt ist – für alle Anlagen nach d
               Betreibers bzw. „?“. Wirkung der Events je Ort, Anlage und Klasse (mehrtägige Feste zusätzlich je Fest)
               aus den eigenen Messungen (WIRKT); verglichen wird mit Nicht-Event-Tagen gleicher Tagesart im Umfeld (±UMFELD
               Tage, reicht das nicht, die nächsten bis ±UMFELD_WEIT). Ein Tag, dessen Events an der Anlage nachweislich nichts
-              bewirken (Stand „keine“), zählt für „üblich“ wie ein gewöhnlicher Tag.
+              bewirken (Stand „keine“), zählt für „üblich“ wie ein gewöhnlicher Tag. Die Schwellen („voll“, „sonst nicht
+              voll“, WIRKT) gelten für ganze Prozent, wie die Seite sie zeigt (ist_voll, wirkt_um).
 Ohne gültigen neuen Wert schreibt der Lauf nichts (kein leerer Commit); ist keine Anlage lesbar, endet er mit Fehler.
 Das Protokoll nennt nur Anzahlen und Fehlerarten, keine Anlagen.
 
@@ -65,6 +66,9 @@ GESAMT = 90         # s für alle Abrufe zusammen
 FEHLER_FOLGE = 4    # so viele Fehler hintereinander: Rest nicht mehr fragen
 PAUSE = 0.3         # s zwischen zwei Abrufen
 STUFEN = {"m": 75, "v": 95}     # eigene Stufen: g < 75 % ≤ m < 95 % ≤ v
+# deutlich unter „voll“ (gerundet höchstens so viel): erst wenn die Auslastung seit dem letzten vollen Wert so tief fiel, zählt
+# ein neues „voll“ als Übergang ins Volle (voll_uebergang) – Pendeln um 95 % und das Ende einer Spitze zählen so nicht
+UNTER_VOLL = STUFEN["v"] - 5
 SICHER = 90         # „Plätze sicher“, solange p75 darunter liegt
 FENSTER = 56        # Tage für „üblich“ (8 Wochen)
 UMFELD = 28         # Tage vor und nach einem Event, aus denen sein „üblich“ kommt …
@@ -415,9 +419,63 @@ def stand_text(g, ort, kl):
     return stand, text
 
 
+def voll_ab_event(g, e):
+    """typische erste Minute „voll“ eines kommenden Events e an einer Anlage (Median der gemessenen, relativ zum Beginn,
+    mehrtägig die Uhrzeit) – nur bei Stand „belegt“, wenn die Anlage dabei meist voll wurde (wie im Text „bei … voll“), und
+    nur ein echter Übergang ins Volle (wirkung(), voll_uebergang()); bei offener Uhrzeit (auch mehrtägig), ohne Beginn oder
+    außerhalb des Tages None"""
+    if stand_von(g) != "belegt" or 5 * g["k"] < 4 * g["n"] or not g["voll_v"] or e["offen"]:
+        return None
+    if e["klasse"] == "mehrtaegig":
+        x = rund(quantil(g["voll_v"], 0.5))
+    elif e["beginn"] is None:
+        return None
+    else:
+        x = e["beginn"] + rund(quantil(g["voll_v"], 0.5))
+    return x if 0 <= x < 1440 else None
+
+
 def versatz(e, h):
     """Schlüssel der Event-Kurve für Halbstunde h: mehrtägig die Uhrzeit, sonst der Abstand zum Beginn (auf 30 min)"""
     return h if e["klasse"] == "mehrtaegig" else 30 * math.floor((h - e["beginn"] + 15) / 30)
+
+
+def ist_voll(p):
+    """„voll“ wie auf der Seite: auf ganze Prozent gerundet mindestens STUFEN["v"] (94,6 % zählt als 95 % = voll)"""
+    return rund(p) >= STUFEN["v"]
+
+
+def wirkt_um(i, b, q):
+    """wirkt ein Event bei gemessen i gegenüber üblich (Median b, 75-%-Quantil q der Vergleichstage)? Mindestens WIRKT
+    Punkte über dem Median oder voll, wo es sonst nicht voll ist – „sonst nicht voll“: auch das 75-%-Quantil nicht voll
+    (an einer Pendler-Anlage, deren Spitze je Tag verschieden spät endet, ist ihre Flanke keine Wirkung). Verglichen wird
+    auf ganzen Prozent, wie die Seite die Werte zeigt."""
+    return rund(i) - rund(b) >= WIRKT or (ist_voll(i) and not ist_voll(q))
+
+
+def hebt(g, o):
+    """hebt das Event (Gruppe g) die Auslastung beim Versatz o über üblich (dieselbe Regel wie „wirkt“, wirkt_um) – mit den
+    Medianen über die gemessenen Events: gemessen abs, Median üblich = abs − delta, 75-%-Quantil üblich oben"""
+    d, a, q = g["delta"].get(o), g["abs"].get(o), g["oben"].get(o)
+    return d is not None and a is not None and q is not None and wirkt_um(a, a - d, q)
+
+
+def voll_uebergang(punkte, von, bis, oben):
+    """erste gemessene Minute in [von, bis), an der ein Event die Anlage füllt – ein echter Übergang ins Volle: voll (ist_voll),
+    wo es sonst nicht voll ist (auch das 75-%-Quantil oben der Vergleichstage nicht; ohne Vergleich zählt sie nicht), und seit
+    dem letzten vollen Wert des Tages davor (auch vor dem Fenster) fiel die Auslastung mindestens einmal auf UNTER_VOLL – oder
+    davor gab es keinen. So zählt weder die durchgehende Pendlerspitze samt ihrer Flanke (auch wenn sie an dem Tag später
+    endet als üblich) noch ein Pendeln um 95 %; ein Event, das die Anlage nach der Spitze erneut füllt, schon. Sonst None.
+    punkte: [(Minute, %)] des Tages, nach der Minute sortiert"""
+    frei = True                         # seit dem letzten vollen Wert deutlich unter voll gewesen (oder noch keiner)
+    for t, p in punkte:
+        if ist_voll(p):
+            if frei and von <= t < bis and not ist_voll(ueblich_um(oben, t, 100.0)):
+                return t
+            frei = False
+        elif rund(p) <= UNTER_VOLL:
+            frei = True
+    return None
 
 
 def mess_fenster(e):
@@ -463,9 +521,15 @@ def bei(kurve, m):
     return None
 
 
+def ueblich_um(kurve, m, sonst=None):
+    """üblicher Wert zur Minute m (zwischen den Halbstunden; fehlt die nächste, der Wert der Halbstunde davor), sonst sonst"""
+    x = bei(kurve, m)
+    return kurve.get(30 * (m // 30), sonst) if x is None else x
+
+
 def stufe(p):
     p = rund(p)
-    return "v" if p >= STUFEN["v"] else "m" if p >= STUFEN["m"] else "g"
+    return "v" if ist_voll(p) else "m" if p >= STUFEN["m"] else "g"
 
 
 class Verlauf:
@@ -539,7 +603,14 @@ def auffaellig_lauf(ist, ueblich):
 
 def wirkung(kennung, events, verlauf, art, ev_tage, heute, gesamt):
     """Wirkung der vergangenen Events an einer Anlage je Gruppe (gruppe()): n gemessen, w wirkten, k voll, frueh (erste
-    Minute voll), delta/abs (mittlere Abweichung bzw. Auslastung je Versatz)"""
+    Minute voll), voll_v (erste Minute voll je Event, relativ zum Beginn, mehrtägig die Uhrzeit), delta/abs/oben (Median über
+    die Events: Abweichung vom Median, Auslastung bzw. 75-%-Quantil üblich je Versatz – wie voll_ab der Median, damit
+    Prognose und Streifen am Event-Tag zu einem „voll ab“ passen). „Voll“ zählt nur als echter Übergang ins Volle im Fenster,
+    wo es sonst nicht voll ist (voll_uebergang) – an einer Pendler-Anlage, die ohnehin bis in den Nachmittag voll ist, ist die
+    Pendlerspitze im Fenster keine Wirkung, auch nicht ihre Flanke, wenn sie an dem Tag später endet. Bewusst vorsichtig:
+    Geht die Spitze ohne Einbruch direkt in die Füllung durch das Event über (oder beginnt die Füllung vor dem Fenster), gibt
+    es kein „voll“ und kein voll_ab, auch wenn Prognose und Streifen dort voll zeigen (die Anlage ist es ja). Alle Schwellen
+    auf ganzen Prozent (ist_voll, wirkt_um) wie auf der Seite."""
     gruppen = {}
     for e in events:
         if kennung not in e["anlagen"] or e["offen"]:
@@ -559,24 +630,27 @@ def wirkung(kennung, events, verlauf, art, ev_tage, heute, gesamt):
             if len(umfeld) < MIN_N:
                 continue
             basis = verteilung([verlauf.profil(x, kennung, gesamt)[0] for x in umfeld])
-            paare = [(h, ist[0][h], basis[h][0]) for h in fenster if h in ist[0] and h in basis]
+            oben = {h: x[2] for h, x in basis.items()}  # 75-%-Quantil der Vergleichstage
+            paare = [(h, ist[0][h], basis[h][0], basis[h][2]) for h in fenster if h in ist[0] and h in basis]
             if 2 * len(paare) < len(fenster):
                 continue                                # zu wenig gemessen
-            wirkt = any(i - b >= WIRKT or (i >= STUFEN["v"] and b < STUFEN["v"]) for _, i, b in paare)
-            voll = next((t for t, p in ist[1] if p >= STUFEN["v"] and fenster[0] <= t < fenster[-1] + 30), None)
-            g = gruppen.setdefault(gruppe(e), {"n": 0, "w": 0, "k": 0, "frueh": None, "delta": {}, "abs": {}})
+            wirkt = any(wirkt_um(i, b, q) for _, i, b, q in paare)
+            voll = voll_uebergang(ist[1], fenster[0], fenster[-1] + 30, oben)
+            g = gruppen.setdefault(gruppe(e), {"n": 0, "w": 0, "k": 0, "frueh": None, "voll_v": [], "delta": {}, "abs": {}, "oben": {}})
             g["n"] += 1
             g["w"] += 1 if wirkt else 0
             if voll is not None:
                 g["k"] += 1
                 g["frueh"] = voll if g["frueh"] is None else min(g["frueh"], voll)
-            for h, i, b in paare:
+                g["voll_v"].append(voll if e["klasse"] == "mehrtaegig" else voll - e["beginn"])
+            for h, i, b, q in paare:
                 o = versatz(e, h)
                 g["delta"].setdefault(o, []).append(i - b)
                 g["abs"].setdefault(o, []).append(i)
+                g["oben"].setdefault(o, []).append(q)
     for g in gruppen.values():
-        g["delta"] = {o: sum(x) / len(x) for o, x in g["delta"].items()}
-        g["abs"] = {o: sum(x) / len(x) for o, x in g["abs"].items()}
+        for x in ("delta", "abs", "oben"):
+            g[x] = {o: quantil(l, 0.5) for o, l in g[x].items()}
     return gruppen
 
 
@@ -638,21 +712,23 @@ def anlage_auswerten(kennung, name, gesamt, zeit, antwort, alt_jetzt, verlauf, a
                 if not e["offen"] and stand_von(gruppen.get(gruppe(e))) == "belegt"]
 
     def tageswerte(d):
-        """{Halbstunde: %} eines Tages: üblich der Tagesart (ab MIN_N Tagen) + belegte Event-Wirkung; ohne „üblich“ nur die
-        mittlere Auslastung bei belegten Events"""
+        """{Halbstunde: %} eines Tages: üblich der Tagesart (ab MIN_N Tagen) + belegte Event-Wirkung, nur wo das Event über
+        üblich hebt (hebt()); ohne „üblich“ die Auslastung bei belegten Events (Median), ebenso nur wo das Event hebt – sonst
+        stünde etwa die Pendlerspitze einer Anlage, die ohnehin bis in den Nachmittag voll ist, oder deren Flanke, wenn sie
+        je Tag verschieden spät endet, als Event-Wirkung da"""
         s, werte = stat[art(d)], {}
         if s["n"] >= MIN_N:
             werte = dict(s["med"])
             for e, g in belegte(d):
                 for h in HALBSTUNDEN:
                     o = versatz(e, h)
-                    if h in s["med"] and o in g["delta"]:
+                    if h in s["med"] and hebt(g, o):
                         werte[h] = max(werte[h], s["med"][h] + g["delta"][o])
         else:
             for e, g in belegte(d):
                 for h in HALBSTUNDEN:
                     o = versatz(e, h)
-                    if o in g["abs"]:
+                    if hebt(g, o):
                         werte[h] = max(werte.get(h, 0), g["abs"][o])
         return {h: max(0.0, min(100.0, x)) for h, x in werte.items()}
 
@@ -693,7 +769,7 @@ def anlage_auswerten(kennung, name, gesamt, zeit, antwort, alt_jetzt, verlauf, a
             if h > minute and h in heute_werte:
                 x = heute_werte[h] + (abw * max(0.0, 1 - (h - minute) / ABKLINGEN) if eigen else 0)
                 prognose.append([h, rund(max(0.0, min(100.0, x)))])
-    voll_ab = [next(t for t, p in profil(d)[1] if p >= STUFEN["v"]) for d in s["tage"] if any(p >= STUFEN["v"] for _, p in profil(d)[1])]
+    voll_ab = [next(t for t, p in profil(d)[1] if ist_voll(p)) for d in s["tage"] if any(ist_voll(p) for _, p in profil(d)[1])]
     voll = {"ab": rund(quantil(voll_ab, 0.5)), "k": len(voll_ab), "n": s["n"]} if eigen and voll_ab else None
     sicher_bis = None
     if eigen:
@@ -770,8 +846,9 @@ def auswerten(zeit, neu, alt):
         zu = {}
         for k in e["anlagen"]:
             if k in anlagen:
-                stand, text = stand_text(gruppen[k].get(gruppe(e)), e["ort"], e["klasse"])
-                zu[k] = {"stand": stand, "text": text}
+                g = gruppen[k].get(gruppe(e))
+                stand, text = stand_text(g, e["ort"], e["klasse"])
+                zu[k] = {"stand": stand, "text": text, "voll_ab": voll_ab_event(g, e)}
         if zu:
             ereignisse.append({"tag": e["tag"].isoformat(), "beginn": e["beginn"], "ende": e["ende"].isoformat() if e["ende"] else None,
                                "ort": e["ort"], "titel": e["titel"], "art": e["art"], "uhrzeit_offen": e["offen"], "anlagen": zu})

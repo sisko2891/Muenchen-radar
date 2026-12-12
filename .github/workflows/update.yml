@@ -76,7 +76,7 @@ jobs:
     needs: takt
     if: needs.takt.outputs.arbeit == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     # immer nur ein Lauf gleichzeitig; Läufe ohne Arbeit (siehe „takt“) reihen sich gar nicht erst ein
     concurrency:
       group: pages
@@ -154,9 +154,11 @@ jobs:
           DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
           PRIVAT_SOFORT: ${{ github.event_name == 'workflow_dispatch' && inputs.anlass != 'zeitplan' && '1' || '0' }}
 
-      # Zeitlimits: zusammen unter dem Limit des Auftrags (45 min) – sonst bräche er vor „Daten speichern“ und dem
-      # Veröffentlichen ab. Üblich sind Programm ca. 30 s und Dienste knapp 1 min (der Abgleich füllt seine Dauer zufällig auf,
-      # damit pausierte, nicht fällige und echte Läufe im öffentlichen Protokoll gleich lang aussehen), alles andere Sekunden.
+      # Zeitlimits: alle Schrittlimits zusammen (46 min) mindestens 3 min unter dem Limit des Auftrags (50 min) – der Rest
+      # bleibt für die Schritte ohne eigenes Limit (Auschecken, Speichern, Zusammenstellen); sonst bräche der Auftrag vor
+      # „Daten speichern“ und dem Veröffentlichen ab (geprüft in scripts/pruefteile/ablaeufe.py). Üblich sind Programm ca. 30 s
+      # und Dienste knapp 1 min (der Abgleich füllt seine Dauer zufällig auf, damit pausierte, nicht fällige und echte Läufe im
+      # öffentlichen Protokoll gleich lang aussehen), alles andere Sekunden.
       - name: Programm (Kino-Events, Bergson)
         id: programm
         if: needs.takt.outputs.frisch != '1'
@@ -332,11 +334,28 @@ jobs:
             git checkout FETCH_HEAD -- data/pr 2>/dev/null || true
             git checkout FETCH_HEAD -- data/ereignisse.json 2>/dev/null || true
           fi
-          python3 scripts/fetch_pr.py
+          rc=0; python3 scripts/fetch_pr.py || rc=$?
+          # die Ereignisse liest dieser Auftrag nur (sie schreibt der Vollauf): Index und Arbeitskopie zurück auf den Stand des
+          # Laufs (HEAD), auch wenn das Skript scheitert – sonst käme die geholte Fassung in den Commit „Auslastung gezählt“ und
+          # setzte beim Zusammenführen (pull --rebase -X theirs) eine neuere aus einem Vollauf zurück. Nur aus dem Index
+          # nehmen reicht nicht: Mit geänderter Arbeitskopie lehnte pull --rebase ab.
+          if git cat-file -e HEAD:data/ereignisse.json 2>/dev/null; then
+            git checkout -q HEAD -- data/ereignisse.json
+          else
+            git rm -q --cached --ignore-unmatch data/ereignisse.json; rm -f data/ereignisse.json
+          fi
+          exit $rc
       - name: Wert speichern
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # zuerst die Ereignisse zurück auf HEAD (wie am Ende von „P+R“): Bricht „P+R“ nach seinem Zeitlimit ab, entfällt das
+          # Zurücksetzen dort, und die geholte Fassung käme in den Commit
+          if git cat-file -e HEAD:data/ereignisse.json 2>/dev/null; then
+            git checkout -q HEAD -- data/ereignisse.json
+          else
+            git rm -q --cached --ignore-unmatch data/ereignisse.json; rm -f data/ereignisse.json
+          fi
           [ -f data/baeder.json ] && git add data/baeder.json
           [ -d data/baeder ] && git add data/baeder
           [ -f data/pr.json ] && git add data/pr.json
