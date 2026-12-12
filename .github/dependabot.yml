@@ -1,0 +1,48 @@
+# Dependabot schlägt einmal im Monat neue Versionen der fremden Bausteine vor – je Art ein gebündelter Pull Request:
+#  · Actions in den Abläufen (auf Prüfsummen festgelegt; Dependabot erneuert Prüfsumme und Versions-Kommentar)
+#  · wrangler (werkzeug/, veröffentlicht die Cloudflare-Dienste)
+#  · Python-Pakete der Skripte mit Geheimnissen (scripts/requirements.txt, mit Prüfsummen)
+# Übernommen wird nichts von allein: Am Pull Request laufen die Prüfläufe (ohne Schreibrecht, ohne Geheimnisse, s.
+# pruefen.yml); erst nach dem Zusammenführen geht es auf main und wird veröffentlicht.
+# Eine neue Version wird erst nach 7 Tagen vorgeschlagen – frisch veröffentlichte, unterwanderte Versionen fallen
+# meist vorher auf. Sicherheitswarnungen (falls in den Einstellungen eingeschaltet) kommen unabhängig davon sofort.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
+    groups:
+      ablaeufe:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Abläufe"
+
+  - package-ecosystem: npm
+    directory: "/werkzeug"
+    schedule:
+      interval: monthly
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
+    groups:
+      werkzeug:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Werkzeug"
+
+  - package-ecosystem: pip
+    directory: "/scripts"
+    schedule:
+      interval: monthly
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Python-Pakete"

@@ -7,22 +7,32 @@ name: Prüfläufe (Seite und Abgleich-Skripte)
 # Die Dienste bei Cloudflare prüfen sich in ihren eigenen Abläufen vor dem Veröffentlichen (<dienst>/pruefen.mjs).
 # Dieser Ablauf hat nur Leserecht und bekommt keine Geheimnisse. Er hält das Veröffentlichen der Seite nicht auf (der
 # Datenabgleich veröffentlicht ohnehin stündlich, was im Projekt steht); ein roter Lauf wird von GitHub gemeldet.
+#
+# Pull Requests (die Update-Vorschläge von Dependabot, s. .github/dependabot.yml) prüft er vor dem Zusammenführen:
+# neue Actions (checkout, setup-node, setup-python) über die beiden Aufträge, neue Python-Pakete über „skripte“ und ein
+# neues wrangler über „werkzeug“ (baut alle Dienste probeweise, ohne Zugangsdaten und ohne zu veröffentlichen).
+# Nur Pull Requests aus diesem Projekt selbst – fremde (aus Forks) prüft er nicht.
 
 on:
   push:
     branches: [main]
     paths: ["index.html", "js/**", "lib/**", "scripts/**", "pruefung/**", ".github/workflows/pruefen.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["index.html", "js/**", "lib/**", "scripts/**", "pruefung/**", "werkzeug/**", ".github/workflows/**", ".github/dependabot.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pruefen
+  # je Zweig eine Gruppe: ein Pull Request bricht keinen Lauf auf main ab (und umgekehrt)
+  group: pruefen-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   seite:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -39,6 +49,7 @@ jobs:
           PRUEFEN_ZEIT: "1"
 
   skripte:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -52,3 +63,29 @@ jobs:
         run: pip install -q --require-hashes -r scripts/requirements.txt
       - name: Abgleich-Skripte prüfen (ohne Netz, nur erfundene Daten)
         run: python scripts/pruefen.py
+
+  # Nur an Pull Requests und von Hand: Auf main veröffentlichen die Deploy-Abläufe nach einer Änderung an werkzeug/
+  # ohnehin jeden Dienst mit dem neuen wrangler.
+  werkzeug:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Werkzeug installieren (fest eingefrorene Versionen, ohne Installationsskripte)
+        working-directory: werkzeug
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Alle Dienste probeweise bauen (ohne Zugangsdaten, nichts wird veröffentlicht)
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          for d in daten worker licht sauger weg musik; do
+            echo "::group::$d"
+            (cd "$d" && ../werkzeug/node_modules/.bin/wrangler deploy --dry-run --outdir "$RUNNER_TEMP/probe-$d")
+            echo "::endgroup::"
+          done

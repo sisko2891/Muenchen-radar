@@ -36,7 +36,7 @@ Persönliche Übersicht für zu Hause (iPad): S4 ab Aubing, Störungen, Wetter, 
 | Musik (Sonos): was gerade läuft – auf dem Tablet von selbst groß über allem (Titelbild, Titel, Interpret, Raum, Fortschritt; Pause, vor/zurück, Lautstärke, Zufall, Wiederholen, Spulen), ein Tipp macht es zur Kachel in der Kachelreihe; Räume zusammenschalten, Lautstärke je Raum | Sonos-Cloud („Control API“) über den eigenen Dienst `musik/` (mit dem Licht-Passwort) |
 | Bild des Hausherrn | geschützter Speicher `daten/` | – | nur mit Kalender-Passwort oder Dienst-PIN abrufbar |
 
-Abläufe: `update.yml` (Daten + Seite), `selbsttest.yml` (wöchentlicher Selbsttest), `fahrplan.yml` (Soll-Fahrplan der S4, montags), `heizung-deploy.yml`, `weg-deploy.yml`, `licht-deploy.yml`, `sauger-deploy.yml`, `musik-deploy.yml`, `daten-deploy.yml`.
+Abläufe: `update.yml` (Daten + Seite), `selbsttest.yml` (wöchentlicher Selbsttest), `fahrplan.yml` (Soll-Fahrplan der S4, montags), `heizung-deploy.yml`, `weg-deploy.yml`, `licht-deploy.yml`, `sauger-deploy.yml`, `musik-deploy.yml`, `daten-deploy.yml`, `pruefen.yml` (Prüfläufe, s. u.); dazu `.github/dependabot.yml` (Update-Vorschläge, s. u.).
 
 Aufbau: `index.html` (Gerüst und Gestaltung), `js/app.js` (Programm der Seite), `js/skin.js` (setzt den Himmel vor dem ersten Zeichnen), `js/katzinger.js` (Katzinger, der Hausgeist der Übersicht), `js/baeder.js` (Seite „Bäder“), `js/radar.js` (Regenradar auf „Wetter“), `lib/qrcode.js`, `fonts/` (Schriften, liegen im Projekt – kein Abruf bei Google), `scripts/` (Datenabgleich), `worker/`, `weg/`, `licht/`, `sauger/`, `daten/` (Cloudflare-Dienste), `werkzeug/` (fest eingefrorenes Werkzeug zum Veröffentlichen der Dienste).
 
@@ -94,12 +94,14 @@ Alles läuft ohne Netz, ohne Zugangsdaten und nur mit erfundenen Daten.
 |---|---|---|
 | Seite (alle Tabs, echter Chrome, gestellte Uhr) | `node pruefung/seite.mjs` (einzeln: `node pruefung/seite.mjs baeder`) | `pruefen.yml` bei jeder Änderung an Seite, Skripten oder Prüfung |
 | Abgleich-Skripte (Python) | `python3 scripts/pruefen.py` | `pruefen.yml` |
+| Werkzeug (wrangler baut alle Dienste probeweise, ohne Zugangsdaten) | – | `pruefen.yml` an Pull Requests und von Hand |
 | Dienste (`worker`, `daten`, `licht`, `weg`, `sauger`, `musik`) | `node <ordner>/pruefen.mjs` | im jeweiligen Deploy-Ablauf, vor dem Veröffentlichen |
 
 - Seitenteile liegen in `pruefung/teile/`, je Tab eine Datei. Jede Anfrage der Seite wird abgefangen; eine nicht gestellte Anfrage oder ein Fehler in der Seite lässt den Teil scheitern.
 - Python-Teile liegen in `scripts/pruefteile/`.
 - Letzte Zeile jedes Laufs: `N Prüfungen in Ordnung, M fehlgeschlagen`; bei Fehlern Ende mit Status 1.
 - `pruefen.yml` meldet nur, es hält das Veröffentlichen der Seite nicht auf. Die Prüfläufe der Dienste dagegen stoppen deren Deploy.
+- **Update-Vorschläge (Dependabot):** Einmal im Monat schlägt Dependabot neue Versionen der fremden Bausteine vor – Actions der Abläufe, wrangler (`werkzeug/`) und die Python-Pakete (`scripts/requirements.txt`), je Art ein Pull Request, eine neue Version frühestens 7 Tage nach Erscheinen. Am Pull Request laufen die Prüfläufe (nur Leserecht, keine Geheimnisse, nur Pull Requests aus dem Projekt selbst). Sind sie grün: zusammenführen (GitHub → Pull requests → „Merge“); danach veröffentlichen die Abläufe wie bei jeder Änderung. Nicht vorab prüfbar sind nur die beiden Actions zum Veröffentlichen der Seite (`upload-pages-artifact`, `deploy-pages`): Wird der nächste Datenabgleich danach rot, den Pull Request rückgängig machen („Revert“). Push-Auslöser gelten nur für `main` – die Zweige von Dependabot veröffentlichen nichts. Diese Regeln prüft `scripts/pruefteile/ablaeufe.py`.
 
 ## Offene Ideen (zurückgestellt)
 
