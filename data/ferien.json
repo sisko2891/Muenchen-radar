@@ -1,7 +1,42 @@
 {
- "stand": "2026-12-12T20:25:25Z",
+ "stand": "2026-12-12T22:47:44Z",
  "quelle": "openholidays",
  "ferien": [
+  {
+   "von": "2025-11-03",
+   "bis": "2025-11-07",
+   "name": "Herbstferien"
+  },
+  {
+   "von": "2025-11-19",
+   "bis": "2025-11-19",
+   "name": "Buß- und Bettag"
+  },
+  {
+   "von": "2025-12-22",
+   "bis": "2026-01-05",
+   "name": "Weihnachtsferien"
+  },
+  {
+   "von": "2026-02-16",
+   "bis": "2026-02-20",
+   "name": "Frühjahrsferien"
+  },
+  {
+   "von": "2026-03-30",
+   "bis": "2026-04-10",
+   "name": "Osterferien"
+  },
+  {
+   "von": "2026-05-26",
+   "bis": "2026-06-05",
+   "name": "Pfingstferien"
+  },
+  {
+   "von": "2026-08-03",
+   "bis": "2026-09-14",
+   "name": "Sommerferien"
+  },
   {
    "von": "2026-11-02",
    "bis": "2026-11-06",
