@@ -22,7 +22,7 @@ const schmuck = s => s.js(() => [...document.querySelectorAll(".kzg:not(.ab) .de
 const PRIVAT = ["· Früh", "Früh A", "Spät B", "Frühdienst", "Spätdienst", "Schulung", "Alex", "Kim", "Bergtour", "Feierabend in", "Losfahren in", "06:13", "14:27", "13:42", "21:56", "beide zu Hause", "Januar 2027", "12:34", 'aria-pressed="true" aria-label="Do'];
 // was von den privaten Merkmalen irgendwo in der Seite steht (sichtbar oder nicht)
 const privatDrin = s => s.js(m => { const h = document.documentElement.innerHTML; return m.filter(x => h.includes(x)); }, PRIVAT);
-const REITER = ["start", "dienst", "steuern", "robby", "haushalt", "freizeit", "baeder", "wetter", "s4"];
+const REITER = ["start", "dienst", "steuern", "robby", "haushalt", "freizeit", "baeder", "wetter", "s4", "pr"];
 const l0 = l => { const { privatPin, kalenderPass, wegPass, ...rest } = l; return rest; };   // PIN und Passwörter bleiben laut README auf dem Gerät
 // im Prüflauf warten, bis der nachgestellte Dienst etwas bekommen hat (kein fester Schlaf: fragt nach, bis es so weit ist)
 const bis = async (fn, was, frist = 8000) => { const ende = Date.now() + frist; while (!fn()) { if (Date.now() > ende) throw new Error("Frist abgelaufen: " + was); await new Promise(r => setTimeout(r, 20)); } };

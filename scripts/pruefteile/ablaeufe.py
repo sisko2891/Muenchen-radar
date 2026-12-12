@@ -193,6 +193,75 @@ jobs:
 """
 
 
+def verstoesse_pr(text):
+    """Auslastung der P+R-Anlagen und Ereignisse in update.yml: eigene Schritte nach den Bädern im Vollauf („update“) und im
+    Zählauftrag („zaehlen“), je mit continue-on-error und Zeitlimit ≤ 3 min, neuester Stand vorher von FETCH_HEAD, gespeichert
+    mit neutralem Text, Rohverlauf nicht auf der Seite, Ausfall im Hinweis-Schritt gemeldet."""
+    v = []
+    jobs = {j["name"]: j for j in zerlegen(text)[1]}
+    for auftrag in ("update", "zaehlen"):
+        schritte = jobs.get(auftrag, {"schritte": []})["schritte"]
+        namen = [s["name"] for s in schritte]
+        if namen.count("P+R (Auslastung)") != 1:
+            v.append(f"{auftrag}: kein eigener Schritt „P+R (Auslastung)“")
+            continue
+        i = namen.index("P+R (Auslastung)")
+        t = schritte[i]["text"]
+        if not any(n.startswith("Bäder") for n in namen[:i]):
+            v.append(f"{auftrag}: P+R nicht nach den Bädern")
+        if not re.search(r"^\s+continue-on-error:\s*true\b", t, re.M):
+            v.append(f"{auftrag}: P+R ohne continue-on-error")
+        m = re.search(r"^\s+timeout-minutes:\s*(\d+)", t, re.M)
+        if not m or not 1 <= int(m.group(1)) <= 3:
+            v.append(f"{auftrag}: P+R ohne Zeitlimit bis 3 min")
+        for pfad in ("data/pr.json", "data/pr", "data/ereignisse.json"):
+            if not re.search(r"git checkout FETCH_HEAD -- " + re.escape(pfad) + r"(\s|$)", t):
+                v.append(f"{auftrag}: P+R holt {pfad} nicht von FETCH_HEAD")
+        if not re.search(r"\bpython3? scripts/fetch_pr\.py\b", t):
+            v.append(f"{auftrag}: P+R startet fetch_pr.py nicht")
+        speichern = [s["text"] for s in schritte[i + 1:] if "speichern" in s["name"].lower()]
+        sp = speichern[0] if speichern else ""
+        liste = re.search(r"for f in ([^\n;]*);[^\n]*git add", sp)
+        dateien = "git add data/pr.json" in sp if auftrag == "zaehlen" else bool(liste and {"pr", "ereignisse"} <= set(liste.group(1).split()))
+        if not re.search(r"git add data/pr(\s|$)", sp, re.M) or not dateien:
+            v.append(f"{auftrag}: P+R-Dateien werden nicht gespeichert")
+    z = jobs.get("zaehlen", {"schritte": []})["schritte"]
+    if any("setup-python" in s["text"] for s in z):
+        v.append("zaehlen: setup-python (die Skripte brauchen nur die Standardbibliothek)")
+    if not any('git-speichern.sh "Auslastung gezählt"' in s["text"] for s in z):
+        v.append("zaehlen: Commit-Text nicht „Auslastung gezählt“")
+    u = jobs.get("update", {"schritte": []})["schritte"]
+    namen = [s["name"] for s in u]
+    if "Ereignisse (für P+R)" not in namen or "P+R (Auslastung)" not in namen or namen.index("Ereignisse (für P+R)") > namen.index("P+R (Auslastung)"):
+        v.append("update: Schritt „Ereignisse (für P+R)“ fehlt oder steht nicht vor P+R")
+    else:
+        t = u[namen.index("Ereignisse (für P+R)")]["text"]
+        if "needs.takt.outputs.frisch != '1'" not in t or not re.search(r"^\s+continue-on-error:\s*true\b", t, re.M) or "scripts/fetch_ereignisse.py" not in t:
+            v.append("update: Ereignisse ohne Bedingung „frisch“, continue-on-error oder Skript")
+    seite = [s["text"] for s in u if s["name"] == "Seite zusammenstellen"]
+    if not seite or not re.search(r"^\s+rm -rf _site/data/pr(\s|$)", seite[0], re.M):
+        v.append("update: Rohverlauf der P+R-Auslastung käme auf die Seite")
+    hinweis = [s["text"] for s in u if s["name"] == "Hinweis auf ausgefallene Nebenquellen"]
+    if not hinweis or "steps.pr.outcome == 'failure'" not in hinweis[0] or "steps.ereignisse.outcome == 'failure'" not in hinweis[0]:
+        v.append("update: Ausfall von P+R oder Ereignissen nicht im Hinweis")
+    return v
+
+
+def nur_standard_text(text):
+    """Module, die ein Skript lädt und die nicht zur Standardbibliothek gehören"""
+    import ast
+    import sys
+    fremd = set()
+    for k in ast.walk(ast.parse(text)):
+        namen = [a.name for a in k.names] if isinstance(k, ast.Import) else [k.module] if isinstance(k, ast.ImportFrom) and k.module and not k.level else []
+        fremd |= {n.split(".")[0] for n in namen if n.split(".")[0] not in sys.stdlib_module_names}
+    return sorted(fremd)
+
+
+def nur_standard(datei):
+    return nur_standard_text(datei.read_text(encoding="utf-8"))
+
+
 def lauf(p):
     p.eq("Abläufe: alter Selbsttest fällt auf (Code, Secrets und Test mit Schreibrecht)", verstoesse(ALT), [
         "pruefen/Seite und Dienste prüfen: Schlüssel mit Schreibrecht in einem Schritt, der Projektcode ausführt",
@@ -230,3 +299,25 @@ def lauf(p):
     p.eq("Dependabot: jede Paketliste im Projekt ist abgedeckt", sorted(listen - {o for _, o, _ in db}), [])
     sb = zerlegen((ABLAEUFE / "selbsttest.yml").read_text(encoding="utf-8"))[1]
     p.eq("Selbsttest: Prüfen ohne, Speichern mit Schreibrecht", [(j["name"], j["schreibt"]) for j in sb], [("pruefen", False), ("speichern", True)])
+
+    # P+R-Auslastung und Ereignisse: neue Schritte im Vollauf und im Zählauftrag
+    upd = (ABLAEUFE / "update.yml").read_text(encoding="utf-8")
+    p.eq("Abläufe P+R: eigene Schritte, Zeitlimit, FETCH_HEAD, Speichern, Commit-Text, Seite, Hinweis", verstoesse_pr(upd), [])
+    p.eq("Abläufe P+R: Skripte des Zählauftrags nur mit Standardbibliothek (dort kein setup-python)",
+         {n: nur_standard(WURZEL / "scripts" / n) for n in ("fetch_pr.py", "fetch_baeder.py", "fetch_ereignisse.py")},
+         {"fetch_pr.py": [], "fetch_baeder.py": [], "fetch_ereignisse.py": []})
+    p.eq("Abläufe P+R: Prüfung erkennt fremde Module", nur_standard_text("import json\nimport requests\nfrom bs4 import X\nfrom . import y\n"), ["bs4", "requests"])
+    # schiefe Fassungen fallen auf
+    zaehl_pr = upd.split("\n  zaehlen:\n", 1)
+    kaputt = zaehl_pr[0] + "\n  zaehlen:\n" + zaehl_pr[1].replace("timeout-minutes: 3", "timeout-minutes: 9", 1).replace('"Auslastung gezählt"', '"P+R gezählt"')
+    p.eq("Abläufe P+R: zu langes Zeitlimit und verräterischer Commit-Text fallen auf", verstoesse_pr(kaputt),
+         ["zaehlen: P+R ohne Zeitlimit bis 3 min", "zaehlen: Commit-Text nicht „Auslastung gezählt“"])
+    kaputt = (upd.replace("          rm -rf _site/data/pr  ", "          true  ").replace("|| steps.pr.outcome == 'failure'", "")
+              .replace("            git checkout FETCH_HEAD -- data/pr 2>/dev/null || true\n", "", 1))
+    p.eq("Abläufe P+R: Rohverlauf auf der Seite, fehlender Hinweis und fehlendes Holen fallen auf", verstoesse_pr(kaputt),
+         ["update: P+R holt data/pr nicht von FETCH_HEAD", "update: Rohverlauf der P+R-Auslastung käme auf die Seite",
+          "update: Ausfall von P+R oder Ereignissen nicht im Hinweis"])
+    ohne = re.sub(r"\n      - name: P\+R \(Auslastung\)\n(?:        .*\n|[ \t]*\n|      #.*\n)*?(?=      - )", "\n", upd)
+    p.eq("Abläufe P+R: fehlende Schritte fallen auf", verstoesse_pr(ohne),
+         ["update: kein eigener Schritt „P+R (Auslastung)“", "zaehlen: kein eigener Schritt „P+R (Auslastung)“",
+          "update: Schritt „Ereignisse (für P+R)“ fehlt oder steht nicht vor P+R"])

@@ -109,6 +109,12 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .nav a .lb{position:absolute;top:1px;right:3px;display:inline-flex;align-items:center;gap:1px;height:17px;padding:0 6px 0 4px;box-sizing:border-box;border-radius:9px;
   background:var(--gelb);color:#1b1400;font:800 .62rem/17px var(--f);letter-spacing:0}
 .nav a .lb svg{width:10px;height:10px;stroke:none;fill:currentColor}
+/* Leiste links mit zehn Seiten: in niedrigen Fenstern dichter; reicht auch das nicht (Handy quer), blättert sie für sich */
+@media (min-width:700px){.nav{overflow-y:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}}
+@media (min-width:700px) and (max-height:700px){
+  .nav{gap:2px;padding-top:calc(10px + env(safe-area-inset-top,0px) + var(--oben,0px) + var(--sy,0px));padding-bottom:8px}
+  .nav .crest{margin:4px 0 6px}
+  .nav a{min-height:46px;padding:4px 0 3px}}
 /* Wappen: der Hausherr mit Krone (antippen = Übersicht) */
 .crest{position:relative;flex:none;width:48px;height:48px;margin:4px 0 12px;border:0;background:none;padding:0;cursor:pointer}
 .crest img{width:48px;height:48px;border-radius:50%;object-fit:cover;display:block;border:2px solid #0b0e18;box-shadow:0 0 0 2px #e0a100}
@@ -1404,10 +1410,10 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
    ====================================================================== */
 @media (max-width:699px){
   .app{display:block}
-  .nav{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;flex-direction:row;justify-content:space-between;gap:2px;
-    padding:4px max(4px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px));border-right:0;border-top:1px solid var(--nav-rand);background:rgba(11,14,24,.94)}
+  .nav{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;flex-direction:row;justify-content:space-between;gap:0;
+    padding:4px env(safe-area-inset-right,0px) calc(4px + env(safe-area-inset-bottom,0px)) env(safe-area-inset-left,0px);border-right:0;border-top:1px solid var(--nav-rand);background:rgba(11,14,24,.94)}
   .nav .crest{display:none}
-  .nav a{flex:1 1 0;width:auto;min-width:0;min-height:52px;padding:5px 0 4px;border-radius:12px;font-size:.54rem;letter-spacing:-.01em}   /* neun Seiten: Beschriftung knapp */
+  .nav a{flex:1 1 0;width:auto;min-width:0;min-height:52px;padding:5px 0 4px;border-radius:12px;font-size:.5rem;letter-spacing:-.02em}   /* zehn Seiten: Beschriftung knapp */
   .nav a svg{width:22px;height:22px}
   .haupt{padding-top:env(safe-area-inset-top,0px);padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
   .seite,.s-start{grid-template-columns:minmax(0,1fr)}
@@ -1594,6 +1600,64 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .bd-hin p.sp{white-space:normal}   /* schmal: lieber umbrechen als die Sperrung abschneiden */
   .bd-knopf{min-height:38px}
 }
+/* ---------- Seite „P+R“ (js/pr.js) ----------
+   Je gewählter Anlage ein Kasten (.pr-a, an der Wand nebeneinander, am Handy untereinander): Kopf mit „frei“, große Prozentzahl
+   (aus 2–3 m lesbar, der Rest klein), Balken mit Marke „üblich“, Verlauf (.pr-chw, .pr-ch), „sicher bis · voll ab“ (.pr-sv),
+   7 Tage (.pr-wo), 4 Wochen (.pr-aus), Veranstaltungen (.pr-e), auffällige Tage (.pr-auf), Link zum Betreiber (.pr-fuss).
+   Stufen: wenig grün · mittel gelb · hoch orange · voll rot · unbekannt grau; Betreiber-Muster nur umrandet. Auswahl: .bd-wahl wie „Bäder“. */
+.s-pr{grid-template-columns:repeat(var(--n,2),minmax(0,1fr))}
+.s-pr>.bd-wahl{grid-column:1/-1}
+.s-pr .pr-a{display:flex;flex-direction:column;gap:10px}
+.s-pr .pr-a>*{flex:none}
+.s-pr .h3{margin:0 0 6px} .s-pr .h3 small{font:400 .72rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
+.s-pr .st-g{--pr-c:var(--ok)} .s-pr .st-m{--pr-c:var(--gelb)} .s-pr .st-h{--pr-c:var(--wa)} .s-pr .st-v{--pr-c:var(--ba)} .s-pr .st-u{--pr-c:var(--k3)}
+.pr-kopf{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px}
+.pr-kopf b{font:600 1.3rem/1.15 var(--f);letter-spacing:-.01em;min-width:0;overflow-wrap:anywhere}
+.pr-frei{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:var(--k2);font:600 .82rem/1.1 var(--f);white-space:nowrap}
+.pr-frei::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--pr-c)}
+.pr-jetzt{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px}
+.pr-p{font:700 3.6rem/.95 var(--f);letter-spacing:-.03em;color:var(--pr-c,var(--ink))} .pr-p small{font:600 1.3rem var(--f);margin-left:3px;color:var(--mu)}
+.pr-jetzt.alt .pr-p{font-size:2rem;color:var(--mu)}
+.pr-z{font:500 .86rem/1.35 var(--f);color:var(--mu2)}
+.pr-bk{height:9px;border-radius:5px;background:var(--k3);position:relative}
+.pr-bk i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--pr-c)}
+.pr-bk u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);opacity:.85}
+.pr-v{font:500 .8rem/1.3 var(--f);color:var(--mu)} .pr-v b.wa{color:var(--wa);font-weight:700}
+.pr-ck{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin-top:2px} .s-pr .pr-ck .h3{margin:0}
+.pr-lg{display:flex;flex-wrap:wrap;gap:2px 10px;font:500 .7rem var(--f);color:var(--mu)} .pr-lg span{display:inline-flex;align-items:center;gap:5px}
+.pr-lg i{display:inline-block;width:14px;height:3px;border-radius:2px;background:var(--ac)} .pr-lg i.lg-b{height:9px;background:var(--ink);opacity:.3}
+.pr-lg i.lg-p{background:repeating-linear-gradient(90deg,var(--ac) 0 4px,transparent 4px 7px)}
+.pr-chw{position:relative;height:clamp(130px,19vh,210px)}
+.pr-ch{position:absolute;inset:0;display:block;width:100%;height:100%} .pr-ch text{font:500 10px var(--f);fill:var(--mu)}
+.pr-sv{font:500 .9rem/1.4 var(--f);color:var(--mu2)} .pr-sv b{color:var(--ink)} .pr-sv small{font-size:.76rem;color:var(--mu)} .pr-sv.neben{font-size:.8rem;color:var(--mu)}
+.pr-wo{display:grid;grid-template-columns:3.3rem repeat(8,minmax(0,1fr));gap:3px;align-items:center}
+.pr-wo>span{font:600 .7rem/1 var(--f);color:var(--mu);white-space:nowrap;overflow:hidden} .pr-wo>span.an{color:var(--ink)}
+.pr-wo em{font:500 .62rem/1 var(--f);font-style:normal;color:var(--mu)}
+.pr-wo i{height:17px;border-radius:4px;background:var(--pr-c);display:flex;align-items:center;justify-content:center;font:700 .62rem/1 var(--f);font-style:normal;color:#0d1320;overflow:hidden}
+.pr-wo i.bt,.pr-aus span.bt{background:transparent;box-shadow:inset 0 0 0 2px var(--pr-c);color:var(--ink)}
+.pr-wo i.st-u,.pr-aus span.st-u{color:var(--mu2)}
+.pr-lg2{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:6px;font:500 .7rem var(--f);color:var(--mu)} .pr-lg2 span{display:inline-flex;align-items:center;gap:5px}
+.pr-lg2 i{width:13px;height:11px;border-radius:3px;background:var(--pr-c);display:inline-flex;align-items:center;justify-content:center;font:700 .55rem var(--f);font-style:normal;color:var(--mu2)}
+.pr-lg2 i.bt{background:transparent;box-shadow:inset 0 0 0 2px var(--pr-c)}
+.pr-aus{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.pr-aus em{font:600 .62rem/1 var(--f);font-style:normal;color:var(--mu);text-align:center}
+.pr-aus span{position:relative;height:22px;border-radius:5px;background:var(--pr-c);display:flex;align-items:center;justify-content:center;font:600 .72rem/1 var(--f);color:#0d1320}
+.pr-aus span:empty{background:transparent}
+.pr-aus span.heute{outline:2px solid var(--ink);outline-offset:1px}
+.pr-aus span b{position:absolute;top:1px;right:3px;font-size:.55rem}
+.pr-e{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;padding:3px 0;font:500 .84rem/1.35 var(--f)}
+.pr-e .w{color:var(--zl);font-weight:600;white-space:nowrap} .pr-e .t{min-width:0;overflow-wrap:anywhere} .pr-e b{font-weight:600}
+.pr-e small{display:block;color:var(--mu);font-size:.76rem} .pr-e small em{font-style:normal;font-weight:700;margin-right:5px;padding:0 6px;border-radius:999px;background:var(--k2)}
+.pr-e.belegt small em{color:var(--ba)} .pr-e.vermutet small em{color:var(--wa)} .pr-e.keine small em{color:var(--mu2)}
+.pr-auf span{display:block;font:500 .84rem/1.4 var(--f);color:var(--mu2)} .pr-auf b{color:var(--wa)}
+.pr-fuss{font:500 .78rem var(--f);color:var(--mu)} .pr-fuss a{color:var(--mu2)}
+@media (min-width:1000px) and (min-height:600px){
+  .haupt>.s-pr{grid-template-rows:auto;grid-auto-rows:minmax(0,1fr)}
+  .haupt>.s-pr.wahl-auf{grid-template-rows:auto auto}
+  .haupt>.s-pr>.bd-wahl{max-height:44vh}
+}
+@media (max-width:999px){.s-pr{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:699px){.pr-p{font-size:3rem} .pr-chw{height:140px} .pr-e{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -1697,7 +1761,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <symbol id="i-klo" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="#15353a"/><g clip-path="url(#cl-klo)"><g transform="translate(3.2 4.6) scale(.78)"><path d="M10 9.2c0-1.6 1.8-2.4 3-1.4l7 5.5c2.6-.7 5.4-.7 8 0l7-5.5c1.2-1 3-.2 3 1.4V22c0 8.4-6.3 14-14 14s-14-5.6-14-14z" fill="#d6f6f3"/><path d="M13.2 12.6l4.3 3.3c-1.9.9-3.4 2.3-4.3 4z" fill="#a2e6e0"/><path d="M34.8 12.6l-4.3 3.3c1.9.9 3.4 2.3 4.3 4z" fill="#a2e6e0"/><ellipse cx="18.6" cy="23.6" rx="1.7" ry="2.2" fill="#15353a"/><ellipse cx="29.4" cy="23.6" rx="1.7" ry="2.2" fill="#15353a"/><path d="M22.5 27.2h3c.4 0 .6.5.3.8l-1.5 1.4a.4.4 0 0 1-.6 0l-1.5-1.4c-.3-.3-.1-.8.3-.8z" fill="#2aa39a"/></g><rect x="7.5" y="31.5" width="33" height="15" rx="4" fill="#5ad1c8"/><rect x="5.6" y="29.6" width="36.8" height="4.6" rx="2.3" fill="#a2e6e0"/><g fill="#1f756e"><circle cx="14" cy="38.6" r="1"/><circle cx="20" cy="40.4" r="1"/><circle cx="26.5" cy="38.4" r="1"/><circle cx="33" cy="40.2" r="1"/></g><path d="M39.2 8c.36 2.23 1.01 2.88 3.6 3.6c-2.59 .72-3.24 1.37-3.6 3.6c-.36-2.23-1.01-2.88-3.6-3.6c2.59-.72 3.24-1.37 3.6-3.6z" fill="#d6f6f3"/><path d="M42.6 17.5c.19 1.18 .53 1.52 1.9 1.9c-1.37 .38-1.71 .72-1.9 1.9c-.19-1.18-.53-1.52-1.9-1.9c1.37-.38 1.71-.72 1.9-1.9z" fill="#d6f6f3"/></g></symbol>
 </svg>
 <div class="app">
-  <!-- Symbolleiste: Wappen und die neun Seiten (am Handy unten fest) -->
+  <!-- Symbolleiste: Wappen und die zehn Seiten (am Handy unten fest) -->
   <nav class="nav" id="nav" aria-label="Seiten">
     <button type="button" class="crest" id="crest" aria-label="Zur Übersicht"><img src="img/burg.svg" alt="" width="48" height="48"><svg class="crown" viewBox="0 0 26 18" aria-hidden="true"><defs><linearGradient id="g-crown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#e0a100"/></linearGradient></defs><path d="M2 15 1 4.5l6.2 4.6L13 1.5l5.8 7.6L25 4.5 24 15Z" fill="url(#g-crown)" stroke="#9a6b00" stroke-width="1.2" stroke-linejoin="round"/><circle cx="13" cy="10.5" r="1.7" fill="#d9363e"/><circle cx="6.5" cy="12" r="1.1" fill="#3a7bd5"/><circle cx="19.5" cy="12" r="1.1" fill="#3a7bd5"/></svg></button>
     <a href="#start" data-p="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg>Übersicht</a>
@@ -1709,6 +1773,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <a href="#baeder" data-p="baeder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5c1.5 0 1.5 1.3 3 1.3s1.5-1.3 3-1.3 1.5 1.3 3 1.3 1.5-1.3 3-1.3 1.5 1.3 3 1.3 1.5-1.3 3-1.3M3 20.5c1.5 0 1.5 1.3 3 1.3s1.5-1.3 3-1.3 1.5 1.3 3 1.3 1.5-1.3 3-1.3 1.5 1.3 3 1.3 1.5-1.3 3-1.3"/><path d="M8 13.5V5.2a2.2 2.2 0 0 1 4.4 0M15 13.5V5.2a2.2 2.2 0 0 1 4.4 0M8 8.2h7M8 11.2h7"/></svg>Bäder</a>
     <a href="#wetter" data-p="wetter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.2 9.4 4.5 4.5 0 1 1 17.5 18.5Z"/></svg>Wetter</a>
     <a href="#s4" data-p="s4"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="13" rx="3.5"/><path d="M5 10.5h14M8 20.5l2-3.5M16 20.5l-2-3.5"/><circle cx="9" cy="13.6" r=".6"/><circle cx="15" cy="13.6" r=".6"/></svg>S4</a>
+    <a href="#pr" data-p="pr"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M9.5 17V7h3.3a3 3 0 0 1 0 6H9.5"/></svg>P+R</a>
   </nav>
 
   <main class="haupt" id="haupt">
@@ -1895,6 +1960,13 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       <div class="box bd-wahl" id="bd-wahl" hidden></div>
     </section>
 
+    <!-- P+R: Auslastung der gewählten Park-and-Ride-Anlagen jetzt, Verlauf heute, Muster der Woche, Veranstaltungen (js/pr.js
+         zeichnet je gewählter Anlage einen Kasten; die Auswahl bleibt auf dem Gerät, ohne Auswahl wird nichts abgerufen) -->
+    <section class="seite s-pr" data-seite="pr" aria-label="P+R" hidden>
+      <h2>P+R <small id="pr-stand">Auslastung der Park-and-Ride-Anlagen</small><button type="button" class="bd-knopf" id="pr-wahl-k" data-pr="wahl" aria-expanded="false" aria-controls="pr-wahl" hidden>Auswahl</button></h2>
+      <div class="box bd-wahl" id="pr-wahl" hidden></div>
+    </section>
+
     <!-- WETTER: Hinweis (Glätte, Warnung orange), jetzt · Wind · Sonne · Luft & Pollen, 12 Stunden, Regenradar, 7 Tage
          (app.js wxSeiteZeigen, showWeek; js/radar.js) -->
     <section class="seite s-wetter" data-seite="wetter" aria-label="Wetter" hidden>
@@ -2022,6 +2094,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 </form></div>
 <script src="js/katzinger.js"></script>
 <script src="js/baeder.js"></script>
+<script src="js/pr.js"></script>
 <script src="js/radar.js"></script>
 <script src="js/app.js"></script>
 </body>

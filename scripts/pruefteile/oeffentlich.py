@@ -1,7 +1,7 @@
 """Prüfteil „öffentlich“: die Abgleich-Skripte für öffentliche Quellen und der Selbsttest – ohne Netz.
 
-Geprüft werden fetch_baeder, fetch_programm, fetch_kino, fetch_germering, fetch_soll, fetch_pollen, fetch_ferien und
-selbsttest: jede Lese- und Auswertefunktion mit üblichen und schiefen Eingaben (leer, anderer Aufbau, Unsinn, fehlende
+Geprüft werden fetch_baeder, fetch_programm, fetch_kino, fetch_germering, fetch_soll, fetch_pollen, fetch_ferien, fetch_pr,
+fetch_ereignisse und selbsttest: jede Lese- und Auswertefunktion mit üblichen und schiefen Eingaben (leer, anderer Aufbau, Unsinn, fehlende
 Felder, Umlaute, Jahreswechsel, Sommer-/Winterzeit, Doppelte, Reihenfolge, Obergrenzen) und main() von Anfang bis Ende
 gegen nachgestellte Quellen – auch wenn eine Quelle ausfällt.
 
@@ -14,7 +14,10 @@ import csv
 import hashlib
 import io
 import json
+import math
 import re
+import shutil
+import subprocess
 import sys
 import traceback
 import types
@@ -1250,7 +1253,8 @@ def pruefe_pollen(p):
 def pruefe_ferien(p):
     f = p.modul("fetch_ferien")
     neujahr = datetime(2027, 1, 1, 8, 0, tzinfo=UTC)
-    p.eq("ferien Zeitraum: 40 Tage zurück bis 400 Tage voraus", f.bis - f.von, timedelta(days=440))
+    p.eq("ferien Zeitraum: 400 Tage zurück bis 400 Tage voraus", (f.ZURUECK, f.VORAUS, f.bis - f.von), (400, 400, timedelta(days=800)))
+    p.wahr("ferien Zeitraum: reicht so weit zurück, wie die P+R-Auswertung liest (HALTEN)", f.ZURUECK >= p.modul("fetch_pr").HALTEN)
     oh = [{"startDate": "2027-02-15", "endDate": "2027-02-19", "name": [{"language": "EN", "text": "Winter holidays"}, {"language": "DE", "text": "Frühjahrsferien"}]},
           {"startDate": "2026-12-24", "endDate": "2027-01-08", "name": [{"language": "DE", "text": "Weihnachtsferien"}]},
           {"startDate": "2026-11-02T00:00:00", "endDate": "2026-11-21T00:00:00", "name": [{"language": "DE", "text": "Schon vorbei"}]},
@@ -1292,6 +1296,14 @@ def pruefe_ferien(p):
                              ("Unsinn", "<html>"), ("Ende unlesbar", [{"start": "2027-01-01", "end": "bald"}])):
             aus, r, urls = lauf_main((500, ""), zweite)
             p.eq(f"ferien main: beide Quellen ohne Ergebnis ({name}) -> alte Datei bleibt, Lauf endet ohne Fehler", (r, ziel.read_text(encoding="utf-8"), "alte Datei bleibt" in aus), (None, "alt", True))
+    # vergangene Ferien bleiben in der Datei, solange die P+R-Auswertung diese Tage liest: ein Ferientag vor 50 Tagen zählt dort weiter als „ferien“
+    pr, heute = p.modul("fetch_pr"), neujahr.date()
+    with p.ordner() as d, p.setze(f, "OUT", d / "ferien.json"), p.setze(f, "von", heute - timedelta(days=f.ZURUECK)), p.setze(f, "bis", heute + timedelta(days=f.VORAUS)), \
+            p.setze(f, "datetime", uhr(neujahr)), netz(p, [(oh_url, oh)]), p.setze(pr, "OUT", d):
+        starte(p, f.main)
+        tag = heute - timedelta(days=50)                # Do 12.11.2026 in „Schon vorbei“ (2.–21.11.)
+        p.eq("ferien + P+R: Ferientag vor 50 Tagen steht noch in der Datei und zählt als „ferien“, nicht als Werktag",
+             (lies(d / "ferien.json")["ferien"][0]["name"], pr.tagesart(tag, pr.ferien_lesen())), ("Schon vorbei", "ferien"))
 
 
 # ---------- selbsttest.py
@@ -1498,6 +1510,942 @@ def pruefe_selbsttest(p):
     p.eq("selbsttest: Datei und Protokoll ohne Adressen und Geheimnisse", sorted({v for t in texte for v in verboten if v in t}), [])
 
 
+# ---------- fetch_pr.py
+WURZEL = Path(__file__).resolve().parents[2]
+
+
+def breite(km):
+    """Breite km nördlich von 48° (alle auf derselben Länge): Abstände zwischen erfundenen Anlagen und Orten genau einstellbar"""
+    return 48 + km / 6371 * 180 / math.pi
+
+
+PR_ANLAGEN = [("musterplatz", "mup", "Musterplatz", breite(0), 11.5), ("beispielhof", "bsh", "Beispielhof", breite(4), 11.5),
+              ("uebungsfeld", "übf", "Übungsfeld", breite(30), 11.5)]
+PR_ORTE = {"Musterarena": {"lat": breite(1.99), "lon": 11.5}, "Probehalle": {"lat": breite(5.99), "lon": 11.5},
+           "Testwiese": {"lat": breite(30.5), "lon": 11.5}}
+STUFEN_WORT = {"g": "gering", "m": "mittel", "h": "hoch", "v": "voll", "?": "sehr unbekannt"}
+
+
+def pr_zeit(t):
+    return t.strftime("%d.%m.%Y %H:%M")
+
+
+def pr_antwort(belegt, gesamt, zeit, beginn=None, stufen=""):
+    """Antwort der Schnittstelle, Zahlen als Text wie beim Betreiber; Prognose: je Zeichen von stufen ein 3-h-Fenster ab beginn"""
+    return {"belegt": str(belegt), "frei": str(gesamt - belegt), "gesamt": str(gesamt), "trend": "O", "zeit": zeit,
+            "prognose": [{"auslastung": STUFEN_WORT[s], "zeitfenster_start": pr_zeit(beginn + timedelta(hours=3 * i)),
+                          "zeitfenster_ende": (beginn + timedelta(hours=3 * i + 3)).strftime("%H:%M")} for i, s in enumerate(stufen)]}
+
+
+def pr_tag(gesamt, proz, bis=1425):
+    """{Minute: belegt} im 15-min-Raster ab 5:00; proz(Minute) -> %"""
+    return {t: round(gesamt * proz(t) / 100) for t in range(300, bis + 1, 15)}
+
+
+def pr_verlauf(ordner, tage, p=None):
+    """Rohverlauf schreiben: tage {Tag: {Kennung: ({Minute: belegt}, Plätze)}}, p {Tag: {Kennung: Prognose-Kette}}"""
+    monate, p = {}, p or {}
+    for d in sorted(set(tage) | set(p)):
+        anlagen = tage.get(d, {})
+        ts = sorted({t for werte, _ in anlagen.values() for t in werte})
+        monate.setdefault(d.strftime("%Y-%m"), {})[d.isoformat()] = {
+            "t": ts, "b": {k: [w.get(t) for t in ts] for k, (w, _) in anlagen.items()}, "g": {k: g for k, (_, g) in anlagen.items()},
+            "p": dict(p.get(d, {}))}
+    (ordner / "pr").mkdir(parents=True, exist_ok=True)
+    for monat, inhalt in monate.items():
+        (ordner / "pr" / f"{monat}.json").write_text(json.dumps({"v": 1, "tage": inhalt}), encoding="utf-8")
+
+
+def schema(x, pfad="", aus=None):
+    """{(Pfad, Typ)} eines JSON-Werts; Listen-Elemente als [], Schlüssel unter „anlagen“ (Kennungen) als *"""
+    aus = set() if aus is None else aus
+    aus.add((pfad, type(x).__name__))
+    if isinstance(x, dict):
+        for k, v in x.items():
+            schema(v, pfad + "." + ("*" if pfad.endswith("anlagen") else k), aus)
+    elif isinstance(x, list):
+        for v in x:
+            schema(v, pfad + ".[]", aus)
+    return aus
+
+
+def js_wert(p, name, quelle, ausdruck):
+    """wertet JS-Quelltext der Seite mit node aus -> JSON von ausdruck (None, wenn das nicht ging – das zählt als Fehler)"""
+    node = shutil.which("node")
+    if not node:
+        p.eq(f"{name}: node vorhanden", None, "node")
+        return None
+    r = subprocess.run([node, "-e", f"{quelle}\nconsole.log(JSON.stringify({ausdruck}));"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if r.returncode:
+        p.eq(f"{name}: node-Lauf", r.stderr[-500:], "")
+        return None
+    return json.loads(r.stdout)
+
+
+def pruefe_pr(p):
+    import ast
+    m = p.modul("fetch_pr")
+    ef = p.modul("fetch_ereignisse")
+    pausen = []
+    zeit_ersatz = types.SimpleNamespace(time=lambda: 1_800_000_000.0, sleep=pausen.append)
+    T = lambda *a, **k: datetime(*a, **k, tzinfo=BERLIN)
+
+    # Vorgaben und die Liste der Anlagen – die Meldungen nennen nur Anzahlen, keine Anlage
+    p.eq("pr Vorgaben", (m.ABSTAND, m.ALT, m.UEBER, m.ZEITLIMIT, m.GESAMT, m.FEHLER_FOLGE, m.PAUSE, m.RADIUS, m.STUFEN, m.MIN_N),
+         (10, 30, 1.2, 8, 90, 4, 0.3, 2.0, {"m": 75, "v": 95}, 4))
+    p.eq("pr ANLAGEN: 11 Anlagen, Kennungen, Codes und Namen eindeutig", [len(m.ANLAGEN)] + [len({a[i] for a in m.ANLAGEN}) for i in range(3)], [11] * 4)
+    p.eq("pr ANLAGEN: Kennung = Pfad der Anlagen-Seite, Lage in München", sum(1 for k, _, _, lat, lon in m.ANLAGEN
+         if not (re.fullmatch(r"[a-z]+(-[a-z]+)*", k) and 48.0 < lat < 48.3 and 11.3 < lon < 11.8)), 0)
+    p.eq("pr Orte: in München, jeder mit mindestens einer Anlage in Reichweite", sum(1 for lat, lon in ef.ORTE.values()
+         if not (48.0 < lat < 48.3 and 11.3 < lon < 11.8 and m.zuordnung((lat, lon)))), 0)
+    p.wahr("pr Orte: jeder Ort der Quellen hat eine Lage", set(ef.OLYMPIAPARK_ORTE) | {ef.ARENA, ef.HALLE, ef.WIESE} <= set(ef.ORTE))
+    p.eq("pr Orte: der Hinweis des Betreibers gilt für den Ort der Fußballspiele", m.ARENA, ef.ARENA)
+    texte = lambda datei: [k.value for k in ast.walk(ast.parse((WURZEL / "scripts" / datei).read_text(encoding="utf-8")))
+                           if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+    pr_texte, ef_texte = texte("fetch_pr.py"), texte("fetch_ereignisse.py")
+    p.eq("pr: jede Anlage steht nur in ANLAGEN (kein Sonderfall im Code)",
+         sum(1 for a in m.ANLAGEN for x in a[:3] if pr_texte.count(x) != 1 or x in ef_texte), 0)
+    p.eq("pr: dieselbe Browser-Kennung wie die Bäder", (m.UA, ef.UA), (p.modul("fetch_baeder").UA,) * 2)
+
+    # Uhr
+    with p.umgebung(PR_JETZT="2027-07-01T12:34"):
+        p.eq("pr jetzt: Vorgabe gilt als Ortszeit (Sommer)", m.jetzt().isoformat(), "2027-07-01T12:34:00+02:00")
+    with p.umgebung(PR_JETZT="2027-12-01T07:05"):
+        p.eq("pr jetzt: Vorgabe gilt als Ortszeit (Winter)", m.jetzt().isoformat(), "2027-12-01T07:05:00+01:00")
+    with p.umgebung(PR_JETZT=None), p.setze(m, "datetime", uhr(datetime(2027, 3, 28, 1, 30, tzinfo=UTC))):
+        p.eq("pr jetzt: ohne Vorgabe die Uhr in Ortszeit", m.jetzt().isoformat(), "2027-03-28T03:30:00+02:00")
+    p.eq("pr iso: Ortszeit mit Versatz", [m.iso(datetime(2027, 1, 13, 9, 23, tzinfo=UTC)), m.iso(datetime(2027, 7, 1, 9, 23, tzinfo=UTC))],
+         ["2027-01-13T10:23:00+01:00", "2027-07-01T11:23:00+02:00"])
+    p.eq("pr seit: echte Dauer über die Zeitumstellung (Frühjahr, Herbst)", [m.seit(T(2027, 3, 28, 3, 5), T(2027, 3, 28, 1, 58)),
+         m.seit(T(2027, 10, 31, 2, 10, fold=1), T(2027, 10, 31, 2, 50))], [timedelta(minutes=7), timedelta(minutes=20)])
+    p.eq("pr rund: halbe aufwärts", [m.rund(x) for x in (0.5, 1.5, 2.5, 94.49, -0.5)], [1, 2, 3, 94, 0])
+
+    # holen, schreiben, lesen
+    with netz(p, [(r"/auslastung/mup$", '{"zeit":"ä"}'.encode() + b"\xff")]) as abrufe:
+        p.eq("pr holen: UTF-8, kaputte Bytes ersetzt", m.holen(m.API + "mup"), '{"zeit":"ä"}�')
+    p.eq("pr holen: Kennung, Sprache, JSON erwünscht", [abrufe[0]["kopf"].get(k) for k in ("user-agent", "accept-language", "accept")], [m.UA, "de", "application/json"])
+    with netz(p, [(r".", b"x" * 600_000)]):
+        p.eq("pr holen: höchstens 500 kB", len(m.holen(m.API + "mup")), 500_000)
+    with netz(p, [(r".", (404, '{"message":"not found"}'))]):
+        p.wirft("pr holen: 404 ist ein Fehler", lambda: m.holen(m.API + "mup"), urllib.error.HTTPError)
+    with p.ordner() as d:
+        ziel = d / "unter" / "pr.json"
+        m.schreiben(ziel, {"ü": [1, None]})
+        p.eq("pr schreiben: kompakt, Umlaute lesbar, keine Zwischendatei", (ziel.read_text(encoding="utf-8"), sorted(x.name for x in ziel.parent.iterdir())),
+             ('{"ü":[1,null]}\n', ["pr.json"]))
+        ziel.write_text("[1]", encoding="utf-8")
+        p.eq("pr lesen: fehlend oder Liste -> Vorgabe", [m.lesen(d / "fehlt.json", {"v": 0}), m.lesen(ziel, {"v": 0})], [{"v": 0}] * 2)
+
+    # Antwort der Schnittstelle
+    p.eq("pr zahl: Zahl und Zahl als Text", [m.zahl(7), m.zahl("199"), m.zahl(" 0 ")], [7, 199, 0])
+    for x in ("-1", "1.5", "", "1e3", None, True, 2.0):
+        p.wirft(f"pr zahl: {x!r} ist keine Zahl", lambda x=x: m.zahl(x), ValueError)
+    p.eq("pr zeit_lesen: Ortszeit (Winter, Sommer)", [m.zeit_lesen("12.12.2026 17:37").isoformat(), m.zeit_lesen("1.7.2027 08:05").isoformat()],
+         ["2026-12-12T17:37:00+01:00", "2027-07-01T08:05:00+02:00"])
+    p.eq("pr zeit_lesen: ohne Zone", m.zeit_lesen("12.12.2026 17:37", mit_zone=False), datetime(2026, 12, 12, 17, 37))
+    p.eq("pr zeit_lesen: Unsinn", [m.zeit_lesen(x) for x in ("31.02.2027 10:00", "2027-01-13 10:00", "12.12.2026", "", None, 5)], [None] * 6)
+    a = m.antwort_lesen(json.dumps(pr_antwort(199, 290, "12.12.2026 17:37")))
+    p.eq("pr antwort_lesen: Zahlen als Text, Zeit in Ortszeit, ohne Prognose", (a["belegt"], a["gesamt"], a["zeit"].isoformat(), a["p"]),
+         (199, 290, "2026-12-12T17:37:00+01:00", None))
+    a = m.antwort_lesen('{"belegt": 5, "gesamt": 80, "trend": "X"}')
+    p.eq("pr antwort_lesen: Zahlen, Zeit fehlt", (a["belegt"], a["gesamt"], a["zeit"], a["p"]), (5, 80, None, None))
+    for name, roh in (("kein JSON", "<html>Wartung</html>"), ("Liste", "[1]"), ("Plätze 0", '{"belegt":"0","gesamt":"0"}'),
+                      ("Plätze unplausibel", '{"belegt":"0","gesamt":"20001"}'), ("belegt fehlt", '{"gesamt":"80"}'), ("belegt negativ", '{"belegt":"-3","gesamt":"80"}')):
+        p.wirft("pr antwort_lesen: " + name, lambda r=roh: m.antwort_lesen(r), ValueError)
+    jetzt = T(2027, 1, 13, 10, 30)
+    g = lambda belegt, zeit: m.gueltig({"belegt": belegt, "gesamt": 400, "zeit": zeit}, jetzt)
+    p.eq("pr gueltig: höchstens 30 min alt, Uhr bis 5 min voraus (eingefrorene Zählung fällt heraus)",
+         [g(1, jetzt - timedelta(minutes=30)), g(1, jetzt - timedelta(minutes=31)), g(1, jetzt + timedelta(minutes=5)), g(1, jetzt + timedelta(minutes=6)), g(1, None)],
+         [True, False, True, False, False])
+    p.eq("pr gueltig: Überzählung bis 120 %", [g(0, jetzt), g(480, jetzt), g(481, jetzt), g(-1, jetzt)], [True, True, False, False])
+    p.eq("pr gueltig: über die Zeitumstellung (01:58 Winterzeit ist um 03:05 Sommerzeit 7 min alt, 01:30 schon 35)",
+         [m.gueltig({"belegt": 1, "gesamt": 9, "zeit": m.zeit_lesen(z)}, T(2027, 3, 28, 3, 5)) for z in ("28.03.2027 01:58", "28.03.2027 01:30")]
+         + [m.gueltig({"belegt": 1, "gesamt": 9, "zeit": m.zeit_lesen("31.10.2027 02:50")}, T(2027, 10, 31, 2, 10, fold=1))], [True, False, True])
+    f = lambda start, stufe, ende="": {"zeitfenster_start": start, "auslastung": stufe, "zeitfenster_ende": ende}
+    p.eq("pr prognose_kette: über Mitternacht und Jahreswechsel, Groß/Klein egal, Unbekanntes als ?",
+         m.prognose_kette([f("31.12.2026 18:00", "gering", "21:00"), f("31.12.2026 21:00", "Mittel", "00:00"), f("01.01.2027 00:00", "sehr hoch", "03:00"),
+                           f("01.01.2027 03:00", "voll"), f("01.01.2027 06:00", " hoch "), f("01.01.2027 09:00", None)]), "2026-12-31T18:00 gm?vh?")
+    p.eq("pr prognose_kette: Lücken als ?, Reihenfolge egal, doppeltes Fenster zählt einmal",
+         m.prognose_kette([f("13.01.2027 12:00", "mittel"), f("13.01.2027 06:00", "gering"), f("13.01.2027 06:00", "voll"), f("13.01.2027 18:00", "gering")]),
+         "2027-01-13T06:00 g?m?g")
+    fuenfzig = [f(pr_zeit(T(2027, 1, 13, 18) + timedelta(hours=3 * i)), "gering") for i in range(50)]
+    p.eq("pr prognose_kette: 50 oder 51 Fenster", [m.prognose_kette(fuenfzig), m.prognose_kette(fuenfzig + [f("20.01.2027 00:00", "mittel")])],
+         ["2027-01-13T18:00 " + "g" * 50, "2027-01-13T18:00 " + "g" * 50 + "m"])
+    p.eq("pr prognose_kette: höchstens 80 Fenster", len(m.prognose_kette([f(pr_zeit(T(2027, 1, 1) + timedelta(hours=3 * i)), "gering") for i in range(100)]).split()[1]), 80)
+    p.eq("pr prognose_kette: nichts Brauchbares", [m.prognose_kette(x) for x in (None, [], "x", [None, 5, {"zeitfenster_start": "morgen"}])], [None] * 4)
+    p.eq("pr fehlerart", [m.fehlerart(e) for e in (urllib.error.HTTPError("u", 404, "x", None, None), TimeoutError(), urllib.error.URLError(TimeoutError()),
+                                                   urllib.error.URLError("weg"), ValueError(), KeyError("x"), OSError("x"))],
+         ["HTTP 404", "Zeitüberschreitung", "Zeitüberschreitung", "Netz", "Antwort unlesbar", "Antwort unlesbar", "OSError"])
+
+    # alle Anlagen abfragen: Pausen, Fehlerarten, Abbruch nach Fehlern in Folge oder nach GESAMT s
+    ok = pr_antwort(10, 100, "10.03.2027 10:20")
+    with p.setze(m, "ANLAGEN", PR_ANLAGEN), p.setze(m, "time", zeit_ersatz), p.setze(m, "TEST", None):
+        with netz(p, [(r"/mup$", ok), (r"/bsh$", (404, '{"message":"not found"}')), (r"/%C3%BCbf$", ok)]) as abrufe:
+            erg, fehler = m.abrufen()
+        p.eq("pr abrufen: je Anlage ein Abruf, Code kodiert (ü -> %C3%BC)", [x["url"] for x in abrufe], [m.API + "mup", m.API + "bsh", m.API + "%C3%BCbf"])
+        p.eq("pr abrufen: Ergebnis, Fehlerarten, Pause zwischen den Abrufen", (sorted(erg), fehler, pausen), (["musterplatz", "uebungsfeld"], {"HTTP 404": 1}, [0.3, 0.3]))
+        sechs = [(f"anlage{i}", f"c{i}", f"Anlage {i}", 48.0, 11.5) for i in range(6)]
+        with p.setze(m, "ANLAGEN", sechs):
+            with netz(p, [(r"/c[0-3]$", TimeoutError("timed out")), (r"/c[45]$", ok)]) as abrufe:
+                erg, fehler = m.abrufen()
+            p.eq("pr abrufen: nach 4 Fehlern in Folge wird der Rest nicht mehr gefragt", (len(abrufe), erg, fehler),
+                 (4, {}, {"Zeitüberschreitung": 4, "Abbruch nach 4 Fehlern in Folge": 2}))
+            with netz(p, [(r"/c[0-2]$", (500, "")), (r"/c3$", ok), (r"/c[45]$", "kaputt")]) as abrufe:
+                erg, fehler = m.abrufen()
+            p.eq("pr abrufen: ein Erfolg beendet die Folge", (len(abrufe), sorted(erg), fehler), (6, ["anlage3"], {"HTTP 500": 3, "Antwort unlesbar": 2}))
+            uhrzeiten = iter([0.0, 0.0, 45.0, 91.0])
+            with p.setze(m, "time", types.SimpleNamespace(time=lambda: next(uhrzeiten), sleep=pausen.append)), netz(p, [(r".", ok)]) as abrufe:
+                erg, fehler = m.abrufen()
+            p.eq("pr abrufen: nach 90 s Schluss", (len(abrufe), len(erg), fehler), (2, 2, {"Abbruch (Zeitlimit)": 4}))
+        del pausen[:]
+        with p.ordner() as d, p.setze(m, "TEST", d), netz(p, []) as abrufe:
+            (d / "übf.json").write_text(json.dumps(ok), encoding="utf-8")
+            erg, fehler = m.abrufen()
+        p.eq("pr abrufen (Test): aus Dateien, ohne Netz und Pausen", (sorted(erg), fehler, abrufe, pausen), (["uebungsfeld"], {"FileNotFoundError": 2}, [], []))
+
+    # Rohverlauf: Abstand, Lücken, neue Anlagen, Prognose einmal je Tag, Monatswechsel, beschädigte Reihen
+    w = lambda **x: {k: {"wert": v[0], "gesamt": v[1], "p": v[2] if len(v) > 2 else None} for k, v in x.items()}
+    with p.ordner() as d, p.setze(m, "OUT", d), p.setze(m, "ANLAGEN", PR_ANLAGEN[:2]):
+        t0 = T(2027, 3, 31, 23, 40)
+        p.eq("pr monat_datei", m.monat_datei("2027-03"), d / "pr" / "2027-03.json")
+        p.eq("pr letzte_minute: noch nichts", m.letzte_minute(t0), None)
+        p.eq("pr mitschreiben: erster Wert", m.mitschreiben(w(musterplatz=(80, 400, "2027-03-31T21:00 gg")), t0), True)
+        erster = {"v": 1, "tage": {"2027-03-31": {"t": [1420], "b": {"beispielhof": [None], "musterplatz": [80]}, "g": {"musterplatz": 400},
+                                                  "p": {"musterplatz": "2027-03-31T21:00 gg"}}}}
+        p.eq("pr mitschreiben: Monatsdatei, nicht lesbare Anlage mit Lücke", lies(d / "pr" / "2027-03.json"), erster)
+        p.eq("pr mitschreiben: 9 min später zählt nicht", m.mitschreiben(w(musterplatz=(81, 400)), t0 + timedelta(minutes=9)), False)
+        p.eq("pr letzte_minute", m.letzte_minute(t0 + timedelta(minutes=9)), 1420)
+        p.eq("pr mitschreiben: ohne gültigen Wert und ohne neue Prognose nichts", m.mitschreiben(w(musterplatz=(None, 400, "2027-03-31T21:00 mm")), t0 + timedelta(minutes=10)), False)
+        p.eq("pr mitschreiben: … und ändert nichts", lies(d / "pr" / "2027-03.json"), erster)
+        p.eq("pr mitschreiben: neue Prognose einer Anlage reicht", m.mitschreiben(w(musterplatz=(None, 400, "2027-03-31T21:00 mm"), beispielhof=(None, 120, "2027-03-31T21:00 vv")),
+                                                                               t0 + timedelta(minutes=10)), True)
+        p.eq("pr mitschreiben: erste Prognose des Tages bleibt, Plätze nachgeführt", lies(d / "pr" / "2027-03.json")["tage"]["2027-03-31"],
+             {"t": [1420, 1430], "b": {"beispielhof": [None, None], "musterplatz": [80, None]}, "g": {"musterplatz": 400, "beispielhof": 120},
+              "p": {"musterplatz": "2027-03-31T21:00 gg", "beispielhof": "2027-03-31T21:00 vv"}})
+        p.eq("pr mitschreiben: nach Mitternacht neuer Tag, neuer Monat", m.mitschreiben(w(uebungsfeld=(7, 250)), t0 + timedelta(minutes=20)), True)
+        april = d / "pr" / "2027-04.json"
+        p.eq("pr mitschreiben: neue Monatsdatei, Anlage außerhalb der Liste trotzdem gespeichert", lies(april),
+             {"v": 1, "tage": {"2027-04-01": {"t": [0], "b": {"beispielhof": [None], "musterplatz": [None], "uebungsfeld": [7]}, "g": {"uebungsfeld": 250}, "p": {}}}})
+        kaputt = lies(april)
+        kaputt["tage"]["2027-04-01"].update(b={"musterplatz": [1, 2, 3], "uebungsfeld": "x"}, g=[])
+        april.write_text(json.dumps(kaputt), encoding="utf-8")
+        p.eq("pr mitschreiben: beschädigte Reihen und Felder werden ersetzt", (m.mitschreiben(w(musterplatz=(5, 400)), t0 + timedelta(minutes=30)), lies(april)["tage"]["2027-04-01"]),
+             (True, {"t": [0, 10], "b": {"beispielhof": [None, None], "musterplatz": [1, 5], "uebungsfeld": [None, None]}, "g": {"musterplatz": 400}, "p": {}}))
+        p.eq("pr Rohverlauf: eine Datei je Monat", sorted(x.name for x in (d / "pr").iterdir()), ["2027-03.json", "2027-04.json"])
+        april.write_text('{"v":1,"tage":[]}', encoding="utf-8")
+        p.eq("pr monat_lesen: schiefe Tage ersetzt", m.monat_lesen("2027-04"), {"v": 1, "tage": {}})
+
+    # Verlauf lesen: Tagesprofile in % (Halbstunden verbunden, Lücken, gekappt)
+    tag = date(2027, 1, 13)
+    with p.ordner() as d, p.setze(m, "OUT", d):
+        pr_verlauf(d, {tag: {"musterplatz": ({300: 40, 345: 160, 360: 480, 420: 400, 600: 200, 700: 100, 1000: None}, 400)},
+                       tag - timedelta(days=1): {"musterplatz": ({t: 50 for t in range(300, 510, 30)}, 400)},
+                       tag - timedelta(days=2): {"musterplatz": ({t: 50 for t in range(300, 540, 30)}, 200), "beispielhof": ({300: 1}, 120)}})
+        monat = lies(d / "pr" / "2027-01.json")
+        monat["tage"]["2027-01-11"]["g"] = {"beispielhof": 120}
+        monat["tage"].update({"2027-01-99": {"t": [300]}, "2027-01-10": "kaputt"})
+        (d / "pr" / "2027-01.json").write_text(json.dumps(monat), encoding="utf-8")
+        pr_verlauf(d, {tag - timedelta(days=m.HALTEN + 1): {"musterplatz": ({300: 1}, 999)}})
+        v = m.Verlauf(tag)
+        p.eq("pr Verlauf: nur lesbare Tage der letzten HALTEN Tage", sorted(v.tage), [tag - timedelta(days=2), tag - timedelta(days=1), tag])
+        p.eq("pr Verlauf.gesamt: Plätze laut jüngstem Tag", (v.gesamt("musterplatz"), v.gesamt("beispielhof"), v.gesamt("uebungsfeld")), (400, 120, None))
+        p.eq("pr Verlauf.punkte: nur gültige Werte, auf 100 % gekappt", v.punkte(tag, "musterplatz", 400),
+             [(300, 10.0), (345, 40.0), (360, 100.0), (420, 100.0), (600, 50.0), (700, 25.0)])
+        p.eq("pr Verlauf.profil: verbunden bis 75 min Lücke, einzelne Werte 20 min weit", v.profil(tag, "musterplatz", 400)[0],
+             {300: 10.0, 330: 30.0, 360: 100.0, 390: 100.0, 420: 100.0, 600: 50.0, 690: 25.0, 720: 25.0})
+        p.eq("pr Verlauf.profil: weniger als 8 Halbstunden -> kein Tag mit Daten", v.profil(tag - timedelta(days=1), "musterplatz", 400), None)
+        p.eq("pr Verlauf.profil: Plätze des Tages fehlen -> Vorgabe", v.profil(tag - timedelta(days=2), "musterplatz", 100)[0], {h: 50.0 for h in range(300, 540, 30)})
+        p.eq("pr Verlauf: unbekannte Anlage, fehlender Tag", (v.punkte(tag, "uebungsfeld", 9), v.profil(date(2027, 1, 1), "musterplatz", 9)), ([], None))
+
+    # Rechenhilfen der Auswertung
+    p.eq("pr quantil", [m.quantil([4, 1, 3, 2], q) for q in (0, 0.25, 0.5, 0.75, 1)] + [m.quantil([7], 0.75)], [1.0, 1.75, 2.5, 3.25, 4.0, 7.0])
+    p.eq("pr verteilung: Halbstunden mit Werten an mindestens der Hälfte der Tage", m.verteilung([{300: 10, 330: 20}, {300: 30}, {300: 50, 330: 40}, {300: 70}, {330: 60, 360: 1}]),
+         {300: (40.0, 25.0, 55.0), 330: (40.0, 30.0, 50.0)})
+    p.eq("pr verteilung: ein Tag reicht nicht", m.verteilung([{300: 5}]), {})
+    p.eq("pr bei: zwischen den Halbstunden", [m.bei({600: 80, 630: 90}, x) for x in (600, 615, 640, 599)], [80, 85.0, None, None])
+    p.eq("pr stufe: g < 75 ≤ m < 95 ≤ v (gerundet)", [m.stufe(x) for x in (74.4, 74.5, 94.49, 94.5, 100)], ["g", "m", "m", "v", "v"])
+    ue = {h: (30, 25, 35) for h in m.HALBSTUNDEN}
+
+    def auff(*laeufe, ohne=()):
+        ist = {h: 30 for h in m.HALBSTUNDEN if h not in ohne}
+        for von, bis, x in laeufe:
+            ist.update({h: x for h in range(von, bis + 1, 30) if h in ist})
+        return m.auffaellig_lauf(ist, ue)
+    p.eq("pr auffaellig_lauf: Grenzen (4 Halbstunden, 25 Punkte), längste Spitze, Lücke trennt",
+         [auff((600, 690, 55)), auff((600, 660, 55)), auff((600, 690, 54)), auff((600, 690, 60), (900, 1020, 70)), auff((600, 720, 90), ohne=(660,))],
+         [(55, 30), None, None, (70, 30), None])
+    p.eq("pr klasse", [m.klasse(date(2027, 1, 13), 1020, None), m.klasse(date(2027, 1, 13), 1019, None), m.klasse(date(2027, 1, 16), 1200, None),
+                       m.klasse(date(2027, 1, 17), 600, None), m.klasse(date(2027, 1, 6), 1200, None), m.klasse(date(2027, 1, 13), None, None),
+                       m.klasse(date(2027, 1, 13), 600, date(2027, 1, 14))],
+         ["werktag-abend", "werktag-tag", "wochenende-abend", "wochenende-tag", "wochenende-abend", "mehrtaegig", "mehrtaegig"])
+    gr = lambda n, w, k=0, frueh=None: {"n": n, "w": w, "k": k, "frueh": frueh}
+    p.eq("pr stand_von: Grenzen (belegt ab 5 und 80 %, keine ab 8 und höchstens 20 %)",
+         [m.stand_von(x) for x in (None, gr(4, 4), gr(5, 4), gr(5, 3), gr(7, 0), gr(8, 0), gr(8, 1), gr(8, 2), gr(10, 2), gr(10, 8), gr(10, 7))],
+         ["vermutet", "vermutet", "belegt", "vermutet", "vermutet", "keine", "keine", "vermutet", "keine", "belegt", "vermutet"])
+    mehr = " · Betreiber: bei Veranstaltungen in der Arena höhere Auslastung"
+    with p.setze(m, "ARENA", "Musterarena"):
+        p.eq("pr stand_text", [m.stand_text(*x) for x in ((gr(5, 4, 4, 1065), "Probehalle", "werktag-abend"), (gr(5, 5, 3, 1065), "Probehalle", "wochenende-tag"),
+                                                           (gr(8, 1), "Testwiese", "mehrtaegig"), (gr(9, 0), "Probehalle", "werktag-tag"),
+                                                           (gr(5, 2), "Probehalle", "wochenende-abend"), (None, "Probehalle", "werktag-abend"),
+                                                           (gr(3, 1), "Musterarena", "werktag-abend"), (None, "Musterarena", "mehrtaegig"),
+                                                           (gr(5, 5, 5, 1080), "Musterarena", "werktag-abend"))],
+             [("belegt", "bei 4 von 5 Abendterminen unter der Woche voll, frühestens 17:45"),
+              ("belegt", "bei 5 von 5 Tagesterminen am Wochenende deutlich voller als üblich"),
+              ("keine", "keine messbare Wirkung (8 Tage)"), ("keine", "keine messbare Wirkung (9 Events)"),
+              ("vermutet", "noch zu wenig gemessen (2 von 5)"), ("vermutet", "noch nicht gemessen"),
+              ("vermutet", "noch zu wenig gemessen (1 von 3)" + mehr), ("vermutet", "noch nicht gemessen" + mehr),
+              ("belegt", "bei 5 von 5 Abendterminen unter der Woche voll, frühestens 18:00")])
+    ev = lambda beginn, kl="werktag-abend", offen=False: {"beginn": beginn, "klasse": kl, "offen": offen}
+    p.eq("pr versatz: Abstand zum Beginn auf 30 min, mehrtägig die Uhrzeit", [m.versatz(ev(1230), 1200), m.versatz(ev(1214), 1200), m.versatz(ev(1216), 1200),
+                                                                            m.versatz(ev(None, "mehrtaegig"), 1200)], [-30, 0, -30, 1200])
+    p.eq("pr mess_fenster: Beginn −4 h … +2 h, mehrtägig 9–24 Uhr", [m.mess_fenster(ev(1200)), m.mess_fenster(ev(60)), m.mess_fenster(ev(None, "mehrtaegig"))],
+         [list(range(960, 1321, 30)), [], list(range(540, 1440, 30))])
+    p.eq("pr streifen_fenster: Beginn −3 h … +1 h, Uhrzeit offen oder mehrtägig 9–24 Uhr",
+         [m.streifen_fenster(ev(x)) for x in (1230, 1200, 60, 1439)] + [m.streifen_fenster(ev(1230, offen=True)), m.streifen_fenster(ev(None, "mehrtaegig"))],
+         [[5, 6, 7], [5, 6], [0], [6, 7], [3, 4, 5, 6, 7], [3, 4, 5, 6, 7]])
+    vl = types.SimpleNamespace(tage={date(2026, 12, 31): {"p": {"musterplatz": "2026-12-31T18:00 gm?vh"}}, date(2026, 12, 30): {"p": {"musterplatz": "2026-12-30T00:00 mmmmmmmm"}},
+                                     date(2026, 12, 24): {"p": {"musterplatz": "2026-12-24T00:00 vvvvvvvv", "beispielhof": "2026-12-24T00:00 vv"}}})
+    p.eq("pr betreiber_muster: jüngste Prognose, über Mitternacht und Jahreswechsel, „hoch“ zählt als voll", m.betreiber_muster(vl, "musterplatz", date(2027, 1, 1)),
+         {(date(2026, 12, 31), 6): "g", (date(2026, 12, 31), 7): "m", (date(2027, 1, 1), 0): "?", (date(2027, 1, 1), 1): "v", (date(2027, 1, 1), 2): "v"})
+    p.eq("pr betreiber_muster: älter als 7 Tage zählt nicht", m.betreiber_muster(vl, "beispielhof", date(2027, 1, 1)), {})
+    vl.tage[date(2026, 12, 31)]["p"]["musterplatz"] = "Unsinn"
+    p.eq("pr betreiber_muster: unlesbare Kette -> die davor", len(m.betreiber_muster(vl, "musterplatz", date(2027, 1, 1))), 8)
+    vl.tage[date(2026, 12, 31)]["p"]["musterplatz"] = "2026-12-31T10:00 gg"
+    p.eq("pr betreiber_muster: Fenster nicht im 3-h-Raster", m.betreiber_muster(vl, "musterplatz", date(2027, 1, 1)), {})
+
+    # Ort -> Anlage: Luftlinie bis 2,0 km, für alle gleich
+    p.wahr("pr entfernung", abs(m.entfernung((breite(0), 11.5), (breite(2), 11.5)) - 2.0) < 1e-9 and round(m.entfernung((48.0, 11.0), (49.0, 11.0)), 2) == 111.19)
+    with p.setze(m, "ANLAGEN", PR_ANLAGEN):
+        p.eq("pr zuordnung: bis 2,0 km Luftlinie (1,999 ja, 2,001 nein)", [m.zuordnung((breite(km), 11.5)) for km in (1.999, 2.001, 5.99, 30.5, 17.0)],
+             [["musterplatz"], ["beispielhof"], ["beispielhof"], ["uebungsfeld"], []])
+
+    # Tagesarten: Feiertage in Bayern, Ferien aus data/ferien.json (auch der Buß- und Bettag)
+    ferien = [("2027-03-22", "2027-04-02"), ("2027-11-17", "2027-11-17")]
+    p.eq("pr tagesart", [m.tagesart(date(2027, *x), ferien) for x in ((1, 13), (1, 15), (1, 16), (1, 17), (1, 6), (5, 1), (3, 23), (4, 2), (3, 29), (3, 26), (11, 17), (11, 18), (5, 27))],
+         ["mo-do", "fr", "sa", "so", "so", "so", "ferien", "ferien", "so", "so", "ferien", "mo-do", "so"])
+    p.eq("pr feiertage 2027 (Ostern am 28.3.)", {k: v for k, v in m.feiertage(2027).items() if k[5:7] in ("03", "05")},
+         {"2027-03-26": "Karfreitag", "2027-03-29": "Ostermontag", "2027-05-01": "Tag der Arbeit", "2027-05-06": "Christi Himmelfahrt",
+          "2027-05-17": "Pfingstmontag", "2027-05-27": "Fronleichnam"})
+    with p.ordner() as d, p.setze(m, "OUT", d):
+        p.eq("pr ferien_lesen: ohne Datei keine Ferien", m.ferien_lesen(), [])
+        (d / "ferien.json").write_text(json.dumps({"ferien": [{"von": "2027-03-22", "bis": "2027-04-02", "name": "Osterferien"}, {"von": "2027-02-30", "bis": "2027-03-01"},
+                                                             {"von": "2027-05-01"}, "x"]}), encoding="utf-8")
+        p.eq("pr ferien_lesen: nur lesbare Zeiträume", m.ferien_lesen(), [("2027-03-22", "2027-04-02")])
+
+    # dieselben Rechnungen wie die Seite: Feiertage (js/app.js) und Wiesn (js/katzinger.js), 1990–2100
+    ft = re.search(r"^const _ftCache=\{\};\nfunction feiertageJahr\(y\)\{.*?^\}$", (WURZEL / "js" / "app.js").read_text(encoding="utf-8"), re.S | re.M)
+    wi = re.search(r"^function wiesn\(y\)\{.*?^\}$", (WURZEL / "js" / "katzinger.js").read_text(encoding="utf-8"), re.S | re.M)
+    p.wahr("pr Abgleich: Rechnungen der Seite gefunden (feiertageJahr, wiesn)", ft and wi)
+    js = js_wert(p, "pr Abgleich", ft.group(0) + "\n" + wi.group(0), "Array.from({length:111},(_,i)=>[1990+i,feiertageJahr(1990+i),wiesn(1990+i)])") if ft and wi else None
+    if js is not None:
+        p.eq("pr Abgleich: Feiertage wie js/app.js", [y for y, f, _ in js if m.feiertage(y) != f], [])
+        p.eq("pr Abgleich: Wiesn wie js/katzinger.js", [y for y, _, wz in js if [x.isoformat() for x in ef.wiesn(y)] != wz], [])
+        p.eq("pr Abgleich: alle Jahre", len(js), 111)
+
+
+def pr_szenario(d):
+    """Daten für die Auswertung am Mi 10.03.2027 (Ferien ab 22.3.): Rohverlauf von acht Wochen und Events in der Nähe.
+    Musterplatz: sechs Mo–Do-Tage vormittags 60–100 %, ein auffälliger Tag, ein Event-Tag, heute bis 10 Uhr gemessen.
+    Beispielhof: dienstags 30 %, an vier von fünf Konzert-Donnerstagen 17–22 Uhr voll. Übungsfeld: Mo–Do 50 %, auch an
+    zwei viertägigen Festen in der Nähe."""
+    D = date.fromisoformat
+    tage = {}
+
+    def setze(tag, kennung, gesamt, proz, bis=1425):
+        tage.setdefault(D(tag), {})[kennung] = (pr_tag(gesamt, proz, bis), gesamt)
+    stufen = lambda mitte: lambda t: 20 if t < 600 else mitte if t < 960 else 30
+    for tag, mitte in zip(("2027-02-22", "2027-02-23", "2027-02-24", "2027-02-25", "2027-03-01", "2027-03-02"), (60, 70, 80, 96, 97, 100)):
+        setze(tag, "musterplatz", 400, stufen(mitte))
+    setze("2027-03-03", "musterplatz", 400, lambda t: 100 if 960 <= t <= 1110 else stufen(80)(t))       # abends voll, ohne Event
+    setze("2027-03-04", "musterplatz", 400, lambda t: 100 if 1080 <= t <= 1350 else stufen(80)(t))      # Event 20:30
+    setze("2027-03-10", "musterplatz", 400, lambda t: 20 if t < 600 else 80, bis=600)
+    for tag in ("2027-02-02", "2027-02-09", "2027-02-16", "2027-02-23", "2027-03-02", "2027-03-09", "2027-02-25"):
+        setze(tag, "beispielhof", 120, lambda t: 30)
+    for tag in ("2027-01-28", "2027-02-04", "2027-02-11", "2027-02-18"):
+        setze(tag, "beispielhof", 120, lambda t: 100 if 1020 <= t <= 1320 else 30)
+    tag = D("2027-01-13")
+    while tag < D("2027-03-10"):
+        if tag.weekday() < 4:
+            setze(tag.isoformat(), "uebungsfeld", 250, lambda t: 50)
+        tag += timedelta(days=1)
+    pr_verlauf(d, tage, {D("2027-03-09"): {"beispielhof": "2027-03-09T06:00 " + "g" * 40}})
+    (d / "ferien.json").write_text(json.dumps({"ferien": [{"von": "2027-03-22", "bis": "2027-04-02", "name": "Osterferien"}]}), encoding="utf-8")
+    ev = lambda eid, tag, beginn, ort, titel, art, ende=None, offen=False: {"id": eid, "tag": tag, "beginn": beginn, "ende": ende, "ort": ort, "titel": titel,
+                                                                           "art": art, "quelle": "hand", "uhrzeit_offen": offen}
+    liste = [ev("a1", "2027-03-04", 1230, "Musterarena", "FC Muster – SV Beispiel", "fussball"),
+             *[ev(f"k{i}", tag, 1200, "Probehalle", "Probekonzert", "konzert") for i, tag in
+               enumerate(("2027-01-28", "2027-02-04", "2027-02-11", "2027-02-18", "2027-02-25", "2027-03-10", "2027-03-12"))],
+             ev("f1", "2027-02-01", None, "Testwiese", "Probefest", "fest", "2027-02-04"), ev("f2", "2027-02-15", None, "Testwiese", "Probefest", "fest", "2027-02-18"),
+             ev("f3", "2027-03-20", None, "Testwiese", "Probefest", "fest", "2027-03-28"),
+             ev("a2", "2027-03-11", 1230, "Musterarena", "FC Muster – SV Beispiel", "fussball"),
+             ev("a3", "2027-04-06", 1230, "Musterarena", "FC Muster – SV Übung", "fussball", offen=True),
+             ev("a4", "2027-04-07", 1230, "Musterarena", "FC Muster – SV Übung", "fussball"),          # 28 Tage voraus: nicht mehr dabei
+             ev("x1", "2027-03-12", 1200, "Fernort", "Fernkonzert", "konzert"),                         # keine Anlage in Reichweite
+             ev("x2", "2027-03-12", 1200, "Nirgendwo", "Ohne Lage", "konzert"),
+             ev("x3", "2027-03-12", 1440, "Musterarena", "Schief", "konzert"),
+             ev("x4", "2027-03-12", 1200, "Musterarena", "Schief", "konzert", "2027-03-11"),
+             {"tag": "2027-03-12", "ort": "Musterarena"}, "Unsinn"]
+    orte = dict(PR_ORTE, Fernort={"lat": breite(100), "lon": 11.5}, Kaputt={"lat": "x", "lon": 1})
+    (d / "ereignisse.json").write_text(json.dumps({"v": 1, "stand": "2027-03-10T08:00:00+01:00", "quellen": {}, "orte": orte, "liste": liste}), encoding="utf-8")
+
+
+def pruefe_pr_lauf(p):
+    """main() von Anfang bis Ende gegen die nachgestellte Schnittstelle, dann der Aufruf --test"""
+    m = p.modul("fetch_pr")
+    pausen, ausgaben = [], []
+    zeit_ersatz = types.SimpleNamespace(time=lambda: 1_800_000_000.0, sleep=pausen.append)
+    T = lambda *a: datetime(*a, tzinfo=BERLIN)
+    heute = date(2027, 3, 10)
+    kette = "g" * 13 + "ggmmhggg" + "gggghm?g" + "g" * 22          # ab Mi 9 Uhr 51 Fenster; Fr und Sa mit Spitzen, ? = unbekannte Stufe
+    antworten = {"mup": pr_antwort(380, 400, "10.03.2027 10:21", T(2027, 3, 10, 9), kette), "bsh": (404, '{"message":"not found"}'),
+                 "%C3%BCbf": pr_antwort(120, 250, "10.03.2027 10:20")}
+    regeln = [(f"/api/auslastung/{c}$", lambda a, c=c: antworten[c]) for c in antworten]
+
+    def lauf_main(wann):
+        del pausen[:]
+        with p.umgebung(PR_JETZT=wann), netz(p, regeln) as abrufe:
+            aus, r = starte(p, m.main)
+        ausgaben.append(aus)
+        return aus, r, [x["url"].rsplit("/", 1)[1] for x in abrufe]
+
+    def ausblick(erster, alltag, mit_event):
+        aus = []
+        for i in range(28):
+            d = heute + timedelta(days=i)
+            eigen = i == 0 or (d.weekday() < 4 and not date(2027, 3, 22) <= d <= date(2027, 4, 2))
+            aus.append({"tag": d.isoformat(), "s": (erster if i == 0 else alltag) if eigen else "?", "q": "eigen" if eigen else "keine", "e": d.isoformat() in mit_event})
+        return aus
+    streifen = lambda anlage: [(x["tag"], x["q"], "".join(x["f"]), x["e"]) for x in anlage["tage"]]
+
+    with p.ordner() as d, p.setze(m, "OUT", d), p.setze(m, "ANLAGEN", PR_ANLAGEN), p.setze(m, "ARENA", "Musterarena"), p.setze(m, "time", zeit_ersatz), \
+            p.setze(m, "TEST", None), p.setze(sys, "argv", ["fetch_pr.py"]):
+        pr_szenario(d)
+        ziel = d / "pr.json"
+        aus, r, urls = lauf_main("2027-03-10T10:23")
+        p.eq("pr main (1): läuft durch, je Anlage ein Abruf, Pausen dazwischen", (r, urls, pausen), (None, ["mup", "bsh", "%C3%BCbf"], [0.3, 0.3]))
+        p.eq("pr main (1): Protokoll nur mit Anzahlen und Fehlerarten", aus,
+             "P+R: 3 Anlagen – 2 gültige Werte, 0 ohne gültigen Wert (zu alt oder unplausibel), 1 Fehler\nFehlerarten: HTTP 404 ×1\n"
+             "Rohverlauf: Wert gespeichert\ngespeichert: 3 Anlagen, 5 Ereignisse in den nächsten 28 Tagen\n")
+        daten = lies(ziel)
+        ist, soll = schema(daten), schema(lies(WURZEL / "pruefung" / "vorlagen" / "pr-beispiel.json"))
+        p.eq("pr main (1): Schlüssel wie die Vorlage pr-beispiel.json", sorted({x for x, _ in ist} ^ {x for x, _ in soll}), [])
+        p.eq("pr main (1): Typen wie die Vorlage (Trend auch null)", sorted(ist - soll - {(".anlagen.*.jetzt.trend", "NoneType")}), [])
+        p.eq("pr main (1): Kopf", {k: daten[k] for k in ("v", "stand", "quelle", "stufen")},
+             {"v": 1, "stand": "2027-03-10T10:23:00+01:00", "quelle": "P+R Park & Ride GmbH", "stufen": {"m": 75, "v": 95}})
+        p.eq("pr main (1): alle gezählten Anlagen", list(daten["anlagen"]), ["musterplatz", "beispielhof", "uebungsfeld"])
+        roh = lies(d / "pr" / "2027-03.json")["tage"]["2027-03-10"]
+        p.eq("pr main (1): Rohverlauf – Wert roh, nicht lesbare Anlage mit Lücke, Prognose des Betreibers",
+             (roh["t"][-1], {k: x[-1] for k, x in roh["b"].items()}, {len(x) for x in roh["b"].values()} == {len(roh["t"])}, roh["g"], roh["p"]),
+             (623, {"musterplatz": 380, "beispielhof": None, "uebungsfeld": 120}, True, {"musterplatz": 400, "uebungsfeld": 250}, {"musterplatz": "2027-03-10T09:00 " + kette}))
+
+        mp = daten["anlagen"]["musterplatz"]
+        p.eq("pr Musterplatz: jetzt (Trend gegen den Wert vor 30 min), heute, Tagesart", (mp["name"], mp["seite"], mp["gesamt"], mp["jetzt"], mp["heute"], mp["tagesart"]),
+             ("Musterplatz", "https://www.parkundride.de/musterplatz", 400, {"zeit": "2027-03-10T10:21:00+01:00", "belegt": 380, "frei": 20, "proz": 95, "trend": "auf"},
+              [[t, 20] for t in range(300, 600, 15)] + [[600, 80], [623, 95]], "mo-do"))
+        p.eq("pr Musterplatz: üblich aus 6 Tagen (Event-Tag und auffälliger Tag nicht dabei)", mp["ueblich"],
+             {"n": 6, "kurve": [[h, 20, 20, 20] if h < 600 else [h, 88, 73, 97] if h < 960 else [h, 30, 30, 30] for h in range(300, 1440, 30)]})
+        p.eq("pr Musterplatz: Prognose = üblich + Abweichung von jetzt, die über 3 h ausläuft", mp["prognose"],
+             [[630, 95], [660, 94], [690, 92], [720, 91], [750, 90], [780, 89]] + [[h, 88] for h in range(810, 960, 30)] + [[h, 30] for h in range(960, 1440, 30)])
+        p.eq("pr Musterplatz: voll ab (an 3 von 6 Tagen), sicher bis", (mp["voll"], mp["sicher_bis"]), ({"ab": 600, "k": 3, "n": 6}, 570))
+        p.eq("pr Musterplatz: 7 Tage (eigen; Fr–So Betreiber-Muster; Event ohne belegte Wirkung -> ?)", streifen(mp), [
+            ("2027-03-10", "eigen", "?ggvmmgg", []), ("2027-03-11", "eigen", "?ggmmm??", [5, 6, 7]), ("2027-03-12", "betreiber", "ggmmvggg", []),
+            ("2027-03-13", "betreiber", "ggggvm?g", []), ("2027-03-14", "betreiber", "gggggggg", []), ("2027-03-15", "eigen", "?ggmmmgg", []),
+            ("2027-03-16", "eigen", "?ggmmmgg", [])])
+        p.eq("pr Musterplatz: Ausblick (Fr–So und Ferien ohne eigene Daten)", mp["ausblick"], ausblick("v", "m", {"2027-03-11", "2027-04-06"}))
+        p.eq("pr Musterplatz: auffälliger Tag", mp["auffaellig"], [{"tag": "2027-03-03", "proz": 100, "ueblich": 30}])
+
+        bh = daten["anlagen"]["beispielhof"]
+        p.eq("pr Beispielhof: nicht lesbar – Plätze aus dem Verlauf, kein Wert", (bh["gesamt"], bh["jetzt"], bh["heute"], bh["ueblich"]["n"], bh["voll"], bh["sicher_bis"], bh["auffaellig"]),
+             (120, None, [], 6, None, 1440, []))
+        p.eq("pr Beispielhof: belegte Event-Wirkung in der Prognose (heute Konzert um 20 Uhr)", bh["prognose"], [[h, 86 if 1020 <= h <= 1320 else 30] for h in range(630, 1440, 30)])
+        p.eq("pr Beispielhof: 7 Tage (Event-Wirkung hebt auch das Betreiber-Muster; Muster endet am So)", streifen(bh), [
+            ("2027-03-10", "eigen", "?ggggmmm", [5, 6]), ("2027-03-11", "eigen", "?ggggggg", []), ("2027-03-12", "betreiber", "gggggmmm", [5, 6]),
+            ("2027-03-13", "betreiber", "gggggggg", []), ("2027-03-14", "betreiber", "gg??????", []), ("2027-03-15", "eigen", "?ggggggg", []),
+            ("2027-03-16", "eigen", "?ggggggg", [])])
+        p.eq("pr Beispielhof: Ausblick", bh["ausblick"], ausblick("m", "g", {"2027-03-10", "2027-03-12"}))
+
+        uf = daten["anlagen"]["uebungsfeld"]
+        n_uf = sum(1 for i in range(1, 57) if (heute - timedelta(days=i)).weekday() < 4)     # Festtage ohne Wirkung (Stand „keine“) zählen mit
+        p.eq("pr Übungsfeld: ohne Werte vor 30 min kein Trend; Prognose nähert sich üblich", (uf["jetzt"], uf["heute"], uf["ueblich"]["n"], uf["prognose"][:6], uf["prognose"][-1], uf["voll"], uf["sicher_bis"]),
+             ({"zeit": "2027-03-10T10:20:00+01:00", "belegt": 120, "frei": 130, "proz": 48, "trend": None}, [[623, 48]], n_uf,
+              [[630, 48], [660, 48], [690, 49], [720, 49], [750, 49], [780, 50]], [1410, 50], None, 1440))
+        p.eq("pr Übungsfeld: 7 Tage ohne Betreiber-Muster", [(x["q"], "".join(x["f"])) for x in uf["tage"]],
+             [("eigen", "?ggggggg")] * 2 + [("keine", "????????")] * 3 + [("eigen", "?ggggggg")] * 2)
+        p.eq("pr Übungsfeld: Ausblick (Fest 20.–28.3.)", uf["ausblick"], ausblick("g", "g", {f"2027-03-{t}" for t in range(20, 29)}))
+
+        mehr = " · Betreiber: bei Veranstaltungen in der Arena höhere Auslastung"
+        konzert = {"beispielhof": {"stand": "belegt", "text": "bei 4 von 5 Abendterminen unter der Woche voll, frühestens 17:00"}}
+        spiel = {"musterplatz": {"stand": "vermutet", "text": "noch zu wenig gemessen (1 von 1)" + mehr}}
+        p.eq("pr main (1): Ereignisse der nächsten 28 Tage mit Stand je Anlage (schiefe und ferne entfallen)", daten["ereignisse"], [
+            {"tag": "2027-03-10", "beginn": 1200, "ende": None, "ort": "Probehalle", "titel": "Probekonzert", "art": "konzert", "uhrzeit_offen": False, "anlagen": konzert},
+            {"tag": "2027-03-11", "beginn": 1230, "ende": None, "ort": "Musterarena", "titel": "FC Muster – SV Beispiel", "art": "fussball", "uhrzeit_offen": False, "anlagen": spiel},
+            {"tag": "2027-03-12", "beginn": 1200, "ende": None, "ort": "Probehalle", "titel": "Probekonzert", "art": "konzert", "uhrzeit_offen": False, "anlagen": konzert},
+            {"tag": "2027-03-20", "beginn": None, "ende": "2027-03-28", "ort": "Testwiese", "titel": "Probefest", "art": "fest", "uhrzeit_offen": False,
+             "anlagen": {"uebungsfeld": {"stand": "keine", "text": "keine messbare Wirkung (8 Tage)"}}},
+            {"tag": "2027-04-06", "beginn": 1230, "ende": None, "ort": "Musterarena", "titel": "FC Muster – SV Übung", "art": "fussball", "uhrzeit_offen": True, "anlagen": spiel}])
+
+        # 9 min später: nicht gefragt, nichts geschrieben
+        vorher = ziel.read_bytes()
+        aus, r, urls = lauf_main("2027-03-10T10:32")
+        p.eq("pr main (2): 9 min nach dem letzten Wert wird nicht gefragt", (r, urls, ziel.read_bytes() == vorher, aus),
+             (None, [], True, "letzter Wert jünger als 10 min – nichts abgefragt, nichts geschrieben\n"))
+        # eingefrorene Zählung: dieselben Zeiten 31/32 min später
+        aus, r, urls = lauf_main("2027-03-10T10:52")
+        p.eq("pr main (3): eingefrorene Zählung zählt nicht, nichts geschrieben", (r, len(urls), ziel.read_bytes() == vorher, aus.splitlines()[0], aus.splitlines()[-1]),
+             (None, 3, True, "P+R: 3 Anlagen – 0 gültige Werte, 2 ohne gültigen Wert (zu alt oder unplausibel), 1 Fehler", "nichts Neues – nichts geschrieben"))
+        # Überzählung (120 % gilt), Zeitüberschreitung, unlesbare Antwort
+        antworten.update({"mup": pr_antwort(480, 400, "10.03.2027 10:58"), "bsh": TimeoutError("timed out"), "%C3%BCbf": pr_antwort(0, 0, "10.03.2027 10:58")})
+        aus, r, urls = lauf_main("2027-03-10T11:00")
+        daten = lies(ziel)
+        p.eq("pr main (4): 120 % gilt (roh gespeichert, angezeigt 100 %), Fehlerarten gezählt",
+             (r, aus.splitlines()[1], daten["anlagen"]["musterplatz"]["jetzt"], daten["anlagen"]["musterplatz"]["heute"][-1],
+              lies(d / "pr" / "2027-03.json")["tage"]["2027-03-10"]["b"]["musterplatz"][-1]),
+             (None, "Fehlerarten: Antwort unlesbar ×1, Zeitüberschreitung ×1", {"zeit": "2027-03-10T10:58:00+01:00", "belegt": 400, "frei": 0, "proz": 100, "trend": "auf"},
+              [660, 100], 480))
+        p.eq("pr main (4): ohne neuen Wert bleibt der letzte (höchstens 6 h alt)", daten["anlagen"]["uebungsfeld"]["jetzt"]["zeit"], "2027-03-10T10:20:00+01:00")
+        # über 120 %: null im Verlauf, „jetzt“ bleibt der letzte gültige
+        antworten.update({"mup": pr_antwort(481, 400, "10.03.2027 11:08"), "bsh": (404, ""), "%C3%BCbf": pr_antwort(125, 250, "10.03.2027 11:09")})
+        aus, r, urls = lauf_main("2027-03-10T11:10")
+        daten, roh = lies(ziel), lies(d / "pr" / "2027-03.json")["tage"]["2027-03-10"]
+        p.eq("pr main (5): über 120 % gilt nicht", (r, roh["b"]["musterplatz"][-1], roh["b"]["uebungsfeld"][-1], daten["anlagen"]["musterplatz"]["jetzt"]["zeit"],
+                                                    daten["anlagen"]["uebungsfeld"]["jetzt"]["proz"]), (None, None, 125, "2027-03-10T10:58:00+01:00", 50))
+        # pr.json fehlt: ein dichter Lauf wertet den Verlauf aus, ohne zu fragen
+        ziel.unlink()
+        aus, r, urls = lauf_main("2027-03-10T11:15")
+        p.eq("pr main (6): ohne pr.json Auswertung ohne Abruf", (r, urls, list(lies(ziel)["anlagen"]), lies(ziel)["anlagen"]["musterplatz"]["jetzt"]),
+             (None, [], ["musterplatz", "beispielhof", "uebungsfeld"], None))
+        # nichts lesbar: Abbruch mit Fehler, Datei bleibt
+        vorher = ziel.read_bytes()
+        antworten.update({"mup": urllib.error.URLError("weg"), "bsh": (503, ""), "%C3%BCbf": TimeoutError("timed out")})
+        aus, r, urls = lauf_main("2027-03-10T11:30")
+        p.eq("pr main (7): nichts lesbar -> Abbruch mit Meldung (Lauf scheitert), Datei bleibt", (type(r), str(r), len(urls), ziel.read_bytes() == vorher, aus.splitlines()[1]),
+             (SystemExit, "keine Anlage lesbar – alte Daten bleiben", 3, True, "Fehlerarten: HTTP 503 ×1, Netz ×1, Zeitüberschreitung ×1"))
+        p.eq("pr main: Protokolle ohne Anlagen (Namen, Kennungen, Codes)", sorted({x for a in PR_ANLAGEN for x in a[:3] for aus in ausgaben if x in aus}), [])
+        p.eq("pr main: nur diese Dateien", sorted(str(x.relative_to(d)) for x in d.rglob("*") if x.is_file()),
+             ["ereignisse.json", "ferien.json", "pr.json", "pr/2027-01.json", "pr/2027-02.json", "pr/2027-03.json"])
+
+    # Aufruf „--test ORDNER“ mit PR_OUT und PR_JETZT: Antworten aus Dateien (Code als Dateiname, auch mit Umlaut)
+    with p.ordner() as d:
+        (d / "quelle").mkdir()
+        (d / "quelle" / "mup.json").write_text(json.dumps(pr_antwort(10, 400, "13.01.2027 07:59")), encoding="utf-8")
+        (d / "quelle" / "übf.json").write_text(json.dumps(pr_antwort(5, 250, "13.01.2027 08:00")), encoding="utf-8")
+        pr_verlauf(d / "ziel", {date(2027, 1, 12): {"musterplatz": (pr_tag(400, lambda t: 100), 400)}})      # ein voller Tag: zu wenig für Kurven
+        try:
+            with p.setze(sys, "argv", ["fetch_pr.py", "--test", str(d / "quelle")]), p.umgebung(PR_OUT=str(d / "ziel"), PR_JETZT="2027-01-13T08:00"):
+                t = p.modul("fetch_pr", neu=True)
+                p.eq("pr --test: Ordner aus Aufruf und Umgebung", (t.TEST, t.OUT), (d / "quelle", d / "ziel"))
+                del pausen[:]
+                with p.setze(t, "ANLAGEN", PR_ANLAGEN), p.setze(t, "time", zeit_ersatz), netz(p, []) as abrufe:
+                    aus, r = starte(p, t.main)
+                neu = lies(d / "ziel" / "pr.json")
+                p.eq("pr --test: Lauf aus Dateien, ohne Netz und Pausen", (r, abrufe, pausen, list(neu["anlagen"]), neu["anlagen"]["uebungsfeld"]["jetzt"]["belegt"],
+                                                                           "FileNotFoundError ×1" in aus), (None, [], [], ["musterplatz", "uebungsfeld"], 5, True))
+                mp = neu["anlagen"]["musterplatz"]
+                p.eq("pr --test: unter 4 Tagen keine eigenen Kurven, kein „voll ab“, nur „?“", (mp["ueblich"], mp["prognose"], mp["voll"], mp["sicher_bis"], mp["tage"][0]["q"], mp["ausblick"][0]["s"]),
+                     ({"n": 1, "kurve": []}, [], None, None, "keine", "?"))
+        finally:
+            with p.setze(sys, "argv", ["fetch_pr.py"]), p.umgebung(PR_OUT=None):
+                p.modul("fetch_pr", neu=True)
+
+
+def pruefe_pr_faelle(p):
+    """Auswertung in Grenzfällen: Event-Wirkung in der Prognose nicht doppelt, mehrtägige Feste je Fest gemessen,
+    Orte mit Events an fast jedem Wochenende"""
+    m = p.modul("fetch_pr")
+    T = lambda *a: datetime(*a, tzinfo=BERLIN)
+    D = date.fromisoformat
+    ev = lambda eid, tag, beginn, ort, titel, ende=None: {"id": eid, "tag": tag.isoformat(), "beginn": beginn, "ende": ende and ende.isoformat(), "ort": ort,
+                                                         "titel": titel, "art": "konzert" if beginn else "fest", "quelle": "hand", "uhrzeit_offen": False}
+
+    def welt(d, kennung, gesamt, von, bis, proz, liste):
+        """Rohverlauf einer Anlage von … bis (ohne bis) im 15-min-Raster – proz(Tag, Minute) -> % oder None –, dazu die Events"""
+        tage, t = {}, von
+        while t < bis:
+            werte = {x: round(gesamt * proz(t, x) / 100) for x in range(300, 1426, 15) if proz(t, x) is not None}
+            if werte:
+                tage[t] = {kennung: (werte, gesamt)}
+            t += timedelta(days=1)
+        pr_verlauf(d, tage)
+        (d / "ferien.json").write_text('{"ferien": []}', encoding="utf-8")
+        (d / "ereignisse.json").write_text(json.dumps({"v": 1, "stand": "x", "quellen": {}, "orte": PR_ORTE, "liste": liste}), encoding="utf-8")
+
+    p.eq("pr gruppe: (Ort, Klasse); mehrtägige Feste dazu ihr Titel ohne Zahlen, Messen und Shows je Ort",
+         [m.gruppe({"ort": "Testwiese", "klasse": k, "titel": t, "art": a}) for k, t, a in (
+             ("werktag-abend", "FC Muster – SV Beispiel", "fussball"), ("mehrtaegig", "Probefest 2027", "fest"), ("mehrtaegig", "probefest", "fest"),
+             ("mehrtaegig", "30. Übungs-Fest", "fest"), ("mehrtaegig", "Übungsmesse 2027", "messe"), ("mehrtaegig", "Probeshow", "sonstiges"))],
+         [("Testwiese", "werktag-abend"), ("Testwiese", "mehrtaegig", "probefest"), ("Testwiese", "mehrtaegig", "probefest"),
+          ("Testwiese", "mehrtaegig", "übungs fest"), ("Testwiese", "mehrtaegig"), ("Testwiese", "mehrtaegig")])
+
+    with p.setze(m, "ANLAGEN", PR_ANLAGEN), p.setze(m, "ARENA", "Musterarena"):
+        # Event-Tag, an dem es genau so voll ist wie an den Event-Tagen zuvor: die Prognose bleibt bei der Erwartung (80 %),
+        # statt die Wirkung, die der jetzige Wert schon zeigt, noch einmal aufzuschlagen
+        heute = D("2027-03-10")                                     # Mittwoch, Konzert um 20 Uhr
+        mittwoche = [heute - timedelta(days=7 * i) for i in range(1, 7)]
+        ev_kurve = lambda x: 80 if 960 <= x <= 1320 else 40
+        with p.ordner() as d, p.setze(m, "OUT", d):
+            welt(d, "musterplatz", 400, heute - timedelta(days=56), heute + timedelta(days=1),
+                 lambda t, x: (ev_kurve(x) if t in mittwoche or (t == heute and x <= 1110) else None if t == heute else 40) if t.weekday() < 4 else None,
+                 [ev(f"k{i}", t, 1200, "Musterarena", "Probekonzert") for i, t in enumerate(mittwoche + [heute])])
+            daten = m.auswerten(T(2027, 3, 10, 18, 35), {"musterplatz": {"belegt": 320, "gesamt": 400, "zeit": T(2027, 3, 10, 18, 33), "p": None}}, {})
+        mp = daten["anlagen"]["musterplatz"]
+        p.eq("pr Prognose am Event-Tag: Wirkung belegt, jetzt so voll wie erwartet -> bleibt bei 80 %, nicht doppelt (100 %)",
+             (daten["ereignisse"][0]["anlagen"]["musterplatz"]["stand"], mp["ueblich"]["n"], mp["prognose"]),
+             ("belegt", 26, [[h, 80] for h in range(1140, 1321, 30)] + [[h, 40] for h in range(1350, 1440, 30)]))
+
+        # zwei Feste am selben Ort: Ein langes Winterfest ohne Wirkung bestimmt nicht den Stand des Herbstfests
+        heute = D("2027-09-10")
+        with p.ordner() as d, p.setze(m, "OUT", d):
+            welt(d, "uebungsfeld", 250, D("2026-10-01"), heute, lambda t, x: 50,
+                 [ev("w", D("2026-11-24"), None, "Testwiese", "Winterfest", D("2026-12-23")), ev("h", D("2027-09-18"), None, "Testwiese", "Herbstfest", D("2027-10-03"))])
+            daten = m.auswerten(T(2027, 9, 10, 12, 0), {}, {})
+        p.eq("pr Feste je Fest gemessen: das Herbstfest ist noch nicht gemessen (nicht „keine Wirkung“ wegen des Winterfests)",
+             [(e["titel"], e["anlagen"]) for e in daten["ereignisse"]], [("Herbstfest", {"uebungsfeld": {"stand": "vermutet", "text": "noch nicht gemessen"}})])
+
+        # Konzert an jedem Samstag der letzten zehn Wochen (davor Samstage ohne): gemessen wird gegen die nächsten Samstage
+        # ohne Event, auch wenn sie mehr als 4 Wochen zurückliegen
+        heute = D("2027-03-13")
+        samstage = [heute - timedelta(days=7 * i) for i in range(0, 11)]
+        for name, kurve, stand, text, n in (
+                ("ohne Wirkung", lambda x: 30, "keine", "keine messbare Wirkung (10 Events)", 8),
+                ("mit Wirkung", lambda x: 70 if 960 <= x <= 1320 else 30, "belegt", "bei 10 von 10 Abendterminen am Wochenende deutlich voller als üblich", 0)):
+            with p.ordner() as d, p.setze(m, "OUT", d):
+                welt(d, "musterplatz", 400, D("2026-10-01"), heute, lambda t, x: kurve(x) if t in samstage else 30,
+                     [ev(f"s{i}", t, 1200, "Musterarena", "Probekonzert") for i, t in enumerate(samstage)])
+                daten = m.auswerten(T(2027, 3, 13, 9, 0), {}, {})
+            mp, heute_ev = daten["anlagen"]["musterplatz"], daten["ereignisse"][0]["anlagen"]["musterplatz"]
+            p.eq(f"pr Events an jedem Samstag ({name}): gemessen; ohne Wirkung zählen die Samstage für „üblich“, sonst trägt die Event-Kurve die Prognose",
+                 (heute_ev, mp["ueblich"]["n"], mp["tage"][0]["q"], len(mp["prognose"]) > 0, max(x for _, x in mp["prognose"]) if mp["prognose"] else None),
+                 ({"stand": stand, "text": text}, n, "eigen" if n else "keine", True, 30 if n else 70))
+
+
+# ---------- fetch_ereignisse.py
+EV_ORTE = {"Musterarena": (breite(1.99), 11.5), "Probehalle": (breite(5.99), 11.5), "Testwiese": (breite(30.5), 11.5)}
+FC, GAST1, GAST2, GAST3 = (40, "FC Muster"), (901, "SV Beispiel"), (902, "TSV Probe"), (903, "SC Übung")
+
+
+def oldb_spiel(nr, utc, heim, gast, liga="bl1", spieltag=20, ort=None, gruppe=None, lokal=None):
+    """Spiel im Aufbau von OpenLigaDB (heim/gast: (Nummer, Name)); lokal: Ortszeit der Quelle (sonst aus utc)"""
+    if lokal is None and utc:
+        lokal = datetime.fromisoformat(utc.replace("Z", "+00:00")).astimezone(BERLIN).replace(tzinfo=None).isoformat()
+    return {"matchID": nr, "matchDateTime": lokal, "matchDateTimeUTC": utc, "leagueShortcut": liga,
+            "group": {"groupName": gruppe or f"{spieltag}. Spieltag", "groupOrderID": spieltag},
+            "team1": {"teamId": heim[0], "teamName": heim[1]}, "team2": {"teamId": gast[0], "teamName": gast[1]} if gast else None, "location": ort}
+
+
+def op_event(name, start, ende=None, ort="Probehalle", typ="Event"):
+    e = {"@type": typ, "name": name, "startDate": start}
+    if ende:
+        e["endDate"] = ende
+    if ort is not None:
+        e["location"] = {"@type": "Place", "name": ort} if isinstance(ort, str) else ort
+    return e
+
+
+def op_seite(*events, mehr=""):
+    """Seite der Veranstaltungsliste: JSON-LD-ItemList wie beim Olympiapark (None und fertige ListItems bleiben, wie sie sind)"""
+    liste = {"@context": "https://schema.org", "@type": "ItemList", "itemListElement": [
+        e if e is None or e.get("@type") == "ListItem" else {"@type": "ListItem", "position": i + 1, "item": e} for i, e in enumerate(events)]}
+    return f'<html><head><script type="application/ld+json">{json.dumps(liste)}</script>{mehr}</head><body><h1>Veranstaltungen</h1></body></html>'
+
+
+def ev_daten():
+    """Quellen am So 10.01.2027 (Saison 2026): Spiele (OpenLigaDB) und zwei Seiten der Veranstaltungsliste"""
+    team = [
+        oldb_spiel(1, "2027-01-03T14:30:00Z", FC, GAST1, spieltag=16),                                    # vergangen
+        oldb_spiel(2, "2027-01-16T14:30:00Z", FC, GAST2, spieltag=18),
+        oldb_spiel(3, "2027-01-23T14:30:00Z", FC, GAST3, spieltag=19),                                    # Zeit noch Platzhalter
+        oldb_spiel(4, "2027-01-30T17:30:00Z", GAST1, FC, spieltag=20),                                    # auswärts
+        oldb_spiel(5, "2027-02-17T20:00:00Z", FC, GAST2, liga="ucl", spieltag=9, gruppe="Achtelfinale", ort={"locationStadium": "Musterarena", "locationCity": "Musterstadt"}),
+        oldb_spiel(6, "2027-02-17T20:00:00Z", FC, GAST2, liga="ucl2026", spieltag=9),                     # Duplikat mit Platzhaltern
+        oldb_spiel(7, "2027-05-22T18:00:00Z", FC, GAST3, liga="dfb", spieltag=6, gruppe="Finale"),       # Endspiel, neutraler Ort
+        oldb_spiel(8, "2027-02-03T19:45:00Z", FC, GAST1, liga="dfb", spieltag=4, ort={"locationStadium": "Ausweichstadion"}),
+        oldb_spiel(9, "2026-08-08T18:30:00Z", FC, GAST1, liga="dflsc", spieltag=1),                       # Supercup
+        oldb_spiel(10, "2027-05-15T13:30:00Z", FC, GAST2, spieltag=33),                                   # wirklich gleichzeitig, Sommerzeit
+        oldb_spiel(11, "2027-02-06T14:30:00Z", FC, None, spieltag=21),                                    # Gegner offen
+        oldb_spiel(None, "2027-02-13T17:30:00Z", FC, GAST3, spieltag=22),                                 # ohne Nummer
+        oldb_spiel(13, None, FC, GAST1, spieltag=23, lokal="2027-02-27T18:30:00"),                         # nur Ortszeit
+        oldb_spiel(14, None, FC, GAST2, spieltag=24, lokal="bald"),                                       # keine Zeit
+        oldb_spiel(15, "2027-06-05T19:00:00Z", FC, GAST3, liga="ucl", spieltag=13, gruppe="Finale", ort={"locationStadium": "Musterarena"}),
+        "Unsinn"]
+    liga = [oldb_spiel(100 + i, utc, GAST1, GAST2, spieltag=st) for i, (st, utc) in enumerate((
+        (18, "2027-01-16T14:30:00Z"), (18, "2027-01-17T16:30:00Z"), (19, "2027-01-23T14:30:00Z"), (19, "2027-01-23T14:30:00Z"), (19, "2027-01-23T14:30:00Z"),
+        (21, "2027-02-06T14:30:00Z"), (33, "2027-05-15T13:30:00Z"), (33, "2027-05-15T13:30:00Z")))] + [{"group": None}, "x"]
+    rbm = (40_000, "EHC Muster")
+    eis = [oldb_spiel(21, "2027-01-12T18:30:00Z", rbm, GAST1, liga="del", spieltag=40), oldb_spiel(22, "2027-01-14T18:30:00Z", GAST2, rbm, liga="del", spieltag=41),
+           oldb_spiel(23, "2027-01-16T13:00:00Z", rbm, GAST2, liga="del", spieltag=42, ort={"locationStadium": "Probehalle Musterstadt"}),
+           oldb_spiel(24, "2027-01-18T18:30:00Z", rbm, GAST3, liga="del", spieltag=43, ort={"locationStadium": "Ausweichhalle"}), None]
+    seite1 = op_seite(
+        op_event("Probekonzert", "2027-01-13 19:30", "2027-01-13 22:00"),
+        op_event("Flohmarkt der Muster", "2027-01-01 08:00", "2027-01-12 18:00"),                     # Dauereintrag (11 Tage)
+        op_event("Ohne Ort", "2027-01-14 20:00", ort=None),
+        op_event("Abend auf der Nebenbühne", "2027-01-14 20:00", ort="Nebenbühne"),
+        op_event("Probekonzert", "2027-01-13 20:00"),                                                # doppelt
+        None, {"@type": "ListItem", "position": 7, "item": None},
+        op_event("Musterschau", "2027-01-15 10:00", "2027-01-25 18:00"),                             # 10 Tage: gerade noch kein Dauereintrag (Show-Reihe)
+        op_event("Nachtkonzert", "2027-01-14 20:00", "2027-01-15 01:00", typ="MusicEvent"),          # bis nach Mitternacht
+        op_event("Basketball: Muster gegen Beispiel", "2027-01-20", ort="Musterarena", typ="SportsEvent"),
+        op_event("Rock &amp; Roll", "2027-01-21T20:00:00+01:00", ort=[{"@type": "Place", "name": "Probehalle"}]),
+        op_event("Ohne Beginn", "bald"),
+        mehr='<script type="application/ld+json">{kaputt</script><script type="application/ld+json">'
+             '{"@graph": [{"@type": "Event", "name": "Probetanz", "startDate": "2027-01-22 18:00", "location": "Probehalle"}]}</script>')
+    seite2 = op_seite(op_event("Spätkonzert", "2027-04-15 19:00"))                                    # 95 Tage voraus: nicht weiterblättern
+    return team, liga, eis, seite1, seite2
+
+
+def pruefe_ereignisse(p):
+    m = p.modul("fetch_ereignisse")
+    pausen = []
+    zeit_ersatz = types.SimpleNamespace(time=lambda: 1_800_000_000.0, sleep=pausen.append)
+    T = lambda *a: datetime(*a, tzinfo=BERLIN)
+    heute = date(2027, 1, 10)
+    team, liga, eis, seite1, seite2 = ev_daten()
+    feste = [("ORTE", EV_ORTE), ("ARENA", "Musterarena"), ("HALLE", "Probehalle"), ("WIESE", "Testwiese"), ("OLYMPIAPARK_ORTE", ("Probehalle", "Musterarena")),
+             ("RBM", 40_000), ("time", zeit_ersatz), ("TEST", None)]
+
+    @contextlib.contextmanager
+    def erfunden(modul):
+        """erfundene Orte statt der echten (die Mannschaft der Eishockey-Spiele mit erfundener Nummer)"""
+        with contextlib.ExitStack() as stapel:
+            for name, wert in feste:
+                stapel.enter_context(p.setze(modul, name, wert))
+            yield
+
+    p.eq("ereignisse Vorgaben", (m.ABSTAND_H, m.HALTEN, m.SEITEN, m.VORAUS, m.DAUER, m.WETTBEWERBE), (6, 400, 4, 90, 10, ("bl1", "dfb", "ucl")))
+    with p.umgebung(EREIGNISSE_JETZT="2027-07-01T12:34"):
+        p.eq("ereignisse jetzt: Vorgabe gilt als Ortszeit", m.jetzt().isoformat(), "2027-07-01T12:34:00+02:00")
+    with p.umgebung(EREIGNISSE_JETZT=None), p.setze(m, "datetime", uhr(datetime(2027, 1, 13, 9, 30, tzinfo=UTC))):
+        p.eq("ereignisse jetzt: ohne Vorgabe die Uhr in Ortszeit", m.jetzt().isoformat(), "2027-01-13T10:30:00+01:00")
+    with netz(p, [(r".", "Spielplan – ok".encode() + b"\xff")]) as abrufe:
+        p.eq("ereignisse holen: UTF-8, kaputte Bytes ersetzt", m.holen("https://quelle.example/x"), "Spielplan – ok�")
+    p.eq("ereignisse holen: Kennung und Sprache", [abrufe[0]["kopf"].get(k) for k in ("user-agent", "accept-language")], [m.UA, "de"])
+    with p.ordner() as d:
+        m.schreiben(d / "e.json", {"ä": None})
+        p.eq("ereignisse schreiben, lesen", ((d / "e.json").read_text(encoding="utf-8"), m.lesen(d / "e.json", {}), m.lesen(d / "fehlt.json", {"v": 0}), sorted(x.name for x in d.iterdir())),
+             ('{"ä":null}\n', {"ä": None}, {"v": 0}, ["e.json"]))
+
+    with erfunden(m):
+        # Einträge
+        gut = m.eintrag("hand", "hand-1", date(2027, 3, 1), 1170, None, "Musterarena", "Musterkonzert", "konzert")
+        p.eq("ereignisse eintrag: Aufbau", gut, {"id": "hand-1", "tag": "2027-03-01", "beginn": 1170, "ende": None, "ort": "Musterarena", "titel": "Musterkonzert",
+                                                 "art": "konzert", "quelle": "hand", "uhrzeit_offen": False})
+        x = m.eintrag("hand", "h", date(2027, 3, 1), None, date(2027, 3, 1), "Musterarena", "  Muster \n Konzert " + "x" * 200, "konzert", 1)
+        p.eq("ereignisse eintrag: Ende am selben Tag entfällt, Titel bereinigt und gekürzt", (x["ende"], x["titel"][:15], len(x["titel"]), x["uhrzeit_offen"]),
+             (None, "Muster Konzert ", 120, True))
+        schief = [dict(gut, ort="Nirgendwo"), dict(gut, art="zirkus"), dict(gut, beginn=1440), dict(gut, beginn=True), dict(gut, beginn="19:30"),
+                  dict(gut, ende="2027-03-01"), dict(gut, uhrzeit_offen=1), dict(gut, tag="2027-02-30"), {k: v for k, v in gut.items() if k != "quelle"}, dict(gut, titel=None)]
+        p.eq("ereignisse gueltig", [m.gueltig(e) for e in [gut, dict(gut, ende="2027-03-02", beginn=None)] + schief], [True, True] + [False] * len(schief))
+
+        # OpenLigaDB
+        p.eq("ereignisse saison", [m.saison(date(2027, 6, 30)), m.saison(date(2027, 7, 1))], [2026, 2027])
+        p.eq("ereignisse anstoss: Weltzeit -> Ortszeit (Winter, Sommer), sonst die Ortszeit der Quelle", [
+            m.anstoss({"matchDateTimeUTC": "2027-01-16T14:30:00Z"}).isoformat(), m.anstoss({"matchDateTimeUTC": "2027-05-15T13:30:00Z"}).isoformat(),
+            m.anstoss({"matchDateTimeUTC": None, "matchDateTime": "2027-02-27T18:30:00"}).isoformat(), m.anstoss({"matchDateTime": "bald"}), m.anstoss({})],
+            ["2027-01-16T15:30:00+01:00", "2027-05-15T15:30:00+02:00", "2027-02-27T18:30:00+01:00", None, None])
+        p.eq("ereignisse platzhalter: Spieltage bis 32 mit einer Zeit für alle Spiele", m.platzhalter(liga), {19})
+        p.eq("ereignisse platzhalter: Unsinn", [m.platzhalter(None), m.platzhalter([])], [set(), set()])
+        spiele = [(f"{m.OLDB}/getmatchesbyteamid/40/4/20$", team), (f"{m.OLDB}/getmatchdata/bl1/2026$", liga), (f"{m.OLDB}/getmatchdata/del/2026$", eis)]
+        with netz(p, spiele) as abrufe:
+            r = m.fussball(heute)
+        p.eq("ereignisse fussball: zwei Abrufe (Spiele der Mannschaft, Bundesliga der Saison)", [x["url"] for x in abrufe],
+             [f"{m.OLDB}/getmatchesbyteamid/40/4/20", f"{m.OLDB}/getmatchdata/bl1/2026"])
+        p.eq("ereignisse fussball: Heimspiele in Liga, Pokal, Champions League; Platzhalter-Zeit offen",
+             [(e["id"], e["tag"], e["beginn"], e["titel"], e["uhrzeit_offen"]) for e in r], [
+                 ("fussball-1", "2027-01-03", 930, "FC Muster – SV Beispiel", False), ("fussball-2", "2027-01-16", 930, "FC Muster – TSV Probe", False),
+                 ("fussball-3", "2027-01-23", 930, "FC Muster – SC Übung", True), ("fussball-5", "2027-02-17", 1260, "FC Muster – TSV Probe", False),
+                 ("fussball-10", "2027-05-15", 930, "FC Muster – TSV Probe", False), ("fussball-11", "2027-02-06", 930, "FC Muster – Gegner offen", False),
+                 ("fussball-" + m.kennung(date(2027, 2, 13), "SC Übung"), "2027-02-13", 1110, "FC Muster – SC Übung", False),
+                 ("fussball-13", "2027-02-27", 1110, "FC Muster – SV Beispiel", False), ("fussball-15", "2027-06-05", 1260, "FC Muster – SC Übung", False)])
+        p.eq("ereignisse fussball: Ort, Art, Quelle", {(e["ort"], e["art"], e["quelle"], e["ende"]) for e in r}, {("Musterarena", "fussball", "fussball", None)})
+        with netz(p, [(r"/getmatchesbyteamid/", {"fehler": 1}), (r"/getmatchdata/", liga)]):
+            p.wirft("ereignisse fussball: unerwartete Antwort", lambda: m.fussball(heute), ValueError)
+        with netz(p, [(r"/getmatchesbyteamid/", team), (r"/getmatchdata/", "<html>Wartung</html>")]):
+            p.wirft("ereignisse fussball: kein JSON", lambda: m.fussball(heute), ValueError)
+        # Ende Juni: Der Spielplan der neuen Saison steht schon in der Liste (Platzhalter am 1. Spieltag), die laufende Saison
+        # wechselt erst am 1. Juli – geprüft wird je Saison der Spiele
+        juni = [dict(oldb_spiel(31, "2027-05-15T13:30:00Z", FC, GAST1, spieltag=33), leagueSeason=2026),
+                dict(oldb_spiel(32, "2027-08-28T13:30:00Z", FC, GAST2, spieltag=1), leagueSeason=2027),
+                dict(oldb_spiel(33, "2027-09-04T13:30:00Z", FC, GAST3, spieltag=2), leagueSeason=True)]       # unbrauchbar: laufende Saison
+        liga_alt = [dict(oldb_spiel(200 + i, utc, GAST1, GAST2, spieltag=st), leagueSeason=2026) for i, (st, utc) in enumerate((
+            (1, "2026-08-21T18:30:00Z"), (1, "2026-08-22T13:30:00Z"), (2, "2026-08-29T13:30:00Z"), (2, "2026-08-30T15:30:00Z")))]
+        liga_neu = [dict(oldb_spiel(300 + i, "2027-08-28T13:30:00Z", GAST1, GAST2, spieltag=1), leagueSeason=2027) for i in range(3)]
+        with netz(p, [(r"/getmatchesbyteamid/", juni), (r"/getmatchdata/bl1/2026$", liga_alt), (r"/getmatchdata/bl1/2027$", liga_neu)]) as abrufe:
+            r = m.fussball(date(2027, 6, 25))
+        p.eq("ereignisse fussball Ende Juni: Platzhalter je Saison der Spiele (neue Saison schon im Spielplan)",
+             ([x["url"].rsplit("/", 1)[1] for x in abrufe], [(e["id"], e["uhrzeit_offen"]) for e in r]),
+             (["20", "2026", "2027"], [("fussball-31", False), ("fussball-32", True), ("fussball-33", False)]))
+        with netz(p, [(r"/getmatchesbyteamid/", [s for s in team if isinstance(s, dict) and s["leagueShortcut"] != "bl1"])]) as abrufe:
+            r = m.fussball(heute)
+        p.eq("ereignisse fussball: ohne Bundesliga-Heimspiel kein Abruf des Spielplans", (len(abrufe), len(r)), (1, 2))
+        with netz(p, spiele) as abrufe:
+            r = m.eishockey(heute)
+        p.eq("ereignisse eishockey: Heimspiele in der Halle", ([x["url"] for x in abrufe], [(e["id"], e["tag"], e["beginn"], e["ort"], e["titel"], e["art"]) for e in r]),
+             ([f"{m.OLDB}/getmatchdata/del/2026"], [("eishockey-21", "2027-01-12", 1170, "Probehalle", "EHC Muster – SV Beispiel", "eishockey"),
+                                                     ("eishockey-23", "2027-01-16", 840, "Probehalle", "EHC Muster – TSV Probe", "eishockey")]))
+
+        # Veranstaltungsliste (JSON-LD)
+        p.eq("ereignisse zeitpunkt", [m.zeitpunkt(x) for x in ("2027-01-13 17:30", " 2027-01-13T16:30:00Z", "2027-07-13", "13.01.2027", None)],
+             [(T(2027, 1, 13, 17, 30), True), (T(2027, 1, 13, 17, 30), True), (T(2027, 7, 13), False), None, None])
+        p.eq("ereignisse art_von", [m.art_von(x) for x in ("Basketball: Muster gegen Beispiel", "EuroLeague-Abend", "Eishockey: Muster", "Probekonzert")],
+             ["basketball", "basketball", "eishockey", "sonstiges"])
+        p.eq("ereignisse jsonld_events: Listen, ListItem, @graph, null, kaputte Blöcke", [e["name"] for e in m.jsonld_events(seite1)],
+             ["Probekonzert", "Flohmarkt der Muster", "Ohne Ort", "Abend auf der Nebenbühne", "Probekonzert", "Musterschau", "Nachtkonzert",
+              "Basketball: Muster gegen Beispiel", "Rock &amp; Roll", "Ohne Beginn", "Probetanz"])
+        regeln = [(r"/veranstaltungen/$", seite1), (r"/veranstaltungen/\?page=2$", seite2)]
+        with netz(p, regeln) as abrufe:
+            r = m.olympiapark(heute)
+        k = lambda tag, ort, titel: "olympiapark-" + m.kennung(date.fromisoformat(tag), ort, titel)
+        p.eq("ereignisse olympiapark: Orte der Liste, ohne Dauereinträge und Doppelte; mehrtägig, bis nach Mitternacht",
+             [(e["id"], e["tag"], e["beginn"], e["ende"], e["ort"], e["titel"], e["art"]) for e in r], [
+                 (k("2027-01-13", "Probehalle", "Probekonzert"), "2027-01-13", 1170, None, "Probehalle", "Probekonzert", "sonstiges"),
+                 (k("2027-01-15", "Probehalle", "Musterschau"), "2027-01-15", 600, "2027-01-25", "Probehalle", "Musterschau", "sonstiges"),
+                 (k("2027-01-14", "Probehalle", "Nachtkonzert"), "2027-01-14", 1200, None, "Probehalle", "Nachtkonzert", "sonstiges"),
+                 (k("2027-01-20", "Musterarena", "Basketball: Muster gegen Beispiel"), "2027-01-20", None, None, "Musterarena", "Basketball: Muster gegen Beispiel", "basketball"),
+                 (k("2027-01-21", "Probehalle", "Rock & Roll"), "2027-01-21", 1200, None, "Probehalle", "Rock & Roll", "sonstiges"),
+                 (k("2027-01-22", "Probehalle", "Probetanz"), "2027-01-22", 1080, None, "Probehalle", "Probetanz", "sonstiges"),
+                 (k("2027-04-15", "Probehalle", "Spätkonzert"), "2027-04-15", 1140, None, "Probehalle", "Spätkonzert", "sonstiges")])
+        p.eq("ereignisse olympiapark: Seite 2 reicht über 90 Tage -> keine dritte; Pause vor jeder weiteren Seite",
+             ([x["url"] for x in abrufe], pausen), ([m.OLYMPIAPARK, m.OLYMPIAPARK + "?page=2"], [1]))
+        del pausen[:]
+        with netz(p, [(r".", seite1)]) as abrufe:
+            m.olympiapark(heute)
+        p.eq("ereignisse olympiapark: höchstens 4 Seiten", (len(abrufe), pausen), (4, [1, 1, 1]))
+        del pausen[:]
+        with netz(p, [(r"/veranstaltungen/$", seite1), (r"\?page=2$", op_seite())]) as abrufe:
+            p.eq("ereignisse olympiapark: leere Seite beendet das Blättern", (len(m.olympiapark(heute)), len(abrufe)), (6, 2))
+        with netz(p, [(r"/veranstaltungen/$", seite1), (r"\?page=2$", (500, ""))]):
+            p.wirft("ereignisse olympiapark: gestörte Seite ist ein Fehler der Quelle", lambda: m.olympiapark(heute), urllib.error.HTTPError)
+        del pausen[:]
+
+        # Wiesn, Hand-Liste
+        p.eq("ereignisse wiesn: feste Werte", [[x.isoformat() for x in m.wiesn(y)] for y in (2026, 2027, 2028)],
+             [["2026-09-19", "2026-10-04"], ["2027-09-18", "2027-10-03"], ["2028-09-16", "2028-10-03"]])
+        p.eq("ereignisse oktoberfest: dieses und nächstes Jahr", [(e["id"], e["tag"], e["beginn"], e["ende"], e["ort"], e["art"]) for e in m.oktoberfest(heute)],
+             [("wiesn-2027", "2027-09-18", None, "2027-10-03", "Testwiese", "fest"), ("wiesn-2028", "2028-09-16", None, "2028-10-03", "Testwiese", "fest")])
+        q = "https://quelle.example/"
+        hand = {"hinweis": "erfunden", "liste": [
+            {"tag": "2027-02-01", "ende": "2027-02-05", "ort": "Testwiese", "titel": "Probefest", "art": "fest", "quelle": q + "fest"},
+            {"tag": "2027-03-01", "beginn": "19:30", "ort": "Musterarena", "titel": "Musterkonzert", "art": "konzert", "quelle": "http://quelle.example/k"},
+            {"tag": "2027-03-02", "beginn": "24:00", "ort": "Musterarena", "titel": "Zu spät", "art": "konzert", "quelle": q},
+            {"tag": "2027-03-02", "beginn": "abends", "ort": "Musterarena", "titel": "Unklar", "art": "konzert", "quelle": q},
+            {"tag": "2027-03-02", "ort": "Nirgendwo", "titel": "Ohne Lage", "art": "konzert", "quelle": q},
+            {"tag": "2027-03-02", "ort": "Musterarena", "titel": "Zirkus", "art": "zirkus", "quelle": q},
+            {"tag": "2027-03-02", "ort": "Musterarena", "titel": " ", "art": "konzert", "quelle": q},
+            {"tag": "2027-03-02", "ort": "Musterarena", "titel": "Ohne Quelle", "art": "konzert"},
+            {"tag": "2027-03-02", "ort": "Musterarena", "titel": "Quelle ohne Adresse", "art": "konzert", "quelle": "quelle.example"},
+            {"tag": "2027-03-05", "ende": "2027-03-04", "ort": "Musterarena", "titel": "Rückwärts", "art": "konzert", "quelle": q},
+            {"tag": "2027-02-30", "ort": "Musterarena", "titel": "Kein Tag", "art": "konzert", "quelle": q}, "Unsinn"]}
+        with p.ordner() as d, p.setze(m, "HAND", d / "hand.json"):
+            p.wirft("ereignisse hand: Datei fehlt", lambda: m.hand(heute), OSError)
+            (d / "hand.json").write_text("[]", encoding="utf-8")
+            p.wirft("ereignisse hand: falscher Aufbau", lambda: m.hand(heute), ValueError)
+            (d / "hand.json").write_text(json.dumps(hand), encoding="utf-8")
+            aus, r = starte(p, m.hand, heute)
+        p.eq("ereignisse hand: nur vollständige Einträge mit Quelle, schiefe gezählt", (aus, [(e["id"], e["tag"], e["beginn"], e["ende"], e["ort"], e["titel"], e["art"]) for e in r]),
+             ("Hand-Liste: unbrauchbare Einträge übersprungen: 10\n",
+              [("hand-" + m.kennung(date(2027, 2, 1), "Testwiese", "Probefest"), "2027-02-01", None, "2027-02-05", "Testwiese", "Probefest", "fest"),
+               ("hand-" + m.kennung(date(2027, 3, 1), "Musterarena", "Musterkonzert"), "2027-03-01", 1170, None, "Musterarena", "Musterkonzert", "konzert")]))
+    # die echte Hand-Liste: jeder Eintrag brauchbar (mit Quelle, bekanntem Ort); geprüft wird nur die Anzahl
+    aus, r = starte(p, m.hand, date(2026, 12, 12))
+    p.eq("ereignisse hand: data/ereignisse_hand.json ohne schiefe Einträge", (aus, len(r) if isinstance(r, list) else r), ("", len(lies(m.HAND)["liste"])))
+    # … und mehrfache Termine vollständig, wie in ihren Belegen (geprüft an den Quellen, Dezember 2026): ein fehlender Termin
+    # zählte sonst als gewöhnlicher Tag in „üblich“ und erschiene als „auffällig“
+    termine = {}
+    for e in r if isinstance(r, list) else []:
+        termine.setdefault(e["titel"], []).append((e["tag"], e["beginn"], e["ort"]))
+    a = lambda *tage, beginn=1140: [(t, beginn, "Allianz Arena") for t in tage]
+    p.eq("ereignisse hand: Konzerte an allen Terminen ihres Belegs", {t: termine.get(t) for t in ("Bon Jovi", "Oasis", "Bruno Mars")},
+         {"Bon Jovi": a("2027-06-16", "2027-06-18"), "Oasis": a("2027-07-02", "2027-07-03", "2027-07-06", beginn=1080),
+          "Bruno Mars": a("2027-07-11", "2027-07-13", "2027-07-14")})
+
+    # main(): Abstand je Quelle, Ausfall behält den letzten Stand, Vergangenes bleibt HALTEN Tage
+    antworten = {"team": team, "liga": liga, "eis": eis, "s1": seite1, "s2": seite2}
+    regeln = [(r"/getmatchesbyteamid/40/4/20$", lambda a: antworten["team"]), (r"/getmatchdata/bl1/2026$", lambda a: antworten["liga"]),
+              (r"/getmatchdata/del/2026$", lambda a: antworten["eis"]), (r"/veranstaltungen/$", lambda a: antworten["s1"]), (r"/veranstaltungen/\?page=2$", lambda a: antworten["s2"])]
+    ausgaben = []
+
+    def lauf_main(wann):
+        del pausen[:]
+        with p.umgebung(EREIGNISSE_JETZT=wann), netz(p, regeln) as abrufe:
+            aus, r = starte(p, m.main)
+        ausgaben.append(aus)
+        return aus, r, len(abrufe)
+    hand["liste"] = hand["liste"][:2]
+    with p.ordner() as d, erfunden(m), p.setze(m, "OUT", d), p.setze(m, "HAND", d / "hand.json"), p.setze(sys, "argv", ["fetch_ereignisse.py"]):
+        (d / "hand.json").write_text(json.dumps(hand), encoding="utf-8")
+        ziel = d / "ereignisse.json"
+        aus, r, n = lauf_main("2027-01-10T12:00")
+        daten = lies(ziel)
+        stand = "2027-01-10T12:00:00+01:00"
+        p.eq("ereignisse main (1): alle Quellen gelesen", (r, n, aus), (None, 5, "fussball: 9 Einträge\neishockey: 2 Einträge\nolympiapark: 7 Einträge\nwiesn: 2 Einträge\n"
+                                                                    "hand: 2 Einträge\ngespeichert: 22 Ereignisse, davon künftig 21\n"))
+        p.eq("ereignisse main (1): Kopf, Stand je Quelle, Orte mit Lage", {k: daten[k] for k in ("v", "stand", "quellen", "orte")},
+             {"v": 1, "stand": stand, "quellen": {q: {"stand": stand, "ok": True} for q in ("fussball", "eishockey", "olympiapark", "wiesn", "hand")},
+              "orte": {o: {"lat": x[0], "lon": x[1]} for o, x in EV_ORTE.items()}})
+        liste = daten["liste"]
+        p.eq("ereignisse main (1): Liste geordnet nach Tag und Beginn, jeder Eintrag gültig, Kennungen eindeutig",
+             (liste == sorted(liste, key=lambda e: (e["tag"], -1 if e["beginn"] is None else e["beginn"], e["ort"], e["titel"], e["id"])),
+              all(m.gueltig(e) for e in liste), len({e["id"] for e in liste})), (True, True, 22))
+
+        vorher = ziel.read_bytes()
+        aus, r, n = lauf_main("2027-01-10T15:00")
+        p.eq("ereignisse main (2): nach 3 h fragt keine Netzquelle, nichts Neues, nichts geschrieben", (r, n, ziel.read_bytes() == vorher, aus.splitlines()),
+             (None, 0, True, [f"{q}: zuletzt vor weniger als 6 h gefragt – letzter Stand bleibt" for q in ("fussball", "eishockey", "olympiapark")]
+              + ["wiesn: 2 Einträge", "hand: 2 Einträge", "nichts Neues – nichts geschrieben"]))
+
+        antworten["team"] = [s for s in team if not isinstance(s, dict) or s["matchID"] not in (1, 2)] + [oldb_spiel(16, "2027-03-06T14:30:00Z", FC, GAST1, spieltag=24)]
+        antworten["s1"] = (500, "")
+        aus, r, n = lauf_main("2027-01-10T18:00")
+        daten = lies(ziel)
+        ids = {e["id"] for e in daten["liste"]}
+        p.eq("ereignisse main (3): nach 6 h neu gefragt; Ausfall -> Fehler am Ende, letzter Stand der Quelle bleibt",
+             (type(r), str(r), n, "olympiapark: nicht lesbar (HTTPError) – letzter Stand bleibt" in aus, daten["quellen"]["olympiapark"], sum(1 for x in daten["liste"] if x["quelle"] == "olympiapark")),
+             (SystemExit, "1 Quelle(n) ausgefallen – ihr letzter Stand bleibt", 4, True, {"stand": "2027-01-10T18:00:00+01:00", "ok": False}, 7))
+        p.eq("ereignisse main (3): Vergangenes bleibt, Künftiges folgt der Quelle", ("fussball-1" in ids, "fussball-2" in ids, "fussball-16" in ids), (True, False, True))
+
+        alt = lies(ziel)
+        muster = next(e for e in alt["liste"] if e["id"] == "fussball-1")
+        tag = lambda n: (heute - timedelta(days=n)).isoformat()
+        alt["liste"] += [dict(muster, id="alt-400", tag=tag(400)), dict(muster, id="alt-401", tag=tag(401)), dict(muster, id="alt-lang", tag=tag(405), ende=tag(399)),
+                         dict(muster, id="schief", ort="Nirgendwo"), "Unsinn"]
+        ziel.write_text(json.dumps(alt), encoding="utf-8")
+        aus, r, n = lauf_main("2027-01-10T20:00")
+        neu = lies(ziel)
+        p.eq("ereignisse main (4): ohne Abruf; älter als 400 Tage und Schiefes fällt heraus", (r, n, {e["id"] for e in neu["liste"]} - ids, ids - {e["id"] for e in neu["liste"]},
+                                                                                          neu["quellen"]["olympiapark"]),
+             (None, 0, {"alt-400", "alt-lang"}, set(), {"stand": "2027-01-10T18:00:00+01:00", "ok": False}))
+        p.eq("ereignisse main: Protokolle ohne Anlagen", sorted({x for a in PR_ANLAGEN for x in a[:3] for aus in ausgaben if x in aus}), [])
+        p.eq("ereignisse main: nur diese Dateien", sorted(x.name for x in d.iterdir()), ["ereignisse.json", "hand.json"])
+
+    # erster Lauf, alle Netzquellen gestört: Wiesn und Hand-Liste stehen trotzdem in der Datei, der Lauf scheitert
+    antworten.update(team=(503, ""), liga=(503, ""), eis=TimeoutError("timed out"), s1=(503, ""))
+    with p.ordner() as d, erfunden(m), p.setze(m, "OUT", d), p.setze(m, "HAND", d / "hand.json"), p.setze(sys, "argv", ["fetch_ereignisse.py"]):
+        (d / "hand.json").write_text(json.dumps(hand), encoding="utf-8")
+        aus, r, n = lauf_main("2027-01-10T12:00")
+        daten = lies(d / "ereignisse.json")
+        p.eq("ereignisse main (neu, alles gestört): lokale Quellen gespeichert, Lauf scheitert", (type(r), str(r), n, [q["ok"] for q in daten["quellen"].values()], len(daten["liste"])),
+             (SystemExit, "3 Quelle(n) ausgefallen – ihr letzter Stand bleibt", 3, [False, False, False, True, True], 4))
+    del pausen[:]
+
+    # Aufruf „--test ORDNER“ mit EREIGNISSE_OUT und EREIGNISSE_JETZT: Quellen aus Dateien, kein Netz, keine Pausen
+    with p.ordner() as d:
+        (d / "quelle").mkdir()
+        for datei, inhalt in (("fussball_team.json", team), ("fussball_bl1_2026.json", liga), ("eishockey_del.json", eis)):
+            (d / "quelle" / datei).write_text(json.dumps(inhalt), encoding="utf-8")
+        (d / "quelle" / "olympiapark_1.html").write_text(seite1, encoding="utf-8")
+        (d / "hand.json").write_text(json.dumps(hand), encoding="utf-8")
+        try:
+            with p.setze(sys, "argv", ["fetch_ereignisse.py", "--test", str(d / "quelle")]), p.umgebung(EREIGNISSE_OUT=str(d / "ziel"), EREIGNISSE_JETZT="2027-01-10T12:00"):
+                t = p.modul("fetch_ereignisse", neu=True)
+                p.eq("ereignisse --test: Ordner aus Aufruf und Umgebung", (t.TEST, t.OUT), (d / "quelle", d / "ziel"))
+                with erfunden(t), p.setze(t, "TEST", d / "quelle"), p.setze(t, "HAND", d / "hand.json"), netz(p, []) as abrufe:
+                    aus, r = starte(p, t.main)
+                p.eq("ereignisse --test: Lauf aus Dateien (Seite 2 fehlt: Ende der Liste)", (r, abrufe, pausen, len(lies(d / "ziel" / "ereignisse.json")["liste"]), aus.splitlines()[2]),
+                     (None, [], [], 21, "olympiapark: 6 Einträge"))
+        finally:
+            with p.setze(sys, "argv", ["fetch_ereignisse.py"]), p.umgebung(EREIGNISSE_OUT=None):
+                p.modul("fetch_ereignisse", neu=True)
+
+
 # ---------- alle Skripte: Kodierung
 def pruefe_kodierung(p):
     """Textdateien werden ausdrücklich als UTF-8 gelesen und geschrieben – sonst entschiede die Einstellung des Rechners
@@ -1518,7 +2466,8 @@ def pruefe_kodierung(p):
 
 
 # ---------- Ablauf
-TEILE = (pruefe_baeder, pruefe_programm, pruefe_kino, pruefe_germering, pruefe_soll, pruefe_pollen, pruefe_ferien, pruefe_selbsttest, pruefe_kodierung)
+TEILE = (pruefe_baeder, pruefe_programm, pruefe_kino, pruefe_germering, pruefe_soll, pruefe_pollen, pruefe_ferien, pruefe_pr, pruefe_pr_lauf,
+         pruefe_pr_faelle, pruefe_ereignisse, pruefe_selbsttest, pruefe_kodierung)
 
 
 def lauf(p):

@@ -42,7 +42,7 @@ export default async function (p) {
   p.eq("Syntaxprüfung: Fehler mit Zeile erkannt", syntaxFehler("x.js", "var a = 1;\nfunction x( {\n  return 2;\n}\n")?.zeile, 3);
   p.eq("Syntaxprüfung: geprüft wie im Browser (kein return außerhalb einer Funktion)", !!syntaxFehler("x.js", "return 1;\n"), true);
   const reihe = seitenSkripte(join(WURZEL, "index.html"));
-  p.eq("Syntaxprüfung: Skripte der Seite in Ladereihenfolge", reihe.map(d => d.slice(WURZEL.length + 1)), ["js/skin.js", "js/katzinger.js", "js/baeder.js", "js/radar.js", "js/app.js"]);
+  p.eq("Syntaxprüfung: Skripte der Seite in Ladereihenfolge", reihe.map(d => d.slice(WURZEL.length + 1)), ["js/skin.js", "js/katzinger.js", "js/baeder.js", "js/pr.js", "js/radar.js", "js/app.js"]);
   const rest = dateien.filter(d => !reihe.includes(d)).sort();
   p.eq("Syntaxprüfung: alle zusammen (ein Namensraum, dazu die nachgeladenen) in Ordnung",
     gemeinsamFehler([...reihe, ...rest].map(d => ({ datei: d, text: readFileSync(d, "utf8") }))), null);
