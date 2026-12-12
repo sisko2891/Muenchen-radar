@@ -419,22 +419,6 @@ def stand_text(g, ort, kl):
     return stand, text
 
 
-def voll_ab_event(g, e):
-    """typische erste Minute „voll“ eines kommenden Events e an einer Anlage (Median der gemessenen, relativ zum Beginn,
-    mehrtägig die Uhrzeit) – nur bei Stand „belegt“, wenn die Anlage dabei meist voll wurde (wie im Text „bei … voll“), und
-    nur ein echter Übergang ins Volle (wirkung(), voll_uebergang()); bei offener Uhrzeit (auch mehrtägig), ohne Beginn oder
-    außerhalb des Tages None"""
-    if stand_von(g) != "belegt" or 5 * g["k"] < 4 * g["n"] or not g["voll_v"] or e["offen"]:
-        return None
-    if e["klasse"] == "mehrtaegig":
-        x = rund(quantil(g["voll_v"], 0.5))
-    elif e["beginn"] is None:
-        return None
-    else:
-        x = e["beginn"] + rund(quantil(g["voll_v"], 0.5))
-    return x if 0 <= x < 1440 else None
-
-
 def versatz(e, h):
     """Schlüssel der Event-Kurve für Halbstunde h: mehrtägig die Uhrzeit, sonst der Abstand zum Beginn (auf 30 min)"""
     return h if e["klasse"] == "mehrtaegig" else 30 * math.floor((h - e["beginn"] + 15) / 30)
@@ -603,14 +587,13 @@ def auffaellig_lauf(ist, ueblich):
 
 def wirkung(kennung, events, verlauf, art, ev_tage, heute, gesamt):
     """Wirkung der vergangenen Events an einer Anlage je Gruppe (gruppe()): n gemessen, w wirkten, k voll, frueh (erste
-    Minute voll), voll_v (erste Minute voll je Event, relativ zum Beginn, mehrtägig die Uhrzeit), delta/abs/oben (Median über
-    die Events: Abweichung vom Median, Auslastung bzw. 75-%-Quantil üblich je Versatz – wie voll_ab der Median, damit
-    Prognose und Streifen am Event-Tag zu einem „voll ab“ passen). „Voll“ zählt nur als echter Übergang ins Volle im Fenster,
-    wo es sonst nicht voll ist (voll_uebergang) – an einer Pendler-Anlage, die ohnehin bis in den Nachmittag voll ist, ist die
-    Pendlerspitze im Fenster keine Wirkung, auch nicht ihre Flanke, wenn sie an dem Tag später endet. Bewusst vorsichtig:
-    Geht die Spitze ohne Einbruch direkt in die Füllung durch das Event über (oder beginnt die Füllung vor dem Fenster), gibt
-    es kein „voll“ und kein voll_ab, auch wenn Prognose und Streifen dort voll zeigen (die Anlage ist es ja). Alle Schwellen
-    auf ganzen Prozent (ist_voll, wirkt_um) wie auf der Seite."""
+    Minute voll), delta/abs/oben (Median über die Events: Abweichung vom Median, Auslastung bzw. 75-%-Quantil üblich je
+    Versatz). „Voll“ zählt nur als echter Übergang ins Volle im Fenster, wo es sonst nicht voll ist (voll_uebergang) – an
+    einer Pendler-Anlage, die ohnehin bis in den Nachmittag voll ist, ist die Pendlerspitze im Fenster keine Wirkung, auch
+    nicht ihre Flanke, wenn sie an dem Tag später endet. Bewusst vorsichtig: Geht die Spitze ohne Einbruch direkt in die
+    Füllung durch das Event über (oder beginnt die Füllung vor dem Fenster), gibt es kein „voll“ im Text, auch wenn Prognose
+    und Streifen dort voll zeigen (die Anlage ist es ja). Alle Schwellen auf ganzen Prozent (ist_voll, wirkt_um) wie auf der
+    Seite."""
     gruppen = {}
     for e in events:
         if kennung not in e["anlagen"] or e["offen"]:
@@ -636,13 +619,12 @@ def wirkung(kennung, events, verlauf, art, ev_tage, heute, gesamt):
                 continue                                # zu wenig gemessen
             wirkt = any(wirkt_um(i, b, q) for _, i, b, q in paare)
             voll = voll_uebergang(ist[1], fenster[0], fenster[-1] + 30, oben)
-            g = gruppen.setdefault(gruppe(e), {"n": 0, "w": 0, "k": 0, "frueh": None, "voll_v": [], "delta": {}, "abs": {}, "oben": {}})
+            g = gruppen.setdefault(gruppe(e), {"n": 0, "w": 0, "k": 0, "frueh": None, "delta": {}, "abs": {}, "oben": {}})
             g["n"] += 1
             g["w"] += 1 if wirkt else 0
             if voll is not None:
                 g["k"] += 1
                 g["frueh"] = voll if g["frueh"] is None else min(g["frueh"], voll)
-                g["voll_v"].append(voll if e["klasse"] == "mehrtaegig" else voll - e["beginn"])
             for h, i, b, q in paare:
                 o = versatz(e, h)
                 g["delta"].setdefault(o, []).append(i - b)
@@ -848,7 +830,7 @@ def auswerten(zeit, neu, alt):
             if k in anlagen:
                 g = gruppen[k].get(gruppe(e))
                 stand, text = stand_text(g, e["ort"], e["klasse"])
-                zu[k] = {"stand": stand, "text": text, "voll_ab": voll_ab_event(g, e)}
+                zu[k] = {"stand": stand, "text": text}
         if zu:
             ereignisse.append({"tag": e["tag"].isoformat(), "beginn": e["beginn"], "ende": e["ende"].isoformat() if e["ende"] else None,
                                "ort": e["ort"], "titel": e["titel"], "art": e["art"], "uhrzeit_offen": e["offen"], "anlagen": zu})

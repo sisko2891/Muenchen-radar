@@ -3172,7 +3172,7 @@ function s4Stoerung(zuege,meld,alarm){
    weg {info,key,min}, zuege (S4 Richtung Innenstadt), deps {frisch,ok,fehler}, alarm (depAlarm), stoerung (s4Stoerung),
    bus (busAktuell), wx {satz,heute,morgen}, regen {t,p,schnee}, kino [{t,titel,kino}] (nur Merkliste),
    programm [{t,titel,ort}] (Bergson heute, nur Merkliste), progNext {titel,start,t,ort}, abs {aktiv,naechste};
-   für „Nächste Tage“: merk {Tag: [{art,t,titel,ort}]}; für beide: pr {heute: [{t,u,b,s}], tage: {Tag: [{u,titel,s}]}} (js/pr.js). */
+   für „Nächste Tage“: merk {Tag: [{art,t,titel,ort}]}. P+R steht nur auf der eigenen Seite (js/pr.js), nicht in der Übersicht. */
 function lageBerechnen(jetzt,q){
   q=q||{};
   const heute=bTag(jetzt), morgen=dnPlus(heute,1), min=bMin(jetzt), wd=wTag(heute), endeHeute=berlinMs(morgen,"00:00");
@@ -3476,8 +3476,6 @@ function lageBerechnen(jetzt,q){
     add(Math.max(a,jetzt+5),a<jetzt?"läuft":t.von,rein(t.titel)||"Termin",{s:t.bis&&bis===t.d?"bis "+t.bis:"",ziel:"dienst",kal:{a}});   // kal: Termin aus dem Kalender (Katzinger)
   }
   if(q.regen&&q.regen.t>=jetzt&&q.regen.t<endeHeute)add(q.regen.t,fmtT(q.regen.t),`☂ ${q.regen.schnee?"Schnee":"Regen"} beginnt`,{s:q.regen.radar?q.regen.staerke+" · Radar":q.regen.p+" %",regen:true,ziel:"wetter"});
-  // P+R (js/pr.js prUebersicht, nur gewählte Anlagen, nie im Besuchsmodus): Veranstaltung heute an einer Anlage, Anlage jetzt deutlich voller als üblich
-  if(!q.besuch&&q.pr&&Array.isArray(q.pr.heute))for(const x of q.pr.heute)if(x&&Number.isFinite(x.t)&&x.t<endeHeute)add(x.t,String(x.u||""),String(x.b||""),{s:String(x.s||""),ziel:"pr"});
   // Merkliste-Kino: je Film und Kino ein Eintrag (erste Vorstellung, die weiteren als „auch 20:30“) – so verdrängt ein Film
   // mit zwei Vorstellungen keinen zweiten Treffer
   const kinoG=[];
@@ -3516,8 +3514,7 @@ function lageBerechnen(jetzt,q){
 }
 /* ---------- Nächste Tage (Übersicht, unter „Heute“): die nächsten vier Tage, je Tag eine Zeile ----------
    Für alle: Wochentag und Datum, Feiertag, Treffer der eigenen Merkliste (q.merk: Kino, Kino-Events und Bergson des Tages) und die Termine
-   (höchstens 3, dazu „+N weitere“; ohne PIN und im Besuch ohne Urlaub), Veranstaltungen an gewählten P+R-Anlagen (q.pr, nie im
-   Besuch). Dienst und Büro je Tag kommen aus werwo (lageBerechnen). */
+   (höchstens 3, dazu „+N weitere“; ohne PIN und im Besuch ohne Urlaub). Dienst und Büro je Tag kommen aus werwo (lageBerechnen). */
 const TK_TERMINE=3, WW_TAGE=5;   // WW_TAGE: Tage von „Wer ist wo“ (heute und die nächsten vier) – „Nächste Tage“ zeigt die vier
 function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
   q=q||{};
@@ -3527,7 +3524,7 @@ function tageskarten(jetzt,q,mitPriv,qs,kinoZl){
   const gesehen=new Set(kinoZl||[]);
   return Array.from({length:WW_TAGE-1},(_,j)=>j+1).map(i=>{
     const d=dnPlus(heute,i), k={d,tag:`${WT_KURZ[wTag(d)]} ${+d.slice(8,10)}.${+d.slice(5,7)}.`,ft:feiertag(d)||"",
-      privat:mitPriv,termine:[],mehr:0,merk:[],pr:!q.besuch&&Array.isArray(q.pr?.tage?.[d])?q.pr.tage[d].filter(x=>x&&typeof x.titel==="string"):[]};
+      privat:mitPriv,termine:[],mehr:0,merk:[]};
     // Merkliste: je Film und Kino ein Eintrag (die erste Vorstellung, weitere als „auch …“), dazu das Bergson
     const mg=[];
     for(const x of Array.isArray(q.merk?.[d])?q.merk[d]:[]){if(!x||typeof x.titel!=="string")continue;
@@ -3642,8 +3639,7 @@ function lageDaten(jetzt=Date.now()){
     wx:wxRoh?{satz:wxSatz(),morgen:wxState?.morgen||null,heute:i0>=0?{max:Math.round(dy.temperature_2m_max[i0]),min:Math.round(dy.temperature_2m_min[i0])}:null}:null,
     regen:regenBeginn(jetzt),
     kino:kinoHeute(jetzt),programm:bergsonHeute(jetzt),progNext:merkNaechstes(jetzt),
-    abs:absenkAnzeige(),sauger:saZl(),
-    pr:privat&&typeof prUebersicht==="function"?(()=>{try{return prUebersicht(jetzt);}catch{return null;}})():null};   // P+R (js/pr.js): nie im Besuchsmodus
+    abs:absenkAnzeige(),sauger:saZl()};
 }
 
 /* ---------- Übersicht zeichnen: Fokus, Kacheln, Zeitleiste (Mitte) und „Zuhause“ (rechte Spalte) ----------
@@ -3751,16 +3747,15 @@ function tageskartenZeigen(L){
   const zeile=(l,t,kl="",s="")=>`<span class="tn-t ${kl}"><i>${esc(l)}</i><span>${t}${s?` <small>${esc(s)}</small>`:""}</span></span>`;
   const zelle=x=>x?`<span class="tn-p ${x.k||""}"><b>${wwWort(x.w)}</b>${x.s.length?`<small>${esc(x.s.join(" · "))}</small>`:""}</span>`:`<span class="tn-p"></span>`;
   const rows=(L.tage||[]).map(k=>{
-    const z=[];if(!mitW&&!k.termine.length&&!k.merk.length&&!k.pr.length)return "";
+    const z=[];if(!mitW&&!k.termine.length&&!k.merk.length)return "";
     // Termine und Merkliste gemeinsam nach Uhrzeit; ganztägige/laufende Termine zuerst, Merkliste ohne Uhrzeit zuletzt
     const uz=(u,ohne)=>/^\d\d:\d\d$/.test(u||"")?hmMin(u):ohne;
     const tm=[...k.termine.map(t=>({o:uz(t.u,-1),h:zeile(t.u,esc(t.titel),"te")})),
-      ...k.merk.map(m=>({o:uz(m.u,1e4),h:zeile(m.u,`${esc(m.titel)}<em class="zl-tag">Merkliste</em>`,"mk",m.s)})),
-      ...k.pr.map(m=>({o:uz(m.u,m.u==="läuft"?-1:5e3),h:zeile(m.u||"",fett(m.titel),"pr",m.s||"")}))].sort((a,b)=>a.o-b.o);
+      ...k.merk.map(m=>({o:uz(m.u,1e4),h:zeile(m.u,`${esc(m.titel)}<em class="zl-tag">Merkliste</em>`,"mk",m.s)}))].sort((a,b)=>a.o-b.o);
     for(const x of tm)z.push(x.h);
     if(k.mehr)z.push(zeile("",`+${k.mehr} weitere`,"mehr"));
     const i=W?W.tage.findIndex(t=>t.d===k.d):-1, beide=i>0&&W.tage[i].beide;
-    const ziel=k.privat||k.termine.length?"dienst":k.merk.length?"freizeit":k.pr.length?"pr":"dienst";   // eine P+R-Zeile selbst führt immer zu „P+R“ (unten)
+    const ziel=k.privat||k.termine.length?"dienst":k.merk.length?"freizeit":"dienst";
     const tag=`<span class="tn-d"><b>${esc(k.tag.replace(/\d+\.$/,""))}</b>${k.ft?`<small>${esc(k.ft)}</small>`:""}</span>`;
     return `<a class="tn${beide?" gf":""}" href="#${ziel}" data-d="${esc(k.d)}"${beide?` title="beide zu Hause"`:""}>${tag}${mitW?zelle(i>0?W.du[i]:null)+zelle(i>0?W.sie[i]:null):""}<span class="tn-te${z.length?"":" leer"}">${z.join("")||'<span class="tn-l">–</span>'}</span></a>`;
   }).join("");
@@ -3798,7 +3793,6 @@ function zlRand(e){
   if(e?.type==="scroll"){clearTimeout(zlRand.t);zlRand.t=setTimeout(katzinger,150);}else katzinger();
 }
 binde("#zeitleiste","scroll",zlRand,{passive:true});binde("#tageskarten","scroll",zlRand,{passive:true});addEventListener("resize",zlRand);
-binde("#tageskarten","click",e=>{if(e.target.closest?.(".tn-t.pr")){e.preventDefault();zeige("pr");}});   // P+R-Zeile eines Tages: zur Seite „P+R“
 document.fonts?.ready?.then(zlRand).catch(()=>{});
 // PIN-Kachel: auf der Dienst-Seite gleich ins PIN-Feld
 binde(document,"click",e=>{if(e.target.closest("a[data-pin]"))setTimeout(()=>$("#pin-input")?.focus(),80);});

@@ -49,10 +49,10 @@
   },
   "ereignisse": [
     {"tag": "2027-01-13", "beginn": 1230, "ende": null, "ort": "Musterarena", "titel": "FC Muster – SV Beispiel", "art": "fussball", "uhrzeit_offen": false,
-     "anlagen": {"musterplatz": {"stand": "vermutet", "text": "noch zu wenig gemessen (2 von 5)", "voll_ab": null}}},
+     "anlagen": {"musterplatz": {"stand": "vermutet", "text": "noch zu wenig gemessen (2 von 5)"}}},
     {"tag": "2027-01-16", "beginn": null, "ende": "2027-01-24", "ort": "Testwiese", "titel": "Probefest", "art": "fest", "uhrzeit_offen": false,
-     "anlagen": {"musterplatz": {"stand": "keine", "text": "keine messbare Wirkung (8 Events)", "voll_ab": null}}},
+     "anlagen": {"musterplatz": {"stand": "keine", "text": "keine messbare Wirkung (8 Events)"}}},
     {"tag": "2027-01-25", "beginn": 1170, "ende": null, "ort": "Probehalle", "titel": "Probekonzert", "art": "konzert", "uhrzeit_offen": false,
-     "anlagen": {"musterplatz": {"stand": "belegt", "text": "bei 4 von 5 Abendterminen unter der Woche voll, frühestens 17:40", "voll_ab": 1065}}}
+     "anlagen": {"musterplatz": {"stand": "belegt", "text": "bei 4 von 5 Abendterminen unter der Woche voll, frühestens 17:40"}}}
   ]
 }
