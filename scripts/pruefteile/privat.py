@@ -135,6 +135,10 @@ WOCHE_2 = [zeile("2031-03-17", "T-1", "04:04", "06:26"), zeile("2031-03-18", "T-
            zeile("2031-03-19", "T-3", "13:13", "15:35"), zeile("2031-03-20", "T-4", "06:06", "08:28")]      # beginnen einen Tag früher
 DRUCK = ["Wochenplan", "Tag Datum Dienst Beginn Ende Bemerkung", "Mi 12.03.31 D-7 01:11 03:33", "Do 13.03.31 N-9 23:23 01:45",
          "Fr 14.03.31 gesperrt Probe eins", "Sa 15.03.31 Aend", "So 16.03.31 frei", "Seite 1 von 1"]
+# dasselbe als Tabelle (Zelle für Zelle), die Bemerkung über zwei Zeilen umbrochen
+DRUCK_TABELLE = ["Wochenplan", ["Tag Datum", "Dienst", "Beginn", "Ende", "Bemerkung"], ["Mi 12.03.31", "D-7", "01:11", "03:33"],
+                 ["Do 13.03.31", "N-9", "23:23", "01:45"], ["Fr 14.03.31", "gesperrt", "", "", "Probe"], ["", "", "", "", "eins"],
+                 ["Sa 15.03.31", "Aend"], ["So 16.03.31", "frei"], "Seite 1 von 1"]
 TAG_12 = eintrag("2031-03-12", "D-7", "01:11", "03:33")
 TAGE_1 = [TAG_12, eintrag("2031-03-13", "N-9", "23:23", "01:45", ueber=True), eintrag("2031-03-14", "S-0", gesperrt=True, bem="Probe eins"),
           eintrag("2031-03-15", "Änd", bem="Vertretung Kim"), eintrag("2031-03-16", "frei")]
@@ -165,9 +169,16 @@ def ablage_soll(t, eintraege, **mehr):
 
 
 def pdf_aus(zeilen):
-    """Winziges PDF mit einer Seite und je Textzeile einer eigenen Zeile – so viel, wie pypdf zum Lesen braucht."""
+    """Winziges PDF mit einer Seite und je Eintrag einer eigenen Zeile – so viel, wie pypdf zum Lesen braucht.
+    Eine Liste ist eine Tabellenzeile, gebaut wie von Berichts-Programmen: jede Zelle ein eigenes Textstück an ihrer
+    Stelle, danach ein Zeilenwechsel. pypdf bis Version 6 gibt dann jede Zelle als eigene Zeile aus, ab Version 7 die
+    Tabellenzeile als eine – die Druckansicht muss mit beidem zurechtkommen."""
     esc = lambda z: z.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-    inhalt = "BT /F1 9 Tf 40 800 Td 12 TL\n" + "\n".join(f"({esc(z)}) Tj T*" for z in zeilen) + "\nET"
+    if all(isinstance(z, str) for z in zeilen):
+        inhalt = "BT /F1 9 Tf 40 800 Td 12 TL\n" + "\n".join(f"({esc(z)}) Tj T*" for z in zeilen) + "\nET"
+    else:
+        inhalt = "\n".join(f"BT /F1 9 Tf 12 TL 1 0 0 1 {40 + 80 * i} {800 - 12 * n} Tm ({esc(zelle)}) Tj T* ET"
+                           for n, z in enumerate(zeilen) for i, zelle in enumerate([z] if isinstance(z, str) else z) if zelle)
     teile = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
              "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
              f"<< /Length {len(inhalt.encode('latin-1'))} >>\nstream\n{inhalt}\nendstream",
@@ -1013,6 +1024,12 @@ def privat_portal(p, m):
             zeilen = fp.druck_zeilen()
         p.eq("druck_zeilen: Adresse des Berichts aus der Seite, Text aus dem PDF", (portal.wege(), fp.druck_lesen(zeilen)), (
             [fp.DRUCK, PDF_WEG], ({"2031-03-14": "Probe eins"}, {f"2031-03-{t}" for t in range(12, 17)})))
+        tabelle = Portal(fp)
+        tabelle.angemeldet, tabelle.druck = True, list(DRUCK_TABELLE)
+        with p.netz([(MP, tabelle)]):
+            zeilen = fp.druck_zeilen()
+        p.eq("druck_zeilen: Bericht als Tabelle (Zellen einzeln, Bemerkung umbrochen) – gleiches Ergebnis", fp.druck_lesen(zeilen),
+             ({"2031-03-14": "Probe eins"}, {f"2031-03-{t}" for t in range(12, 17)}))
         for name, weg, antwort, text in (("Seite ohne Adresse des Berichts", fp.DRUCK, "<html>neu</html>", "Adresse des Berichts fehlt"),
                                          ("Bericht ist kein PDF", PDF_WEG, SEITE_ANMELDUNG, "Bericht ist kein PDF")):
             portal.anders = {weg: antwort}
