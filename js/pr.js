@@ -6,11 +6,8 @@
    Welche Anlagen hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „pr“, Liste der
    Kennungen, höchstens 4; „Gerät abmelden“ löscht sie). Das Projekt kennt sie nicht, keine Anfrage enthält sie.
    Ohne Auswahl ruft die Seite nichts ab – erst ein Tipp auf „Anlagen zeigen“ holt die Liste. Mit Auswahl liest sie alle 5 min neu,
-   solange der Reiter offen ist, sonst alle 15 min – für die Übersicht (prUebersicht): „Heute“ nennt eine Veranstaltung heute an
-   einer gewählten Anlage und eine Anlage, die jetzt deutlich voller ist als üblich, „Nächste Tage“ Veranstaltungen an ihnen.
-   Im Besuchsmodus steht dort nichts davon (lageDaten in app.js).
-   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, seite, besuch, rein, bTag, bMin, wTag, dnPlus, berlinMs, berlinMinutes,
-   uebBereit, uebSichtbar, uebersichtZeigen. */
+   solange der Reiter offen ist, sonst gar nicht: P+R steht nur auf diesem Reiter, nicht in der Übersicht („Heute“, „Nächste Tage“).
+   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, seite, bTag, bMin, wTag, dnPlus, berlinMinutes. */
 (()=>{
 "use strict";
 // die Auswertung im Projekt selbst (GitHub): Adresse aus der der Seite abgeleitet, lokal und anderswo gibt es sie nicht
@@ -21,7 +18,7 @@ const ALT=30;              // min: älter gilt der Wert nicht mehr als „jetzt�
 const AB_UEBLICH=2;        // ab so vielen Tagen der Tagesart steht „üblich“ als Vergleich da
 const AB_EIGEN=4;          // ab so vielen rechnet der Abgleich eigene Prognose, „sicher bis“ und „voll ab“
 const DEUTLICH=15;         // Prozentpunkte über üblich: „deutlich voller als üblich“
-const OFFEN_MS=5*60e3, ZU_MS=15*60e3;   // Abstand der Abrufe: Reiter offen · sonst (nur für die Übersicht)
+const OFFEN_MS=5*60e3;     // Abstand der Abrufe bei offenem Reiter (sonst ruft die Seite für P+R nichts ab)
 const TG=["So","Mo","Di","Mi","Do","Fr","Sa"], STUFEN=["g","m","h","v"];
 const STUFE_TXT={g:"wenig",m:"mittel",h:"hoch",v:"voll"};
 const ART={"mo-do":"Tagen Mo–Do",fr:"Freitagen",sa:"Samstagen",so:"Sonn- und Feiertagen",ferien:"Ferientagen (Mo–Fr)"};
@@ -95,45 +92,6 @@ function ueblichUm(a,m){
   for(let i=1;i<k.length;i++)if(m<=k[i][0]){const [a0,v0]=k[i-1], [a1,v1]=k[i];return Math.round(v0+(v1-v0)*(m-a0)/Math.max(1,a1-a0));}
   return k[k.length-1][1];
 }
-
-// „voll ab“ einer Veranstaltung an Anlage k (Minuten) laut Auswertung – voll_ab: Beginn + typischer Abstand der ersten vollen
-// Minute, mehrtägig deren Uhrzeit, nur wo es sonst nicht voll ist –, nur bei belegter Wirkung und fester Uhrzeit, sonst null.
-// Die einzige Quelle für „voll ab“ in „Heute“ und „voll erwartet“ in „Nächste Tage“: beide sagen so immer dasselbe, unabhängig
-// von Uhrzeit, Prognose, eigenem „üblich“ und dem Tag der Auswertung
-const vollAbEv=(ev,k)=>{const x=ev.anlagen[k];return x&&x.stand==="belegt"&&!ev.uhrzeit_offen&&minOk(x.voll_ab)&&x.voll_ab<1440?x.voll_ab:null;};
-/* ---------- Übersicht: „Heute“ und „Nächste Tage“ (app.js lageDaten/lageBerechnen) ----------
-   → null oder {heute: [{t, u, b, s}], tage: {"JJJJ-MM-TT": [{u, titel, s}]}} – nur für gewählte Anlagen und nur bei Anlass:
-   eine Veranstaltung mit vermuteter oder belegter Wirkung (nicht „keine“), eine Anlage jetzt deutlich voller als üblich.
-   Texte mit Auszeichnung für fett() (**…**, ^^…^^), fremde Texte darin mit rein() bereinigt. */
-window.prUebersicht=jetzt=>{
-  const ids=gewaehlt();if(!ids.length)return null;
-  const heute=bTag(jetzt), H=[], T={}, name=k=>"P+R "+rein(anl(k).name);
-  for(const k of ids){
-    const a=anl(k), j=jetztVon(a,jetzt), ue=j&&!j.alt&&gilt(jetzt)?ueblichUm(a,j.min):null;
-    if(ue!=null&&j.proz-ue>=DEUTLICH)H.push({t:jetzt+3,u:"jetzt",b:`${name(k)} ^^deutlich voller als üblich^^`,s:`${j.proz} % belegt · üblich ${ue} %`});
-  }
-  for(const ev of D.ereignisse){
-    const bis=ev.ende||ev.tag, an=ids.filter(k=>{const x=ev.anlagen[k];return x&&(x.stand==="vermutet"||x.stand==="belegt");});
-    if(!an.length||bis<heute||ev.tag>dnPlus(heute,4))continue;
-    const was=[rein(ev.ort),rein(ev.titel)].filter(Boolean).join(": ")||"Veranstaltung", mitZeit=ev.beginn!=null&&!ev.uhrzeit_offen;
-    for(let i=0;i<=4;i++){
-      const d=dnPlus(heute,i);if(d<ev.tag||d>bis)continue;
-      if(!i){
-        const t=mitZeit&&ev.tag===heute?berlinMs(heute,hm(ev.beginn)):null;
-        if(t!=null&&jetzt>t+60*60e3)continue;   // eine Stunde nach Beginn ist der Andrang vorbei
-        // voll ab: das „voll ab“ der Auswertung (vollAbEv), sonst „mehr Andrang erwartet“
-        const s=an.map(k=>{const v=vollAbEv(ev,k);return name(k)+(v!=null?" voll ab ca. "+hm(v):" mehr Andrang erwartet");});
-        H.push({t:t??jetzt+4.2,u:t!=null?hm(ev.beginn):"heute",b:was,s:s.join(" · ")});
-      }else{
-        // voll erwartet: aus derselben Quelle wie „voll ab“ in „Heute“ (vollAbEv) – nicht aus den 3-h-Fenstern des
-        // Streifens, in denen auch die übliche Pendlerspitze stehen kann
-        const s=an.map(k=>name(k)+(vollAbEv(ev,k)!=null?" voll erwartet":" mehr Andrang erwartet"));
-        (T[d]??=[]).push({u:d>ev.tag?"läuft":mitZeit?hm(ev.beginn):"",titel:was,s:s.join(" · ")});
-      }
-    }
-  }
-  return {heute:H,tage:T};
-};
 
 /* ---------- Zeichnen ---------- */
 // Tagesverlauf 5–24 Uhr: üblich als Band (p25–p75) mit Median, heute gemessen (Linie), Prognose gestrichelt, „voll“ als rote Linie
@@ -297,26 +255,23 @@ function klick(ev){
 }
 
 /* ---------- Takt ---------- */
-// nach einem Abruf: offenen Reiter bzw. die sichtbare Übersicht neu zeichnen
+// nach einem Abruf: den Reiter neu zeichnen, falls er noch offen ist
 function neu(){
-  try{if(seite==="pr")zeichnen();else if(uebBereit&&uebSichtbar())uebersichtZeigen();}catch{}
+  try{if(seite==="pr")zeichnen();}catch{}
 }
 // Aufruf beim Öffnen der Seite (Router in app.js)
 window.prAuf=()=>{
   wahlAuf=false;zeichnen();
   const p=wahl().length?datenLaden(OFFEN_MS):null;if(p)p.then(neu);
 };
-// beim Start (nach allen Skripten): mit Auswahl einmal lesen – die Übersicht braucht die Veranstaltungen
-addEventListener("DOMContentLoaded",()=>{try{if(wahl().length&&!besuch){const p=datenLaden(ZU_MS);if(p)p.then(neu);}}catch{}});
-// jede Minute: offenen Reiter neu zeichnen (Alter des Werts, Strich „jetzt“); mit Auswahl neu lesen – alle 5 min bei offenem
-// Reiter, sonst alle 15 min (im Besuchsmodus zeigt die Übersicht nichts davon: dann nur bei offenem Reiter)
+// jede Minute bei offenem Reiter: neu zeichnen (Alter des Werts, Strich „jetzt“), mit Auswahl alle 5 min neu lesen; ist der
+// Reiter zu, ruft die Seite für P+R nichts ab
 setInterval(()=>{
   try{
-    if(document.hidden)return;
-    const auf=seite==="pr";
-    if(auf)zeichnen();
-    if(!wahl().length||(!auf&&besuch)||navigator.onLine===false)return;
-    const p=datenLaden(auf?OFFEN_MS:ZU_MS);if(p)p.then(neu);
+    if(document.hidden||seite!=="pr")return;
+    zeichnen();
+    if(!wahl().length||navigator.onLine===false)return;
+    const p=datenLaden(OFFEN_MS);if(p)p.then(neu);
   }catch{}
 },60e3);
 // andere Fenstergröße (Gerät gedreht): Die Verläufe passen sich ihrer Fläche an

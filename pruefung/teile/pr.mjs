@@ -1,10 +1,11 @@
 // Reiter „P+R“: Auswahl, Auslastung jetzt, Verlauf, „sicher bis · voll ab“, 7 Tage, 4 Wochen, Veranstaltungen, auffällige Tage,
-// Einträge der Übersicht, Takt der Abrufe – alle Daten erfunden. Grundlage ist die Vorlage pruefung/vorlagen/pr-beispiel.json (genau
+// nichts davon in der Übersicht, Takt der Abrufe – alle Daten erfunden. Grundlage ist die Vorlage pruefung/vorlagen/pr-beispiel.json (genau
 // das Format, das scripts/fetch_pr.py schreibt); die Anlagen und Orte darin gibt es nicht (Musterplatz, Beispielhof, Musterarena …).
 import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { WURZEL } from "../browser.mjs";
 import { datei, berlinTag, tagPlus } from "../welt.mjs";
+import { speicher as privatWelt, dienste, termine, angemeldet, FRUEH, SPAET, GRUEN } from "./dienst.mjs";
 
 const MIN = 60e3;
 const VORLAGE = JSON.parse(readFileSync(join(WURZEL, "pruefung/vorlagen/pr-beispiel.json"), "utf8"));
@@ -40,8 +41,6 @@ const gespeichert = s => s.js(() => JSON.parse(localStorage.getItem("pr")));
 const bereit = (s, n) => s.warte(n => document.querySelectorAll(".pr-a").length === n && [...document.querySelectorAll(".pr-chw")].every(x => x.querySelector("svg")), { was: `${n} Kästen gezeichnet` }, n);
 const heuteText = async s => kurz(await s.text("#heute"));
 const karten = s => s.js(() => [...document.querySelectorAll("#tageskarten a.tn")].map(x => [...x.children].map(c => c.innerText.replace(/\s+/g, " ").trim()).join(" | ")));
-// die P+R-Zeilen in „Nächste Tage“ je Tag: „JJJJ-MM-TT | Zeile“
-const prZeilen = s => s.js(() => [...document.querySelectorAll("#tageskarten a.tn")].flatMap(a => [...a.querySelectorAll(".tn-t.pr")].map(x => a.dataset.d + " | " + x.innerText.replace(/\s+/g, " ").trim())));
 // solange jemand die Seite bedient, bleibt sie offen (sonst springt sie nach 2 min zur Übersicht): je Minute eine Taste
 const warten = async (s, min) => { for (let i = 0; i < min; i++) { await s.taste("Shift"); await s.zeit(MIN); } };
 const sauber = s => p => p.eq("kein Abruf beim Betreiber oder bei Veranstaltungslisten, die Auswahl steht in keiner Anfrage",
@@ -269,141 +268,64 @@ export default async function (p) {
     await r.zu();
   }
 
-  // ---------- Übersicht: „Heute“ und „Nächste Tage“ nur für gewählte Anlagen und nie im Besuchsmodus
+  // ---------- Übersicht: P+R steht nur auf dem eigenen Reiter – weder in „Heute“ noch in „Nächste Tage“, mit und ohne PIN, nie im Besuch
   {
-    // „voll erwartet“ kommt aus der Auswertung je Veranstaltung und Anlage (voll_ab), nicht aus dem 7-Tage-Streifen (dort am 15.: kein „voll“)
-    const mitTagen = d => {
-      d.ereignisse.push({ tag: T(2), beginn: 1140, ende: null, ort: "Probehalle", titel: "Konzert", art: "konzert", uhrzeit_offen: false, anlagen: { musterplatz: { stand: "belegt", text: "bei 5 von 5 Konzerten voll", voll_ab: 1080 } } },
-        { tag: T(3), beginn: null, ende: T(9), ort: "Testwiese", titel: "Probemarkt", art: "fest", uhrzeit_offen: false, anlagen: { beispielhof: { stand: "vermutet", text: "noch zu wenig gemessen", voll_ab: null } } });
+    // alles, was dort früher einen Eintrag gab: Auswahl, belegte Veranstaltung heute und an den nächsten Tagen (auch mehrtägig) und
+    // eine Anlage, die jetzt deutlich voller ist als üblich (97 % statt üblich 80 %)
+    const anlass = () => {
+      const d = vorlage();
+      Object.assign(d.ereignisse[0].anlagen.musterplatz, { stand: "belegt", text: "bei 5 von 5 Abendterminen unter der Woche voll, frühestens 17:30" });
+      Object.assign(d.anlagen.musterplatz.jetzt, { belegt: 388, frei: 12, proz: 97 });
+      d.ereignisse.push(
+        { tag: T(1), beginn: 1170, ende: null, ort: "Probehalle", titel: "Abendspiel", art: "eishockey", uhrzeit_offen: false,
+          anlagen: { musterplatz: { stand: "belegt", text: "bei 6 von 6 Abendterminen unter der Woche voll, frühestens 18:00" } } },
+        { tag: T(-1), beginn: null, ende: T(3), ort: "Testwiese", titel: "Probemarkt", art: "fest", uhrzeit_offen: false,
+          anlagen: { musterplatz: { stand: "vermutet", text: "noch zu wenig gemessen (1 von 5)" }, beispielhof: { stand: "belegt", text: "bei 5 von 5 Veranstaltungstagen voll, frühestens 17:00" } } });
       return d;
     };
-    const auf = async (speicher, d, o = {}) => {
-      const s = await p.seite({ speicher, quellen: [[ROH, () => d]], ...o });
-      await s.warte(() => /Regen/.test(document.querySelector("#heute").textContent), { was: "Übersicht" }); await s.zeit(11e3);
-      return s;
+    // was von P+R in der Übersicht stünde: Namen und Wörter der früheren Einträge, Verweise auf den Reiter, die frühere Schnittstelle
+    const spuren = s => s.js(() => {
+      const txt = ["#heute", "#tageskarten", "#fokus", "#fokus-kacheln"].map(q => document.querySelector(q)?.innerText || "").join(" ");
+      return { text: txt.match(/P\+R|Musterplatz|Beispielhof|Musterarena|Probehalle|Testwiese|Abendspiel|Probemarkt|deutlich voller|voll ab|voll erwartet|Andrang/g) || [],
+        verweise: document.querySelectorAll('#zeitleiste a[href="#pr"], #tageskarten a[href="#pr"], #tageskarten .tn-t.pr, #fokus-kacheln a[href="#pr"], #fokus a[href="#pr"]').length,
+        schnittstelle: typeof window.prUebersicht };
+    });
+    const leer = { text: [], verweise: 0, schnittstelle: "undefined" };
+    const regen = s => s.warte(() => /Regen/.test(document.querySelector("#heute").textContent), { was: "Übersicht" });
+    // ohne PIN: erst der Reiter (die Auswertung ist dann geladen, er zeigt alles), dann die Übersicht
+    let s = await p.seite({ hash: "pr", speicher: { pr: ["musterplatz", "beispielhof"] }, quellen: [[ROH, () => anlass()]] });
+    await bereit(s, 2);
+    const k = await kasten(s, "musterplatz");
+    p.eq("Reiter „P+R“ zeigt weiter alles: deutlich voller als üblich, Veranstaltungen heute, morgen und mehrtägig mit Stand", [k.vergleich, k.deutlich, k.ev, (await kasten(s, "beispielhof")).ev],
+      ["deutlich voller als üblich · üblich 80 %", true, ["heute 20:30 Musterarena: FC Muster – SV Beispiel belegt bei 5 von 5 Abendterminen unter der Woche voll, frühestens 17:30",
+        "Sa 16.1.–24.1. Testwiese: Probefest ohne Wirkung keine messbare Wirkung (8 Events)", "morgen 19:30 Probehalle: Abendspiel belegt bei 6 von 6 Abendterminen unter der Woche voll, frühestens 18:00",
+        "bis Sa 16.1. Testwiese: Probemarkt vermutet noch zu wenig gemessen (1 von 5)"], ["bis Sa 16.1. Testwiese: Probemarkt belegt bei 5 von 5 Veranstaltungstagen voll, frühestens 17:00"]]);
+    await s.gehe("start"); await regen(s); await s.zeit(11e3);
+    p.eq("Übersicht ohne PIN, Auswertung geladen: „Heute“ ohne P+R-Zeile, keine „Nächsten Tage“, keine Spur von P+R, kein window.prUebersicht",
+      [await heuteText(s), await karten(s), await spuren(s)], ["HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 %", [], leer]);
+    await s.zu();
+    // mit PIN: „Nächste Tage“ mit Diensten und Terminen – mit Auswahl und geladener Auswertung genau wie ohne Auswahl
+    const uebersicht = async wahl => {
+      const d = privatWelt({ uhr: U, privat: dienste(U, [[0, ...FRUEH], [1, ...SPAET]]), kalender: termine(U, [[0, "Zahnarzt", "16:30", "17:15"], [2, "Chorprobe", "19:00", "20:30", GRUEN]]) });
+      const s = await p.seite({ ...(wahl ? { hash: "pr" } : {}), quellen: [...d.quellen, [ROH, () => anlass()]], speicher: { ...angemeldet({ kal: true }), ...(wahl ? { pr: wahl } : {}) } });
+      if (wahl) { await bereit(s, wahl.length); await s.gehe("start"); }
+      await s.warte(() => /Zahnarzt/.test(document.querySelector("#heute").textContent) && document.querySelectorAll("#tageskarten a.tn").length === 4,
+        { frist: 15000, was: "Übersicht mit Diensten und Terminen" });
+      await s.zeit(11e3);
+      const r = { heute: await heuteText(s), tage: await karten(s), spuren: await spuren(s), abrufe: s.an(ROH).length }; await s.zu(); return r;
     };
-    let s = await auf({ pr: ["musterplatz"] }, mitTagen(vorlage()));
-    p.eq("Heute: Veranstaltung an der gewählten Anlage, nach Uhrzeit eingereiht", await heuteText(s),
-      "HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 % 20:30 Musterarena: FC Muster – SV Beispiel P+R Musterplatz mehr Andrang erwartet");
-    p.eq("Nächste Tage: nur Veranstaltungen mit Wirkung an gewählten Anlagen (nicht „keine“)", await karten(s), ["FR 15. | 19:00 Probehalle: Konzert P+R Musterplatz voll erwartet"]);
-    await s.tippe('#zeitleiste a.e[href="#pr"]');
-    p.eq("Antippen in „Heute“: Seite „P+R“", await s.js(() => location.hash), "#pr");
-    await s.gehe("start"); await s.tippe("#tageskarten .tn-t.pr");
-    p.eq("Antippen in „Nächste Tage“: Seite „P+R“", await s.js(() => location.hash), "#pr");
-    await s.zu();
-    s = await auf({ pr: ["beispielhof", "musterplatz"] }, mitTagen(vorlage()));
-    p.eq("zwei Anlagen: mehrtägige Veranstaltung an jedem ihrer Tage", await karten(s), ["FR 15. | 19:00 Probehalle: Konzert P+R Musterplatz voll erwartet",
-      "SA 16. | Testwiese: Probemarkt P+R Beispielhof mehr Andrang erwartet", "SO 17. | läuft Testwiese: Probemarkt P+R Beispielhof mehr Andrang erwartet"]);
-    await s.zu();
-    s = await auf({ pr: ["beispielhof"] }, vorlage());
-    p.eq("andere Anlage gewählt: nichts von P+R in der Übersicht", [await heuteText(s), await karten(s)], ["HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 %", []]);
-    await s.zu();
-    // Pendleranlage: Im Streifen steht „voll“ im Fenster der Abendveranstaltung (die übliche Spitze bis 16 Uhr), die Auswertung
-    // nennt aber kein „voll ab“ -> „mehr Andrang erwartet“; „vermutet“ nie „voll erwartet“, auch nicht mit einer Angabe
-    const pendlerTage = vorlage();
-    pendlerTage.ereignisse.push(
-      { tag: T(1), beginn: 1170, ende: null, ort: "Probehalle", titel: "Abendspiel", art: "eishockey", uhrzeit_offen: false,
-        anlagen: { musterplatz: { stand: "belegt", text: "bei 6 von 6 Abendterminen unter der Woche deutlich voller als üblich", voll_ab: null } } },
-      { tag: T(2), beginn: 1170, ende: null, ort: "Probehalle", titel: "Abendspiel", art: "eishockey", uhrzeit_offen: false,
-        anlagen: { musterplatz: { stand: "vermutet", text: "noch zu wenig gemessen (2 von 5)", voll_ab: 1080 } } });
-    for (const i of [1, 2]) { const t = pendlerTage.anlagen.musterplatz.tage[i]; t.q = "eigen"; t.f[5] = "v"; t.e = [5, 6]; }
-    s = await auf({ pr: ["musterplatz"] }, pendlerTage);
-    p.eq("Nächste Tage (Pendleranlage): „voll“ im Fenster des Streifens ist kein „voll erwartet“, „vermutet“ nie", await karten(s),
-      ["DO 14. | 19:30 Probehalle: Abendspiel P+R Musterplatz mehr Andrang erwartet", "FR 15. | 19:30 Probehalle: Abendspiel P+R Musterplatz mehr Andrang erwartet"]);
-    await s.zu();
-    // „voll ab“ in „Heute“ steht nur, wo die Auswertung für die Veranstaltung an der Anlage eins nennt (voll_ab) – die Prognose
-    // (hier ohne „voll“) zählt dafür nicht; dazu „jetzt deutlich voller als üblich“
-    const d = vorlage(); Object.assign(d.ereignisse[0].anlagen.musterplatz, { stand: "belegt", voll_ab: 1050 });
-    Object.assign(d.anlagen.musterplatz.jetzt, { belegt: 388, frei: 12, proz: 97 });
-    s = await auf({ pr: ["musterplatz"] }, d);
-    p.eq("Heute: jetzt deutlich voller als üblich; voll ab laut Auswertung (voll_ab), nicht aus der Prognose", await heuteText(s),
-      "HEUTE Mittwoch, 13. Januar jetzt P+R Musterplatz deutlich voller als üblich 97 % belegt · üblich 80 % 15:00 ☂ Regen beginnt 60 % 20:30 Musterarena: FC Muster – SV Beispiel P+R Musterplatz voll ab ca. 17:30");
-    p.eq("„deutlich voller“ orange hervorgehoben", await s.js(() => document.querySelector('#zeitleiste a.e[href="#pr"] b .wa')?.textContent), "deutlich voller als üblich");
-    await s.zu();
-    // Pendleranlage, bis 16 Uhr ohnehin voll (üblich und Prognose 98 %), Veranstaltung um 19:30: „voll ab“ nur mit voll_ab der
-    // Auswertung (dort zählt nur ein echter Übergang ins Volle) – nicht aus der Prognose, auch wenn sie abends „voll“ zeigt;
-    // „vermutet“ nennt nie „voll ab“
-    const pendler = (stand, vollAb, abends) => { const d = vorlage(), a = d.anlagen.musterplatz; d.ereignisse[0].beginn = 1170;
-      Object.assign(d.ereignisse[0].anlagen.musterplatz, { stand, voll_ab: vollAb });
-      a.ueblich.kurve = a.ueblich.kurve.map(([m]) => m <= 960 ? [m, 98, 96, 100] : [m, 30, 25, 35]);
-      a.prognose = a.prognose.map(([m]) => [m, m <= 960 ? 98 : m >= 1080 && m <= 1200 ? abends : 30]); return d; };
-    for (const [stand, vollAb, abends, soll] of [["belegt", null, 97, "mehr Andrang erwartet"], ["belegt", 1080, 30, "voll ab ca. 18:00"], ["vermutet", 1080, 97, "mehr Andrang erwartet"]]) {
-      s = await auf({ pr: ["musterplatz"] }, pendler(stand, vollAb, abends));
-      p.eq(`Heute (Pendleranlage, ${stand}, voll_ab ${vollAb}, Prognose abends ${abends} %): ${soll}`, await heuteText(s),
-        "HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 % 19:30 Musterarena: FC Muster – SV Beispiel P+R Musterplatz " + soll);
-      await s.zu();
-    }
-    // Spitze endet je Tag verschieden: Die Prognose zeigt an ihrer Flanke (16–16:30 Uhr) „voll“, abends nicht – „voll ab“ ist
-    // trotzdem das der Auswertung (18:00)
-    const flanke = vorlage(), fa = flanke.anlagen.musterplatz; flanke.ereignisse[0].beginn = 1170;
-    Object.assign(flanke.ereignisse[0].anlagen.musterplatz, { stand: "belegt", voll_ab: 1080 });
-    fa.ueblich.kurve = fa.ueblich.kurve.map(([m]) => m < 960 ? [m, 98, 96, 100] : m <= 990 ? [m, 94, 86, 100] : [m, 30, 25, 35]);
-    fa.prognose = fa.prognose.map(([m]) => [m, m <= 990 ? 97 : 30]);
-    s = await auf({ pr: ["musterplatz"] }, flanke);
-    p.eq("Heute (Pendleranlage, Spitze endet je Tag verschieden): „voll ab“ der Auswertung, nicht die Flanke in der Prognose", await heuteText(s),
-      "HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 % 19:30 Musterarena: FC Muster – SV Beispiel P+R Musterplatz voll ab ca. 18:00");
-    await s.zu();
-    // ohne eigenes „üblich“ (keine Tage dieser Tagesart): ebenso das „voll ab“ der Auswertung (voll_ab, schon die Uhrzeit) – nur
-    // bei belegter Wirkung und gültiger Uhrzeit (Minuten 0 … 1439), sonst keins (auch nicht aus der Prognose)
-    const ohneUe = (stand, vollAb) => { const d = vorlage(), a = d.anlagen.musterplatz; a.ueblich = { n: 0, kurve: [] };
-      a.prognose = a.prognose.map(([m]) => [m, m >= 1050 && m <= 1200 ? 100 : 30]);
-      d.ereignisse[0].beginn = 1170; Object.assign(d.ereignisse[0].anlagen.musterplatz, { stand, voll_ab: vollAb }); return d; };
-    for (const [stand, vollAb, soll] of [["belegt", 1080, "voll ab ca. 18:00"], ["belegt", null, "mehr Andrang erwartet"], ["vermutet", 1080, "mehr Andrang erwartet"],
-      ["belegt", 1440, "mehr Andrang erwartet"], ["belegt", "1080", "mehr Andrang erwartet"]]) {
-      s = await auf({ pr: ["musterplatz"] }, ohneUe(stand, vollAb));
-      p.eq(`Heute ohne „üblich“ (${stand}, voll_ab ${JSON.stringify(vollAb)}): ${soll}`, await heuteText(s),
-        "HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 % 19:30 Musterarena: FC Muster – SV Beispiel P+R Musterplatz " + soll);
-      await s.zu();
-    }
-    // … mehrtägig ohne Uhrzeit: voll_ab ist dort die Uhrzeit
-    const marktOhne = vorlage(), mo = marktOhne.anlagen.musterplatz; mo.ueblich = { n: 0, kurve: [] }; mo.prognose = mo.prognose.map(([m]) => [m, 30]);
-    marktOhne.ereignisse.push({ tag: T(-1), beginn: null, ende: T(2), ort: "Testwiese", titel: "Probemarkt", art: "fest", uhrzeit_offen: false, anlagen: { musterplatz: { stand: "belegt", text: "x", voll_ab: 1020 } } });
-    s = await auf({ pr: ["musterplatz"] }, marktOhne);
-    p.eq("Heute ohne „üblich“: mehrtägige Veranstaltung, voll ab laut Auswertung", (await heuteText(s)).includes("Testwiese: Probemarkt P+R Musterplatz voll ab ca. 17:00"), true);
-    await s.zu();
-    // mehrtägig ohne Uhrzeit, mit eigenem „üblich“: „voll ab“ ebenso aus voll_ab, nicht aus Prognose oder Streifen (hier ohne
-    // „voll“) – „Heute“ und „Nächste Tage“ sagen dasselbe
-    const markt = vorlage(), mp = markt.anlagen.musterplatz;
-    markt.ereignisse.push({ tag: T(-1), beginn: null, ende: T(2), ort: "Testwiese", titel: "Probemarkt", art: "fest", uhrzeit_offen: false, anlagen: { musterplatz: { stand: "belegt", text: "x", voll_ab: 1020 } } });
-    mp.prognose = mp.prognose.map(([m]) => [m, 30]); mp.tage[0].e = [5, 6];
-    s = await auf({ pr: ["musterplatz"] }, markt);
-    p.eq("Heute: mehrtägige Veranstaltung ohne Uhrzeit (mit „üblich“), voll ab laut Auswertung", [(await heuteText(s)).includes("Testwiese: Probemarkt P+R Musterplatz voll ab ca. 17:00"), await prZeilen(s)],
-      [true, [`${T(1)} | läuft Testwiese: Probemarkt P+R Musterplatz voll erwartet`, `${T(2)} | läuft Testwiese: Probemarkt P+R Musterplatz voll erwartet`]]);
-    await s.zu();
-    // „Heute“ und „Nächste Tage“ aus derselben Quelle (voll_ab bei Stand „belegt“ und fester Uhrzeit): mit und ohne eigenes
-    // „üblich“, mit der Auswertung von gestern und später am Tag – das „voll ab“ wandert nicht mit der Uhr. Uhrzeit offen
-    // (auch mehrtägig) heißt nie „voll“, auch wenn die Datei ein voll_ab nennt
-    const gleich = (art) => { const d = vorlage(), a = d.anlagen.musterplatz, x = { stand: "belegt", text: "bei 6 von 6 Abendterminen unter der Woche voll, frühestens 18:00", voll_ab: 1080 };
-      d.ereignisse.push({ tag: T(0), beginn: 1170, ende: null, ort: "Probehalle", titel: "Abendspiel", art: "eishockey", uhrzeit_offen: false, anlagen: { musterplatz: { ...x } } },
-        { tag: T(1), beginn: 1170, ende: null, ort: "Probehalle", titel: "Abendspiel", art: "eishockey", uhrzeit_offen: false, anlagen: { musterplatz: { ...x } } },
-        { tag: T(-1), beginn: null, ende: T(3), ort: "Testwiese", titel: "Probemarkt", art: "fest", uhrzeit_offen: true, anlagen: { musterplatz: { ...x, voll_ab: 1020 } } },
-        { tag: T(2), beginn: 1170, ende: null, ort: "Musterarena", titel: "Nachtspiel", art: "fussball", uhrzeit_offen: true, anlagen: { musterplatz: { ...x } } });
-      if (art === "ohne üblich") { a.ueblich = { n: 0, kurve: [] }; a.prognose = []; }
-      if (art === "von gestern") { d.stand = "2027-01-12T22:10:00+01:00"; a.jetzt.zeit = "2027-01-12T22:05:00+01:00"; }
-      return d; };
-    const tageSoll = [`${T(1)} | läuft Testwiese: Probemarkt P+R Musterplatz mehr Andrang erwartet`, `${T(1)} | 19:30 Probehalle: Abendspiel P+R Musterplatz voll erwartet`,
-      `${T(2)} | läuft Testwiese: Probemarkt P+R Musterplatz mehr Andrang erwartet`, `${T(2)} | Musterarena: Nachtspiel P+R Musterplatz mehr Andrang erwartet`,
-      `${T(3)} | läuft Testwiese: Probemarkt P+R Musterplatz mehr Andrang erwartet`];
-    for (const [art, uhr] of [["mit üblich", null], ["ohne üblich", null], ["von gestern", null], ["mit üblich", Date.UTC(2027, 0, 13, 17, 45)]]) {
-      s = await p.seite({ speicher: { pr: ["musterplatz"] }, quellen: [[ROH, () => gleich(art)]], ...(uhr ? { uhr } : {}) });
-      await s.warte(() => /Abendspiel/.test(document.querySelector("#heute").textContent), { was: "Übersicht mit P+R" }); await s.zeit(11e3);
-      const h = await heuteText(s);
-      p.eq(`Heute = Nächste Tage (${art}${uhr ? ", 18:45 Uhr" : ""}): voll ab ca. 18:00 bzw. voll erwartet; Uhrzeit offen nie „voll“`,
-        [h.includes("19:30 Probehalle: Abendspiel P+R Musterplatz voll ab ca. 18:00"), h.includes("Testwiese: Probemarkt P+R Musterplatz mehr Andrang erwartet"), await prZeilen(s)],
-        [true, true, tageSoll]);
-      await s.zu();
-    }
-    s = await auf({ pr: ["musterplatz"], besuch: true }, d);
-    await s.zeit(16 * MIN);
-    p.eq("Besuchsmodus: nichts von P+R in der Übersicht, kein Abruf dafür", [await heuteText(s), await karten(s), s.an(PR).length], ["HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 %", [], 0]);
+    const ohne = await uebersicht(null), mit = await uebersicht(["musterplatz", "beispielhof"]);
+    p.eq("Übersicht mit PIN ohne Auswahl (Bezug): „Heute“ mit Termin, vier Tage mit Diensten und Terminen, kein Abruf für P+R",
+      [ohne.heute.includes("16:30 Zahnarzt"), ohne.tage.length, ohne.tage.some(x => x.includes("19:00 Chorprobe")), ohne.spuren, ohne.abrufe], [true, 4, true, leer, 0]);
+    p.eq("Übersicht mit PIN, Auswahl und geladener Auswertung: „Heute“ und „Nächste Tage“ genau wie ohne Auswahl, keine Spur von P+R",
+      [mit.heute, mit.tage, mit.spuren, mit.abrufe > 0], [ohne.heute, ohne.tage, leer, true]);
+    // Besuchsmodus: ebenso nichts und auf der Übersicht kein Abruf; der Reiter selbst zeigt die Anlage
+    s = await p.seite({ speicher: { pr: ["musterplatz"], besuch: true }, quellen: [[ROH, () => anlass()]] });
+    await regen(s); await s.zeit(16 * MIN);
+    p.eq("Besuchsmodus: nichts von P+R in der Übersicht, kein Abruf dafür", [await heuteText(s), await karten(s), await spuren(s), s.an(PR).length],
+      ["HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 %", [], leer, 0]);
     await s.gehe("pr"); await bereit(s, 1);
     p.eq("Besuchsmodus: der Reiter selbst zeigt die Anlage", (await kasten(s, "musterplatz")).proz, "97%");
-    await s.zu();
-    // eine Stunde nach Beginn ist die Veranstaltung aus „Heute“ verschwunden
-    const spaet = Date.UTC(2027, 0, 13, 20, 31);   // 21:31 Uhr
-    s = await p.seite({ uhr: spaet, speicher: { pr: ["musterplatz"] }, quellen: [[ROH, () => vorlage()]] });
-    await s.zeit(11e3);
-    p.eq("21:31: Veranstaltung (20:30) nicht mehr unter „Heute“", (await heuteText(s)).includes("Musterarena"), false);
     await s.zu();
   }
 
@@ -419,13 +341,12 @@ export default async function (p) {
 
   // ---------- Takt der Abrufe
   {
-    // Übersicht: alle 15 min
+    // Übersicht: nie (sie zeigt nichts von P+R) – auch nicht beim Start
     let s = await p.seite({ speicher: { pr: ["musterplatz"] }, quellen: [[ROH, () => vorlage()]] });
-    p.eq("Start mit Auswahl: einmal gelesen (für die Übersicht)", s.an(ROH).length, 1);
     await s.zeit(46 * MIN);
-    p.eq("Übersicht: alle 15 min (4 Abrufe in 46 min)", s.an(ROH).length, 4);
+    p.eq("Übersicht mit Auswahl: kein Abruf für P+R (Start und 46 min)", s.an(PR).length, 0);
     await s.zu();
-    // offener Reiter: alle 5 min; ohne Bedienung zurück zur Übersicht – dann wieder alle 15 min
+    // offener Reiter: alle 5 min; ohne Bedienung zurück zur Übersicht – dann keiner mehr
     s = await p.seite({ hash: "pr", speicher: { pr: ["musterplatz"] }, quellen: [[ROH, () => vorlage()]] });
     await bereit(s, 1);
     const vorher = s.an(ROH).length;
@@ -434,7 +355,7 @@ export default async function (p) {
     await s.zeit(3 * MIN);
     const dann = s.an(ROH).length;
     await s.zeit(31 * MIN);
-    p.eq("ohne Bedienung zurück zur Übersicht, dort alle 15 min", [await s.js(() => location.hash), s.an(ROH).length - dann], ["#start", 2]);
+    p.eq("ohne Bedienung zurück zur Übersicht, dort kein Abruf mehr (31 min)", [await s.js(() => location.hash), s.an(ROH).length - dann], ["#start", 0]);
     p.eq("nichts geht an den Betreiber, nie eine Reserve, wenn das Projekt antwortet", [s.an(FREMD).length, s.an("/Muenchen-radar/data/pr.json").length], [0, 0]);
     sauber(s)(p);
     await s.zu();
