@@ -24,12 +24,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Prüfen und Speichern getrennt: Der Test spricht mit allen Diensten (Passwörter) und liest fremde Antworten – er bekommt
+  # nur Leserechte. Schreibrecht fürs Projekt hat allein der Auftrag „speichern“, und der sieht keine Passwörter.
   pruefen:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
-      actions: read
+      contents: read
+      actions: read       # Läufe des Datenabgleichs lesen (zuletzt erfolgreich, Zeitgeber)
+    outputs:
+      geprueft: ${{ steps.test.outputs.geprueft }}
+      ergebnis: ${{ steps.ergebnis.outputs.ergebnis }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,12 +42,37 @@ jobs:
       - name: Seite und Dienste prüfen
         id: test
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}   # hier nur Leserecht
           HEIZUNG_PASS: ${{ secrets.HEIZUNG_PASS }}
           LICHT_PASS: ${{ secrets.LICHT_PASS }}   # auch für Saugroboter und Musik
           WEG_PASS: ${{ secrets.WEG_PASS }}
           SELBSTTEST_ANLASS: ${{ (github.event_name == 'schedule' || inputs.anlass == 'zeitplan') && 'zeitplan' || 'hand' }}
         run: python3 scripts/selbsttest.py
+      - name: Ergebnis weitergeben
+        id: ergebnis
+        if: steps.test.outputs.geprueft == '1'
+        run: |
+          # data/selbsttest.json ist öffentlich (nur neutrale Texte); als Ausgabe des Auftrags an „speichern“, höchstens 64 KB
+          test "$(wc -c < data/selbsttest.json)" -le 65536 || { echo "::error::Ergebnis des Selbsttests zu groß"; exit 1; }
+          echo "ergebnis=$(base64 -w0 data/selbsttest.json)" >> "$GITHUB_OUTPUT"
+
+  speichern:
+    needs: pruefen
+    if: needs.pruefen.outputs.geprueft == '1'   # übersprungener Test (jünger als 20 h): nichts zu speichern
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ergebnis übernehmen
+        env:
+          ERGEBNIS: ${{ needs.pruefen.outputs.ergebnis }}
+        run: |
+          printf '%s' "$ERGEBNIS" | base64 -d > data/selbsttest.json
+          python3 -c "import json; d=json.load(open('data/selbsttest.json')); assert isinstance(d.get('ok'), bool) and isinstance(d.get('punkte'), list) and isinstance(d.get('t'), str)"
       - name: Ergebnis speichern
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,7 +82,6 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
           werkzeug/git-speichern.sh "Selbsttest" || { echo "::error::Ergebnis konnte nicht gespeichert werden"; exit 1; }
       - name: Ergebnis bewerten
-        if: steps.test.outputs.geprueft == '1'
         run: |
           python3 -c "import json,sys; sys.exit(0 if json.load(open('data/selbsttest.json')).get('ok') else 1)" \
-            || { echo "::error::Selbsttest hat Fehler gefunden (siehe oben) – die Seite zeigt einen Hinweis"; exit 1; }
+            || { echo "::error::Selbsttest hat Fehler gefunden (siehe Auftrag „pruefen“) – die Seite zeigt einen Hinweis"; exit 1; }
