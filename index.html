@@ -81,7 +81,9 @@ a{color:var(--ac)}
 h1,h2,h3,h4,p{margin:0}
 button{font-family:inherit}
 :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* weniger Bewegung gewünscht: keine Übergänge und keine Animationen (Wackeln, Einblenden, fliegende Zeichen); sichtbare Endzustände
+   setzen die Regeln, die sie brauchen (Katzinger) */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.petfx{display:none}}
 .muted{color:var(--mu);font-size:.85rem}
 .empty{color:var(--mu);font-size:.9rem;padding:6px 0}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -942,6 +944,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .wx-warn svg{width:22px;height:22px}
 .wx-warn>span{flex:1;min-width:0;display:grid;gap:4px} .wx-warn small{font-weight:400;color:#f3c9a3;font-size:.9rem}
 .wx-warn em{flex:none;font:500 .76rem var(--f);font-style:normal;color:var(--mu)}
+.wx-warn.fehl{background:var(--k2);color:var(--mu)} .wx-warn.fehl small{color:var(--mu)} .wx-warn.fehl svg{stroke:var(--mu)}   /* nur „nicht abrufbar“: ruhig, nicht orange */
 .wx-warn.rot{background:var(--stoer);color:var(--stoer-ink);box-shadow:inset 3px 0 0 var(--ba)} .wx-warn.rot small{color:var(--stoer-mu)} .wx-warn.rot svg{stroke:var(--ba)}   /* Unwetter (rot): wie das Band der Übersicht */
 /* vier Kacheln: jetzt (groß) · Wind · Sonne · Luft & Pollen (app.js wxSeiteZeigen, showSun, showLuft) */
 .wx-s{grid-column:1/-1;display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -1832,7 +1835,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       <h2>S4 Aubing → Innenstadt <small>live · Quelle MVG, DB als Absicherung</small><span class="punkt" id="dep-punkt" hidden><i></i><span></span></span></h2>
       <div class="spalte">
         <div class="box board-deps" aria-label="Abfahrten S4 Aubing Richtung Innenstadt">
-          <a class="dep-alarm" id="dep-alarm" href="#s4" hidden></a>
+          <div class="dep-alarm" id="dep-alarm" role="status" hidden></div>
           <div id="bus-alt" hidden></div>
           <div id="deps"><div class="empty">Lade Abfahrten…</div></div>
           <div class="muted stamp" id="dep-stamp"></div>

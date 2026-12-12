@@ -4,6 +4,8 @@
 // „sonne“, {"JJJJ-MM-TT":[auf,unter]} in ms); fehlen sie für heute, rechnet die Seite selbst (±3 min genügen für die Farbe).
 // Ob es trüb ist, merkt app.js ebenfalls (localStorage „himmel“, {t:<ms>,grau:true|false}; gilt 2 h).
 // Sonnenauf-/-untergang [ms, ms] für den Tag "JJJJ-MM-TT" in Aubing (Sonnenmittelpunkt −0,833°)
+// Eingebettet in eine fremde Seite: sofort unsichtbar (bevor katzinger/baeder/radar laufen); den Abbruch meldet app.js
+if(window.top!==window.self)document.documentElement.hidden=true;
 function sonneLokal(d,lat,lon){lat=lat||48.15;lon=lon||11.41;var r=Math.PI/180,J=Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10),12)/864e5+2440587.5,
   n=Math.round(J-2451545-0.0009+lon/360),Js=2451545+0.0009+n-lon/360,M=(357.5291+0.98560028*(Js-2451545))%360,
   C=1.9148*Math.sin(M*r)+0.02*Math.sin(2*M*r)+0.0003*Math.sin(3*M*r),L=(M+C+282.9372)%360,Jt=Js+0.0053*Math.sin(M*r)-0.0069*Math.sin(2*L*r),

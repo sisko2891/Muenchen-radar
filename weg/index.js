@@ -241,6 +241,15 @@ export class WegState {
     const cache = (await this.s.get("vk")) || {};
     for (const k of Object.keys(cache)) if (cache[k].until < Date.now()) delete cache[k];
     if (cache[ck]) return cache[ck].v;
+    // gleichzeitige Anfragen derselben Ankunft (mehrere Geräte im selben Minutentakt): ein gemeinsamer TomTom-Abruf;
+    // ein Fehler trifft dann alle Wartenden – sie hätten denselben bekommen
+    this.laufend ??= new Map();
+    if (this.laufend.has(ck)) return this.laufend.get(ck);
+    const p = this.routeHolen(t, ck, key, a, b).finally(() => this.laufend.delete(ck));
+    this.laufend.set(ck, p);
+    return p;
+  }
+  async routeHolen(t, ck, key, a, b) {
     const [p1, p2] = await Promise.all([this.geo("start", a, key), this.geo("ziel", b, key)]);
     const q = new URLSearchParams({ key, traffic: "true", travelMode: "car", routeType: "fastest", computeTravelTimeFor: "all" });
     // Ankunft liegt weiter in der Zukunft: TomTom rechnet die Abfahrt mit Verkehrsprognose aus; sonst Lage ab jetzt
@@ -260,8 +269,15 @@ export class WegState {
       los: jetzt ? (sek ? new Date(t.getTime() - sek * 1000).toISOString() : null) : (sm.departureTime || null),
       stand: new Date().toISOString(),
     };
-    cache[ck] = { until: Date.now() + 5 * 60e3, v };
-    await this.s.put("vk", cache);
+    // Zwischenspeicher nacheinander schreiben und dabei frisch lesen: gleichzeitig gemerkte andere Ankünfte bleiben erhalten
+    const w = (this.vkKette || Promise.resolve()).then(async () => {
+      const cache = (await this.s.get("vk")) || {};
+      for (const k of Object.keys(cache)) if (cache[k].until < Date.now()) delete cache[k];
+      cache[ck] = { until: Date.now() + 5 * 60e3, v };
+      await this.s.put("vk", cache);
+    });
+    this.vkKette = w.catch(() => {});
+    await w;
     return v;
   }
 }

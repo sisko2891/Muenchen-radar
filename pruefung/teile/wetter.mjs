@@ -39,7 +39,8 @@ async function anzeige(p) {
   p.eq("Stündlich: zwölf Spalten ab jetzt", await liste(s, ".wk-std .z"), ["Jetzt", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00", "21:00"]);
   p.eq("Stündlich: Temperatur (jetzt der aktuelle Wert) und Regen der Stunde, die dort beginnt", [await liste(s, ".wk-std .t"), await liste(s, ".wk-std .r")],
     [["4°", "7°", "8°", "8°", "9°", "9°", "9°", "8°", "8°", "7°", "5°", "4°"], ["5 %", "5 %", "5 %", "5 %", "5 %", "60 %", "60 %", "60 %", "60 %", "60 %", "5 %", "5 %"]]);
-  p.eq("Stündlich: Wind und Böen", [(await liste(s, ".wk-std .w")).slice(0, 4), (await liste(s, ".wk-std .g")).slice(0, 4)], [["9", "10", "11", "12"], ["15", "16", "17", "18"]]);
+  // Böen: Open-Meteo nennt je Stunde das Maximum der Stunde davor – die Spalte „11:00“ zeigt also den Wert von 12:00
+  p.eq("Stündlich: Wind und Böen (Böen der Stunde, die dort beginnt)", [(await liste(s, ".wk-std .w")).slice(0, 4), (await liste(s, ".wk-std .g")).slice(0, 4)], [["9", "10", "11", "12"], ["16", "17", "18", "19"]]);
   p.eq("7 Tage: Tag, Höchst/Tiefst, Regenwahrscheinlichkeit ab 20 %, Menge, Wind", await liste(s, "#wx-week .tg"),
     ["Heute 1° / -2° 60 % 1,2 mm Wind bis 18", "Morgen 2° / -4° 44 % 0,4 mm Wind bis 19", "Fr 1° / 1° 100 % 6 mm Wind bis 20", "Sa 5° / 2° 100 % 8 mm Wind bis 21", "So 5° / -1° 100 % 4 mm Wind bis 22", "Mo 0° / -2° 77 % 0,6 mm Wind bis 23", "Di 1° / -3° trocken Wind bis 24"]);
   p.eq("Wetter: ohne Warnung und Glätte kein Hinweis", await hinweise(s), { band: null, uhr: null, wetter: null });
@@ -149,6 +150,17 @@ async function warnungen(p) {
   p.eq("Warnungen nicht abrufbar: die letzte bleibt stehen, solange sie gilt", (await hinweise(s)).band?.startsWith("Amtliche WARNUNG"), true);
   await s.zeit(10 * MIN);
   p.eq("Warnungen nicht abrufbar: nach ihrem Ende verschwindet sie", (await hinweise(s)).band, null);
+  await s.zu();
+  // gar nicht abrufbar: „keine Warnung“ sähe aus wie „unbekannt“ – „Wetter“ sagt es ruhig, die Übersicht bleibt frei
+  s = await p.seite({ quellen: [[DWD, "aus"]] });
+  await s.zeit(6 * SEK);
+  p.eq("Warnungen beim Start nicht abrufbar: Übersicht ohne Hinweis", await hinweise(s), { band: null, uhr: null, wetter: null });
+  await auf(s, "wetter");
+  p.eq("… auf „Wetter“ ein ruhiger Hinweis (nicht orange, nicht rot)", [(await hinweise(s)).wetter, await s.js(() => document.querySelector("#wx-warn").className)], ["Amtliche Warnungen gerade nicht abrufbar", "wx-warn fehl"]);
+  s.quellen.unshift([DWD, { alerts: [] }]);
+  await s.zeit(10 * MIN + SEK);
+  await auf(s, "wetter");
+  p.eq("… wieder abrufbar: der Hinweis ist weg", [s.an(DWD).length, (await hinweise(s)).wetter], [2, null]);
   await s.zu();
 }
 

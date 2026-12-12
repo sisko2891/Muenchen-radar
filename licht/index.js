@@ -7,6 +7,7 @@ const HUE = "https://api.meethue.com";
 const ID = /^[0-9a-f-]{20,64}$/i;   // Hue-Kennungen (UUID) – nichts anderes darf in eine Hue-Adresse gelangen
 const HUE_ZEIT = 15e3;      // Zeitlimit je Anfrage an Hue – eine hängende Verbindung blockiert sonst den ganzen Dienst
 const MAX_KOERPER = 4096;   // Obergrenze für den Körper einer Anfrage (Byte) – wie bei Heizung und Saugroboter
+const NUR_POST = new Set(["/set", "/szene", "/allesaus", "/login/start"]);   // schaltende Wege (Kater, Notiz, Haushalt: GET liest nur)
 
 // Körper einer Anfrage lesen, aber nie mehr als max Byte (sonst null) – wie im Heizungsdienst
 async function kurzLesen(req, max) {
@@ -284,6 +285,8 @@ export class LichtState {
           body = formNotiz(q.toString());
         } else { try { body = JSON.parse(roh) || {}; } catch { body = {}; } }   // wie req.json(): leer/ungültig/null -> {}
       }
+      // schaltende Wege nur per POST (ein GET – Link, Vorabruf – löst nichts aus); das Passwort ist oben schon geprüft
+      if (NUR_POST.has(url.pathname) && req.method !== "POST") return json(req, 405, { error: "nur POST" });
       switch (url.pathname) {
         case "/check": return json(req, 200, { ok: true });   // auch für den Saugroboter-Dienst (Bindung an LichtState: Klasse und Weg nicht umbenennen)
         case "/status": return json(req, 200, await this.status());

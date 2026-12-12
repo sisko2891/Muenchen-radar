@@ -149,7 +149,8 @@ jobs:
           PRIVAT_SOFORT: ${{ github.event_name == 'workflow_dispatch' && inputs.anlass != 'zeitplan' && '1' || '0' }}
 
       # Zeitlimits: zusammen unter dem Limit des Auftrags (45 min) – sonst bräche er vor „Daten speichern“ und dem
-      # Veröffentlichen ab. Üblich sind Programm und Dienste ca. 30 s, alles andere Sekunden.
+      # Veröffentlichen ab. Üblich sind Programm ca. 30 s und Dienste knapp 1 min (der Abgleich füllt seine Dauer zufällig auf,
+      # damit pausierte, nicht fällige und echte Läufe im öffentlichen Protokoll gleich lang aussehen), alles andere Sekunden.
       - name: Programm (Kino-Events, Bergson)
         id: programm
         if: needs.takt.outputs.frisch != '1'
@@ -185,7 +186,14 @@ jobs:
         id: baeder
         continue-on-error: true
         timeout-minutes: 4
-        run: python scripts/fetch_baeder.py
+        run: |
+          # neuesten Stand der Bäder-Dateien holen (der andere Auftrag schreibt sie auch, öffentlich, ohne Schlüssel): sonst
+          # übernähme das Speichern eine Fassung ohne dessen letzten Wert
+          if git fetch -q --depth=1 origin main 2>/dev/null; then
+            git checkout FETCH_HEAD -- data/baeder.json 2>/dev/null || true
+            git checkout FETCH_HEAD -- data/baeder 2>/dev/null || true
+          fi
+          python scripts/fetch_baeder.py
 
       # ---------- private Daten: nur verschlüsselt in den geschützten Speicher, nichts davon ins Projekt oder Protokoll ----------
 
@@ -258,7 +266,14 @@ jobs:
       - name: Bäder (Auslastung)
         continue-on-error: true      # Quelle nicht erreichbar: Dieser Wert fehlt, der Lauf bleibt grün
         timeout-minutes: 4
-        run: python3 scripts/fetch_baeder.py
+        run: |
+          # neuesten Stand der Bäder-Dateien holen (der andere Auftrag schreibt sie auch, öffentlich, ohne Schlüssel): sonst
+          # übernähme das Speichern eine Fassung ohne dessen letzten Wert
+          if git fetch -q --depth=1 origin main 2>/dev/null; then
+            git checkout FETCH_HEAD -- data/baeder.json 2>/dev/null || true
+            git checkout FETCH_HEAD -- data/baeder 2>/dev/null || true
+          fi
+          python3 scripts/fetch_baeder.py
       - name: Wert speichern
         env:
           GH_TOKEN: ${{ github.token }}

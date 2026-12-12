@@ -407,6 +407,9 @@ try {
     await ruf(w, "/set", { m: "PUT", koerper: { id: GRUPPE(1), an: false } }); await ruf(w, "/set?id=" + GRUPPE(1) + "&an=false");
     await ruf(w, "/szene", { m: "DELETE", koerper: { id: SZENE(1) } }); await ruf(w, "/szene?id=" + SZENE(1));
     eq("nur POST schaltet (PUT, DELETE, Angaben in der Adresse: kein Befehl an Hue)", n().filter(x => x.startsWith("PUT")), []);
+    for (const [pfad, m] of [["/allesaus", "GET"], ["/allesaus", "PUT"], ["/set", "GET"], ["/szene", "GET"], ["/login/start", "GET"]])
+      await wirft(`nur POST: ${m} ${pfad} → 405`, () => ruf(w, pfad, { m }), 405, "nur POST");
+    eq("… und dabei keine Anfrage an Hue", n().filter(x => !x.startsWith("GET")), []);
     await wirft("unbekannter Bereich: Fehler von Hue → 502", () => ruf(w, "/set", { koerper: { id: GRUPPE(99), an: true } }), 502, "Hue-Fehler 404 – Not Found");
     await wirft("unbekannte Szene: Fehler von Hue → 502", () => ruf(w, "/szene", { koerper: { id: SZENE(99) } }), 502, "Hue-Fehler 404 – Not Found");
     await ruf(w, "/set", { koerper: { id: GRUPPE(2), an: false } });

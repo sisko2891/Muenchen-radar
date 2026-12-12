@@ -497,6 +497,9 @@ async function csp(p) {
   p.eq("Einbetten: die Seite im Rahmen bleibt unsichtbar", await s.js(() => { const d = document.querySelector("iframe").contentDocument; return [d.documentElement.hidden, d.querySelector("#clock")?.textContent]; }), [true, "--:--"]);
   p.eq("Einbetten: das Programm bricht mit einer klaren Meldung ab", s.fehler.filter(f => f.includes("Einbetten ist nicht erlaubt")).length, 1);
   p.eq("Einbetten: kein einziger Abruf von Daten", s.abrufe.filter(a => !a.url.startsWith(BASIS) || a.url.includes("/data/")).map(a => a.url), []);
+  await s.zeit(2 * 60e3); await s.ruhe(200);
+  p.eq("Einbetten: auch nach 2 min nur diese eine Meldung (Radar und andere Skripte laufen im Rahmen nicht an), weiter ohne Abruf",
+    [s.fehler.filter(f => !f.includes("Einbetten ist nicht erlaubt")), s.abrufe.filter(a => !a.url.startsWith(BASIS) || a.url.includes("/data/")).length], [[], 0]);
   await s.zu();
 }
 

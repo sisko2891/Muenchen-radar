@@ -638,7 +638,7 @@ export default async function (p) {
     const c = zahl();
     for (let i = 0; i < 12; i++) await s.zeit(MIN);
     const d = zahl();
-    p.eq("auf einer anderen Seite in 12 min: Heizung 2-mal (alle 6 min), Licht zu jeder vollen 5. Minute", [d[0] - c[0], d[1] - c[1]], [2, 3]);
+    p.eq("auf einer anderen Seite in 12 min: Heizung 2-mal (alle 6 min), Licht 2-mal (alle 5 min seit dem letzten Abruf)", [d[0] - c[0], d[1] - c[1]], [2, 2]);
     await tippe(s, '#nav a[data-p="steuern"]');
     await s.warte(() => document.documentElement.dataset.seite === "steuern", { was: "Steuern offen" }); await s.ruhe();
     const e = zahl();

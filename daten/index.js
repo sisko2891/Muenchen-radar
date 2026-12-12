@@ -551,8 +551,10 @@ export class DatenState {
       else if (!rt && f.q !== "db") { if (alt?.d && typeof alt.d === "object") f.d = alt.d; dbSetzen(f, p); }
       s.offen[p] = f;
     }
-    // … ebenso für Fahrten, die die MVG nicht mehr anzeigt (etwa gleich nach der Planzeit) – die DB kennt sie noch Stunden
-    for (const [p, f] of Object.entries(s.offen)) if (!gelistet.has(p) && f && (f.rt === false || f.q === "db")) dbSetzen(f, +p);
+    // … ebenso für Fahrten, die die MVG nicht mehr anzeigt (etwa gleich nach der Planzeit) – die DB kennt sie noch Stunden.
+    // Auch eine Fahrt mit Echtzeit der MVG, die vorzeitig aus der Liste fällt (ab dem zweiten Fehllauf): Kennt die DB sie,
+    // zählt deren Stand statt „verschwunden“; ohne Eintrag der DB ändert dbSetzen nichts.
+    for (const [p, f] of Object.entries(s.offen)) if (!gelistet.has(p) && f && (f.rt === false || f.q === "db" || (f.fehlt || 0) >= 1)) dbSetzen(f, +p);
     // Verschwunden: Die MVG zeigt eine Fahrt nicht mehr, obwohl sie noch bevorsteht und spätere Fahrten angezeigt werden
     // (die Liste reicht also über sie hinaus). Erst nach zwei solchen Läufen gilt sie als verschwunden (Aussetzer abfangen).
     const spaeteste = Math.max(-Infinity, ...[...gelistet].map(Number));
@@ -933,7 +935,6 @@ export class DatenState {
       if (!(await this.passt(b, key))) return json(req, 401, { error: "Zugang falsch", rest: await this.bremse.fehlversuch(r, ip, await zugangMarke("privat\n" + key), ger, frei) });
       if (frei !== "-") await this.bremse.treffer(r, ip, ger, frei);
       if (req.method === "GET") return json(req, 200, { pause: await this.pauseStand() });
-      if (text.length > 500) return json(req, 413, { error: "zu groß" });
       let body; try { body = JSON.parse(text); } catch { return json(req, 400, { error: "kein JSON" }); }
       // genau zwei Formen: {aus:true} beendet, {bis:null|Zeitpunkt} setzt – alles andere wird abgelehnt (keine Pause aus Versehen)
       if (!body || typeof body !== "object" || Array.isArray(body)) return json(req, 400, { error: "unbekannt" });

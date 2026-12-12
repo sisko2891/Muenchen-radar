@@ -326,6 +326,34 @@ export default async function (p) {
     await s.zu();
   }
 
+  // ---------- Notiz-Schreibfenster: leer stehen gelassen schließt es nach 5 min (Rücksprung zur Übersicht); mit Text bleibt es
+  for (const text of ["", "Bin gleich zurück"]) {
+    const d = licht({ haushalt: liste() });
+    const s = await auf(p, d);
+    await s.warte(() => document.querySelectorAll("#hh-l .hh-z").length === 7, { was: "Aufgaben" });
+    await tippe(s, "#nz-neu");
+    if (text) await s.schreibe("#nz-s-text", text);
+    for (let i = 0; i < 6; i++) await s.zeit(MIN);
+    await s.ruhe();
+    p.eq(text ? "Notiz mit Text: Fenster bleibt nach 6 min offen, Seite bleibt" : "leeres Notiz-Fenster: nach 5 min zu, zurück zur Übersicht",
+      [await s.sichtbar("#nz-schreib"), await s.js(() => document.documentElement.dataset.seite), gesendet(s, "/notiz").length], text ? [true, "haushalt", 0] : [false, "start", 0]);
+    await s.zu();
+  }
+
+  // ---------- Aufgaben per Link: derselbe Name doppelt im Link (Groß/klein) wird nur einmal angelegt
+  {
+    const d = licht({ haushalt: liste() });
+    const b64 = Buffer.from(JSON.stringify([{ name: "Balkon fegen", tage: 7 }, { name: "balkon fegen", tage: 14 }, { name: "Bad putzen", tage: 7 }])).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const s = await auf(p, d, { hash: "haushalt=" + b64 });
+    await s.warte(() => !document.querySelector("#sa-frage").hidden, { was: "Rückfrage" });
+    p.eq("Link mit doppeltem Namen: Rückfrage nennt die Aufgabe einmal (vorhandene bleibt außen vor)", [await s.text("#sa-frage-t"), (await s.text("#sa-frage-h")).split("Balkon").length - 1], ["Aufgabe übernehmen?", 1]);
+    await s.zeit(1000);
+    await tippe(s, "#sa-frage-ja");
+    await bis(() => gesendet(s, "/haushalt").length > 0, "Aufgabe gesendet"); await s.zeit(2000); await s.ruhe();
+    p.eq("… genau eine neue Aufgabe gesendet", gesendet(s, "/haushalt").map(x => [JSON.parse(x.text).aktion, JSON.parse(x.text).name]), [["neu", "Balkon fegen"]]);
+    await s.zu();
+  }
+
   // ---------- Störungen: falsches Passwort, Ausfall; Besuchsmodus; Gerät abmelden
   {
     const d = licht({ haushalt: liste(), futter: U - STD, klo: U - STD });

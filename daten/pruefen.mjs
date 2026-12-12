@@ -718,6 +718,22 @@ await teil("S4-Zähler: ohne Echtzeit und Reserve der DB", async () => {
   eq("Sommerzeit: mit der DB gezählt, am Tag nach Ortszeit", [Object.keys(v.m.get("s4").tage), nur(v.m.get("s4f:2027-07-07")[0], "p t v q g")], [["2027-07-07"], { p, t: p + 6 * MIN, v: 6, q: "db", g: ["Verspätung eines vorausfahrenden Zuges"] }]);
 });
 
+await teil("S4-Zähler: vorzeitig verschwunden, die DB kennt die Fahrt", async () => {
+  const t = hm => T("2026-12-11T" + hm + ":00Z");
+  const fahrten = [{ p: t("12:10") }, { p: t("12:30"), v: 2, bis: t("12:15") }, { p: t("12:50") }, { p: t("13:10") }];   // 12:30 mit Echtzeit, fällt vor der Abfahrt aus der Liste
+  netz.hinweise = () => antwort(200, []); netz.soll = () => antwort(404, "nicht da", "text/plain");
+  let w = await s4Welt();
+  netz.iris = irisMit(fahrten.map((f, i) => ({ id: "f" + (i + 1), pt: ort(f.p) })), [{ id: "f2", ct: ort(t("12:36")) }]);
+  await laufen(w, fahrten, t("11:30"), t("13:30"));
+  let z = (await s4Stand(w)).z.alle;
+  const e = Object.fromEntries(w.m.get("s4f:2026-12-11").map(r => [r.p, r]));
+  eq("verschwunden, die DB kennt sie: mit deren Stand gezählt, nicht als verschwunden", [z.v.ausVw, z.v.db, nur(e[t("12:30")], "t v q art")], [0, 1, { t: t("12:36"), v: 6, q: "db", art: undefined }]);
+  w = await s4Welt(); netz.iris = irisLeer;
+  await laufen(w, fahrten, t("11:30"), t("13:30"));
+  z = (await s4Stand(w)).z.alle;
+  eq("… ohne Eintrag der DB: weiter verschwunden", [z.v.ausVw, z.v.db], [1, 0]);
+});
+
 await teil("S4-Zähler: Abgleich mit dem Soll-Fahrplan", async () => {
   const w = await s4Welt();
   const t = hm => T("2026-12-11T" + hm + ":00Z");

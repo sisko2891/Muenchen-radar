@@ -570,6 +570,10 @@ export default async function (p) {
     const kalTippen = async pw => { await s.schreibe("#cal-pass", pw); await s.tippe("#cal-form button"); await s.warte(() => document.querySelector("#cal-err").textContent !== "Prüfe…", { frist: 15000, was: "Passwort geprüft" }); return s.text("#cal-err"); };
     p.eq("Kalender: falsches Passwort", await kalTippen("passwort-9-falsch"), "Passwort falsch (noch 4 Versuche)");
     p.eq("Kalender: falsches Passwort nicht gemerkt", Object.keys(await lager(s)).filter(k => /kalender/i.test(k)), []);
+    const echt = d.ablagen.kalender.inhalt;
+    d.ablagen.kalender.inhalt = { ...echt, ct: (echt.ct[0] === "A" ? "B" : "A") + echt.ct.slice(1) };
+    p.eq("Kalender: Zugang passt, Ablage beschädigt – eigene Meldung statt „Passwort falsch“", await kalTippen(KAL_PASS), "Abgelegte Termine nicht lesbar – nach dem nächsten Abgleich erneut versuchen");
+    d.ablagen.kalender.inhalt = echt;
     p.eq("Kalender: richtiges Passwort", await kalTippen(KAL_PASS), "");
     await s.warte(() => localStorage.getItem("ablage:kalender"), { was: "Kalender gemerkt" });
     const l = await lager(s);

@@ -11,9 +11,11 @@ import http.cookiejar
 import io
 import json
 import os
+import random
 import re
 import secrets
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -263,7 +265,6 @@ def druck_zeilen():
     if not m:
         raise RuntimeError("Adresse des Berichts fehlt")
     adresse = m.group(0).replace("\\u0026", "&").replace("&amp;", "&").replace("\\/", "/")
-    import io
     import logging
     import warnings
     from pypdf import PdfReader
@@ -507,7 +508,7 @@ def historie(pin, verlauf, vorhanden=None):
     roh, seen = [], set()
     for q in quellen:
         for e in q:
-            k = (e.get("d"), e.get("von"), e.get("name"), "" if e.get("von") else e.get("bem"))   # wie in normalize()
+            k = (e.get("d"), e.get("name"), e.get("von"), e.get("bis"), "" if e.get("von") else e.get("bem"))   # wie in normalize()
             if e.get("d") and k not in seen:
                 seen.add(k)
                 roh.append(e)
@@ -770,18 +771,23 @@ def jetzt():
     return int(datetime.now(timezone.utc).timestamp())
 
 
-def ruhig_warten():
-    """Ohne Abruf ähnlich lange warten, wie ein Abruf dauert (nur in GitHub Actions)."""
+# Jeder Lauf dauert gleich lang (zufällig in diesem Band, Sekunden) – echt abgerufen, noch frisch, pausiert oder gescheitert.
+# Das Band liegt klar über der Dauer eines echten Abrufs; sonst verriete die Schrittdauer im öffentlichen Protokoll, wann
+# wirklich abgerufen wurde und damit auch eine Pause. Ein ungewöhnlich langer echter Lauf bleibt erkennbar (selten).
+RUHIG_BAND = (40, 55)
+
+
+def ruhig_auffuellen(t0):
+    """Bis zur zufälligen Zieldauer warten (nur in GitHub Actions; RUHIG_WARTEN=0 schaltet es ab)."""
     if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUHIG_WARTEN", "1") == "1":
-        import random
-        import time
-        time.sleep(random.uniform(12, 24))
+        rest = random.uniform(*RUHIG_BAND) - (time.monotonic() - t0)
+        if rest > 0:
+            time.sleep(rest)
 
 
 def ruhig_melden():
     """Eine einzige, neutrale Zeile fürs öffentliche Protokoll – egal ob abgerufen, noch frisch oder pausiert. Sonst ließe
-    sich dort ablesen, wann jemand krank oder im Urlaub ist."""
-    ruhig_warten()
+    sich dort ablesen, wann jemand krank oder im Urlaub ist. (Die gleiche Dauer sorgt main über ruhig_auffuellen.)"""
     print("Dienste: erledigt")
 
 
@@ -832,7 +838,6 @@ def pause_lauf(verlauf, pin):
     elif not a.get("exit"):   # grün nachgebildet: Zähler wie nach einem sauberen Lauf, sonst würde der erste echte Lauf
         neu.update(druck_fehl=0, luecke_n=0, konto_fehl=0)   # nach der Pause zu früh rot und verriete sie
     verlauf_schreiben(neu)
-    ruhig_warten()
     if a.get("exit"):   # nur dauerhafte Zustände wiederholen (rot); einmalige Meldungen nicht
         zeilen = [z for z in (a["zeilen"] if isinstance(a.get("zeilen"), list) else []) if isinstance(z, str)]
         if not a.get("fehler"):   # Hinweis-Lauf: die Druckansicht-Zeile gehört nur zum Druckansicht-Hinweis
@@ -854,12 +859,15 @@ def main():
         return
     if not daten.aktiv() or not daten.intern():
         raise SystemExit("Schlüssel für den geschützten Speicher fehlen (werden aus CLOUDFLARE_API_TOKEN abgeleitet)")
+    t0 = time.monotonic()
     try:
         abgleich(pin)
     except SystemExit:
         raise
     except Exception as e:  # noqa: BLE001 – ohne Traceback: Funktionsnamen und Zeilen verrieten sonst, ob pausiert ist
         raise SystemExit(f"Abruf der Dienste gescheitert ({grund_neutral(e)}) – der bisherige Stand bleibt") from None
+    finally:   # alle Zweige gleich lang, auch rote (echte wie nachgebildete)
+        ruhig_auffuellen(t0)
 
 
 def abgleich(pin):

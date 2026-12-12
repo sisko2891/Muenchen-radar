@@ -57,7 +57,7 @@ class Test:
         self.punkte.append({"k": k, "ok": bool(ok), "text": text})
 
 
-def seite_pruefen(t, seite, herkunft, jetzt):
+def seite_pruefen(t, seite, jetzt):
     code, _, roh = holen(seite)
     html = roh.decode("utf-8", "replace")
     if code != 200 or "Katzingers Castle" not in html:
@@ -125,13 +125,13 @@ def ablauf_pruefen(t, repo, token, jetzt):
     t.p("abgleich", False, "Datenabgleich lief länger nicht")
 
 
-def dienste_pruefen(t, dienste, herkunft, jetzt):
+def dienste_pruefen(t, dienste, herkunft, jetzt, s4):
     o = {"Origin": herkunft}
     u = dienste.get("daten")
     if not u:
         t.p("speicher", False, "Datenspeicher: Adresse fehlt")
     else:
-        c, h, d = holen(u + "/s4", o)
+        c, h, d = s4
         stand = (json_von(d) or {}).get("stand") if c == 200 else None
         frisch = isinstance(stand, (int, float)) and jetzt.timestamp() * 1000 - stand < 20 * 60e3
         t.p("s4", frisch, "S4-Zähler läuft" if frisch else "S4-Zähler steht")
@@ -194,16 +194,15 @@ def dienste_pruefen(t, dienste, herkunft, jetzt):
         t.p(k, c == 200, text)
 
 
-def fahrplan_pruefen(t, seite, dienste, herkunft, jetzt):
+def fahrplan_pruefen(t, soll, s4, jetzt):
     """Soll-Fahrplan der S4 (data/s4-soll.json, wöchentlich vom MVV): reicht er noch eine Woche, und kennt ihn der Zähler?"""
-    c, _, d = holen(seite + "data/s4-soll.json")
+    c, _, d = soll
     tage = (json_von(d) or {}).get("tage") if c == 200 else None
     in7 = (jetzt.astimezone(ZoneInfo("Europe/Berlin")).date() + timedelta(days=7)).isoformat()
     if not isinstance(tage, dict) or not tage.get(in7):
         t.p("fahrplan", False, "Soll-Fahrplan der S4 veraltet (Ablauf „Soll-Fahrplan der S4 holen“ prüfen)")
         return
-    u = dienste.get("daten")
-    c2, _, d2 = holen(u + "/s4", {"Origin": herkunft}) if u else (0, {}, b"")
+    c2, _, d2 = s4
     so = (json_von(d2) or {}).get("soll") if c2 == 200 else None
     if not isinstance(so, dict) or not so.get("version"):
         t.p("fahrplan", False, "S4-Zähler kennt den Soll-Fahrplan nicht")
@@ -215,10 +214,9 @@ def fahrplan_pruefen(t, seite, dienste, herkunft, jetzt):
     t.p("fahrplan", ok, "Soll-Fahrplan der S4 aktuell" if ok else "S4-Zähler holt den Soll-Fahrplan nicht mehr")
 
 
-def db_pruefen(t, seite, dienste, herkunft, jetzt):
+def db_pruefen(t, soll, s4, jetzt):
     """Reserve-Echtzeit der DB für den S4-Zähler (Fahrten ohne Echtzeit der MVG): zuletzt vor höchstens 2 h geholt?"""
-    u = dienste.get("daten")
-    c, _, d = holen(u + "/s4", {"Origin": herkunft}) if u else (0, {}, b"")
+    c, _, d = s4
     db = (json_von(d) or {}).get("db") if c == 200 else None
     jung = lambda x, h: isinstance(x, (int, float)) and jetzt.timestamp() * 1000 - x < h * 3600e3
     echt = jung(db.get("ok"), 2) if isinstance(db, dict) else False
@@ -227,7 +225,7 @@ def db_pruefen(t, seite, dienste, herkunft, jetzt):
     # (leerer) Abruf – in diesem Fenster hätte der Zähler sonst einen Fahrplan mit S4 geholt.
     plan = jung(db.get("plan"), 26) if isinstance(db, dict) else False
     if not plan and isinstance(db, dict) and jung(db.get("abruf"), 3):
-        c3, _, d3 = holen(seite + "data/s4-soll.json")
+        c3, _, d3 = soll
         tage = (json_von(d3) or {}).get("tage") if c3 == 200 else None
         heute = jetzt.astimezone(ZoneInfo("Europe/Berlin")).date()
         s = jetzt.timestamp()
@@ -251,11 +249,15 @@ def main():
     seite = os.environ.get("SELBSTTEST_SEITE") or f"https://{besitzer.lower()}.github.io/{name}/"
     herkunft = re.match(r"https://[^/]+", seite).group(0)
     t = Test()
-    dienste = seite_pruefen(t, seite, herkunft, jetzt)
+    dienste = seite_pruefen(t, seite, jetzt)
     ablauf_pruefen(t, repo, os.environ.get("GH_TOKEN", ""), jetzt)
-    dienste_pruefen(t, dienste, herkunft, jetzt)
-    fahrplan_pruefen(t, seite, dienste, herkunft, jetzt)
-    db_pruefen(t, seite, dienste, herkunft, jetzt)
+    # Stand des S4-Zählers und Soll-Fahrplan je einmal holen – drei Prüfpunkte lesen daraus
+    u = dienste.get("daten")
+    s4 = holen(u + "/s4", {"Origin": herkunft}) if u else (0, {}, b"")
+    dienste_pruefen(t, dienste, herkunft, jetzt, s4)
+    soll = holen(seite + "data/s4-soll.json")
+    fahrplan_pruefen(t, soll, s4, jetzt)
+    db_pruefen(t, soll, s4, jetzt)
     ok = all(p["ok"] for p in t.punkte)
     if os.environ.get("GITHUB_OUTPUT"):   # nur ein echter Test bewertet den Lauf (ein übersprungener meldet nichts doppelt)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:

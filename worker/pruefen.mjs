@@ -233,7 +233,9 @@ await teil("Wege und Körper", async () => {
     const a = await anfrage("/set", { m: "POST", roh }), b = await anfrage("/plan", { m: "POST", roh });
     eq("unlesbarer oder unpassender Körper " + JSON.stringify(roh), [a.status, b.status, b.d], [400, 400, { error: "Plan ungültig" }]);
   }
-  eq("ohne Körper: /set und /off und /auto → 400", [await st({}), (await anfrage("/set")).status, (await anfrage("/off")).status, (await anfrage("/auto")).status], [409, 400, 400, 400]);
+  eq("ohne Körper: /set und /off und /auto → 400", [await st({}), (await anfrage("/set", { m: "POST" })).status, (await anfrage("/off", { m: "POST" })).status, (await anfrage("/auto", { m: "POST" })).status], [409, 400, 400, 400]);
+  for (const pfad of ["/set", "/off", "/auto", "/login/start", "/login/poll"]) for (const m of ["GET", "PUT"])
+    eq(`nur POST schaltet: ${m} ${pfad} → 405`, [(await anfrage(pfad, { m, ...(m === "PUT" ? { k: { zone: 1, temp: 21 } } : {}) })).status], [405]);
   eq("… alles ohne Anfrage nach außen; ein Speicher-Eintrag der früheren Fassung ist aufgeräumt", [x.anfragen, x.sp.m.has("overlayOk")], [[], false]);
 });
 
@@ -713,9 +715,22 @@ await teil("Fenster-Pause", async () => {
   x = await offen(); t0 = uhr; x.stoere(/zones\/2\/state/, { status: 500 }); n = x.seit(); protokoll.length = 0;
   await x.bis(t0 + 49 * STD);
   eq("tado 2 Tage gestört: 13 Versuche im 5-Minuten-Takt, dann alle 30 min, dann aufgegeben", [n().length, x.sp.wecker, gemeldet("Zurückstellen nach 2 Tagen aufgegeben"), x.befehle], [107, null, true, []]);
+  // tado nicht mehr verbunden: die Pause bleibt vorgemerkt (der Raum stünde sonst dauerhaft auf „Aus“)
+  const neuVerbinden = async () => { await ruf("/login/start", {}); x.t.login = "ok"; if (!(await ruf("/login/poll", {})).fertig) throw new Error("Neuverbinden gescheitert"); };
   x = await offen(); t0 = uhr; x.t.refresh = null;
   await x.bis(t0 + 20 * MIN);
-  eq("tado nicht mehr verbunden: Pause fallen gelassen", [x.sp.wecker, x.befehle, await st({})], [null, [], 409]);
+  eq("tado nicht mehr verbunden: Pause bleibt vorgemerkt, neuer Versuch in 30 min", [x.sp.wecker, x.befehle, await st({})], [t0 + 50 * MIN, [], 409]);
+  await neuVerbinden();
+  await x.bis(t0 + 50 * MIN);
+  eq("… nach dem Neuverbinden (dasselbe Zuhause) stellt der nächste Versuch zurück", [x.befehle.splice(0), x.sp.wecker], [["2 24 MANUAL"], null]);
+  x = await offen(); t0 = uhr; x.t.refresh = null;
+  await x.bis(t0 + 20 * MIN);
+  x.t.heim = 4712; await neuVerbinden(); n = x.seit();
+  await x.bis(t0 + 50 * MIN);
+  eq("… mit einem anderen Zuhause neu verbunden: alte Pause verworfen, kein Befehl", [x.befehle, n().filter(a => /zones\/2/.test(a)), x.sp.wecker], [[], [], null]);
+  x = await offen(); t0 = uhr; x.t.refresh = null;
+  await x.bis(t0 + 49 * STD);
+  eq("… 2 Tage nicht verbunden: aufgegeben", [x.sp.wecker, x.befehle], [null, []]);
 
   // Abruf mit veraltetem Stand (hing bei tado), inzwischen an der Wand eingestellt: nicht ausschalten, neueren Stand nicht überschreiben
   x = await pauseWelt(); uhr += MIN; x.t.raum[1].erkannt = true;

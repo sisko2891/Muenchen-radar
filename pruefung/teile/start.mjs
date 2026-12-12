@@ -329,6 +329,17 @@ export default async function (p) {
     await s.zu();
   }
   {
+    // Abruf pausiert (krank, Urlaub): Dienste in der Pause zählen nicht – kein „Nächster Dienst“, kein Losfahren, die Nacht bleibt
+    const UF = U - 6 * H - 10 * MIN;   // Mittwoch 04:20 Uhr
+    const d = speicher({ uhr: UF, privat: dienste(UF, [[0, ...FRUEH]]), eigen: eigen(UF), pause: { seit: UF - 24 * H, bis: null } });
+    const s = await p.seite({ uhr: UF, quellen: d.quellen, speicher: angemeldet() });
+    await da(s); await s.zeit(11e3);
+    p.eq("Pause: 04:20 Uhr Nacht ohne „Nächster Dienst“", [await s.sichtbar("#night"), (await t(s, "#nt-rows")).includes("NÄCHSTER DIENST")], [true, false]);
+    await s.zeit(4 * MIN);
+    p.eq("Pause: 04:24 Uhr bleibt es Nacht (kein Losfahren zum pausierten Dienst)", await s.sichtbar("#night"), true);
+    await s.zu();
+  }
+  {
     // ohne PIN (keine Regeln auf dem Gerät) und im Besuchsmodus
     const UN = U + 12 * H + 30 * MIN;   // 23:00 Uhr
     const d = speicher({ uhr: UN, privat: dienste(UN, [[1, ...FRUEH]]) });

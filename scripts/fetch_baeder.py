@@ -199,7 +199,10 @@ def zeiten(t):
     j = t.find('icon-name="careerTime"')
     if j < 0:
         return []
-    block = t[j:t.find("</li>", j)]
+    ende = t.find("</li>", j)
+    if ende < 0:                                  # Kasten ohne Abschluss: lieber keine Zeiten als der Rest der Seite
+        return []
+    block = t[j:ende]
     w = block.find('class="text-wrapper"')
     block = block[block.find(">", w) + 1:] if w >= 0 else block
     block = re.sub(r"<a\b.*?</a>", " ", block, flags=re.S)                                   # Verweis „Öffnungszeiten“
@@ -231,7 +234,10 @@ def hinweise(t):
         a, e = t.rfind('<div class="module', 0, m.start()), t.find("<section", m.end())
         if a < 0 or e < 0 or re.search(r"<h[23]\b", t[a:e]):
             continue
-        inhalt = t[e:t.find("</section>", e)]
+        z = t.find("</section>", e)
+        if z < 0:                                 # ohne Abschluss: nicht bis zum Seitenende lesen
+            continue
+        inhalt = t[e:z]
         inhalt = re.sub(r"<a\b[^>]*>(.*?)</a>", lambda x: "" if re.match(r"\s*(Mehr|Weitere) Info|\s*(Hier|Zur|Zum) ", text(x.group(1))) else x.group(1), inhalt, flags=re.S)
         for st in re.findall(r"<(?:li|p)\b[^>]*>(.*?)</(?:li|p)>", inhalt, flags=re.S):
             s = re.sub(r"\s+([.,;:!?])", r"\1", text(st).lstrip("•·-– ").strip())

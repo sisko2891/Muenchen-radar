@@ -189,9 +189,13 @@ export const AB_MIN = 90 * 60e3, AB_MAX = 10 * 3600e3, AB_FENSTER = 14, AB_VORAU
 // für den Saugroboter (Homeoffice oder „krank“ kämen nicht an) – die Automatik startet dann nicht
 export const PLAN_GILT = 13 * 3600e3;
 export const planAlt = (plan, now) => !plan || !Number.isFinite(plan.t) || now - plan.t > PLAN_GILT;
+export const nachweisGut = n => typeof n === "string" && /^[0-9a-f]{64}$/.test(n);
 export function planPruefen(b, now) {
   const falsch = t => { throw Object.assign(new Error(t), { code: 400 }); };
-  if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).sort().join() !== "fenster,v" || b.v !== 1 || !Array.isArray(b.fenster)) falsch("Plan ungültig");
+  // n: Nachweis der Seite (aus der Dienst-PIN abgeleitet, 64 Hex-Zeichen) – nur wer ihn kennt, bekommt die Zeiten in /status zurück
+  const k = b && typeof b === "object" && !Array.isArray(b) ? Object.keys(b).sort().join() : "";
+  if ((k !== "fenster,v" && k !== "fenster,n,v") || b.v !== 1 || !Array.isArray(b.fenster)) falsch("Plan ungültig");
+  if (k === "fenster,n,v" && !nachweisGut(b.n)) falsch("Nachweis ungültig");
   if (b.fenster.length > AB_FENSTER) falsch("zu viele Fenster");
   let vor = -Infinity;
   return b.fenster.map(f => {

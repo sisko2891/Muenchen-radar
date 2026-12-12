@@ -57,7 +57,7 @@ function cors(req) {
   return {
     "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Castle-Pass, X-Castle-Geraet",
+    "Access-Control-Allow-Headers": "Content-Type, X-Castle-Pass, X-Castle-Geraet, X-Castle-Plan",
     "Access-Control-Max-Age": "600",
     "Vary": "Origin",
   };
@@ -80,6 +80,7 @@ async function abdruck(p) {
   b.set(salz); b.set(t, salz.length);
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map(x => x.toString(16).padStart(2, "0")).join("");
 }
+const hex256 = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, "0")).join("");
 async function passwortPruefen(req, env) {
   const h0 = await abdruck(req.headers.get("X-Castle-Pass") || "");
   if (passGut.h === h0 && passGut.bis > Date.now()) return null;
@@ -143,7 +144,7 @@ export class SaugerState extends DurableObject {
         case "/status": {
           const b = url.searchParams.get("besuch");
           if (b === "0" || b === "1") await this.besuchSetzen(ger, b === "1", true);
-          return json(req, 200, await this.status());
+          return json(req, 200, await this.status(req.headers.get("X-Castle-Plan")));
         }
         case "/start": return json(req, 200, await nurPost(() => this.befehl("start", body)));
         case "/raeume": return json(req, 200, await nurPost(() => this.befehl("raeume", body)));
@@ -391,7 +392,7 @@ export class SaugerState extends DurableObject {
   }
 
   // ---------- Status
-  async status() {
+  async status(nachweis = null) {
     await this.zugang();
     const now = Date.now();
     if (this.stand === undefined || this.stand === null) this.stand = (await this.s.get("stand")) || null;
@@ -405,7 +406,7 @@ export class SaugerState extends DurableObject {
     }
     const z = await this.zugang();   // inzwischen gelöscht? dann „nicht eingerichtet“
     if (!this.stand?.status) throw err("Saugroboter nicht erreichbar", 502);
-    return this.antwort(z, this.stand);
+    return this.antwort(z, this.stand, nachweis);
   }
   ruhig(roh) { const a = L.zustandAus(roh); return a.art === "station" && roh.battery >= 100 && !L.fehlerAus(roh) && !L.imAuftrag(roh); }
   async abruf() {
@@ -492,7 +493,7 @@ export class SaugerState extends DurableObject {
     const r = await this.s.get("raeume"), n = (await this.s.get("namen"))?.n || {};
     return (r?.map || []).map(([id, iot]) => ({ id, name: (Object.hasOwn(n, iot) && typeof n[iot] === "string" && n[iot]) || `Raum ${id}` }));
   }
-  async antwort(z, st) {
+  async antwort(z, st, nachweis = null) {
     const now = Date.now(), roh = st.status, zz = L.zustandAus(roh);
     const [lauf, letzte, wartung, auto, al, versuch, plan, aus, besuch, verloren, sperre] = await Promise.all(
       ["lauf", "letzte", "wartung", "auto", "autoLauf", "versuch", "plan", "aus", "besuch", "verloren", "sperre"].map(k => this.s.get(k)));
@@ -502,6 +503,9 @@ export class SaugerState extends DurableObject {
     // nächstes Fenster, das der Dienst kennt (die Seite vergleicht) – nur bei eingeschalteter Automatik (die Zeiten verraten, wann
     // ihr weg seid; ausgeschaltet braucht sie niemand)
     const pn = cfg.an ? (plan?.fenster || []).find(f => f.von > now) || null : null;
+    // Uhrzeiten nur mit dem Nachweis, der mit dem Plan kam (aus der Dienst-PIN abgeleitet): das Licht-Passwort allein zeigt nur,
+    // dass ein Start geplant ist – nicht, wann ihr weg seid
+    const sicht = !!plan?.n && L.nachweisGut(nachweis) && await hex256(nachweis) === plan.n;
     const autoLaeuft = !!(al && !al.zurueck && unterwegs && lauf?.auto);
     const ruht = !cfg.an ? null : imBesuch ? "Besuch" : n && L.planAlt(plan, now) ? "Zeitfenster seit über 13 h nicht erneuert"
       : versuch && n && versuch.von === n.fenster.von ? versuch.grund : null;
@@ -518,8 +522,8 @@ export class SaugerState extends DurableObject {
       letzte: letzte && !letzte.leer && Number.isFinite(letzte.ende) ? { ende: letzte.ende, dauer: letzte.dauer, flaeche: letzte.flaeche } : null,
       raeume: await this.raumListe(),
       wartung: L.wartungAus(wartung?.roh),
-      automatik: { an: cfg.an, ab: cfg.ab, raeume: cfg.raeume, nurNachTag: cfg.nurNachTag, geplant: n ? { von: n.von, bis: n.bis } : null, ruht, laeuft: autoLaeuft },
-      planT: cfg.an ? plan?.t ?? null : null, planNaechstes: pn ? { von: pn.von, bis: pn.bis } : null, konto: z.konto || null,
+      automatik: { an: cfg.an, ab: cfg.ab, raeume: cfg.raeume, nurNachTag: cfg.nurNachTag, geplant: !n ? null : sicht ? { von: n.von, bis: n.bis } : { verdeckt: true }, ruht, laeuft: autoLaeuft },
+      planT: cfg.an ? plan?.t ?? null : null, planNaechstes: pn && sicht ? { von: pn.von, bis: pn.bis } : null, konto: z.konto || null,
     };
   }
 
@@ -624,7 +628,8 @@ export class SaugerState extends DurableObject {
   async planSetzen(b) {   // ersetzt den ganzen Plan (wie beim Heizungsdienst); leere Liste = kein Fenster
     await this.zugang();
     const fenster = L.planPruefen(b, Date.now());
-    await this.s.put("plan", { fenster, t: Date.now() });
+    // vom Nachweis nur der Hash (ohne Nachweis – leerer Plan beim Abmelden – sieht niemand Zeiten; es gibt dann auch keine)
+    await this.s.put("plan", { fenster, t: Date.now(), n: b.n ? await hex256(b.n) : null });
     await this.taktSicher();
     return { ok: true, fenster };
   }

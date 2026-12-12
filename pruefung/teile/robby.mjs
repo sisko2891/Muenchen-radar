@@ -2,6 +2,8 @@
 // Der Dienst ist nach seinem Programm nachgestellt (Wege, Kopfzeilen, Antworten); er prüft das Licht-Passwort wie der echte.
 import { HERKUNFT } from "../browser.mjs";
 import { datei, dienstAdresse } from "../welt.mjs";
+import { speicher as datenDienst, angemeldet, zugangSchluessel, PIN } from "./dienst.mjs";
+import { createHash } from "node:crypto";
 
 const MIN = 60e3, STD = 3600e3;
 const S = dienstAdresse("sauger"), L = dienstAdresse("licht");
@@ -11,7 +13,7 @@ const sp = v => JSON.stringify(v);                                // so legt die
 const fehler = (code, text, extra) => Object.assign(new Error(text), { code, extra });
 const bis = async (fn, was) => { for (let i = 0; i < 400; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 10)); } throw new Error("Frist abgelaufen: " + was); };
 const kopf = { "access-control-allow-origin": HERKUNFT, "access-control-allow-methods": "GET, POST, OPTIONS",
-  "access-control-allow-headers": "Content-Type, X-Castle-Pass, X-Castle-Geraet", "cache-control": "no-store" };
+  "access-control-allow-headers": "Content-Type, X-Castle-Pass, X-Castle-Geraet, X-Castle-Plan", "cache-control": "no-store" };
 
 // Saugroboter-Dienst (sauger/index.js), nachgestellt: Passwort in X-Castle-Pass, Befehle nur per POST, Stand unter /status
 function sauger(o = {}) {
@@ -77,7 +79,7 @@ const lichtQuelle = [u => u.origin === L, async a => {
 }];
 
 async function auf(p, d, o = {}) {
-  const s = await p.seite({ hash: "robby", speicher: { lichtPass: sp(LP) }, ...o, quellen: [datei("sauger", { url: S }), datei("licht", { url: L }), d.quelle, lichtQuelle] });
+  const s = await p.seite({ hash: "robby", speicher: { lichtPass: sp(LP) }, ...o, quellen: [datei("sauger", { url: S }), datei("licht", { url: L }), d.quelle, lichtQuelle, ...(o.mehr || [])] });
   d.s = s;
   return s;
 }
@@ -298,7 +300,7 @@ export default async function (p) {
     await s.warte(() => !!document.querySelector('#sa-au [data-sa="auto-an"]'), { was: "Automatik" });
     await tippe(s, '#sa-au [data-sa="auto-an"]');
     p.eq("Automatik an: Einstellungen erscheinen sofort, noch nichts gesendet", [await automatik(s), gesendet(s, "/automatik").length],
-      [{ an: "true", ab: "09:00", tag: "true", raeume: "✓alle Räume Wohnzimmer Küche Flur", plan: "Kein Start geplant · die Zeitfenster kommen von der Wand, sobald Dienste, Homeoffice und Heizung geladen sind", ruht: true, text: "Saugen, wenn ihr beide außer Haus seiddieselben Zeiten wie die Heizungs-Absenkung · höchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter 30 %" }, 0]);
+      [{ an: "true", ab: "09:00", tag: "true", raeume: "✓alle Räume Wohnzimmer Küche Flur", plan: "Kein Start geplant · die Zeitfenster kommen von der Wand, sobald Dienste, Termine, Homeoffice und Heizung geladen sind", ruht: true, text: "Saugen, wenn ihr beide außer Haus seiddieselben Zeiten wie die Heizungs-Absenkung · höchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter 30 %" }, 0]);
     await wahl(s, '#sa-au select[data-sa="auto-ab"]', "11:30");
     await tipp(s, '#sa-au [data-sa="auto-raum"][data-id="17"]');
     await tipp(s, '#sa-au [data-sa="auto-tag"]');
@@ -324,6 +326,17 @@ export default async function (p) {
     Object.assign(d.automatik, { laeuft: false, geplant: null });
     await frisch(s);
     p.eq("Plan bekannt, aber kein Fenster passt", (await automatik(s)).plan, "Kein Start geplant · in den nächsten Tagen kein passendes Zeitfenster (ab 11:30, spätestens 20 Uhr, danach mindestens 1 h)");
+    // ohne Nachweis aus der Dienst-PIN nennt der Dienst keine Uhrzeit – die Seite sagt nur, dass ein Start geplant ist; sie schickt
+    // ohne PIN auch keinen Nachweis mit
+    Object.assign(d.automatik, { geplant: { verdeckt: true } });
+    await frisch(s);
+    p.eq("Start geplant, Uhrzeit verdeckt", [(await automatik(s)).plan, (await automatik(s)).ruht], ["Start geplant · die Uhrzeit steht nur auf Geräten mit Dienst-PIN", false]);
+    d.automatik.ruht = "Akku unter 30 %";
+    await frisch(s);
+    p.eq("verdeckter Start wartet", [(await automatik(s)).plan, (await automatik(s)).ruht], ["Start wartet · Akku unter 30 % – neuer Versuch alle 15 min", true]);
+    p.eq("ohne PIN kein Nachweis beim Abruf", gesendet(s, "/status").filter(a => "x-castle-plan" in a.kopf).length, 0);
+    Object.assign(d.automatik, { ruht: null, geplant: null });
+    await frisch(s);
     // ausschalten: speichern und den Plan beim Dienst leeren
     await tippe(s, '#sa-au [data-sa="auto-an"]');
     await s.zeit(800);
@@ -394,6 +407,20 @@ export default async function (p) {
     await ja(s);
     await s.warte(() => !document.querySelector("#sa-einr").hidden, { was: "gelöscht" });
     p.eq("Löschen: POST /abmelden, danach wieder „einrichten“", [gesendet(s, "/abmelden").map(x => x.methode + x.text), await toast(s), (await sicht(s)).kasten], [["POST{}"], "Roborock-Zugang gelöscht", false]);
+    await s.zu();
+  }
+
+  // ---------- Gerät mit Dienst-PIN: der Abruf trägt den Nachweis für die Uhrzeiten – aus dem Zugangsschlüssel abgeleitet,
+  // nicht der Schlüssel selbst (der bleibt beim Datendienst)
+  {
+    const g = datenDienst({ uhr: U });
+    const d = sauger({ automatik: { an: true, ab: "09:00", raeume: [], nurNachTag: true, geplant: { von: U + 90 * MIN, bis: U + 300 * MIN }, ruht: null, laeuft: false }, planT: U });
+    const s = await auf(p, d, { speicher: { lichtPass: sp(LP), ...angemeldet() }, mehr: g.quellen });
+    const mit = () => gesendet(s, "/status").filter(a => a.kopf["x-castle-plan"]);
+    for (let i = 0; i < 4 && !mit().length; i++) await warten(s, 1);
+    const k = zugangSchluessel(PIN, "privat"), soll = createHash("sha256").update("katzingers-castle/sauger-plan/v1\n" + k).digest("hex");
+    p.eq("mit PIN: Nachweis beim Abruf, nicht der Zugangsschlüssel", [mit().length > 0, mit().every(a => a.kopf["x-castle-plan"] === soll), s.an(S).some(a => JSON.stringify(a).includes(k))], [true, true, false]);
+    p.eq("mit PIN: Uhrzeit des geplanten Starts", (await automatik(s)).plan, "Nächster Start heute 12:00 · Zeitfenster bis 15:30");
     await s.zu();
   }
 

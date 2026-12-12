@@ -11,14 +11,23 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const safeUrl = u => /^https?:\/\//i.test(String(u ?? "")) ? String(u) : "#";
 // Link mit unsicherer oder fehlender Adresse (safeUrl ergab „#“): Antippen tut nichts – sonst öffnete sich die Seite selbst in einem neuen Tab
 document.addEventListener("click", e => { if (e.target.closest?.('a[href="#"][target="_blank"]')) e.preventDefault(); }, true);
-const fmtT = ms => new Date(ms).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"});
-const fmtD = ms => new Date(ms).toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"Europe/Berlin"});
+// Uhrzeit und Tag in München: einmal angelegte Formatierer (toLocale…String legt bei jedem Aufruf einen neuen an – teuer bei
+// hunderten Terminen und Vorstellungen); ungültige Zeitpunkte ergeben wie dort „Invalid Date“ statt eines Fehlers
+const F_HM=new Intl.DateTimeFormat("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}),
+  F_DATUM=new Intl.DateTimeFormat("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"Europe/Berlin"}),
+  F_TAG=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin"}),   // "2026-12-12"
+  F_SV=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric"});   // wie toLocaleString("sv-SE")
+const fmtMit=(F,x)=>{const d=new Date(x);return isNaN(d)?"Invalid Date":F.format(d);};
+const fmtT = ms => fmtMit(F_HM,ms);
+const fmtD = ms => fmtMit(F_DATUM,ms);
 let abgemeldet=false;   // nach „Dieses Gerät abmelden“ schreibt bis zum Neuladen nichts mehr auf das Gerät (auch kein noch laufender Abruf)
 // Besuchsmodus (Seite „Haushalt“, Übersicht oben rechts): blendet alles zur Arbeit aus – deine Dienste, ihr Arbeitsstatus, Urlaub. Beim
 // Einschalten verschwinden Dienst-PIN und alles, was nur mit ihr zu lesen ist, vom Gerät (BESUCH_PRIV, BESUCH_ZUGANG); beendet wird
 // er nur mit der Dienst-PIN. Solange er an ist, schreibt nichts davon wieder auf das Gerät (auch kein noch laufender Abruf).
 let besuch=false;
-const BESUCH_PRIV=["privatPin","ablage:privat","ablage:eigen","falsch:privat"], BESUCH_ZUGANG=["privat","kater:p"];   // Zugangsschlüssel aus der PIN
+// dazu, was aus den Diensten abgeleitet ist: zuletzt gesendete Absenk- und Saugroboter-Fenster (wann beide außer Haus sind),
+// zuletzt gemessene Fahrzeit
+const BESUCH_PRIV=["privatPin","ablage:privat","ablage:eigen","falsch:privat","abPlan","saPlan","wegMin"], BESUCH_ZUGANG=["privat","kater:p"];   // Zugangsschlüssel aus der PIN
 const store = {
   get(k,d){try{const v=localStorage.getItem(k);if(!v)return d;const w=JSON.parse(v);return w==null?d:w}catch{return d}},   // gespeichertes „null“ zählt wie „nichts gespeichert“
   set(k,v){if(abgemeldet||(besuch&&BESUCH_PRIV.includes(k)))return;
@@ -79,7 +88,7 @@ const katzinger=L=>{try{if(typeof kzBald==="function")kzBald(L);}catch{}};
 // Kino oder Merkliste bleiben). Zweimal tippen, damit ein versehentlicher Tipper am Wand-Display nichts löscht.
 const GERAET_ZUGANG=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang"];
 const GERAET_GEHEIM=["privatPin","kalenderPass","heizungPass","lichtPass","wegPass","zugang","geraet","ablage:privat","ablage:kalender","ablage:kater","falsch:privat","falsch:kalender","dienstGesehen","wegMin",
-  "ablage:eigen","abPlan","abWeg","saPlan","nzVon","nzEigen","regeln","baeder"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan (Heizung, Saugroboter), hier beendete Absenkungen · Notiz-Absender und hier geschriebene Notizen (Zuordnung des Geräts)
+  "ablage:eigen","abPlan","abWeg","saPlan","nzVon","nzEigen","regeln","baeder","besuch"];   // Homeoffice-Auswahl (Hülle), zuletzt gesendeter Absenkplan (Heizung, Saugroboter), hier beendete Absenkungen · Notiz-Absender und hier geschriebene Notizen (Zuordnung des Geräts) · Besuchsmodus (ohne PIN und Passwörter gibt es nichts mehr auszublenden)
 let abmeldenBis=0, abmeldenAb=0;
 binde("#crest","click",()=>zeige("start"));   // Wappen: zurück zur Übersicht
 binde("#sp-ab","click",()=>{
@@ -117,7 +126,7 @@ function abgemeldetZeigen(){
 // Weitere Tabs desselben Browsers: Besuch an → dort ebenso räumen (die PIN verschwindet dann nicht durch ein Abmelden);
 // Besuch aus → die Dienste mit der neu gespeicherten PIN laden
 addEventListener("storage",e=>{
-  if(e.key==="besuch"){const an=e.newValue==="true";
+  if(e.key==="besuch"){if(abgemeldet)return;const an=e.newValue==="true";
     if(an&&!besuch){besuch=true;besuchRaeumen();besuchZeichnen();}else if(!an&&besuch){besuch=false;besuchZeichnen();loadPriv();}return;}
   if(e.key===PIN_KEY&&e.newValue===null&&localStorage.getItem("besuch")==="true")return;
   if(e.key===null||(GERAET_ZUGANG.includes(e.key)&&e.newValue===null&&e.oldValue!==null))abgemeldetZeigen();});
@@ -148,7 +157,7 @@ function besuchRaeumen(){
   for(const k of BESUCH_PRIV)try{localStorage.removeItem(k);}catch{}
   try{const z=store.get("zugang",{});if(z&&typeof z==="object"&&BESUCH_ZUGANG.some(i=>i in z)){for(const i of BESUCH_ZUGANG)delete z[i];localStorage.setItem("zugang",JSON.stringify(z));}}catch{}
   for(const i of BESUCH_ZUGANG)delete zugangNeu[i];
-  privData=null;privHolen.t=0;privFrisch=0;dnPause=undefined;dnWahl=null;dnFehler="";
+  privData=null;privHolen.t=0;privFrisch=0;dnPause=undefined;dnWahl=null;dnFehler="";abGesendet=null;
   hoGen++;hoDaten=null;hoGeladen=false;hoStand=null;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;hoFrisch=0;hoNeu=false;hoHinweis="";hoStatus="";hoFehler="";encMerk=null;
   namenRaeumen();   // Vornamen: aus Seite, Feldern und Zustand
   wegInfo=null;wegShift=null;wegFehler=null;wegStatus="";
@@ -227,11 +236,16 @@ binde("#pill-besuch","click",besuchEndeAuf);
 binde("#sp-besuch","click",e=>{e.stopPropagation();if(besuch)besuchEndeAuf();else besuchSetzen(true);});
 
 /* ---------- Uhr (rechte Spalte der Übersicht), Datum im Kopf von „Heute“ ---------- */
+const F_LANG=new Intl.DateTimeFormat("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"});
 function tick(){
-  setzT("#clock",new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}));
-  setzT("#heute-dat",new Date().toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"}));
+  setzT("#clock",fmtT(Date.now()));
+  setzT("#heute-dat",F_LANG.format(new Date()));
 }
-tick();setInterval(()=>{tick();if(uebBereit)uebersichtZeigen();},10000);
+// Takt alle 10 s, an der vollen Minute ausgerichtet (sonst zeigt die Uhr bis zu 10 s lang die alte Minute). Die Übersicht wird
+// nur gezeichnet und vermessen, wenn sie zu sehen ist (nicht auf anderen Seiten, nicht unter der Nachtanzeige, nicht bei
+// verborgener Seite) – beim Wechsel auf die Übersicht und beim Ende der Nachtanzeige zeichnet sie sich selbst neu.
+const uebSichtbar=()=>seite==="start"&&!document.hidden&&document.getElementById("night")?.hidden!==false;
+(function takt(){tick();if(uebBereit&&uebSichtbar())uebersichtZeigen();setTimeout(takt,10000-Date.now()%10000+20);})();
 
 /* ---------- Privat: Dienste (verschlüsselt, PIN) ---------- */
 const PIN_KEY="privatPin";
@@ -318,7 +332,7 @@ function privForm(k){
 const entPriv=async(enc,pin)=>privForm(await decryptPriv(enc,pin));
 // Kalendertag in München, um off Tage verschoben. Gerechnet wird mit Kalendertagen (nicht mit 24-Stunden-Blöcken),
 // damit rund um die Zeitumstellung kein Tag übersprungen oder doppelt gezählt wird.
-const berlinDay=(off=0)=>{const [y,m,d]=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"}).split("-").map(Number);return new Date(Date.UTC(y,m-1,d+off)).toISOString().slice(0,10);};
+const berlinDay=(off=0)=>{const [y,m,d]=F_TAG.format(new Date()).split("-").map(Number);return new Date(Date.UTC(y,m-1,d+off)).toISOString().slice(0,10);};
 const nowHM=()=>new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Berlin"});
 // Dienste eines Tages, aufbereitet für das Dienst-Feld und die Übersicht.
 // art: krank = Kürzel „K“ oder „O (K)“ (krankgeschrieben; geht allem vor, ein geplanter Dienst des Tages entfällt), work = Dienst mit Uhrzeit,
@@ -331,6 +345,11 @@ const DN_ALT=18*3600e3, DN_GESEHEN="dienstGesehen";
 let dnPause, dnWahl=null;
 // gilt die Pause noch? (sie endet um 0 Uhr des gewählten Tages; der Speicher räumt sie beim nächsten Abfragen weg)
 const pauseAktiv=()=>dnPause&&(!dnPause.bis||dnPause.bis>Date.now())?dnPause:null;
+// Während einer Pause (krank, Urlaub) zählen die gemerkten Dienste ab dem Tag, an dem sie gesetzt wurde, bis zu ihrem Ende nicht
+// als Dienst: kein Losfahren, keine Fahrzeit, keine Absenkung, keine Saugroboter-Fenster, Nachtanzeige wie an freien Tagen.
+// Die Seite „Dienst“ listet sie weiter (Stand vor der Pause).
+const dnOhnePause=l=>{const p=pauseAktiv();if(!p)return l;const ab=bTag(p.seit), bis=p.bis||Infinity;
+  return l.filter(e=>!e.von||e.d<ab||berlinMs(e.d,e.von)>=bis);};
 // Kürzel „K“ oder „O (K)“ aus dem Dienstplan: krankgeschrieben (genau so, Groß/Klein und Leerzeichen egal) – zu Hause wie frei, aber eigens beschriftet:
 // kein Losfahren, keine Fahrzeit, keine Absenkung, Nachtanzeige wie an freien Tagen
 const dnKrank=e=>!!e&&/^(?:k|o\s*\(\s*k\s*\))$/i.test(String(e.name||"").trim());
@@ -480,9 +499,16 @@ function pinUngueltig(){
 }
 async function pauseLaden(){
   if(!dienstDaten()||falschGemerkt("privat"))return;
+  const vor=JSON.stringify(dnPause??"?");
   try{const p=await pauseRuf();if(besuch)return;dnPause=p;dnFehler="";}   // inzwischen Besuchsmodus: nichts übernehmen
   catch(e){if(besuch)return;if(e.status===401)pinUngueltig();}   // nicht erreichbar: bisheriger Stand bleibt
   renderDuty();if(seite==="dienst")dienstZeigen();
+  if(JSON.stringify(dnPause??"?")!==vor)pauseFolgen();
+}
+// Pause bekannt oder geändert: Übersicht, Nachtanzeige, Fahrzeit und Absenkplan rechnen mit den Diensten ohne die pausierten Tage
+function pauseFolgen(){
+  if(uebBereit)uebersichtZeigen();try{updateNight();nightRefresh();}catch{}
+  absenkPruefen();if(typeof loadWeg==="function")loadWeg();
 }
 const dnTagLang=d=>new Date(d+"T12:00:00Z").toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"UTC"});
 // „wieder ab“: der Tag, an dem der Abruf wieder läuft (Pause endet dort um 0 Uhr)
@@ -537,7 +563,7 @@ function kontoZeigen(){
   el.hidden=false;
 }
 async function abrufSetzen(body){
-  try{const p=await pauseRuf(body);if(besuch)return;dnPause=p;dnWahl=null;dnFehler="";renderDuty();dienstZeigen();
+  try{const p=await pauseRuf(body);if(besuch)return;dnPause=p;dnWahl=null;dnFehler="";renderDuty();dienstZeigen();pauseFolgen();
     toast(dnPause?"Dienstabruf pausiert":"Dienstabruf läuft wieder – die Dienste kommen mit dem nächsten Abgleich");}
   catch(e){if(besuch)return;if(e.status===401){pinUngueltig();toast("PIN passt nicht mehr – bitte neu eingeben");return;}
     const t="Nicht gespeichert: "+(e.status===429?"gesperrt":errTxt(e));
@@ -718,7 +744,6 @@ function s4Zeigen(meldung){
 }
 // Seite „S4“ geöffnet: Statistik holen (öffentlich, ohne PIN); innerhalb einer Minute genügt der gemerkte Stand
 async function s4Auf(){
-  if(seite!=="s4"){zeige("s4");return;}   // ältere Aufrufer: Seite öffnen, der Router ruft wieder hierher
   s4WvWahl=-1;s4AlleAus=false;s4Info=false;s4Zeigen();
   if(s4Daten&&!s4Fehler&&Date.now()-s4Geholt<60000)return;
   try{const url=await datenAdresse();if(!url)throw new Error("Zähler nicht erreichbar");
@@ -966,7 +991,7 @@ loadHeat();
 // Absenkplan) alle 6 Minuten – Temperaturen ändern sich langsam, tado begrenzt die Abfragen. Nachts ebenfalls alle 6 Minuten; ganz
 // ohne Abruf gäbe es keine Hinweise auf offene Fenster. Der Absenkplan braucht einen Stand von höchstens 10 min (absenkBereit).
 // Das Öffnen von „Steuern“ lädt sofort (route). Gezählt wird ab dem letzten Abruf, gleich woher er kam.
-const heatTakt=()=>{const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;return !night&&seite==="steuern"?2*60000:6*60000;};
+const heatTakt=()=>{const night=nachtAktiv();return !night&&seite==="steuern"?2*60000:6*60000;};
 setInterval(()=>{if(document.hidden)return;if(Date.now()-heatZuletzt>=heatTakt()-10000)loadHeat();},60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadHeat();});
 
@@ -1045,7 +1070,7 @@ function renderLicht(){
 }
 // Solange ein Finger in der Liste liegt (Regler ziehen), wird sie nicht neu aufgebaut – sonst bräche das Ziehen ab.
 // Sicherheitsnetz: spätestens nach 15 s gilt die Berührung als beendet.
-let lichtTouch=false, lichtDirty=false, lichtTouchT=null;
+let lichtTouch=false, lichtDirty=false, lichtTouchT=null, lichtZuletzt=0;
 function lichtLos(){if(!lichtTouch)return;lichtTouch=false;clearTimeout(lichtTouchT);setTimeout(()=>{if(lichtDirty&&!lichtTouch){lichtDirty=false;renderLicht();}},0);}
 binde("#licht-list","pointerdown",()=>{lichtTouch=true;clearTimeout(lichtTouchT);lichtTouchT=setTimeout(lichtLos,15000);});
 addEventListener("pointerup",lichtLos);addEventListener("pointercancel",lichtLos);
@@ -1062,7 +1087,7 @@ async function loadLicht(){
   if($("#licht")?.hidden)renderLicht();   // Feld sofort zeigen, nicht erst nach der ersten Antwort
   if(Object.keys(lichtBusy).length||lichtTouch)return;
   if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#licht-list"))return; // nicht während der Bedienung neu zeichnen
-  const seq=lichtSeq;
+  const seq=lichtSeq;lichtZuletzt=Date.now();
   try{const d=lichtGut(await lichtCall("/status"));if(seq===lichtSeq&&!Object.keys(lichtBusy).length){lichtData=d;lichtMsg("");}}catch(e){lichtFail(e);}
   renderLicht();
 }
@@ -1073,8 +1098,8 @@ binde("#licht-form","submit",async e=>{
 binde("#licht-aus","click",()=>lichtAct("/allesaus",{}));
 loadLicht();
 // Seite „Steuern“ offen: jede Minute (nachts alle 5 min); sonst für „Zuhause“ auf der Übersicht alle 5 min, nachts gar nicht
-setInterval(()=>{if(document.hidden)return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil, m5=new Date().getMinutes()%5===0;
-  if(seite==="steuern"?(!night||m5):(!night&&m5))loadLicht();},60000);
+setInterval(()=>{if(document.hidden)return;const night=nachtAktiv(), takt=seite==="steuern"?(night?5*60e3:60e3):(night?Infinity:5*60e3);
+  if(Date.now()-lichtZuletzt>=takt-10e3)loadLicht();},60000);   // nach verstrichener Zeit, nicht nach der Minute auf der Uhr
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadLicht();});
 
 /* ---------- Saugroboter (Roborock Saros 10 über den eigenen Dienst sauger/, mit dem Licht-Passwort) ----------
@@ -1121,9 +1146,19 @@ function saWann(t){
   if(tage>1&&tage<7||tage<-1&&tage>-7)return WT_KURZ[wTag(d)]+" "+fmtT(t);
   return d.slice(8,10)+"."+d.slice(5,7)+".";
 }
+// Nachweis für die Uhrzeiten der Automatik: aus dem Zugangsschlüssel der Dienst-PIN abgeleitet (der Schlüssel selbst geht nicht an
+// den Saugroboter-Dienst). Er kommt mit dem Plan und bei jedem Abruf mit; ohne ihn (nur Licht-Passwort) nennt der Dienst keine Zeiten
+const saN={k:null,n:null};
+async function saNachweis(){
+  const pin=store.get(PIN_KEY,null);if(besuch||!pin||!privData)return null;
+  try{const k=await zugangKey(pin,"privat","privat");if(besuch)return null;
+    if(saN.k!==k){saN.n=hexOf(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("katzingers-castle/sauger-plan/v1\n"+k)));saN.k=k;}
+    return saN.n;}catch{return null;}
+}
 async function saCall(pfad,body){
+  const n=pfad.startsWith("/status")?await saNachweis():null;
   const r=await fetchT(saUrl+pfad,{method:body?"POST":"GET",cache:"no-store",
-    headers:{"X-Castle-Pass":store.get(LICHT_KEY,""),"X-Castle-Geraet":GERAET,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined},body?45000:25000);
+    headers:{"X-Castle-Pass":store.get(LICHT_KEY,""),"X-Castle-Geraet":GERAET,...(n?{"X-Castle-Plan":n}:{}),...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined},body?45000:25000);
   const d=await r.json().catch(()=>({}));
   if(!r.ok){const e=new Error(d.error||("Fehler "+r.status));e.status=r.status;e.data=d;throw e;}
   return d;
@@ -1144,7 +1179,7 @@ function saGut(d){
     wartung:(Array.isArray(d.wartung)?d.wartung:[]).filter(w=>w&&typeof w.teil==="string"&&typeof w.name==="string").slice(0,10)
       .map(w=>({teil:w.teil.slice(0,40),name:w.name.slice(0,40),prozent:Math.max(0,Math.min(100,Math.round(+w.prozent||0))),faellig:w.faellig===true,bald:w.bald===true,text:saTxt(w.text,30),getan:saTxt(w.getan,20)||"erledigt"})),
     automatik:{an:a.an===true,ab:typeof a.ab==="string"&&/^([01]\d|2[0-3]):[0-5]\d$/.test(a.ab)?a.ab:"09:00",raeume:(Array.isArray(a.raeume)?a.raeume:[]).filter(Number.isSafeInteger).slice(0,40),
-      nurNachTag:a.nurNachTag!==false,geplant:zeit(a.geplant),ruht:saTxt(a.ruht,60)||null,laeuft:a.laeuft===true},
+      nurNachTag:a.nurNachTag!==false,geplant:zeit(a.geplant),verdeckt:a.geplant?.verdeckt===true,ruht:saTxt(a.ruht,60)||null,laeuft:a.laeuft===true},
     planT:saFin(d.planT),planNaechstes:zeit(d.planNaechstes),konto:saTxt(d.konto,80)||null};
 }
 // nächstes Zeitfenster (Beginn in der Zukunft) als Vergleichswert – wie bei der Heizung („anders“)
@@ -1269,7 +1304,7 @@ function saKarteHTML(){
       const a=d.automatik, plan=!besuch&&!!privData&&a.an&&!a.ruht&&a.geplant?a.geplant:null, bald=plan&&plan.von-jetzt<20*3600e3, m=mehr(d.letzte);
       f+=d.letzte?F(saWann(d.letzte.ende),"zuletzt"+(m?" · "+m:"")):F("noch keine","Reinigung bekannt");
       f+=plan?F(saWann(plan.von),"Automatik geplant",bald?"auto":""):!a.an?F("aus","Automatik"):besuch||a.ruht==="Besuch"?F("ruht","Automatik · Besuch")
-        :privData&&a.ruht&&a.geplant?F("wartet","Automatik · "+a.ruht):F("an","Automatik"+(privData?" · kein Start geplant":""));
+        :privData&&a.ruht&&(a.geplant||a.verdeckt)?F("wartet","Automatik · "+a.ruht):F("an","Automatik"+(!privData?"":a.verdeckt?" · Start geplant":" · kein Start geplant"));
     }
     if(f)h+=`<div class="sa-ki">${f}</div>`;
   }
@@ -1378,9 +1413,10 @@ function saKasten(){
       const pl=(kl,b,t)=>`<div class="sa-plan${kl}"><span class="sa-gr">${saGr([[`<b>${b}</b>`],[t]])}</span></div>`;
       h+=a.laeuft?pl("","Läuft gerade","„Wir sind da“ oder das Ende des Zeitfensters schickt ihn zur\u00a0Station")
         :besuch||a.ruht==="Besuch"?pl(" ruht","Ruht im Besuchsmodus","")
-        :g&&a.ruht?pl(" ruht",`Start ${esc(saWann(g.von))} wartet`,`${esc(a.ruht)}${/^Zeitfenster/.test(a.ruht)?"":" – neuer Versuch alle 15\u00a0min"}`)
+        :(g||a.verdeckt)&&a.ruht?pl(" ruht",g?`Start ${esc(saWann(g.von))} wartet`:"Start wartet",`${esc(a.ruht)}${/^Zeitfenster/.test(a.ruht)?"":" – neuer Versuch alle 15\u00a0min"}`)
         :g?pl("",`Nächster Start ${esc(saWann(g.von))}`,`Zeitfenster bis\u00a0${esc(fmtT(g.bis))}`)
-        :pl(" ruht","Kein Start geplant",esc(!d.planT?"die Zeitfenster kommen von der Wand, sobald Dienste, Homeoffice und Heizung geladen\u00a0sind"
+        :a.verdeckt?pl("","Start geplant","die Uhrzeit steht nur auf Geräten mit Dienst-PIN")
+        :pl(" ruht","Kein Start geplant",esc(!d.planT?"die Zeitfenster kommen von der Wand, sobald Dienste, Termine, Homeoffice und Heizung geladen\u00a0sind"
           :"in den nächsten Tagen kein passendes Zeitfenster (ab "+a.ab+", spätestens 20\u00a0Uhr, danach mindestens 1\u00a0h"+(a.nurNachTag&&d.letzte?", frühestens 20\u00a0h nach der letzten\u00a0Reinigung":"")+")"));
     }
   }
@@ -1453,15 +1489,19 @@ binde(document,"change",e=>{const s=e.target.closest?.("select[data-sa]");if(!s)
 // Automatik ändern: sofort zeigen, 0,7 s nach der letzten Änderung speichern; an → Zeitfenster gleich senden, aus → Plan leeren
 function saAutoSetzen(neu){
   if(!saData)return;
-  Object.assign(saData.automatik,neu);if(neu.an===false){saData.automatik.geplant=null;saData.automatik.laeuft=false;}
+  Object.assign(saData.automatik,neu);if(neu.an===false){saData.automatik.geplant=null;saData.automatik.verdeckt=false;saData.automatik.laeuft=false;}
+  // Ein weiterer Tipp während des Speicherns plant einen neuen Zeitgeber ein: Der ältere darf ihn danach nicht löschen (sonst
+  // überschriebe der nächste Abruf die neue Auswahl mit dem Stand des Dienstes, und sie ginge verloren). Gesendet wird nacheinander.
   saZeichnen();clearTimeout(saAutoT);
-  saAutoT=setTimeout(async()=>{
-    const a=saData?.automatik;if(!a){saAutoT=null;return;}
+  const t=setTimeout(()=>{saAutoKette=saAutoKette.then(async()=>{
+    const a=saData?.automatik;if(!a){if(saAutoT===t)saAutoT=null;return;}
     try{await saCall("/automatik",{an:a.an,ab:a.ab,raeume:a.raeume,nurNachTag:a.nurNachTag});
       if(a.an){try{localStorage.removeItem("saPlan");}catch{}absenkPruefen();}else saPlanLeeren(false);}
     catch(e){toast("Automatik nicht gespeichert: "+saFehlerText(e));}
-    saAutoT=null;saZuletzt=0;saLaden();},700);
+    if(saAutoT===t){saAutoT=null;saZuletzt=0;saLaden();}});},700);
+  saAutoT=t;
 }
+let saAutoKette=Promise.resolve();
 async function saAbmelden(){
   if(saBusy||besuch)return;saBusy="/abmelden";saZeichnen();
   try{await saCall("/abmelden",{});saData=null;saNicht=true;saRaeume=[];saWahl={modus:null,leistung:null};try{localStorage.removeItem("saPlan");}catch{}toast("Roborock-Zugang gelöscht");}
@@ -1527,7 +1567,7 @@ async function saPlanSenden(fenster){
   if(gleich&&(!anders||jetzt-saPlanAbgleich<30*60e3))return;
   if(gleich)saPlanAbgleich=jetzt;
   saPlanLaeuft=true;
-  try{await saCall("/plan",{v:1,fenster});store.set("saPlan",{f:fenster,t:Date.now()});saZuletzt=0;setTimeout(saLaden,500);}
+  try{const n=await saNachweis();await saCall("/plan",n?{v:1,fenster,n}:{v:1,fenster});store.set("saPlan",{f:fenster,t:Date.now()});saZuletzt=0;setTimeout(saLaden,500);}
   catch(e){console.warn("Saugroboter-Plan:",e&&e.message);}   // nächster Versuch beim nächsten Abgleich der Absenkung
   finally{saPlanLaeuft=false;}
 }
@@ -1559,7 +1599,7 @@ setTimeout(saLaden,2000);
 // jede Minute, solange sichtbar; nachts alle 5 min; nach einem Befehl 2 min lang alle 15 s; nicht eingerichtet alle 30 min
 setInterval(()=>{
   if(document.hidden||abgemeldet)return;
-  const jetzt=Date.now(), night=typeof isNight==="function"&&isNight()&&jetzt>wakeUntil;
+  const jetzt=Date.now(), night=nachtAktiv();
   const takt=saNicht?30*60e3:jetzt-saBefehlT<2*60e3?15e3:night?5*60e3:60e3;
   if(jetzt-saZuletzt>=takt-2000)saLaden();
 },15000);
@@ -1589,14 +1629,15 @@ function renderCal(){
 // holt die Termine mit diesem Passwort und entschlüsselt sie; das Chiffrat wird für Netzaussetzer auf dem Gerät gemerkt
 async function calHolen(pw){
   const d=await datenHolen("kalender",pw);
-  const klar=d.t&&d.t===calHolen.t&&calData?calData:await decryptPriv(d.inhalt,pw);   // unverändert: nicht erneut entschlüsseln
+  // unverändert: nicht erneut entschlüsseln. Passt der Zugang, die Ablage aber nicht (beschädigt): eigene Meldung statt „Passwort falsch“
+  const klar=d.t&&d.t===calHolen.t&&calData?calData:await decryptPriv(d.inhalt,pw).catch(()=>{throw Object.assign(new Error("Ablage nicht lesbar"),{status:-2});});
   calHolen.t=d.t;store.set("ablage:kalender",d.inhalt);store.set("falsch:kalender",0);calFrisch=Date.now();
   return klar;
 }
 binde("#cal-form","submit",async e=>{
   e.preventDefault();const pw=$("#cal-pass").value;if(!pw)return;$("#cal-err").textContent="Prüfe…";calHolen.t=0;
   try{calData=await calHolen(pw);store.set(CAL_KEY,pw);$("#cal-pass").value="";$("#cal-err").textContent="";renderCal();if(typeof katerTry==="function")katerTry();}
-  catch(e){$("#cal-err").textContent=e.status===401?"Passwort "+sperrText(e):e.status!=null?sperrText(e):"Passwort falsch";}
+  catch(e){$("#cal-err").textContent=e.status===401?"Passwort "+sperrText(e):e.status===-2?"Abgelegte Termine nicht lesbar – nach dem nächsten Abgleich erneut versuchen":e.status!=null?sperrText(e):"Passwort falsch";}
 });
 async function loadCal(){
   calDa=!!(await datenAdresse());
@@ -1643,10 +1684,13 @@ setInterval(()=>{if(calData)renderCal();},60000);
 
 /* ---------- Zeitrechnung für Dienste, Termine und die Zeitleiste ---------- */
 // Zeitpunkt (ms) einer Münchner Ortszeit; zweistufig, damit auch die Tage der Zeitumstellung stimmen
+// (gemerkt: dieselben Tage und Zeiten kommen in jedem Takt wieder)
+const BMS=new Map();
 function berlinMs(d,hm){
+  const k=d+"|"+hm;let v=BMS.get(k);if(v!==undefined)return v;
   const [y,m,t]=d.split("-").map(Number), [h,mi]=(hm||"00:00").split(":").map(Number), u=Date.UTC(y,m-1,t,h,mi||0);
-  const ab=x=>Date.parse(new Date(x).toLocaleString("sv-SE",{timeZone:"Europe/Berlin"}).replace(" ","T")+"Z")-x;
-  return u-ab(u-ab(u));
+  const ab=x=>Date.parse(fmtMit(F_SV,x).replace(" ","T")+"Z")-x;
+  v=u-ab(u-ab(u));if(BMS.size>5000)BMS.clear();BMS.set(k,v);return v;
 }
 // wem ein Termin gehört, sagt seine Farbe: Blautöne = ich, Grüntöne = zweite Person, alles andere: niemandem zugeordnet
 function terminWer(f){
@@ -1669,7 +1713,7 @@ const WEG_FENSTER=60;                          // Anzeige ab 60 min vor der Anku
 function nextShift(){
   // nächster Dienst, dessen Ankunftszeit (Beginn − Puffer) noch bevorsteht
   const now=Date.now();
-  return dnGilt(dienstDaten()?.eintraege).filter(e=>e.von).map(e=>({e,start:new Date(berlinMs(e.d,e.von))}))
+  return dnOhnePause(dnGilt(dienstDaten()?.eintraege)).filter(e=>e.von).map(e=>({e,start:new Date(berlinMs(e.d,e.von))}))
     .filter(x=>x.start.getTime()-RG.wegVorlauf*60e3>now).sort((a,b)=>a.start-b.start)[0]||null;
 }
 // Fahrzeit und Losfahrzeit stehen groß im Fokus („Losfahren in …“) – im Feld „Dienste“ nur ein Fehler der Abfrage
@@ -1831,6 +1875,15 @@ function showWeek(){
 setInterval(()=>{for(const f of [typeof themaSetzen==="function"?themaSetzen:null,showSun,wxJetztZeigen])try{if(f)f();}catch(e){console.warn("Minutentakt:",e&&e.message);}},60000);
 // Die Stundenwerte der Wetterquelle für Niederschlag gelten für die Stunde VOR ihrer Zeitmarke: Der Wert bei 14:00
 // beschreibt 13–14 Uhr. regenAb(h,i) ist deshalb die Regenwahrscheinlichkeit der Stunde, die bei h.time[i] beginnt.
+const istSchnee=k=>/^(7[1-7]|8[56])$/.test(String(k));   // Wettercode Schnee (Schneefall, Schneegriesel, Schneeschauer)
+// Schnee in der Stunde ab Index i (Code am Stundenende, sonst am Anfang – wie regenAb und „Stündlich“)
+const schneeStd=(h,i)=>[i+1,i].some(k=>istSchnee(h.weather_code?.[k]));
+// Index der laufenden Stunde in den gemerkten Stundenwerten: der Abruf kann (bei Störungen bis 3 h) älter sein – dann nicht die
+// Stunde des Abrufs nehmen, sonst nennt „Heute trocken bis …“ eine schon vergangene Stunde
+function wxStunde(){
+  if(!wxRoh)return 0;const n=Date.now(), i=wxRoh.h.time.indexOf(bTag(n)+"T"+fmtT(n).slice(0,2)+":00");
+  return i>wxRoh.iNow?i:wxRoh.iNow;
+}
 const regenAb=(h,i)=>{const v=+h.precipitation_probability?.[i+1];return Number.isFinite(v)?Math.max(0,Math.min(100,Math.round(v))):0;};   // immer eine Zahl 0–100 (landet ungefiltert im HTML)
 // Regen-Hinweis in der Statuszeile: Er kündigt nur den Beginn eines Niederschlags an („Regen ab 14:00“).
 // Regnet es oder gilt die laufende Stunde als nass, verschwindet er – auch bei Dauerregen. Ein Beginn, der weniger
@@ -1847,12 +1900,13 @@ function regenHinweis(c,h,iNow,jetzt=Date.now()){
   const zuletzt=Math.max(0,...[regenMerk,store.get("regenNass",0)].filter(t=>typeof t==="number"&&t<=jetzt));
   for(let i=iNow+1;i<=iNow+REGEN_WEIT&&h.time[i];i++)if(regenAb(h,i)>=REGEN_AB){
     if(jetzt-jetzt%3600e3+(i-iNow)*3600e3-zuletzt<REGEN_PAUSE)return null;
-    return {zeit:h.time[i].slice(11,16),p:regenAb(h,i),schnee:[i+1,i].some(k=>/^(7[1-7]|8[56])$/.test(String(h.weather_code?.[k])))};
+    return {zeit:h.time[i].slice(11,16),t:berlinMs(h.time[i].slice(0,10),h.time[i].slice(11,16)),p:regenAb(h,i),schnee:schneeStd(h,i)};
   }
   return null;
 }
 // Abruf: merkt die Rohdaten (wxRoh), Zustand für Nachtanzeige und Fensterhinweis (wxState) und die Sonnenzeiten; gezeichnet wird in wxZeigen
 async function loadWx(){
+  clearTimeout(window._wxRetry);   // ein eingeplanter Neuversuch erübrigt sich (Takt oder Rückkehr auf die Seite laden jetzt)
   try{
     const d=await wxAbruf();
     if(!d.current||!d.hourly||!Array.isArray(d.hourly.time)||!Array.isArray(d.hourly.temperature_2m))throw new Error(d.reason||"unvollständige Antwort");
@@ -1878,9 +1932,10 @@ async function loadWx(){
 // Wetter als Satz für die Übersicht: „Trocken bis 14 Uhr“ / „Regen bis 16 Uhr“ (Wechsel in den nächsten 12 Stunden, ab REGEN_AB %)
 function wxSatz(){
   if(!wxRoh)return null;
-  const {c,h,iNow}=wxRoh, schnee=k=>/^(7[1-7]|8[56])$/.test(String(k)), nass=i=>regenAb(h,i)>=REGEN_AB;
-  // Schnee oder Regen: aktueller Code oder Code der laufenden Stunde (Wert am Stundenende, wie regenHinweis und „Stündlich“)
-  const jetztNass=(c.precipitation||0)>0||nass(iNow), wort=schnee(c.weather_code)||schnee(h.weather_code?.[iNow+1])?"Schnee":"Regen";
+  const {c,h}=wxRoh, iNow=wxStunde(), schnee=istSchnee, nass=i=>regenAb(h,i)>=REGEN_AB;
+  // Schnee oder Regen: aktueller Code oder Code der laufenden Stunde (Wert am Stundenende, wie regenHinweis und „Stündlich“);
+  // die aktuelle Menge zählt nur, solange der Abruf aus dieser Stunde stammt
+  const jetztNass=(iNow===wxRoh.iNow&&(c.precipitation||0)>0)||nass(iNow), wort=schnee(c.weather_code)||schnee(h.weather_code?.[iNow+1])?"Schnee":"Regen";
   for(let i=iNow+1;i<=iNow+12&&h.time[i];i++){
     if(nass(i)===jetztNass)continue;
     const u=+h.time[i].slice(11,13)+" Uhr";
@@ -1941,7 +1996,8 @@ function wxSeiteZeigen(){
     +reihe("Temp.",i=>`<span class="t">${Math.round(i===iNow?c.temperature_2m:h.temperature_2m[i])}°</span>`)
     +`<span class="sep"></span>`+reihe("Regen",rp)
     +(Array.isArray(h.wind_speed_10m)?`<span class="sep"></span>`+reihe('Wind <small>km/h</small>',i=>`<span class="w">${windPfeil(h.wind_direction_10m?.[i])}${Math.round(h.wind_speed_10m[i]||0)}</span>`)
-      +reihe("Böen",i=>{const g=Math.round(h.wind_gusts_10m?.[i]||0);return `<span class="g${g>=50?" wa":""}">${g}</span>`;}):"");
+      // Böen: Open-Meteo meldet je Stunde das Maximum der Stunde davor – für die Spalte 14:00 (14–15 Uhr) also den Wert um 15:00
+      +reihe("Böen",i=>{const g=Math.round((i===iNow?c.wind_gusts_10m:null)??h.wind_gusts_10m?.[i+1]??h.wind_gusts_10m?.[i]??0);return `<span class="g${g>=50?" wa":""}">${g}</span>`;}):"");
   const html=`<div class="wk4">${k1}${k2}${k3}${k4}</div>`, hs=`<h3>Stündlich</h3><div class="wk-std-w"><div class="wk-std">${std}</div></div>`;
   if(el._html!==html){el.innerHTML=html;el._html=html;}
   if(es){es.hidden=false;if(es._html!==hs){es.innerHTML=hs;es._html=hs;}}
@@ -2004,8 +2060,9 @@ const mitDbS=d=>{try{return mitDb(d);}catch{return d;}};
 // sie aus dem zuletzt gesehenen Eintrag der MVG stehen, bis sie laut DB abgefahren ist (sonst verschwände gerade die verspätete S4).
 const depsMerk=new Map();   // Planzeit -> letzter Eintrag der MVG (nur Richtung Innenstadt, ohne Echtzeit)
 function depsNeu(){
-  const now=Date.now(), da=new Set(depsRoh.map(d=>d.plannedDepartureTime));
-  for(const d of depsRoh){if(d.realtime===false&&!d.cancelled&&!WEST.test(d.destination||""))depsMerk.set(d.plannedDepartureTime,d);else depsMerk.delete(d.plannedDepartureTime);}
+  // nur Fahrten Richtung Innenstadt: eine Fahrt nach Westen mit derselben Planminute darf den gemerkten Eintrag nicht löschen
+  const now=Date.now(), ost=depsRoh.filter(d=>!WEST.test(d.destination||"")), da=new Set(ost.map(d=>d.plannedDepartureTime));
+  for(const d of ost){if(d.realtime===false&&!d.cancelled)depsMerk.set(d.plannedDepartureTime,d);else depsMerk.delete(d.plannedDepartureTime);}
   for(const p of [...depsMerk.keys()])if(p<now-35*60000||p>now+4*3600000)depsMerk.delete(p);
   const nach=[...depsMerk.values()].filter(d=>!da.has(d.plannedDepartureTime)&&d.plannedDepartureTime<=now).map(mitDbS)
     .filter(x=>x.db&&x.realtime&&!x.cancelled&&x.realtimeDepartureTime>now-30000);
@@ -2014,8 +2071,9 @@ function depsNeu(){
 // Stand der DB inzwischen älter als 12 min (etwa während einer Störung der MVG): beim Zeichnen wieder nur die MVG
 function dbVeraltet(){if(dbJ&&!(Date.now()-dbJ.z<=12*60000)&&deps.some(d=>d.db))depsNeu();}
 async function dbJetzt(){
-  // nur nötig, wenn eine der nächsten S4 Richtung Innenstadt ohne Echtzeit der MVG ist; höchstens alle 2 min
-  const brauch=depsRoh.some(d=>d.realtime===false&&!d.cancelled&&!WEST.test(d.destination)&&depT(d)>Date.now()-30000&&depT(d)<Date.now()+3*3600000);
+  // nur nötig, wenn eine der nächsten S4 Richtung Innenstadt ohne Echtzeit der MVG ist – auch eine, die die MVG nach ihrer Planzeit
+  // nicht mehr liefert (depsMerk: die DB kann sie später noch verspätet melden); höchstens alle 2 min
+  const brauch=depsMerk.size>0||depsRoh.some(d=>d.realtime===false&&!d.cancelled&&!WEST.test(d.destination)&&depT(d)>Date.now()-30000&&depT(d)<Date.now()+3*3600000);
   if(!brauch||Date.now()-dbJHol<2*60000)return;
   dbJHol=Date.now();
   try{const url=await datenAdresse();if(!url)return;
@@ -2035,7 +2093,7 @@ const endetVorher=d=>!!d.sev||zielKurz(d)||!!hinweisKurz(d)||!!d.dbKurz;
 const kurzEnde=d=>zielKurz(d)?d.destination:hinweisKurz(d)?((hinweisKurz(d).replace(/Berg am Laim/gi,"").match(KURZ)||[d.destination])[0])
   :d.dbKurz&&d.dbBis?d.dbBis:d.destination;   // wo der Zug tatsächlich endet
 const depT=d=>d.realtimeDepartureTime||d.plannedDepartureTime;
-const depsFrisch=()=>deps.length>0&&Date.now()-depsOk<180000;
+const depsFrisch=()=>depsOk>0&&Date.now()-depsOk<180000;   // auch eine leere Liste ist ein frischer Stand („Keine S4 in Sicht“)
 const stadtZuege=()=>deps.filter(d=>!WEST.test(d.destination)&&depT(d)>Date.now()-30000);
 // eindeutige Sperr-Formulierungen in Störungsmeldungen (allgemeine Hinweise wie „Umleitungen möglich“ zählen nicht)
 const SPERR=/gesperrt|Sperrung|kein(?:e|en)? (?:S-Bahn-?|Zug)?[Vv]erkehr|[Vv]erkehr (?:ist |wurde )?eingestellt|unterbrochen|nicht befahrbar/i;
@@ -2111,10 +2169,7 @@ function renderDeps(alt){
   dbVeraltet();
   const now=Date.now(), box=$("#deps");if(!box){showDepStatus();return;}
   if(!alt)depsFehler="";
-  const list=deps.filter(d=>{
-    if(alt&&(d.realtimeDepartureTime||d.plannedDepartureTime)<now-30000)return false;
-    return !WEST.test(d.destination);
-  }).slice(0,DEP_N);
+  const list=stadtZuege().slice(0,DEP_N);   // wie Kopf und Übersicht: ab 30 s nach der Abfahrt nicht mehr
   box.innerHTML=list.length?list.map(d=>{
     const t=d.realtimeDepartureTime||d.plannedDepartureTime;
     const m=Math.max(0,Math.round((t-now)/60000));
@@ -2131,7 +2186,7 @@ function renderDeps(alt){
 }
 loadDeps();
 let depTick=0;
-setInterval(()=>{depTick++;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(!document.hidden&&(!night||depTick%4===0))loadDeps();},30000);
+setInterval(()=>{depTick++;const night=nachtAktiv();if(!document.hidden&&(!night||depTick%4===0))loadDeps();},30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadDeps();});
 
 /* ---------- Störungen ---------- */
@@ -2176,7 +2231,7 @@ function msgHTML(m,offen){
   return `<details class="msg" data-k="${esc(m.title)}"${offen&&offen.has(m.title)?" open":""}><summary><span class="mtags">${now?'<span class="tag now">jetzt</span>':'<span class="tag plan">geplant</span>'}${isU(m)?[...new Set(m.lines.filter(l=>l.transportType==="UBAHN").map(l=>l.label))].map(l=>`<span class="tag">${esc(l)}</span>`).join(""):stammRelevant(m)?'<span class="tag">Stamm</span>':""}</span><span class="mwhen">${esc(kurzZeitraum(span,now))}</span><span class="mt">${esc(m.title)}</span></summary>
     <div class="body"><div class="muted">${esc(when)}</div>${sauber(m.description)}${links?`<p>${links}</p>`:""}</div></details>`;
 }
-let msgsOk=0, msgsPlan=[], msgsPlanOk=0;
+let msgsOk=0, msgsPlan=[], msgsPlanOk=0, msgsPlanVers=0;
 // Meldungen für Hinweise und Störungslage: nach 10 min ohne Abruf zählen sie nicht mehr (die Liste zeigt sie weiter)
 const msgsAkt=()=>Date.now()-msgsOk<10*60000?msgs:[];
 // lückenhafte Einträge auslassen bzw. auffüllen, damit eine einzelne kaputte Meldung nicht alle anderen verschluckt
@@ -2184,13 +2239,20 @@ const nurObj=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==="object"):[];
 const msgNorm=a=>a.filter(m=>m&&typeof m==="object").map(m=>({...m,title:String(m.title??""),description:String(m.description??""),lines:nurObj(m.lines),incidentDurations:nurObj(m.incidentDurations),links:nurObj(m.links)}));
 // Die volle Liste der MVG ist rund 260 KB groß (ungepackt) und fast nur fremde Linien: Laufende Störungen (für den Hinweis im
 // Abfahrtskasten und die U-Bahn-Liste) filtert die MVG selbst (wenige KB) und kommen weiter alle 2 min; geplante Änderungen
-// (SCHEDULE_CHANGE, Tage vorher veröffentlicht) holt die Seite nur alle 30 min mit der vollen Liste.
+// (SCHEDULE_CHANGE, Tage vorher veröffentlicht) holt die Seite nur alle 30 min mit der vollen Liste – nach einem Fehlschlag frühestens
+// 10 min später erneut, und erst nach den laufenden Störungen (die große Liste hält diese sonst bis zu 20 s auf). Abgelaufene
+// geplante Meldungen fallen beim Zusammenführen weg.
+const msgOffen=m=>{const n=Date.now(), d=m.incidentDurations.length?m.incidentDurations:[{to:m.validTo}];return d.some(x=>!x.to||x.to>=n);};
 async function loadMsgs(){
   try{
-    if(Date.now()-msgsPlanOk>=29*60000){try{const alle=await getJSON(`${MVG}/messages`);if(Array.isArray(alle)){msgsPlan=msgNorm(alle).filter(m=>m.type!=="INCIDENT");msgsPlanOk=Date.now();}}catch{}}
     const neu=await getJSON(`${MVG}/messages?messageTypes=INCIDENT`);if(!Array.isArray(neu))throw new Error("unerwartete Antwort");
-    msgs=[...msgNorm(neu).filter(m=>m.type==="INCIDENT"),...msgsPlan];   // falls die MVG den Filter einmal nicht beachtet: nichts doppelt
-    msgsOk=Date.now();renderMsgs();}
+    const inc=msgNorm(neu).filter(m=>m.type==="INCIDENT");   // falls die MVG den Filter einmal nicht beachtet: nichts doppelt
+    msgs=[...inc,...msgsPlan.filter(msgOffen)];msgsOk=Date.now();renderMsgs();
+    const jetzt=Date.now();
+    if(jetzt-msgsPlanOk>=29*60000&&jetzt-msgsPlanVers>=10*60000){msgsPlanVers=jetzt;
+      try{const alle=await getJSON(`${MVG}/messages`);
+        if(Array.isArray(alle)){msgsPlan=msgNorm(alle).filter(m=>m.type!=="INCIDENT");msgsPlanOk=Date.now();msgs=[...inc,...msgsPlan.filter(msgOffen)];renderMsgs();}}catch{}}
+  }
   catch(e){
     // Aussetzer: vorhandene Meldungen stehen lassen; nach 10 min ohne Daten zählen sie nicht mehr für den Hinweis im Abfahrtskasten
     if(!msgs.length){for(const el of [$("#msgs"),$("#umsgs")])if(el)el.innerHTML=`<div class="empty">Störungsmeldungen nicht abrufbar (${esc(errTxt(e))}).</div>`;msgsHtml="";}
@@ -2245,11 +2307,13 @@ function renderMsgs(){
 let msgsHtml="";
 document.querySelectorAll("#msg-filter .chip").forEach(b=>b.onclick=()=>{msgFilter[b.dataset.t]=!msgFilter[b.dataset.t];store.set("msgFilter",msgFilter);renderMsgs();});
 loadMsgs();let msgTick=0;
-setInterval(()=>{msgTick++;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(!document.hidden&&(!night||msgTick%4===0))loadMsgs();},120000);
+setInterval(()=>{msgTick++;const night=nachtAktiv();if(!document.hidden&&(!night||msgTick%4===0))loadMsgs();},120000);
 
 /* ---------- Merkliste ---------- */
 let keywords=[store.get("keywords",["Harry Potter"])].flat().filter(k=>typeof k==="string"&&k).slice(0,50);
-const kwRe=()=>keywords.length?new RegExp(keywords.map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|"),"i"):null;
+// Merkliste als ein Suchmuster; nur neu gebaut, wenn sich die Stichwörter ändern (die Übersicht fragt alle 10 s)
+let kwReM=null, kwReK=null;
+const kwRe=()=>{const k=keywords.join("\u0000");if(k!==kwReK){kwReK=k;kwReM=keywords.length?new RegExp(keywords.map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|"),"i"):null;}return kwReM;};
 function renderKw(){
   if(!$("#kw-list")){renderHits();return;}
   $("#kw-list").innerHTML=keywords.map((k,i)=>`<span class="chip kw" aria-pressed="true">${esc(k)}<button type="button" data-i="${i}" aria-label="${esc(k)} entfernen">×</button></span>`).join("")||'<span class="empty">Noch keine Stichwörter.</span>';
@@ -2276,8 +2340,8 @@ function renderHits(){
       c.movies.filter(m=>laeuft.get(String(m.id))!==false&&re.test(m.title)).forEach(m=>hits.push(`<div class="pz hit"><div class="date"><b>🎬</b></div><div><a href="#freizeit" data-c="${esc(id)}">${esc(m.title)}</a><div class="muted">${esc(c.name)}</div></div></div>`));});
   }
   const kh=$("#kw-hits");
-  if(kh){kh.innerHTML=hits.length?hits.join(""):(re?'<div class="empty">Aktuell keine Treffer. Die Liste wird mehrmals täglich aktualisiert.</div>':"");
-    kh.querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c,a.dataset.m));}
+  if(kh){const h=hits.length?hits.join(""):(re?'<div class="empty">Aktuell keine Treffer. Die Liste wird mehrmals täglich aktualisiert.</div>':"");
+    if(kh._html!==h){kh.innerHTML=h;kh._html=h;kh.querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c,a.dataset.m));}}
   // Anzahl der Treffer als Zahl am Symbol „Freizeit“ in der Leiste (die heutigen stehen in der Zeitleiste der Übersicht)
   const nf=$("#nav-freizeit");if(nf){const n=hits.length?(hits.length>99?"99+":String(hits.length)):"";
     if((nf.dataset.n||"")!==n){if(n)nf.dataset.n=n;else delete nf.dataset.n;}
@@ -2368,9 +2432,9 @@ function renderKev(){
   const fl=Object.values(films).sort((a,b)=>nah(a)-nah(b)).slice(0,6);
   const fdate=iso=>{const r=Date.parse(iso);return r>now?"Start "+new Date(r).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit"}):"seit "+new Date(r).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin",weekday:"short",day:"2-digit",month:"2-digit"});};
   const loaded=Object.keys(cinemaCache).length;
-  $("#kev").innerHTML=`<h3>Neu im Kino</h3>`+(fl.length?fl.map(({m,where,ids})=>`<a class="kev-item film-n ${hit(m.title)}" href="#freizeit" data-c="${esc(ids.has(cinema)?cinema:[...ids][0])}">${/^https:\/\//i.test(m.media?.poster_url||"")?`<img src="${esc(m.media.poster_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:"<span></span>"}<span style="min-width:0">${esc(m.title)}<div class="muted" style="font-weight:400">${esc(fdate(m.release_date))} · ${esc([...where].join(", "))}</div></span></a>`).join("")
+  const kv=$("#kev"), kh=`<h3>Neu im Kino</h3>`+(fl.length?fl.map(({m,where,ids})=>`<a class="kev-item film-n ${hit(m.title)}" href="#freizeit" data-c="${esc(ids.has(cinema)?cinema:[...ids][0])}">${/^https:\/\//i.test(m.media?.poster_url||"")?`<img src="${esc(m.media.poster_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:"<span></span>"}<span style="min-width:0">${esc(m.title)}<div class="muted" style="font-weight:400">${esc(fdate(m.release_date))} · ${esc([...where].join(", "))}</div></span></a>`).join("")
       :`<div class="empty">${loaded?"Keine neuen Filmstarts.":"Lade Kinoprogramm…"}</div>`);
-  $("#kev").querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));
+  if(kv._html!==kh){kv.innerHTML=kh;kv._html=kh;kv.querySelectorAll("a[data-c]").forEach(a=>a.onclick=()=>kinoWahl(a.dataset.c));}   // unverändert: Bilder nicht neu laden
 }
 // Bilder, die sich nicht laden lassen (Plakate), unsichtbar machen statt ein Platzhalter-Symbol zu zeigen
 document.addEventListener("error",e=>{const t=e.target;if(t&&t.tagName==="IMG"&&t.closest("#films,#kev"))t.style.visibility="hidden";},true);
@@ -2384,7 +2448,7 @@ const kinoOk=d=>{if(!Array.isArray(d?.movies)||!Array.isArray(d?.showtimes))thro
   d.showtimes=d.showtimes.filter(s=>s&&typeof s==="object"&&typeof s.showtime==="string"&&Number.isFinite(Date.parse(s.showtime))&&s.movie&&typeof s.movie==="object"&&(s.version==null||Array.isArray(s.version)));return d;};
 // Treffer aus Merkliste/„Neu im Kino“ öffnet das Kino, in dem der Film läuft (bzw. Kino-Events oder das Bergson im Monat des Termins)
 function kinoWahl(id,monat){if(!["3209","1081"].includes(id)&&!PROG[id])return;cinema=id;store.set("cinema",cinema);if(id==="bergson"&&monat)progMonat=monat;if(seite==="freizeit")loadCinema(cinema);}
-function dayKey(iso){return new Date(iso).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"});}
+function dayKey(iso){return fmtMit(F_TAG,iso);}
 // Reserve: liefert kino.de für ein Kino kein Programm (oder ist nicht erreichbar), gilt die eigene Datei aus dem Datenabgleich –
 // gleiche Form wie die kino.de-Antwort, dazu stand (Abrufzeit) und quelle (Name der Quelle). Älter als 30 h oder ohne
 // kommende Vorstellung: nicht verwenden. Liefert kino.de wieder, hat kino.de Vorrang.
@@ -2459,6 +2523,7 @@ function kinoPreis(m,s){
   return {p:f(basis+GER.recliner),ab:!dauer,k:`Recliner\nSofa ${eur(f(basis+GER.sofa))}`+(dauer?"":"\nLaufzeit offen, ggf. + Überlänge"),g:di};
 }
 function renderFilms(){
+  if(seite!=="freizeit")return;   // nur auf „Freizeit“ zu sehen; beim Öffnen zeichnet route() → loadCinema neu
   document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===cinema));
   if(PROG[cinema]){renderProgramm();return;}
   const c=cinemaCache[cinema];if(!c||!$("#films")||!$("#day-pick"))return;
@@ -2540,9 +2605,17 @@ const inBedienung=()=>Date.now()-lastTouch<120000||/^(INPUT|SELECT|TEXTAREA)$/.t
   ||Object.keys(hoAenderung||{}).length>0||!!hoSpeichert||namenOffen   // Homeoffice-Auswahl bzw. Namen noch nicht gespeichert
   ||!!saBusy||offen("sa-frage")||!!saAutoT||!!saEin?.busy   // Saugroboter: Befehl läuft, Rückfrage offen, Einstellung oder Anmeldung wird gespeichert
   ||saEin?.schritt===2&&Date.now()<(saEin.bis||0);   // … oder wartet auf den Code aus der Mail (solange er gilt; Mail lesen dauert)
+// Prüfsummen-Marken der Skripte (?v=…, beim Veröffentlichen gesetzt): die geladenen gegen die im abgerufenen HTML. Kam die Seite
+// beim Start aus dem Zwischenspeicher des Browsers (ältere Fassung), ist der erste Abruf schon die neue – ohne diesen Vergleich
+// würde er zur Basis, und die alte Fassung liefe bis zur nächsten Veröffentlichung. Höchstens alle 30 min (falls der Browser
+// beim Neuladen doch wieder die alte liefert: keine Schleife).
+const vMarken=t=>[...String(t).matchAll(/src="(js\/[\w.-]+\.js)\?v=([0-9a-f]+)"/g)].map(m=>m[1]+"="+m[2]).sort().join(",");
+const vLauf=()=>[...document.scripts].map(s=>{const m=/\/(js\/[\w.-]+\.js)\?v=([0-9a-f]+)$/.exec(s.src||"");return m?m[1]+"="+m[2]:"";}).filter(Boolean).sort().join(",");
 async function checkVersion(){
-  try{const sig=sigOf(await pageText());
-    if(pageSig===null)pageSig=sig;else if(sig!==pageSig)pageNeu=true;
+  try{const html=await pageText(), sig=sigOf(html);
+    if(pageSig===null){pageSig=sig;const l=vLauf(), m=vMarken(html);
+      if(l&&m&&l!==m&&!(Math.abs(Date.now()-(+store.get("vNeu",0)||0))<30*60000)){store.set("vNeu",Date.now());pageNeu=true;}}
+    else if(sig!==pageSig)pageNeu=true;
     if(pageNeu&&!inBedienung())location.reload();
   }catch{}
 }
@@ -2560,21 +2633,22 @@ setInterval(()=>{if(pageNeu)checkVersion();},60000);   // steht eine neue Versio
 // Nachts abdunkeln (Beginn, Ende und Vorlauf vor dem Losfahren: Regeln). Antippen zeigt die Seite 2 Minuten hell. Steht ein
 // Dienst an, endet die Nacht schon vor der (geschätzten) Losfahrzeit – dann gelten auch wieder die Tagestakte der Abrufe.
 let wakeUntil=0;
-function berlinMinutes(){const p=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Berlin"}).split(":");return +p[0]*60+ +p[1];}
+function berlinMinutes(){const [h,m]=fmtT(Date.now()).split(":").map(Number);return (h%24)*60+m;}
 function dienstBald(){try{const l=losfahrMs();return l!=null&&Date.now()>=l-RG.nachtVorLos*60e3;}catch{return false;}}
+const nachtAktiv=()=>isNight()&&Date.now()>wakeUntil;   // Nachtanzeige gerade an (nicht kurz geweckt); nur zur Laufzeit aufrufen
 const isNight=()=>{if(!RG.nachtAb||!RG.nachtBis)return false;   // ohne Regeln keine Nachtanzeige
   const m=berlinMinutes(), ab=rgMin(RG.nachtAb), bis=rgMin(RG.nachtBis);return (ab>bis?m>=ab||m<bis:m>=ab&&m<bis)&&!dienstBald();};
-function updateNight(){const on=isNight()&&Date.now()>wakeUntil, n=$("#night");if(!n)return;
+function updateNight(){const on=nachtAktiv(), n=$("#night");if(!n)return;
   if(on&&n.hidden){   // offen gelassene Notiz-Fenster stünden sonst über der Nachtanzeige
     if(offen("nz-schreib"))nzSchreibZu();const p=$("#nz-pop");if(p)p.hidden=true;if(offen("besuch-ende")&&!besuchPruefe)besuchEndeZu();saFrageZu();
     hhInfoZu();if(offen("hh-ed")&&!hhEd?.busy)hhEdZu();}
   document.documentElement.classList.toggle("nacht",on);   // Animationen unter der Nachtanzeige anhalten (siehe index.html)
   const war=!n.hidden;n.hidden=!on;
-  if(on)renderNight();else if(war)try{muLaden().catch(()=>{});}catch{}
+  if(on)renderNight();else if(war){try{muLaden().catch(()=>{});}catch{}if(uebBereit&&seite==="start")uebersichtZeigen();}
   katzinger();}   // Nachtanzeige endet: Musik gleich abfragen (nachts gilt der 5-min-Takt)
 // Aufwecken mit „click“ (beim Loslassen): So landet das Antippen sicher auf der Nachtanzeige und nicht auf einem
 // Knopf darunter (Licht, Heizung, Futter). Danach sofort frische Abfahrten holen.
-binde("#night","click",()=>{wakeUntil=Date.now()+2*60000;updateNight();if(typeof loadDeps==="function")loadDeps();if(typeof loadPet==="function")loadPet();});
+binde("#night","click",()=>{wakeUntil=Date.now()+2*60000;updateNight();loadDeps();loadPet();});
 // Nachtanzeige: Uhr, Wetter, nächste S4, nächster Dienst – gedimmt
 function nightRefresh(){const n=document.getElementById("night");if(n&&!n.hidden)renderNight();}
 // Futter & Katzenklo: Zeitpunkte im Lichtdienst (gleicher Stand auf allen Geräten), orange nach 12 h bzw. 24 h
@@ -2588,7 +2662,7 @@ const GRR_KEY="grrPause";
 function grrCheck(){
   const g=$("#grr");if(!g)return;if(!petData||!lichtUrl||!store.get(LICHT_KEY,"")){g.hidden=true;return;}
   const over=["futter","klo"].filter(a=>petData[a]&&Date.now()-petData[a]>PET_GRR*3600e3);
-  const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;
+  const night=nachtAktiv();
   if(!over.length||night||Date.now()<store.get(GRR_KEY,0)){g.hidden=true;return;}
   const h=a=>Math.floor((Date.now()-petData[a])/3600e3);
   $("#grr-t").textContent=over[0]==="futter"?"Hunger!":"Klo!";
@@ -2647,7 +2721,7 @@ async function petTipp(b){
 // Übersicht: Napf und Katzenklo sind dieselben Bilder wie auf „Haushalt“
 document.querySelectorAll(".pk").forEach(b=>{const s=document.querySelector(`.petb[data-art="${b.dataset.art}"] svg`);if(s&&!b.querySelector("svg"))b.prepend(s.cloneNode(true));});
 document.querySelectorAll(".petb,.pk").forEach(b=>b.onclick=()=>petTipp(b));
-setTimeout(loadPet,1200);setInterval(()=>{if(!document.hidden){renderPet();nzZeigen();}},30000);let petTick=0;setInterval(()=>{if(document.hidden)return;const night=typeof isNight==="function"&&isNight()&&Date.now()>wakeUntil;if(!night||petTick++%3===0)loadPet();},2*60000);   // alle 2 min (nachts alle 6 min): Futter, Klo und Notizen
+setTimeout(loadPet,1200);setInterval(()=>{if(!document.hidden){renderPet();nzZeigen();}},30000);let petTick=0;setInterval(()=>{if(document.hidden)return;const night=nachtAktiv();if(!night||petTick++%3===0)loadPet();},2*60000);   // alle 2 min (nachts alle 6 min): Futter, Klo und Notizen
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadPet();});
 
 /* ---------- Notizen an der Wand ----------
@@ -2673,7 +2747,7 @@ const nzGueltig=()=>nzListe.filter(n=>!n.bis||n.bis>Date.now()).sort((a,b)=>a.t-
 // Satz: kein Umbruch vor „–“ und zwischen Zahl und Einheit („16 Uhr“)
 const nzTypo=t=>t.replace(/ (–|-) /g," $1 ").replace(/(\d) (Uhr|min|°)/g,"$1 $2");
 const nzWk=v=>v===nzAbs[0]?"w1":"w2";
-const nzTag=ms=>new Date(ms).toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"});
+const nzTag=ms=>fmtMit(F_TAG,ms);
 const nzZeit=ms=>{const d=nzTag(ms);return (d===berlinDay()?"heute":d===berlinDay(-1)?"gestern":fmtD(ms))+" "+fmtT(ms);};
 const nzGilt=n=>{if(!n.bis)return "bis erledigt";const d=nzTag(n.bis-1);return d===berlinDay()?"bis heute":d===berlinDay(1)?"bis morgen":"bis "+fmtD(n.bis-1);};
 function nzAlter(ts){const m=Math.max(1,Math.round((Date.now()-ts)/6e4));return m<60?m+" min":Math.floor(m/60)+" h"+(m%60?" "+(m%60)+" min":"");}
@@ -2710,7 +2784,9 @@ function nzZeigen(){
     if(!band){box.innerHTML="";box.hidden=true;}
     else{box.innerHTML=nzBandHtml(band,neu.length-1);box.hidden=false;
       const sec=box.querySelector(".nz-band");
-      if(!nzGezeigt.has(band.id)){nzGezeigt.add(band.id);sec.classList.add("ein");}}
+      // neue Notiz: die große Musik-Ansicht liegt darüber und verdeckte sie – klein machen (ohne „weggetippt“ zu merken: nach
+      // „Gelesen“ und 20 s Ruhe kommt sie von selbst wieder)
+      if(!nzGezeigt.has(band.id)){nzGezeigt.add(band.id);sec.classList.add("ein");if(typeof muGross!=="undefined"&&muGross)muZu(false);}}
   }else if(band){const a=box.querySelector(".nz-a");if(a)a.textContent=nzAlter(band.t);}
   // ruhiger Zettel in der Hinweiszeile (neueste gelesene Notiz; weitere über „+n“)
   const wartet=!!zettel&&!zettel.gelesen, zk=zettel&&!band?[zettel.id,zettel.text,zettel.von,gel.length,wartet].join("|"):"";
@@ -2937,7 +3013,7 @@ async function katerTry(){
 }
 setTimeout(katerTry,3000);setInterval(katerTry,60000);
 function renderNight(){
-  if(typeof dbVeraltet==="function")dbVeraltet();
+  dbVeraltet();
   const setz=setzT;
   setz("#nt-clock",nowHM());
   setz("#nt-date",new Date().toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"}));
@@ -2953,14 +3029,14 @@ function renderNight(){
   const fw=typeof fensterWarnung==="function"?fensterWarnung():null;
   if(fw)rows.push(it("Fenster offen",esc(fw.namen),`seit ${dauerTxt(now-fw.seit)}${fw.aussen!=null?` · draußen ${fw.aussen}°`:""}`));
   if(dienstDaten()){
-    const n=dnGilt(dienstDaten().eintraege).filter(e=>e.von).map(e=>({e,start:new Date(berlinMs(e.d,e.von))})).filter(x=>x.start.getTime()>now).sort((a,b)=>a.start-b.start)[0];
+    const n=dnOhnePause(dnGilt(dienstDaten().eintraege)).filter(e=>e.von).map(e=>({e,start:new Date(berlinMs(e.d,e.von))})).filter(x=>x.start.getTime()>now).sort((a,b)=>a.start-b.start)[0];
     if(n){const k=Math.round((new Date(n.e.d+"T12:00:00")-new Date(berlinDay()+"T12:00:00"))/864e5);
       const tag=k===0?"Heute":k===1?"Morgen":new Date(n.e.d+"T12:00:00").toLocaleDateString("de-DE",{weekday:"long"});
       rows.push(it("Nächster Dienst",`${esc(n.e.von)}–${esc(n.e.bis||"")}`,tag));}
   }
   const h=rows.join(""), el=$("#nt-rows");if(el&&el._html!==h){el.innerHTML=h;el._html=h;}   // alle 10 s: nur bei Änderung neu aufbauen
 }
-updateNight();setInterval(updateNight,10000);
+(function nachtTakt(){updateNight();setTimeout(nachtTakt,10000-Date.now()%10000+30);})();   // an der Minute ausgerichtet (Uhr der Nachtanzeige)
 
 // Einbrennschutz: alle 2 min wandert die ganze Seite um 1 px (Bereich 7 × 6 px, kehrt nach 2 h zurück);
 // die Nachtanzeige wandert sechsmal so weit, weil dort stundenlang dasselbe Bild steht
@@ -2987,10 +3063,9 @@ addEventListener("pointerdown",keepAwake,{passive:true});
    lageBerechnen(jetzt, daten) → {art, fokus (null: nichts steht an), kacheln, wahl, bus, zeitleiste, werwo}. lageDaten(jetzt) sammelt dafür den Stand
    der Seite – im Besuchsmodus ohne alles Private (Dienste, Termine, Homeoffice, Urlaub, Absenkung, ihr Status).
    Vorrang: DU_LOS (mit SIE_S4 = BEIDE) · SIE_S4 · HO_FRAGE · ABEND · TAG. */
-const LAGE_TAG=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin"});
-const bTag=ms=>LAGE_TAG.format(new Date(ms));                                   // Kalendertag (München) eines Zeitpunkts
+const bTag=ms=>F_TAG.format(new Date(ms));                                   // Kalendertag (München) eines Zeitpunkts
 const bMin=ms=>{const [h,m]=fmtT(ms).split(":").map(Number);return (h%24)*60+m;}; // Minuten seit Mitternacht (München)
-const hmMin=s=>+s.slice(0,2)*60+ +s.slice(3,5);
+const hmMin=rgMin;
 const wTag=d=>new Date(d+"T12:00:00Z").getUTCDay();                             // 0 = Sonntag
 const WT_KURZ=["So","Mo","Di","Mi","Do","Fr","Sa"], WT_LANG=["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
 const tagKurz=d=>WT_KURZ[wTag(d)]+" "+dnTM(d);                                  // „Mo 07.12.“
@@ -3064,7 +3139,7 @@ const SIE_TXT={B:"Büro",H:"Homeoffice",F:"frei",K:"krank",U:"Urlaub",FT:"Feiert
 // Tage mit „K“ (krank) ebenso wenig
 function dienstListe(priv){
   const hm=/^\d\d:\d\d$/;
-  return dnGilt(priv?.eintraege).filter(e=>e&&typeof e.d==="string"&&/^\d{4}-\d\d-\d\d$/.test(e.d)&&hm.test(e.von||"")&&hm.test(e.bis||"")&&!e.gesperrt)
+  return dnOhnePause(dnGilt(priv?.eintraege)).filter(e=>e&&typeof e.d==="string"&&/^\d{4}-\d\d-\d\d$/.test(e.d)&&hm.test(e.von||"")&&hm.test(e.bis||"")&&!e.gesperrt)
     .map(e=>({e,d:e.d,a:berlinMs(e.d,e.von),b:berlinMs(e.ueber||e.bis<=e.von?dnPlus(e.d,1):e.d,e.bis)})).filter(s=>s.b>s.a).sort((x,y)=>x.a-y.a);
 }
 const dienstArt=s=>{const h=+s.e.von.slice(0,2);return h>=3&&h<11?"Frühdienst":h>=11&&h<18?"Spätdienst":"Nachtdienst";};
@@ -3116,8 +3191,8 @@ function lageBerechnen(jetzt,q){
   // (sonst ist das Ende offen), höchstens 60 Tage voraus.
   const ein=mitPriv&&Array.isArray(q.priv.eintraege)?q.priv.eintraege.filter(e=>e&&typeof e==="object"&&typeof e.d==="string"):[];
   const planEnde=ein.reduce((m,e)=>e.d>m?e.d:m,"");
-  const duArt=d=>{const es=ein.filter(e=>e.d===d);
-    return es.some(dnKrank)?"krank":dl.some(s=>s.d===d||(s.d<d&&s.b>berlinMs(d,"00:00")))?"dienst":es.some(e=>e.gesperrt||dnAend(e))?"offen":"frei";};
+  const duArt=d=>{const es=ein.filter(e=>e.d===d);if(es.some(dnKrank))return "krank";const t0=berlinMs(d,"00:00");
+    return dl.some(s=>s.d===d||(s.d<d&&s.b>t0))?"dienst":es.some(e=>e.gesperrt||dnAend(e))?"offen":"frei";};
   const duBis=(d,art)=>{
     if(!mitPriv||duArt(d)!==art)return "";
     let l=d;for(let i=1;i<=60;i++){const x=dnPlus(d,i);if(x>planEnde||duArt(x)!==art){if(x>planEnde&&art==="frei")return "";break;}l=x;if(i===60)return "";}
@@ -3180,7 +3255,7 @@ function lageBerechnen(jetzt,q){
   let art="TAG", fokus, kacheln=[], wahl=null, bus=null;
   // ---- 1. DU_LOS / BEIDE
   if(duLos){
-    const lm=mz(wz.los), vorbei=jetzt>=wz.los, beide=s4Fenster&&sieInfo;
+    const lm=mz(wz.los), vorbei=lm===0, beide=s4Fenster&&sieInfo;   // weniger als 30 s: „jetzt“ (sonst stünde „in 0 min“ da)
     const auto=wz.live?`Auto ${wz.min} min${wz.stau?(wz.stau>=10?` · ^^+${wz.stau} min Stau^^`:` · +${wz.stau} min Stau`):" · frei"}`:`Auto ca. ${wz.min} min`;
     if(beide){
       art="BEIDE";
@@ -3220,19 +3295,20 @@ function lageBerechnen(jetzt,q){
         // Zeit, Gleis und Verspätung der Fahrt stehen in der grün umrandeten Kachel darunter
         sub:st?stKurz(false,zuege.slice(0,3)):alarm?rein(alarm.s):"keine Störung"};}
     else if(kurzErste){const m=mz(depT(kurzErste));   // S4 fährt, aber nicht bis Marienplatz: die Fahrten stehen mit „nur bis …“ in den Kacheln
-      fokus={lab,kl,ziel:"s4",titel:`${m===0?"S4 fährt **jetzt**":`Nächste S4 in **${m} min**`} · ${kurzBis(kurzErste)}`,sub:st?stSub():alarm?.s||""};}
-    else fokus={lab,kl,ziel:"s4",titel:deps.frisch?(zuege.length?"Die nächsten S4 fallen aus":"Keine S4 in Sicht"):deps.ok||deps.fehler?"Abfahrten gerade nicht abrufbar":"Lade Abfahrten …",sub:st?stSub():alarm?.s||""};
+      fokus={lab,kl,ziel:"s4",titel:`${m===0?"S4 fährt **jetzt**":`Nächste S4 in **${m} min**`} · ${kurzBis(kurzErste)}`,sub:st?stSub():rein(alarm?.s)};}
+    else fokus={lab,kl,ziel:"s4",titel:deps.frisch?(zuege.length?"Die nächsten S4 fallen aus":"Keine S4 in Sicht"):deps.ok||deps.fehler?"Abfahrten gerade nicht abrufbar":"Lade Abfahrten …",sub:st?stSub():rein(alarm?.s)};
     kacheln=zuege.slice(0,3).map(d=>s4Kachel(d));
     if(busListe&&busListe.length)bus=busListe;
   }
   // ---- 3. HO_FRAGE: übers Wochenende (Fr ab ihrer Rückkehr bis Mo vor ihrem Fenster, laut Regeln), mit PIN, nächste Woche nicht vollständig gewählt
   else if(sieInfo&&q.hoGeladen&&((wd===5&&!!RG.sieZurueck&&min>=hmMin(RG.sieZurueck))||wd===6||wd===0||(wd===1&&!!RG.sieAb&&min<hmMin(RG.sieAb)))
-    &&(()=>{const mo=wd===1?heute:dnPlus(dnMontag(heute),7);wahl=hoWoche(mo,"Homeoffice nächste Woche",jetzt,qs.ho,qs.cal);return wahl.offen>0;})()){
+    &&(()=>{const mo=wd===1?heute:dnPlus(dnMontag(heute),7);wahl=hoWoche(mo,wd===1?"Homeoffice diese Woche":"Homeoffice nächste Woche",jetzt,qs.ho,qs.cal);return wahl.offen>0;})()){
     art="HO_FRAGE";
     const frei=wahl.tage.filter(t=>!t.fest).length;
     // Was offen ist, steht einmal im Untertitel; „ohne Auswahl gilt Büro“ einmal unten im Kasten (ohne eigenen Kopf, ohneKopf)
     const offenT=wahl.tage.filter(t=>!t.fest&&!t.wahl&&!t.vorbei).map(t=>WT_KURZ[wTag(t.d)]), urlT=wahl.tage.filter(t=>t.k==="U").map(t=>`${WT_KURZ[wTag(t.d)]} Urlaub laut Kalender`);
-    fokus={lab:"Nächste Woche planen",kl:"lila",ziel:"dienst",titel:`Wo arbeitet ${nSie||"sie"} **nächste Woche?**`,
+    // montags vor ihrem Fenster geht es um diese Woche (mo = heute)
+    fokus={lab:wd===1?"Diese Woche planen":"Nächste Woche planen",kl:"lila",ziel:"dienst",titel:`Wo arbeitet ${nSie||"sie"} **${wd===1?"diese":"nächste"} Woche?**`,
       sub:[wahl.offen>=frei?"Noch nichts gewählt · einmal antippen pro Tag":`${offenT.join(", ")} noch offen`,...urlT].join(" · ")};
     wahl.ohneKopf=true;
     wahl.tipp="Ohne Auswahl gilt Büro (S4 morgens groß) · jederzeit änderbar unter „Dienst“ · nur mit PIN";
@@ -3275,7 +3351,7 @@ function lageBerechnen(jetzt,q){
     }
     for(const t of Array.isArray(qs.cal?.termine)?qs.cal.termine:[]){
       if(!t||t.d!==heute||t.ganztag||!/^\d\d:\d\d$/.test(t.von||""))continue;
-      if(sieInfo&&/urlaub/i.test(String(t.titel||""))&&terminWer(t.farbe)==="zwei")continue;
+      if(urlaubTitel(t)&&(!sieInfo||terminWer(t.farbe)==="zwei"))continue;   // wie „Nächste Tage“: ohne PIN kein Urlaub
       const a=berlinMs(t.d,t.von);if(a<=jetzt)continue;
       kand.push({t:a,titel:`${rein(t.titel)||"Termin"} ${wann(a)}`,sub:`um ${t.von}${/^\d\d:\d\d$/.test(t.bis||"")&&(t.bis_d||t.d)===t.d?" · bis "+t.bis:""}`,ziel:"dienst"});
     }
@@ -3368,9 +3444,8 @@ function lageBerechnen(jetzt,q){
   // dann im Text); was gerade gilt, steht direkt nach „Jetzt“ als „läuft“ bzw. „heute“ (auch der Kopf einer Störung – die
   // Zeiten der Fahrten stehen in den Zeilen darunter) – so läuft die Leiste von oben nach unten vorwärts. Jeder Eintrag führt
   // auf eine Seite, „Jetzt“ auf die Seite des Fokus.
-  const E=[], add=(t,u,b,o={})=>E.push({t:Math.max(t,jetzt),u,b,...o});   // nichts vor „Jetzt“
-  // „Jetzt“ ohne Zusatz: Countdown und Fahrzeit stehen groß im Fokus und in den Kacheln darüber
-  add(jetzt,fmtT(jetzt),"Jetzt",{kl:"jetzt",ziel:fokus?.ziel||"start"});
+  // (eine eigene Zeile „Jetzt“ gibt es nicht mehr – sie belegte einen der 12 Plätze und wurde beim Zeichnen ohnehin ausgelassen)
+  const E=[], add=(t,u,b,o={})=>E.push({t:Math.max(t,jetzt),u,b,...o});   // nichts vor jetzt
   // S4 im Fokus (SIE_S4, BEIDE): Fahrten, Störung und Bus stehen dort groß, in Kacheln und der Buszeile – hier keine Zeile dazu
   const s4Oben=art==="SIE_S4"||art==="BEIDE";
   // Ihre S4 (nur mit PIN): vor dem Fenster Vorschau, im Fenster die nächste Fahrt, bei Störung die einzelnen Fahrten und der Bus
@@ -3382,10 +3457,7 @@ function lageBerechnen(jetzt,q){
         if(d.cancelled)add(planT(d),fmtT(planT(d)),`S4 ${rein(d.destination)}`,{kl:"aus",s:"fällt aus",ziel:"s4"});
         else add(depT(d),fmtT(depT(d)),`S4 ${rein(endetVorher(d)?kurzEnde(d):d.destination)}${sp>0?` · ^^+${sp} (plan ${fmtT(planT(d))})^^`:""}`,{s:`in ${mz(depT(d))} min${d.db?" · Quelle DB":""}${endetVorher(d)?" · nicht bis Marienplatz":""}`,ziel:"s4"});}
       for(const b of busListe||[])add(b.t,fmtT(b.t),`Alternative: Bus ${b.linie} → ${rein(b.ziel)}`,{s:`ab ${b.halt} · in ${mz(b.t)} min${b.weitere.length?" · danach "+b.weitere.map(fmtT).join(", "):""}`,ziel:"s4"});
-    }else if(min>=hmMin(RG.sieAb)){
-      if(passend){const rest=zuege.filter(d=>d!==passend&&depT(d)>depT(passend)).slice(0,2).map(d=>fmtT(planT(d))+((+d.delayInMinutes||0)>0?` ^^(+${Math.round(d.delayInMinutes)})^^`:""));
-        add(depT(passend),fmtT(depT(passend)),`für ${nSie||"sie"} · in ${mz(depT(passend))} min`,{s4:true,wer:"sie",...(nSie?{vor:"für",bw:`· in ${mz(depT(passend))} min`}:{bw:`in ${mz(depT(passend))} min`}),kl:"hl",s:[pSp>0?`^^+${pSp} min (plan ${fmtT(planT(passend))})^^`:"",rest.length?"nächste "+rest.join(" · "):"",alarm?rein(alarm.t):"keine Störung"].filter(Boolean).join(" · "),ziel:"s4"});}
-    }else{
+    }else if(min<hmMin(RG.sieAb)){   // (im Fenster steht ihre S4 immer oben im Fokus – s4Oben)
       const ab=zuege.filter(d=>depT(d)>=abMs&&!d.cancelled).slice(0,3).map(d=>fmtT(depT(d)));
       add(abMs,RG.sieAb,`für ${nSie||"sie"} ${abTxt}`,{s4:true,wer:"sie",...(nSie?{vor:"für"}:{}),bw:abTxt,s:[...ab,alarm?alarm.t:ab.length?"keine Störung":""].filter(Boolean).join(" · "),ziel:"s4"});
     }
@@ -3395,7 +3467,7 @@ function lageBerechnen(jetzt,q){
   for(const t of Array.isArray(qs.cal?.termine)?qs.cal.termine:[]){
     if(!t||typeof t.d!=="string")continue;
     const bis=typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d;if(bis<heute||t.d>heute)continue;
-    if(sieInfo&&/urlaub/i.test(String(t.titel||""))&&terminWer(t.farbe)==="zwei")continue;
+    if(urlaubTitel(t)&&(!sieInfo||terminWer(t.farbe)==="zwei"))continue;   // wie „Nächste Tage“: ohne PIN kein Urlaub (Arbeitsstatus)
     if(t.ganztag||(t.d<heute&&bis>heute)){add(jetzt+4,"heute",rein(t.titel)||"Termin",{s:"ganztägig",ziel:"dienst",kal:{ganz:true}});continue;}
     if(!/^\d\d:\d\d$/.test(t.von||""))continue;
     // „24:00“ (endet um Mitternacht, so liefert es fetch_kalender): Ende ist 0 Uhr des Folgetags
@@ -3495,20 +3567,22 @@ function hoWoche(mo,titel,jetzt,ho,cal){
 function schneeUm(t){
   if(!wxRoh||!Array.isArray(wxRoh.h?.time))return false;
   const h=wxRoh.h, i=h.time.indexOf(bTag(t)+"T"+fmtT(t).slice(0,2)+":00");
-  return i>=0&&[i+1,i].some(k=>/^(7[1-7]|8[56])$/.test(String(h.weather_code?.[k])));
+  return i>=0&&schneeStd(h,i);
 }
 // Beginn von Regen oder Schnee heute (für „Heute“): Zeigt das Radar (js/radar.js) in den nächsten 2 Stunden Niederschlag über
 // Aubing, gilt dessen Zeit (5-min-Schritte, mit Stärke); regnet es dort laut Radar gerade, gibt es keinen Beginn. Sonst – auch
-// ohne Radar – aus den Stundenwerten (ab REGEN_AB %).
+// ohne Radar – aus den Stundenwerten (ab REGEN_AB %); gilt das Radar und ist es bis r.bis trocken, zählen nur Stunden, die über
+// r.bis hinausreichen (frühestens ab r.bis) – sonst widerspräche „Heute“ dem Radar auf „Wetter“.
 function regenBeginn(jetzt){
   let r=null;try{r=typeof radarRegen==="function"?radarRegen(jetzt):null;}catch{r=null;}
   if(r&&r.jetzt)return null;
   if(r&&r.beginn)return {t:Math.max(r.beginn,jetzt),staerke:r.staerke,radar:true,schnee:schneeUm(r.beginn)};
-  if(!wxRoh)return null;const {c,h,iNow}=wxRoh, ende=berlinMs(dnPlus(bTag(jetzt),1),"00:00");
-  if((c.precipitation||0)>0||regenAb(h,iNow)>=REGEN_AB)return null;   // regnet gerade: kein Beginn
+  if(!wxRoh)return null;const {c,h}=wxRoh, iNow=wxStunde(), ende=berlinMs(dnPlus(bTag(jetzt),1),"00:00");
+  if((iNow===wxRoh.iNow&&(c.precipitation||0)>0)||regenAb(h,iNow)>=REGEN_AB)return null;   // regnet gerade: kein Beginn
   for(let i=iNow+1;i<iNow+24&&h.time[i];i++){
     const t=berlinMs(h.time[i].slice(0,10),h.time[i].slice(11,16));if(t>=ende)break;if(t<jetzt)continue;
-    if(regenAb(h,i)>=REGEN_AB)return {t,p:regenAb(h,i),schnee:[i+1,i].some(k=>/^(7[1-7]|8[56])$/.test(String(h.weather_code?.[k])))};
+    if(r&&t+36e5<=r.bis)continue;   // diese Stunde deckt das Radar ganz ab: trocken
+    if(regenAb(h,i)>=REGEN_AB){const tt=r?Math.max(t,r.bis):t;return tt<ende?{t:tt,p:regenAb(h,i),schnee:schneeStd(h,i)}:null;}
   }
   return null;
 }
@@ -3715,7 +3789,8 @@ function zlRand(e){
   for(const el of [$("#zeitleiste"),$("#tageskarten")]){if(!el)continue;
     const mehr=/auto|scroll/.test(getComputedStyle(el).overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>2;
     if(el.classList.contains("mehr")!==mehr)el.classList.toggle("mehr",mehr);}
-  katzinger();
+  // beim Blättern Katzinger erst setzen, wenn es ruht (sonst ein voller Lauf je Bild – ruckelt auf dem iPad)
+  if(e?.type==="scroll"){clearTimeout(zlRand.t);zlRand.t=setTimeout(katzinger,150);}else katzinger();
 }
 binde("#zeitleiste","scroll",zlRand,{passive:true});binde("#tageskarten","scroll",zlRand,{passive:true});addEventListener("resize",zlRand);
 document.fonts?.ready?.then(zlRand).catch(()=>{});
@@ -3979,7 +4054,7 @@ function absenkPruefen(){clearTimeout(abTimer);abTimer=setTimeout(absenkSenden,3
 // Nur mit frischen Daten vom Speicher (nicht aus dem Gerätespeicher): Dienste, Termine, Homeoffice-Auswahl; dazu ein frischer
 // Stand des Heizungsdienstes (er sagt, welches Fenster gerade läuft)
 function absenkBereit(){
-  return !abgemeldet&&!!heatUrl&&!!store.get(HEAT_KEY,"")&&!!privData&&!!privFrisch&&!!calData&&!!calFrisch&&hoGeladen&&!!hoFrisch
+  return !abgemeldet&&!!heatUrl&&!!store.get(HEAT_KEY,"")&&!!privData&&!!privFrisch&&dnPause!==undefined&&!!calData&&!!calFrisch&&hoGeladen&&!!hoFrisch
     &&!!heatData&&Date.now()-Date.parse(heatData.stand)<10*60000;
 }
 async function absenkSenden(){
@@ -4085,7 +4160,7 @@ function busPruefen(){
   busLaden(halte);
 }
 async function busLaden(halte){
-  const night=isNight()&&Date.now()>wakeUntil;
+  const night=nachtAktiv();
   if(document.hidden||night||Date.now()-busHol<60000)return;
   busHol=Date.now();
   const l=await Promise.all(halte.map(async h=>{
@@ -4122,7 +4197,7 @@ function busZeigen(){
    Nur auf der Übersicht und auf „Wetter“ (warnungZeigen): Übersicht rot als Band in der Mitte, orange und Glätte als Hinweis unter
    der Uhr (#wx-hinweis); „Wetter“ oben auf der Seite (#wx-warn). Die anderen Seiten zeigen keine Warnung. */
 const DWD_URL="https://api.brightsky.dev/alerts?lat=48.15&lon=11.41", DWD_STUFE=Object.assign(Object.create(null),{moderate:2,severe:3,extreme:4});   // ohne geerbte Schlüssel („constructor“ ist keine Warnstufe)
-var dwd=null, dwdOk=0, dwdTick=0;
+var dwd=null, dwdOk=0, dwdTick=0, dwdFehl=false;   // dwdFehl: letzter Abruf gescheitert
 // Glätte in den nächsten 12 Stunden: Temperatur ≤ 1 °C und Niederschlag (Menge oder Wahrscheinlichkeit ab REGEN_AB) zur selben Stunde
 function glaette(wx,jetzt){
   if(!wx||!wx.h||!Array.isArray(wx.h.time))return null;
@@ -4169,19 +4244,22 @@ function warnungZeigen(){
     if(u._html!==hu){u.innerHTML=hu;u._html=hu;u.setAttribute("aria-label",hu?L.map(y=>y.b+": "+y.s).join(" · ")+" – antippen für Wetter":"");}}
   // „Wetter“: oben auf der Seite, mit dem ganzen Text (rot wie das Band der Übersicht)
   const ww=$("#wx-warn");
-  if(ww){const hw=ort==="wetter"?`${WARN_SVG}<span>${z.join("")}</span><em>DWD · Open-Meteo</em>`:"";
-    ww.classList.toggle("rot",w.stufe==="rot");
+  // Sind die amtlichen Warnungen nicht abrufbar (und der letzte Stand älter als 3 h), sagt „Wetter“ das – sonst sähe
+  // „keine Warnung“ genauso aus wie „Warnungen unbekannt“. Die Übersicht bleibt ruhig.
+  const stumm=dwdFehl&&(!dwd||jetzt-dwdOk>=3*3600e3), fehlTxt=stumm&&p==="wetter"?`<span><small>Amtliche Warnungen ${dwdOk?"seit "+(bTag(dwdOk)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(dwdOk))]+" ")+fmtT(dwdOk)+" Uhr ":"gerade "}nicht abrufbar</small></span>`:"";
+  if(ww){const hw=ort==="wetter"?`${WARN_SVG}<span>${z.join("")}</span>${fehlTxt}<em>DWD · Open-Meteo</em>`:fehlTxt?`${WARN_SVG}${fehlTxt}`:"";
+    ww.classList.toggle("rot",w.stufe==="rot");ww.classList.toggle("fehl",!!fehlTxt&&ort!=="wetter");
     if(ww.hidden!==!hw)ww.hidden=!hw;
     if(ww._html!==hw){ww.innerHTML=hw;ww._html=hw;}}
   if(uebBereit){rechtsEng();zlRand();}   // Band und Hinweis nehmen der rechten Spalte und unten in der Mitte Höhe
 }
 async function loadDwd(){
-  try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();}
-  catch(e){console.warn("Warnungen:",e&&e.message);}
+  try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();dwdFehl=false;}
+  catch(e){dwdFehl=true;console.warn("Warnungen:",e&&e.message);}
   warnungZeigen();
 }
 setTimeout(loadDwd,5000);
-setInterval(()=>{dwdTick++;const night=isNight()&&Date.now()>wakeUntil;if(!document.hidden&&(!night||dwdTick%3===0))loadDwd();else warnungZeigen();},10*60000);
+setInterval(()=>{dwdTick++;const night=nachtAktiv();if(!document.hidden&&(!night||dwdTick%3===0))loadDwd();else warnungZeigen();},10*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-dwdOk>10*60000)loadDwd();});
 /* „Zuhause“ (rechte Spalte der Übersicht):
    - Futter und Klo als große Kacheln: antippen stellt direkt zurück (petTipp, wie auf „Haushalt“, mit „Rückgängig“);
@@ -4290,7 +4368,9 @@ function rechtsEng(){
 // und es laut Radar (js/radar.js) nicht gerade regnet
 function regenPille(L){
   const pr=$("#pill-rain");if(!pr)return;
-  let inZl=false;if(pr._rg)try{inZl=(L||lageJetzt()).zeitleiste.some(x=>x.regen)||!!(typeof radarRegen==="function"&&radarRegen(Date.now())?.jetzt);}catch{}
+  // … und nicht, wenn das Radar die Stunde der Pille ganz als trocken abdeckt
+  let inZl=false;if(pr._rg)try{const r=typeof radarRegen==="function"?radarRegen(Date.now()):null;
+    inZl=(L||lageJetzt()).zeitleiste.some(x=>x.regen)||!!r?.jetzt||!!(r&&!r.beginn&&Number.isFinite(pr._rg.t)&&pr._rg.t+36e5<=r.bis);}catch{}
   const h=!pr._rg||inZl;if(pr.hidden!==h)pr.hidden=h;
 }
 function uebersichtZeigen(){
@@ -4389,7 +4469,7 @@ function muAuto(){
     return;
   }
   if(!an||d.zustand!=="spielt"||!d.seit||store.get(MU_KLEIN,0)===d.seit)return;
-  if(innerWidth<700||isNight()||muNacht()||muBlatt||Date.now()-lastTouch<20e3||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||""))return;
+  if(innerWidth<700||isNight()||muNacht()||muBlatt||document.documentElement.classList.contains("nz-offen")||Date.now()-lastTouch<20e3||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||""))return;
   muAuf(false);
 }
 function muAuf(hand){
@@ -4769,7 +4849,7 @@ function hhImportWeiter(){
   if(!hhImport||offen("sa-frage"))return;
   if(lichtUrl&&!store.get(LICHT_KEY,"")){hhImport=null;return toast("Aufgaben übernehmen: erst hier unter „Licht“ das Passwort eingeben, dann den Link noch einmal öffnen.");}
   if(!hhAktiv())return;   // Daten noch nicht da: loadPet ruft wieder
-  const gibt=new Set(hhListe.map(a=>a.name.toLowerCase())), neu=hhImport.filter(a=>!gibt.has(a.name.toLowerCase())).slice(0,HH_MAX-hhListe.length);
+  const gibt=new Set(hhListe.map(a=>a.name.toLowerCase())), neu=hhImport.filter(a=>{const k=a.name.toLowerCase();if(gibt.has(k))return false;gibt.add(k);return true;}).slice(0,HH_MAX-hhListe.length);   // auch doppelte Namen im selben Link nur einmal
   hhImport=null;
   if(!neu.length)return toast("Diese Aufgaben gibt es schon.");
   // Die Rückfrage nennt auch, was sonst ungesehen mitkäme: Hinweistext und das Ziel eines Links
@@ -4819,7 +4899,7 @@ function route(){
   if(vorher==="dienst"&&p!=="dienst")dienstZu();
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
   if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="robby")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte), Warnungen stehen nur auf Übersicht und „Wetter“
-  if(p!==vorher){scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
+  if(p!==vorher){katzinger();scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
   const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:()=>{wxZeigen();if(typeof radarAuf==="function")radarAuf();},steuern:()=>{loadHeat();loadLicht();},
     robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();},baeder:()=>{if(typeof baederAuf==="function")baederAuf();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
@@ -4840,6 +4920,8 @@ setInterval(()=>{
   // kein Rücksprung). Die Aufgabe bekommt 5 min (Eingabe am Tablet), das reine Lesefenster 2 min.
   if(offen("hh-ed")&&!hhEd?.busy&&Date.now()-lastTouch>=300000)hhEdZu();
   if(offen("nz-pop")&&Date.now()-lastTouch>=120000){const p=$("#nz-pop");if(p)p.hidden=true;}
+  // Ein leer stehen gelassenes Schreibfenster für Notizen schließt nach 5 min (mit Text bleibt es offen, beim Senden ohnehin)
+  if(offen("nz-schreib")&&!$("#nz-s-los")?.disabled&&!($("#nz-s-text")?.value||"").replace(NZ_UNSICHTBAR,"").trim()&&Date.now()-lastTouch>=300000)nzSchreibZu();
   if(muGross&&muHand&&Date.now()-lastTouch>=120000)muZu(false);   // von Hand geöffnete Musik-Ansicht (pausiert) nicht stehen lassen
   if(muBlatt&&!muSBusy&&Date.now()-lastTouch>=120000)muBlattZu();   // Fenster „Räume“ ebenso
   // … und eine liegen gebliebene Auswahl (Räume, Modus, Saugkraft) gilt nicht für den Nächsten weiter

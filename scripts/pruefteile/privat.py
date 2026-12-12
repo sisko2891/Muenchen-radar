@@ -879,6 +879,8 @@ def privat_teile(p, m):
             p.eq("historie: aus dem Verlauf, 14 Tage zurück, ohne Doppelte", fp.historie(PIN, {"roh": alte}, ablage), alte[1:4])
             p.eq("historie: ohne Verlauf aus der bisherigen Ablage (Vorziehen rückgängig)", fp.historie(PIN, {}, ablage), roh_2)
             p.eq("historie: nichts da", (fp.historie(PIN, {}, None), fp.historie(PIN, {"roh": []})), ([], []))
+            zwei = [eintrag("2031-03-12", "D-7", "01:11", "03:33"), eintrag("2031-03-12", "D-7", "01:11", "04:44")]
+            p.eq("historie: gleicher Beginn, anderes Ende – beide bleiben (wie in normalize)", fp.historie(PIN, {"roh": zwei}), zwei)
             still = aus.getvalue()
             p.eq("historie: Ablage mit anderer PIN", fp.historie(PIN_NEU, {}, ablage), [])
         p.eq("historie: Meldung nur mit der Fehlerart", (still, aus.getvalue()), ("", "bisherige Ablage nicht lesbar: InvalidTag\n"))
@@ -895,15 +897,20 @@ def privat_teile(p, m):
     p.eq("heute: Kalendertag in München, Winter wie Sommer", heute, tage)
     p.eq("jetzt: Sekunden seit 1970", fp.jetzt(), sek(2031, 7, 1, 22, 0, 0))
 
-    def gewartet(**env):
+    def gewartet(bisher=0.0, **env):
         SCHLAF.clear()
-        with p.umgebung(**env), p.still() as aus:
+        with p.umgebung(**env), p.still() as aus, p.setze(time, "monotonic", lambda: 1000.0 + bisher):
             fp.ruhig_melden()
-        return aus.getvalue(), len(SCHLAF), all(12 <= s <= 24 for s in SCHLAF)
+            fp.ruhig_auffuellen(1000.0)
+        lo, hi = fp.RUHIG_BAND
+        return aus.getvalue(), len(SCHLAF), all(lo <= s + bisher <= hi for s in SCHLAF)
 
-    p.eq("ruhig_melden: außerhalb von GitHub Actions ohne Warten", gewartet(), (GRUEN, 0, True))
-    p.eq("ruhig_melden: in GitHub Actions so lange wie ein Abruf", (gewartet(GITHUB_ACTIONS="true"), gewartet(GITHUB_ACTIONS="true", RUHIG_WARTEN="1")), ((GRUEN, 1, True),) * 2)
-    p.eq("ruhig_melden: Warten abschaltbar", gewartet(GITHUB_ACTIONS="true", RUHIG_WARTEN="0"), (GRUEN, 0, True))
+    p.eq("ruhig_melden: nur die Zeile, ohne eigenes Warten; Auffüllen außerhalb von GitHub Actions: keins", gewartet(), (GRUEN, 0, True))
+    p.eq("ruhig_auffuellen: in GitHub Actions auf eine Dauer im Band", (gewartet(GITHUB_ACTIONS="true"), gewartet(GITHUB_ACTIONS="true", RUHIG_WARTEN="1")), ((GRUEN, 1, True),) * 2)
+    p.eq("ruhig_auffuellen: bisherige Laufzeit wird abgezogen", gewartet(30.0, GITHUB_ACTIONS="true"), (GRUEN, 1, True))
+    p.eq("ruhig_auffuellen: schon länger als das Band – kein Warten", gewartet(60.0, GITHUB_ACTIONS="true"), (GRUEN, 0, True))
+    p.eq("ruhig_auffuellen: abschaltbar", gewartet(GITHUB_ACTIONS="true", RUHIG_WARTEN="0"), (GRUEN, 0, True))
+    p.wahr("ruhig_auffuellen: Band klar über einem echten Abruf und weit unter dem Zeitlimit des Schritts", 35 <= fp.RUHIG_BAND[0] < fp.RUHIG_BAND[1] <= 120)
     gruende = [SystemExit("Login fehlgeschlagen"), urllib.error.URLError(PORTAL), urllib.error.HTTPError(PORTAL, 503, "x", None, io.BytesIO()), TimeoutError(), ConnectionResetError(),
                RuntimeError("keine Einträge erhalten"), ValueError(PASSWORT), KeyError("Data"), AssertionError()]
     p.eq("grund_neutral: nur grobe Klassen", [fp.grund_neutral(e) for e in gruende], ["Login fehlgeschlagen"] + ["Netz"] * 4 + ["Antwort unerwartet"] * 4)
@@ -1239,6 +1246,22 @@ def privat_pause(p, m):
     fp = m.fp
     with welt(p, m, ORT_HALTE=json.dumps(HALTE), REGELN=json.dumps(REGELN)):
         tage, pause = TAGE_1 + TAGE_2, {"seit": 5, "bis": None}
+        # gleiche Dauer in allen Zweigen (öffentliches Protokoll): echter Abruf, noch frisch, pausiert, pausiert und fällig,
+        # gescheitert – je genau ein Auffüllen auf eine Dauer im Band (die Uhr der Laufzeit steht hier still)
+        def dauer(sp, portal, uhr, **k):
+            SCHLAF.clear()
+            with p.setze(time, "monotonic", lambda: 500.0):
+                r = dienste(p, m, sp, portal, uhr, GITHUB_ACTIONS="true", RUHIG_WARTEN=None, **k)
+            return [fp.RUHIG_BAND[0] <= s <= fp.RUHIG_BAND[1] for s in SCHLAF], r
+        sp, portal = Speicher(), Portal(fp)
+        zweige = [dauer(sp, portal, T0)[0], dauer(sp, portal, T0 + 60)[0]]
+        sp.pause = pause
+        zweige += [dauer(sp, portal, T0 + 120)[0], dauer(sp, portal, T0 + 9000)[0]]
+        sp.pause = None
+        sp2, portal2 = Speicher(), Portal(fp)
+        z, r = dauer(sp2, portal2, T0, DIENSTPLAN_PASS="falsch-erfunden")
+        zweige.append(z)
+        p.eq("gleiche Dauer: echt, noch frisch, pausiert, pausiert und fällig, gescheitert – je ein Auffüllen im Band", (zweige, r.ende is not None), ([[True]] * 5, True))
         sp, portal = Speicher(), Portal(fp)
         dienste(p, m, sp, portal, T0)
         ohne = dienste(p, m, sp, portal, T0 + 60)

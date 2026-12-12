@@ -237,6 +237,9 @@ const plan = { fenster: [{ von: T("2026-12-07T06:30:00Z"), bis: T("2026-12-07T15
 eq("Plan gültig", L.planPruefen({ v: 1, fenster: plan.fenster }, jetzt).length, 2);
 await wirft("Plan ungültig", () => L.planPruefen({ v: 1, fenster: [{ von: 1, bis: 2 }] }, jetzt), e => e.code === 400);
 await wirft("Plan mit Zusatzfeld", () => L.planPruefen({ v: 1, fenster: [], x: 1 }, jetzt), e => e.code === 400);
+eq("Plan mit Nachweis", L.planPruefen({ v: 1, fenster: plan.fenster, n: "ab".repeat(32) }, jetzt).length, 2);
+for (const n of ["AB".repeat(32), "ab".repeat(31), 5, null, "ab".repeat(32) + "\n"])
+  await wirft("Plan mit ungültigem Nachweis " + JSON.stringify(n), () => L.planPruefen({ v: 1, fenster: [], n }, jetzt), e => e.code === 400);
 const auto = { an: true, ab: "09:30", raeume: [], nurNachTag: true };
 eq("Automatik aus", L.autoNaechster({ auto: { ...auto, an: false }, plan }, jetzt), null);
 const n1 = L.autoNaechster({ auto, plan }, jetzt);
@@ -349,6 +352,25 @@ const { SaugerState } = await import("./index.js");
     await d.taktLauf();
     eq("Dienst: alter Plan → kein Start", verbindungen, 0);
     eq("Dienst: alter Plan → Grund sichtbar", (await d.antwort(zug, { t: uhr, kt: uhr, ok: true, status: roh })).automatik.ruht, "Zeitfenster seit über 13 h nicht erneuert");
+
+    // Uhrzeiten der Automatik nur mit dem Nachweis, der mit dem Plan kam (aus der Dienst-PIN); gespeichert wird nur sein Hash
+    {
+      const NW = "c0ffee".repeat(10) + "0123", ANDERS = "0".repeat(64), st = { t: uhr, kt: uhr, ok: true, status: roh };
+      const fe = [{ von: uhr + 60 * 60e3, bis: uhr + 4 * 3600e3 }];
+      let s2;
+      ({ d, s: s2 } = dienst({ zugang: zug, auto: { an: true, ab: "00:00", raeume: [], nurNachTag: false } }));
+      await d.planSetzen({ v: 1, fenster: fe, n: NW });
+      eq("Dienst: Nachweis nur als Hash gespeichert", [s2.m.get("plan").n === createHash("sha256").update(NW).digest("hex"), JSON.stringify(s2.m.get("plan")).includes(NW)], [true, false]);
+      const sicht = async n => { const a = await d.antwort(zug, st, n); return [a.automatik.geplant, a.planNaechstes]; };
+      eq("Dienst: mit Nachweis Uhrzeiten", await sicht(NW), [{ von: fe[0].von, bis: fe[0].bis }, { von: fe[0].von, bis: fe[0].bis }]);
+      for (const [was, n] of [["ohne", null], ["falscher", ANDERS], ["kaputter", "x"]])
+        eq(`Dienst: ${was} Nachweis keine Uhrzeiten`, await sicht(n), [{ verdeckt: true }, null]);
+      await d.planSetzen({ v: 1, fenster: fe });
+      eq("Dienst: Plan ohne Nachweis → niemand sieht Uhrzeiten", [s2.m.get("plan").n, await sicht(NW)], [null, [{ verdeckt: true }, null]]);
+      await d.planSetzen({ v: 1, fenster: fe, n: NW });
+      await d.planEnde();
+      eq("Dienst: „Wir sind da“ behält den Nachweis", s2.m.get("plan").n === createHash("sha256").update(NW).digest("hex"), true);
+    }
 
     // Abruf ohne je einen Status, Broker lehnt ab (136): nicht bei jedem Abruf neu anmelden, danach 1, 2, 4 … min Pause (≤ 1 h)
     ({ d } = dienst({ zugang: zug }));

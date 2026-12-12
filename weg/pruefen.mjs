@@ -272,6 +272,18 @@ try {
     eq("neue Zieladresse hinterlegt: nur sie wird neu aufgelöst", n(), ["Ort " + ZIEL2, "Route 48.00123,11.00234:48.70567,11.70678"]);
     eq("im Speicher: keine Adresse im Klartext, kein Schlüssel", [START, ZIEL, ZIEL2, "Musterstadt", KEY, PASS].filter(x => JSON.stringify([...w.s.m]).includes(x)), []);
   }
+  // gleichzeitige Anfragen (mehrere Geräte im selben Takt): je Ankunft ein gemeinsamer Abruf, der Zwischenspeicher behält alle
+  {
+    const w = welt(), ank = uhr + 3 * STD, tt = w.tomtom;
+    w.tomtom = async a => { if (/calculateRoute/.test(a.pfad)) await new Promise(r => setTimeout(r, 30)); return tt(a); };
+    await ruf(w, an(ank + 5 * STD));   // Adressen gemerkt (eine Ankunft im Zwischenspeicher)
+    let n = w.seit();
+    const [r1, r2] = await Promise.all([ruf(w, an(ank)), ruf(w, an(ank))]);
+    eq("gleichzeitig dieselbe Ankunft: ein Abruf bei TomTom, beide Antworten gleich", [n().filter(x => x.startsWith("Route")).length, r1.status, JSON.stringify(r1.d) === JSON.stringify(r2.d)], [1, 200, true]);
+    n = w.seit();
+    await Promise.all([ruf(w, an(ank + MIN)), ruf(w, an(ank + 2 * MIN))]);
+    eq("gleichzeitig zwei Ankünfte: zwei Abrufe, danach beide im Zwischenspeicher", [n().length, Object.keys(w.s.m.get("vk")).length], [2, 4]);
+  }
 
   // ---------- Fahrzeit: Fehler von TomTom
   {

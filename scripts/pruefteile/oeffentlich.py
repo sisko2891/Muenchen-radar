@@ -264,6 +264,8 @@ def pruefe_baeder(p):
     p.eq("baeder zeiten: höchstens 6 Gruppen mit je 8 Zeilen", (len(viele), [len(g["z"]) for g in viele]), (6, [8] * 6))
     p.eq("baeder zeiten: Seite ohne Kasten", b.zeiten(bad_seite("Musterbad")), [])
     p.eq("baeder zeiten: leere Seite", b.zeiten(""), [])
+    p.eq("baeder zeiten: Kasten ohne Abschluss – nichts statt Rest der Seite",
+         b.zeiten('<svg-icon icon-name="careerTime"></svg-icon><div class="text-wrapper">Mo bis So: 7 bis 22 Uhr</div><p>Fremder Text</p>xx'), [])
 
     # Hinweise
     inhalt = ('<p>Das Sprungbecken ist bis 12.&nbsp;M&auml;rz gesperrt .</p><ul><li>• Die Rutsche ist außer Betrieb</li><li>Die Rutsche ist außer Betrieb</li>'
@@ -278,6 +280,9 @@ def pruefe_baeder(p):
     p.eq("baeder hinweise: höchstens 6", viele, [f"Hinweis Nummer {n} für die Probe" for n in range(6)])
     p.eq("baeder hinweise: Text gekürzt", [len(x) for x in b.hinweise(hinweis_kasten("<p>" + "lang " * 100 + "</p>"))], [400])
     p.eq("baeder hinweise: Seite ohne Kasten, leere Seite", (b.hinweise(bad_seite("Musterbad")), b.hinweise("")), ([], []))
+    p.eq("baeder hinweise: Kasten ohne Abschluss – nichts",
+         b.hinweise('<div class="module"><span class="header-box--headline">Hinweis</span></div><section><p>Eigener Hinweis ohne Ende</p>'
+                    '<footer><p>Die Sauna ist geschlossen.</p></footer>xx'), [])
 
     # „derzeit geschlossen“ in den Angebotslisten
     liste = ["Sauna (derzeit geschlossen)", "Dampfbad&nbsp;(vorübergehend außer Betrieb).", "Rutsche (bis auf Weiteres gesperrt)", "Sauna (aktuell geschlossen)",
@@ -1385,6 +1390,8 @@ def pruefe_selbsttest(p):
     p.eq("selbsttest grün: Zugang zu den Abläufen nur an GitHub", ({a["url"].split("/")[2] for a in abrufe if "authorization" in a["kopf"]}, {a["kopf"]["authorization"] for a in abrufe if "authorization" in a["kopf"]}),
          ({"api.github.com"}, {"Bearer " + geheim["GH_TOKEN"]}))
     p.eq("selbsttest grün: Dienste werden als die Seite gefragt", {a["kopf"].get("origin") for a in abrufe if ".workers.dev" in a["url"]}, {herkunft})
+    p.eq("selbsttest grün: Stand des S4-Zählers und Soll-Fahrplan je nur einmal geholt",
+         (sum(1 for a in abrufe if a["url"].endswith("/s4")), sum(1 for a in abrufe if a["url"].endswith("data/s4-soll.json"))), (1, 1))
 
     # je ein Fehler -> genau dieser Punkt mit neutralem Text
     ohne_seite = dict(veroeffentlichung=None, s4=None, speicher=(False, "Datenspeicher: Adresse fehlt"), eigen=None, freigabe=None, heizung=None, licht=None, weg=None, sauger=None, musik=None,

@@ -22,7 +22,7 @@ const UNGUELTIG=2500;            // Werte darüber (über 300 mm/h) gibt es nich
 // Stufen (mm/h, bis unter): Name und Farbe auf der Karte (RGBA, Deckkraft 0–255) – dieselben Farben in der Legende (index.html)
 const STUFEN=[[1,"leicht",[143,214,255,150]],[4,"mäßig",[79,139,255,215]],[10,"stark",[242,193,78,230]],[Infinity,"sehr stark",[255,122,122,240]]];
 const ORTE=[["Aubing",48.15,11.41,true],["Innenstadt",48.137,11.575],["Dachau",48.26,11.434],["Fürstenfeldbruck",48.178,11.255],["Starnberg",47.998,11.34]];
-const geht=typeof DecompressionStream==="function"&&typeof Blob==="function"&&typeof Blob.prototype.stream==="function"&&typeof Response==="function";
+const geht=window.top===window.self&&typeof DecompressionStream==="function"&&typeof Blob==="function"&&typeof Blob.prototype.stream==="function"&&typeof Response==="function";
 
 let gross=null, klein=null;      // Karte („Wetter“, 30 km) und nur Aubing (Übersicht, 3 km): {bilder:[{t,lauf,w}], stand, zeilen, spalten, x, y, abruf}
 const laeuft={g:false,k:false}, versuch={g:0,k:0}, fehler={g:false,k:false};
@@ -107,15 +107,23 @@ function farbbild(R,b){
   g.putImageData(d,0,0);
   return b.bild=c;
 }
+// Ringe, Orte und Schrift ändern sich zwischen den Bildern nicht: einmal auf eine eigene Ebene zeichnen (Schatten sind teuer),
+// je Bild nur darüberlegen. Neu gezeichnet wird bei anderer Größe/Pixeldichte/Karte und sobald die Schrift geladen ist.
+let ebene=null;
 function karte(){
   const cv=$("#rd-karte"), R=gross;if(!cv||!R)return;
   const css=cv.clientWidth;if(!css)return;
   const k=Math.min(3,devicePixelRatio||1), px=Math.round(css*k);
   if(cv.width!==px||cv.height!==px){cv.width=px;cv.height=px;}
-  const g=cv.getContext("2d"), z=px/R.spalten, b=R.bilder[pos], f=getComputedStyle(cv).fontFamily||"sans-serif";
+  const g=cv.getContext("2d"), z=px/R.spalten, b=R.bilder[pos];
   g.clearRect(0,0,px,px);
   g.imageSmoothingEnabled=true;g.imageSmoothingQuality="high";
   g.drawImage(farbbild(R,b),0,0,px,R.zeilen*z);
+  const f=getComputedStyle(cv).fontFamily||"sans-serif", key=[px,k,R.spalten,R.zeilen,R.x,R.y,f].join("|");
+  if(!ebene||ebene.key!==key){ebene=document.createElement("canvas");ebene.width=ebene.height=px;ebeneZeichnen(ebene.getContext("2d"),px,k,z,R,f);ebene.key=key;}
+  g.drawImage(ebene,0,0);
+}
+function ebeneZeichnen(g,px,k,z,R,f){
   const cx=(R.x+.5)*z, cy=(R.y+.5)*z;
   // Ringe 10 und 20 km um Aubing, Beschriftung unten auf dem Ring
   g.strokeStyle="rgba(200,210,235,.32)";g.lineWidth=k;g.setLineDash([3*k,5*k]);
@@ -135,6 +143,8 @@ function karte(){
   }
   g.shadowBlur=0;
 }
+if(document.fonts){const neu=()=>{ebene=null;if(aufWetter()&&gross)bildZeigen();};document.fonts.ready.then(neu).catch(()=>{});
+  try{document.fonts.addEventListener("loadingdone",neu);}catch{}}
 // Zeit des Bildes (oben auf der Karte) und Zeitleiste
 function bildZeigen(){
   const R=gross;if(!R)return;
@@ -213,15 +223,18 @@ window.radarAuf=()=>{
   zeigen();starten();
   if(!gilt(gross)||Date.now()-versuch.g>=5*MIN-20e3)laden(true);
 };
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",binden);else binden();
+// nur, wenn das Radar läuft (eingebettet in eine fremde Seite fehlen app.js und seine Helfer)
+if(geht){if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",binden);else binden();}
 addEventListener("resize",()=>{if(aufWetter()&&gross)bildZeigen();});
+// Wieder sichtbar (Tablet aufgeweckt, Reiter gewechselt): Animation gleich weiterlaufen lassen, nicht erst mit dem Minutentakt
+document.addEventListener("visibilitychange",()=>{if(geht&&!document.hidden&&aufWetter()){zeigen();starten();}});
 // Übersicht: nur Aubing, kurz nach dem Start, dann alle 10 min (nachts 30 min); auf „Wetter“ die Karte alle 5 min
 // (nach einem Fehlschlag 2 min) – die Karte dient dann auch der Übersicht
 if(geht)setTimeout(()=>{if(!aufWetter())laden(false);},6000);
 setInterval(()=>{
   if(!geht||document.hidden||typeof getJSON!=="function")return;
   const jetzt=Date.now(), nacht=typeof isNight==="function"&&isNight()&&jetzt>wakeUntil;
-  if(aufWetter()){zeigen();if(jetzt-versuch.g>=(fehler.g||!gilt(gross,jetzt)?2:5)*MIN-20e3)laden(true);return;}
+  if(aufWetter()){zeigen();starten();if(jetzt-versuch.g>=(fehler.g||!gilt(gross,jetzt)?2:5)*MIN-20e3)laden(true);return;}
   if(jetzt-Math.max(versuch.k,gilt(gross,jetzt)?versuch.g:0)>=(nacht?30:fehler.k?2:10)*MIN-20e3)laden(false);
 },MIN);
 })();

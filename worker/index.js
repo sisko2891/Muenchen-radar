@@ -12,6 +12,7 @@ const FENSTER_PAUSE = 20 * 60e3, FENSTER_FRISCH = 15 * 60e3;
 // Fenster 90 min bis 10 h, höchstens 14, Ende höchstens 8 Tage voraus; tado-Timer bis Fensterende + 15 min (Selbstschutz)
 const ABSENK_C = 18, AB_MIN = 90 * 60e3, AB_MAX = 10 * 3600e3, AB_FENSTER = 14, AB_VORAUS = 8 * 864e5, AB_ZURUECK = 3600e3, AB_NACHLAUF = 15 * 60e3;
 const MAX_KOERPER = 4096;   // Obergrenze für den Körper einer Anfrage (Byte)
+const NUR_POST = new Set(["/set", "/off", "/auto", "/login/start", "/login/poll"]);   // schaltende Wege (/plan prüft selbst)
 // Zeitlimit je tado-Aufruf (samt Antwort): Ein Aufruf ohne Antwort hielte sonst die gemeinsame Kette (Wand, Fenster-Pause,
 // Absenkung) und die Abrufe ohne Ende auf. Ein Abbruch zählt wie ein Netzfehler (kann angekommen sein, später erneut prüfen).
 const TADO_ZEIT = 15e3;
@@ -245,6 +246,8 @@ export class TadoState {
         try { roh = txt ? JSON.parse(txt) : null; } catch { roh = undefined; }
       }
       const body = roh || {};
+      // schaltende Wege nur per POST (ein GET – Link, Vorabruf – löst nichts aus); das Passwort ist oben schon geprüft
+      if (NUR_POST.has(url.pathname) && req.method !== "POST") return json(req, 405, { error: "nur POST" });
       switch (url.pathname) {
         case "/status": return json(req, 200, await this.status());
         // eigener Eingriff in einen Raum: eine laufende Fenster-Pause dort stellt danach nichts mehr zurück (der Eingriff gilt)
@@ -289,10 +292,14 @@ export class TadoState {
     await this.s.put("refresh", t.refresh_token);
     await this.s.put("access", { t: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 });
     await this.s.delete("device");
+    // Offene Fenster-Pausen (ein Raum steht dauerhaft auf „Aus“) bleiben – aber nur fürs selbe Zuhause: fensterZurueck vergleicht
+    // nach dem Neuverbinden das Zuhause (fpHome) und verwirft sie bei einem anderen (Raum-Nummern wären nicht vergleichbar)
+    const altH = await this.s.get("home"), fpAlt = await this.s.get("fp");
+    if (altH && fpAlt && Object.keys(fpAlt).length) await this.s.put("fpHome", altH); else await this.s.delete(["fp", "fpHome"]);
     await this.s.delete("home");
     await this.s.delete("lostReason");
     // neues Konto/Zuhause: nichts Altes behalten (der Absenk-Plan bleibt – er enthält nur Zeiten, keine Räume)
-    this.cache = null; await this.s.delete(["z", "letzter", "zones", "overlayOk", "overlayOk:MANUAL", "overlayOk:BLOCK", "fp", "ab"]);
+    this.cache = null; await this.s.delete(["z", "letzter", "zones", "overlayOk", "overlayOk:MANUAL", "overlayOk:BLOCK", "ab"]);
     return { fertig: true };
   }
 
@@ -551,6 +558,11 @@ export class TadoState {
     const faellig = Object.entries(fp).filter(([, x]) => !(x.bis > now));
     if (faellig.length) {
       const h = await this.home(), weg = new Set(), neu = {};
+      const fh = await this.s.get("fpHome");
+      if (fh != null) {   // erstes Zurückstellen nach dem Neuverbinden: anderes Zuhause → alte Pausen verwerfen
+        await this.s.delete("fpHome");
+        if (String(fh) !== String(h)) { await this.s.delete("fp"); this.cache = null; return this.weckerStellen({}); }
+      }
       const noch = async (z, x) => ((await this.s.get("fp")) || {})[z]?.start === x.start;   // Pause inzwischen abgebrochen oder erledigt?
       for (const [z, x] of faellig) {
         try {
@@ -564,7 +576,9 @@ export class TadoState {
           }
           weg.add(z);
         } catch (e) {
-          if (e.code === 409) { weg.add(z); continue; }   // tado nicht mehr verbunden: hier nichts mehr zu tun
+          // tado nicht verbunden: die Pause nicht vergessen (sonst bliebe der Raum dauerhaft aus) – nach dem Neuverbinden
+          // stellt ein späterer Versuch zurück; nach 2 Tagen wird aufgegeben
+          if (e.code === 409) { if (now - (x.start || now) > 48 * 3600e3) weg.add(z); else { x.bis = now + 30 * 60e3; neu[z] = x; } continue; }
           x.versuche = (x.versuche || 0) + 1;
           if (now - (x.start || now) > 48 * 3600e3) { weg.add(z); console.log("Fenster-Pause: Zurückstellen nach 2 Tagen aufgegeben"); }
           else { x.bis = now + (e.code === 429 || x.versuche > 12 ? 30 : 5) * 60e3; neu[z] = x; }   // später erneut (Abfragegrenze: seltener)
