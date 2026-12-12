@@ -1,5 +1,5 @@
 // Übergreifendes der Seite: Leiste und Adressen, Rücksprung zur Übersicht, Uhr und Datum, neue Fassung und nächtliches Neuladen,
-// Dauerbetrieb mit den Takten der Quellen, Selbsttest-Hinweis, Ausfall aller Quellen, vier Bildschirmgrößen, CSP, Himmel (js/skin.js),
+// Dauerbetrieb mit den Takten der Quellen, Selbsttest-Hinweis, Ausfall aller Quellen, sechs Bildschirmgrößen, CSP, Himmel (js/skin.js),
 // kaputter Gerätespeicher – alle Daten erfunden.
 // Nicht hier: Privates (PIN, Dienste, Termine, Besuch, Nachtanzeige) und das Innere der Seiten – das prüfen die Teile je Seite.
 import { readFileSync } from "node:fs";
@@ -8,9 +8,9 @@ import { WURZEL, BASIS, HERKUNFT } from "../browser.mjs";
 import { datei, dienstAdresse } from "../welt.mjs";
 
 const SEK = 1e3, MIN = 60e3, STD = 3600e3, TAG = 864e5;
-const REITER = ["start", "dienst", "steuern", "robby", "haushalt", "freizeit", "baeder", "wetter", "s4"];
-const NAMEN = ["Übersicht", "Dienst", "Steuern", "Robby", "Haushalt", "Freizeit", "Bäder", "Wetter", "S4"];
-const GROESSEN = [[1180, 820, "Wand"], [1024, 768, "Tablet quer"], [820, 1180, "Hochformat"], [390, 844, "Handy"]];
+const REITER = ["start", "dienst", "steuern", "robby", "haushalt", "freizeit", "baeder", "wetter", "s4", "pr"];
+const NAMEN = ["Übersicht", "Dienst", "Steuern", "Robby", "Haushalt", "Freizeit", "Bäder", "Wetter", "S4", "P+R"];
+const GROESSEN = [[1180, 820, "Wand"], [1180, 640, "Wand niedrig"], [1024, 768, "Tablet quer"], [820, 1180, "Hochformat"], [390, 844, "Handy"], [360, 740, "Handy schmal"]];
 // Zeitpunkt in München (Winterzeit: UTC+1, sommer: UTC+2)
 const berlin = (j, mo, t, h = 0, m = 0, sek = 0, sommer = false) => Date.UTC(j, mo - 1, t, h - (sommer ? 2 : 1), m, sek);
 const iso = t => new Date(t).toISOString();
@@ -58,7 +58,7 @@ const zaehlen = (s, ab = 0) => { const z = {};
 async function leiste(p) {
   let s = await p.seite();
   p.eq("Start ohne Adresse: Übersicht", await stand(s), soll("start", ""));
-  p.eq("Leiste: neun Seiten in fester Reihenfolge", await s.js(() => [...document.querySelectorAll("#nav a[data-p]")].map(a => a.dataset.p + "=" + a.textContent.trim())), REITER.map((r, i) => r + "=" + NAMEN[i]));
+  p.eq("Leiste: zehn Seiten in fester Reihenfolge", await s.js(() => [...document.querySelectorAll("#nav a[data-p]")].map(a => a.dataset.p + "=" + a.textContent.trim())), REITER.map((r, i) => r + "=" + NAMEN[i]));
   for (const r of [...REITER.slice(1), "start"]) {
     await auf(s, r);
     p.eq(`Leiste: Tipp auf „${r}“ zeigt genau diese Seite und markiert sie`, await stand(s), soll(r));
@@ -414,7 +414,7 @@ async function ausfall(p) {
   }
 }
 
-// ---------- vier Bildschirmgrößen × neun Seiten (Grundwelt): nichts ragt seitlich hinaus, die Leiste bleibt bedienbar
+// ---------- sechs Bildschirmgrößen × zehn Seiten (Grundwelt): nichts ragt seitlich hinaus, die Leiste bleibt bedienbar
 async function groessen(p) {
   for (const [b, h, name] of GROESSEN) {
     const s = await p.seite({ breite: b, hoehe: h }), handy = b < 700;   // je Größe eine frische Seite (ein Handy wird nicht zum Tablet)
@@ -431,7 +431,7 @@ async function groessen(p) {
           neben: nav.right <= sr.left + 1 || nav.top >= innerHeight - 90, navUnten: Math.round(innerHeight - nav.bottom) };
       }, r);
       p.eq(`${name} ${b}×${h}, „${r}“: kein seitliches Blättern, nichts ragt hinaus`, [m.breite, m.quer, m.raus], [b, false, 0]);
-      p.eq(`${name} ${b}×${h}, „${r}“: Leiste vollständig, groß genug, im Bild und nicht verdeckt`, [m.knoepfe >= 9, m.da, m.drin, m.frei, m.neben], [true, true, true, true, true]);
+      p.eq(`${name} ${b}×${h}, „${r}“: Leiste vollständig, groß genug, im Bild und nicht verdeckt`, [m.knoepfe >= 10, m.da, m.drin, m.frei, m.neben], [true, true, true, true, true]);
       if (!handy) p.eq(`${name} ${b}×${h}, „${r}“: die Seite blättert nicht als Ganzes (nur in ihren Kästen)`, m.hoch, false);
       else {
         // Handy: Leiste unten fest; ganz nach unten geblättert endet der Inhalt über ihr
@@ -468,7 +468,7 @@ async function csp(p) {
   await s.zeit(6 * SEK);
   for (const r of [...REITER.slice(1), "start"]) await auf(s, r);
   await s.zeit(35 * SEK);
-  p.eq("CSP: auf keiner der neun Seiten ein Verstoß", await s.js(() => window.__csp), []);
+  p.eq("CSP: auf keiner der zehn Seiten ein Verstoß", await s.js(() => window.__csp), []);
   p.eq("Seite: auch nach dem Zeichnen kein on…-Handler als Attribut", await s.js(() => [...document.querySelectorAll("*")].filter(e => [...e.attributes].some(a => /^on/i.test(a.name))).length), 0);
   const erlaubt = /^https:\/\/(sisko2891\.github\.io\/Muenchen-radar\/|www\.mvg\.de\/api\/|api\.open-meteo\.com\/|air-quality-api\.open-meteo\.com\/|api\.brightsky\.dev\/|kntkapi\.apps\.stroeermb\.de\/|raw\.githubusercontent\.com\/sisko2891\/Muenchen-radar\/|katzingers-daten\.katzingers-castle\.workers\.dev\/s4$)/;
   p.eq("Abrufe: nur an die eigene Seite, die bekannten Quellen und (Seite „S4“) den Zähler", [...new Set(s.abrufe.filter(a => !erlaubt.test(a.url)).map(a => a.url))], []);
@@ -553,7 +553,7 @@ async function himmel(p) {
 
 // ---------- kaputter Gerätespeicher: unlesbare Werte und falsche Typen in allen Schlüsseln der Seite
 async function speicher(p) {
-  const SCHLUESSEL = ["msgFilter", "keywords", "cinema", "regeln", "regenNass", "sonne", "himmel", "zugang", "geraet", "wegMin", "baeder", "besuch", "abPlan", "abWeg", "saPlan",
+  const SCHLUESSEL = ["msgFilter", "keywords", "cinema", "regeln", "regenNass", "sonne", "himmel", "zugang", "geraet", "wegMin", "baeder", "pr", "besuch", "abPlan", "abWeg", "saPlan",
     "falsch:privat", "falsch:kalender", "dienstGesehen", "nzVon", "nzEigen", "muKlein", "grrPause", "skin", "privatPin", "kalenderPass", "heizungPass", "lichtPass", "wegPass", "ablage:privat", "ablage:kalender", "ablage:kater", "ablage:eigen"];
   const werte = { "kein JSON": "{kaputt", "Text": "kaputt", "Liste": [1, "x", null, {}], "Objekt": { a: 1, wahl: 5, now: "x", t: "x", du: 3 }, "wahr": true,
     "geschachtelt": { wahl: [null, 5, {}], ber: 7, now: {}, grau: {}, t: {}, privat: 5, v: 1, k: [], enc: 5, inhalt: { img: 7 }, plan: [null], bis: "x" } };

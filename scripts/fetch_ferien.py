@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Schulferien Bayern (öffentliche Daten) -> data/ferien.json. Erst OpenHolidays, sonst ferien-api.de."""
+"""Schulferien Bayern (öffentliche Daten) -> data/ferien.json. Erst OpenHolidays, sonst ferien-api.de.
+Zurück reicht die Datei so weit, wie die P+R-Auswertung Tage liest (HALTEN in fetch_pr.py): Sie braucht vergangene Ferien,
+um Ferientage nicht als gewöhnliche Werktage zu zählen."""
 import json, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "data" / "ferien.json"
 UA = {"User-Agent": "Mozilla/5.0 (compatible; Datenabruf/1.0)", "Accept": "application/json"}
-von, bis = date.today() - timedelta(days=40), date.today() + timedelta(days=400)
+ZURUECK, VORAUS = 400, 400      # Tage
+von, bis = date.today() - timedelta(days=ZURUECK), date.today() + timedelta(days=VORAUS)
 
 
 def get(url):
