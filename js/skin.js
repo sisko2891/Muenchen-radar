@@ -29,3 +29,51 @@ function themaSetzen(){
 }
 try{localStorage.removeItem("skin");}catch(e){}   // Rest der früheren Design-Auswahl
 try{themaSetzen();}catch(e){}
+
+// Notfall-Wächter: Läuft app.js nicht bis zum Ende durch (Syntax- oder Startfehler einer Fassung, Skript kam nicht an oder
+// sein Laden hängt), hinge die Wand, bis jemand von Hand neu lädt – Versionsprüfung und nächtliches Neuladen stecken selbst in
+// app.js. Dann steht unten eine ruhige Zeile, und der Wächter holt nach 1 min, danach alle 5 min die Seite: Nennt sie neue
+// Skripte (?v=…), lädt er sofort neu. Sonst lädt er auch neu (ein Startfehler kann vorübergehend sein, ein Skript beim
+// nächsten Mal ankommen), aber nur nach 0, 10, 20, 40, 80, dann alle 120 min, damit eine dauerhaft kaputte Fassung nicht
+// ständig neu lädt. Neu geladen wird nur, wenn die Antwort wirklich diese Seite ist (Skripte mit Marke) – nicht bei einer
+// Anmeldeseite im WLAN oder einer Fehlerseite des Routers. Ohne Netz oder bei hängendem Abruf (nach 20 s abgebrochen) geht es
+// einfach 5 min später weiter. Läuft app.js, tut er nichts (kein einziger Abruf).
+var notfallAn=false,notfallUnterwegs=0;
+function notfallMarken(t){var m,r=/src="(js\/[\w.-]+\.js)\?v=([0-9a-f]+)"/g,a=[];while((m=r.exec(t)))a.push(m[1]+"="+m[2]);return a.sort().join(",");}
+function notfallGeladen(){var a=[],s=document.scripts,m;for(var i=0;i<s.length;i++)if((m=/\/(js\/[\w.-]+\.js)\?v=([0-9a-f]+)$/.exec(s[i].src||"")))a.push(m[1]+"="+m[2]);return a.sort().join(",");}
+// Stand über das Neuladen hinweg ({n: Zahl der Versuche, ab: nächster erlaubter, ziel: zuletzt angesteuerte Fassung}), ohne
+// Argument lesen, null löschen. Ist sessionStorage gesperrt (Safari „Alle Cookies blockieren“), trägt window.name den Stand.
+function notfallStand(o){
+  var k="castleNotfall",w=window.name.indexOf(k+":")===0,t="";
+  if(o===undefined){try{t=sessionStorage.getItem(k)||"";}catch(e){}if(!t&&w)t=window.name.slice(k.length+1);try{return JSON.parse(t)||{};}catch(e){return {};}}
+  t=o?JSON.stringify(o):"";
+  try{if(t)sessionStorage.setItem(k,t);else sessionStorage.removeItem(k);if(w)window.name="";}catch(e){if(t||w)window.name=t?k+":"+t:"";}
+}
+function notfallAus(){notfallStand(null);var z=document.getElementById("notfall");if(z)z.parentNode.removeChild(z);}
+function notfallPruefen(){
+  if(window.castleBereit)return notfallAus();             // app.js kam doch noch durch (langsamer Start)
+  setTimeout(notfallPruefen,5*6e4);                        // die nächste Prüfung steht schon fest – auch wenn dieser Abruf hängt
+  if(notfallUnterwegs&&Date.now()-notfallUnterwegs<2*6e4)return;
+  notfallUnterwegs=Date.now();
+  var c=window.AbortController?new AbortController():null,u=setTimeout(function(){if(c)c.abort();},2e4);
+  fetch(location.pathname,{cache:"no-cache",signal:c?c.signal:undefined}).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();}).then(function(t){
+    var neu=notfallMarken(t),st=notfallStand(),n=+st.n||0;
+    if(neu&&!window.castleBereit&&(neu!==notfallGeladen()&&neu!==st.ziel||Date.now()>=(+st.ab||0))){
+      notfallStand({n:n+1,ab:Date.now()+Math.min(120,10*Math.pow(2,n))*6e4,ziel:neu});
+      location.reload();}
+  }).catch(function(){}).then(function(){clearTimeout(u);notfallUnterwegs=0;});
+}
+function notfallStart(){
+  if(notfallAn)return;
+  if(window.castleBereit)return notfallStand(null);
+  notfallAn=true;
+  var z=document.createElement("div");z.id="notfall";
+  z.textContent="Die Seite ist nicht richtig gestartet – sie sucht alle paar Minuten nach einer neuen Fassung und lädt dann selbst neu.";
+  z.style.cssText="position:fixed;left:0;right:0;bottom:14px;padding:0 16px;text-align:center;font:15px/1.4 system-ui,sans-serif;color:#8b93a7;z-index:2147483647;pointer-events:none";
+  (document.body||document.documentElement).appendChild(z);
+  setTimeout(notfallPruefen,6e4);
+}
+if(window.top===window.self){
+  addEventListener("load",notfallStart);
+  setTimeout(notfallStart,3*6e4);   // hängt das Laden eines Skripts (weder Antwort noch Fehler), kommt kein „load“
+}
