@@ -4940,3 +4940,4 @@ setInterval(()=>{
 if(besuch)besuchRaeumen();
 besuchKnopf();
 uebBereit=true;route();if(seite!=="start")uebersichtZeigen();
+window.castleBereit=true;   // bis hier durchgelaufen: der Notfall-Wächter in skin.js bleibt still

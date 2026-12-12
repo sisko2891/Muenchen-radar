@@ -94,6 +94,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # dasselbe Node wie bei den Prüfläufen (pruefen.yml) – für die Syntaxprüfung vor dem Veröffentlichen; fällt das aus,
+      # prüft das vorinstallierte Node (die Daten sollen deshalb nicht liegen bleiben)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        continue-on-error: true
+        with:
+          node-version: "22"
       # Fällt die Paketquelle aus, wird die Seite trotzdem veröffentlicht; nur die privaten Abrufe (brauchen die Pakete)
       # entfallen dann, und der Lauf meldet es am Ende.
       - name: Pakete installieren (feste Versionen mit Prüfsummen, ohne Zugriff auf Geheimnisse)
@@ -222,6 +228,10 @@ jobs:
           cp -r index.html js lib img data fonts _site/
           find _site -name '*.enc.json' -delete     # private Ablagen gehören nie auf die öffentliche Seite
           rm -rf _site/data/baeder                  # Verlauf der Bäder-Auslastung: die Seite liest nur die Auswertung (baeder.json)
+          # Ein Skript mit Syntaxfehler legte die Wand lahm (Versionsprüfung und Neuladen stecken in app.js): dann wird
+          # nichts hochgeladen – die bisherige Fassung bleibt online, und der Lauf wird rot. Jedes Skript einzeln und alle
+          # zusammen (ein doppelt vergebener Name in zwei Skripten stoppt im Browser das zweite).
+          node pruefung/syntax.mjs --seite _site/index.html $(find _site -name '*.js' | sort)
           python3 - <<'PY'
           # Skripte mit Prüfsumme adressieren: Seite und Skript passen so immer zusammen (kein veralteter Zwischenspeicher),
           # und die stündliche Versionsprüfung der Seite erkennt auch geänderte Skripte.
