@@ -1,5 +1,5 @@
 {
- "hinweis": "Von Hand gepflegte Termine für die P+R-Auswertung (scripts/fetch_ereignisse.py): nur belegte Termine mit Quelle. Felder: tag, ende (mehrtägig), beginn (HH:MM, fehlt = ganztags), ort (wie in ORTE des Skripts), titel, art (fussball, eishockey, basketball, konzert, fest, messe, sonstiges), quelle (Adresse des Belegs). Noch nicht feststehende Termine (z. B. Frühlingsfest 2027) erst eintragen, wenn sie bekanntgegeben sind.",
+ "hinweis": "Von Hand gepflegte Termine für die P+R-Auswertung (scripts/fetch_ereignisse.py): nur belegte Termine mit Quelle. Felder: tag, ende (mehrtägig), beginn (HH:MM, fehlt = ganztags), ort (wie in ORTE des Skripts), titel, art (fussball, eishockey, basketball, konzert, fest, messe, sonstiges), quelle (Adresse des Belegs). Noch nicht feststehende Termine erst eintragen, wenn sie bekanntgegeben sind.",
  "liste": [
   {"tag": "2026-11-24", "ende": "2026-12-23", "ort": "Theresienwiese", "titel": "Tollwood Winterfestival", "art": "fest",
    "quelle": "https://www.muenchen.de/veranstaltungen/freizeit/weihnachtsmarkt-christkindlmarkt/tollwood-winterfestival-2026"},
@@ -7,6 +7,8 @@
    "quelle": "https://www.muenchen.de/veranstaltungen/freizeit/weihnachtsmarkt-christkindlmarkt/tollwood-winterfestival-2026"},
   {"tag": "2027-01-11", "ende": "2027-01-15", "ort": "Messe München", "titel": "BAU 2027", "art": "messe",
    "quelle": "https://bau-muenchen.com/"},
+  {"tag": "2027-04-16", "ende": "2027-05-02", "ort": "Theresienwiese", "titel": "Frühlingsfest 2027", "art": "fest",
+   "quelle": "https://www.muenchen.travel/pois/maerkte-feste/fruehlingsfest-muenchen"},
   {"tag": "2027-04-26", "ende": "2027-04-29", "ort": "Messe München", "titel": "transport logistic 2027", "art": "messe",
    "quelle": "https://transportlogistic.de/"},
   {"tag": "2027-06-16", "beginn": "19:00", "ort": "Allianz Arena", "titel": "Bon Jovi", "art": "konzert",
