@@ -1535,6 +1535,10 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .kz .herz{transform-box:fill-box;transform-origin:center;animation:kz-herz 1.2s ease-in-out infinite} @keyframes kz-herz{0%,100%{transform:scale(1)}50%{transform:scale(1.22)}}
 .kz .wind{animation:kz-wind .5s linear infinite} @keyframes kz-wind{50%{opacity:.25;transform:translateX(-5px)}}
 .kz .ruck{animation:kz-ruck .3s linear infinite} @keyframes kz-ruck{50%{transform:translateY(-.8px)}}
+/* neue Varianten: Duftwellen (Klo), flimmernde Luft (Hitze) und Wunderkerze (Silvester) atmen, der Blitz (Gewitter) pulst, Zitterstriche wackeln */
+.kz .duft path{animation:kz-dampf 2.4s ease-in-out infinite} .kz .duft path:nth-child(2){animation-delay:-.8s} .kz .duft path:nth-child(3){animation-delay:-1.6s}
+.kz .flimmer{animation:kz-dampf 1.8s ease-in-out infinite} .kz .funken{animation:kz-puls .8s ease-in-out infinite}
+.kz .blitz{animation:kz-puls 1.6s ease-in-out infinite} .kz .zitter{animation:kz-wind .5s linear infinite}
 .kzg.fahrt{animation:kz-fahrt var(--dauer,9s) linear infinite}
 @keyframes kz-fahrt{0%{transform:translateX(0) scaleX(1)}47%{transform:translateX(var(--weg)) scaleX(1)}50%{transform:translateX(var(--weg)) scaleX(-1)}97%{transform:translateX(0) scaleX(-1)}100%{transform:translateX(0) scaleX(1)}}
 /* Auftritt: Umriss zeichnet sich, dann erscheinen Gesicht, Pfoten und die Füllung */
@@ -1542,8 +1546,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .kzg.auf .umr.koer{fill-opacity:0;animation:kz-zeich 1.5s ease-in-out forwards,kz-fuell .45s 1.05s forwards} @keyframes kz-fuell{to{fill-opacity:1}}
 .kzg.auf :is(.innen,.pfote,.kzf,.herz,.deko){opacity:0;animation:kz-ein .5s 1.2s forwards} @keyframes kz-ein{to{opacity:1}}
 .kzg.auf .herz{animation:kz-ein .5s 1.2s forwards,kz-herz 1.2s 1.7s ease-in-out infinite}
-.kzg.auf .p-guck .pfote{animation:kz-ein .3s forwards} .kzg.auf .p-guck :is(.innen,.deko){animation:none;opacity:1}
-.kzg.auf .p-guck .hoch{animation:kz-hoch 1s .35s cubic-bezier(.2,.9,.3,1.15) both} @keyframes kz-hoch{from{transform:translateY(72px)}to{transform:translateY(0)}}
+/* Kante: erst die Pfoten, dann schiebt sich der Kopf hoch; Lupe, Blatt und Blitz (außerhalb von .hoch) blenden danach ein */
+.kzg.auf :is(.p-guck,.p-zeig,.p-lupe,.p-versteck) .pfote{animation:kz-ein .3s forwards} .kzg.auf .p-guck :is(.innen,.deko),.kzg.auf .hoch :is(.innen,.deko){animation:none;opacity:1}
+.kzg.auf :is(.p-guck,.p-zeig,.p-lupe,.p-versteck) .hoch{animation:kz-hoch 1s .35s cubic-bezier(.2,.9,.3,1.15) both} @keyframes kz-hoch{from{transform:translateY(72px)}to{transform:translateY(0)}}
 .kzg.auf .p-guck.s-friert .hoch{animation:kz-hoch 1s .35s cubic-bezier(.2,.9,.3,1.15) both,kz-zitt .2s 1.4s linear infinite}
 /* ohne Bewegung: zum Messen, in der Nachtanzeige, unter der Nachtanzeige und wenn das Gerät weniger Bewegung wünscht */
 .kzg.mess,.kzg.mess *,#night .kzg,#night .kzg *,html.nacht #kz .kzg,html.nacht #kz .kzg *{animation:none!important}
