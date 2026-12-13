@@ -120,6 +120,9 @@ export default async function (p) {
     p.eq("ohne Licht-Passwort: Hinweis statt Aufgaben, Futter/Klo und Notiz fehlen", [await s.text("#hh-leer"), await s.sichtbar("#haushalt"), await s.sichtbar('.petb[data-art="futter"]'), await s.sichtbar("#nz-neu"), await s.sichtbar("#pill-wlan")],
       ["Aufgaben, Futter und Klo brauchen das Licht-Passwort – unter „Steuern“ → Licht eingeben.", false, false, false, false]);
     p.eq("ohne Licht-Passwort: kein Abruf an den Dienst, „Dieses Gerät“ bleibt bedienbar", [s.an(L).length, await s.sichtbar("#sp-besuch"), await s.sichtbar("#sp-ab")], [0, true, true]);
+    // ohne data/sauger.json (hier: 404) kein zweiter Hinweis „kein Saugroboter-Dienst“ – nur der eine oben
+    p.eq("ohne Licht-Passwort: genau ein Hinweis auf der Seite, keiner beim Saugroboter", await s.js(() => [[...document.querySelectorAll('section[data-seite="haushalt"] .seite-leer')].filter(e => !e.hidden && e.getClientRects().length).length,
+      document.querySelector("#sa-leer").hidden]), [1, true]);
     await s.zu();
   }
 

@@ -1,4 +1,6 @@
-// Reiter „Robby“ (Saugroboter, Dienst sauger/): Zustand, Befehle, Räume, Modus, Automatik, Wartung, Anmeldung, Störungen, Besuchsmodus – alle Daten erfunden.
+// Saugroboter in der Seite „Haushalt“ (Dienst sauger/; früher eigener Reiter „Robby“): Zustand, Befehle, Räume, Modus, Automatik,
+// Wartung, Anmeldung, Störungen, Besuchsmodus, Hinweise ohne Passwort bzw. Dienst, Anordnung an Wand und Handy, Sprung dorthin
+// (alte Adressen #robby/#sauger, Fehlerband, Karte auf der Übersicht) – alle Daten erfunden.
 // Der Dienst ist nach seinem Programm nachgestellt (Wege, Kopfzeilen, Antworten); er prüft das Licht-Passwort wie der echte.
 import { HERKUNFT } from "../browser.mjs";
 import { datei, dienstAdresse } from "../welt.mjs";
@@ -79,7 +81,7 @@ const lichtQuelle = [u => u.origin === L, async a => {
 }];
 
 async function auf(p, d, o = {}) {
-  const s = await p.seite({ hash: "robby", speicher: { lichtPass: sp(LP) }, ...o, quellen: [datei("sauger", { url: S }), datei("licht", { url: L }), d.quelle, lichtQuelle, ...(o.mehr || [])] });
+  const s = await p.seite({ hash: "haushalt", speicher: { lichtPass: sp(LP) }, ...o, quellen: [datei("sauger", { url: S }), datei("licht", { url: L }), d.quelle, lichtQuelle, ...(o.mehr || [])] });
   d.s = s;
   return s;
 }
@@ -97,11 +99,11 @@ async function tipp(s, wahl) {
 }
 // warten, bis die Seite den Stand neu geholt hat (jede Minute; je nach Lage des Takts kann es eine Minute länger dauern)
 const frisch = async s => { const n = gesendet(s, "/status").length; for (let i = 0; i < 3 && gesendet(s, "/status").length === n; i++) await warten(s, 1); };
-// was die Seite „Robby“ zeigt (sichtbarer Text, geschützte Leerzeichen als Leerzeichen)
+// was der Saugroboter in „Haushalt“ zeigt (sichtbarer Text, geschützte Leerzeichen als Leerzeichen); hh: Hinweis oben auf der Seite
 const sicht = s => s.js(() => {
   const t = e => e ? e.textContent.replace(/\s+/g, " ").trim() : null, q = w => { const e = document.querySelector(w); return e && !e.hidden && e.getClientRects().length ? e : null; };
   const o = q("#sa-oben");
-  return { leer: t(q("#sa-leer")), einr: !!q("#sa-einr"), kasten: !!q("#sauger"), stempel: t(q("#sa-stamp")), art: o?.querySelector(".sa-oben") ? [...o.querySelector(".sa-oben").classList].filter(k => k !== "sa-oben").join(" ") : null,
+  return { hh: t(q("#hh-leer")), leer: t(q("#sa-leer")), einr: !!q("#sa-einr"), kasten: !!q("#sauger"), stempel: t(q("#sa-stamp")), art: o?.querySelector(".sa-oben") ? [...o.querySelector(".sa-oben").classList].filter(k => k !== "sa-oben").join(" ") : null,
     gross: t(o?.querySelector(".sa-z1 b")), klein: t(o?.querySelector(".sa-z1 small")), hinweise: o ? [...o.querySelectorAll(".sa-hw span")].map(x => x.className + ":" + t(x)) : [],
     knoepfe: o ? [...o.querySelectorAll(".sa-kn button")].map(t) : [], fehler: t(o?.querySelector(".sa-fe")), meldung: o ? [...o.querySelectorAll(".sa-ms")].map(t) : [],
     raeume: [...document.querySelectorAll('#sa-bed [data-sa="raum"]')].map(b => (b.getAttribute("aria-pressed") === "true" ? "✓" : "") + t(b)), los: (b => b ? t(b) + (b.disabled ? " (gesperrt)" : "") : null)(document.querySelector('#sa-bed button[data-sa="raeume"]')),
@@ -117,8 +119,23 @@ const automatik = s => s.js(() => { const e = document.querySelector("#sa-au"); 
     raeume: [...e.querySelectorAll(".sa-chip")].map(b => (b.getAttribute("aria-pressed") === "true" ? "✓" : "") + t(b)).join(" "), plan: t(e.querySelector(".sa-plan")), ruht: !!e.querySelector(".sa-plan.ruht"), text: t(e.querySelector(".sa-sw span")) }; });
 const bild = s => s.js(() => {
   const w = innerWidth, raus = [];
-  for (const k of document.querySelectorAll('section[data-seite="robby"] :is(.box,button,select,.sa-oben,.sa-fuss,.sa-plan)')) { const b = k.getBoundingClientRect(); if (b.width && (b.left < -0.5 || b.right > w + 0.5)) raus.push(k.className || k.tagName); }
+  for (const k of document.querySelectorAll('#sa-teil :is(.box,button,select,.sa-oben,.sa-fuss,.sa-plan)')) { const b = k.getBoundingClientRect(); if (b.width && (b.left < -0.5 || b.right > w + 0.5)) raus.push(k.className || k.tagName); }
   return { quer: document.documentElement.scrollWidth > w || document.body.scrollWidth > w, raus };
+});
+// Anordnung in „Haushalt“: in welcher Spalte die Gruppe steht, Reihenfolge der Kästen dort, ob die Spalte für sich blättert und die
+// Seite als Ganzes nicht (Wand) – bzw. am Handy alles untereinander
+const anordnung = s => s.js(() => {
+  const g = document.querySelector("#sa-teil"), sp = g.closest(".spalte"), alle = [...document.querySelectorAll('section[data-seite="haushalt"]>.spalte')];
+  const sicht = e => !e.hidden && e.getClientRects().length > 0, name = e => e.id || e.getAttribute("aria-label") || e.className;
+  return { spalte: alle.indexOf(sp), kaesten: [...sp.children].filter(sicht).map(name), gruppe: [...g.children].filter(sicht).map(name),
+    blaettert: getComputedStyle(sp).overflowY, seiteFest: document.scrollingElement.scrollHeight <= innerHeight + 1,
+    untereinander: alle.length === 2 && alle[1].getBoundingClientRect().top >= alle[0].getBoundingClientRect().bottom - 1 };
+});
+// steht die Gruppe des Saugroboters oben im Bild (nach dem Sprung)? Adresse, Seite, Abstand ihrer Oberkante zum oberen Rand ihres Blätterbereichs
+const sprungZiel = s => s.js(() => {
+  const g = document.querySelector("#sa-teil"), sp = g.closest(".spalte"), q = g.getBoundingClientRect(), fest = getComputedStyle(sp).overflowY === "auto" && sp.scrollHeight > sp.clientHeight;
+  const oben = fest ? sp.getBoundingClientRect().top : 0;
+  return { hash: location.hash, seite: document.documentElement.dataset.seite, oben: q.top - oben >= -1 && q.top - oben <= 20, geblaettert: (fest ? sp.scrollTop : scrollY) > 0 };
 });
 
 export default async function (p) {
@@ -127,19 +144,40 @@ export default async function (p) {
     { teil: "filter_work_time", name: "Filter", prozent: 8, faellig: false, bald: true, text: "noch 12 h", getan: "getauscht" },
     { teil: "sensor_dirty_time", name: "Sensoren", prozent: 70, faellig: false, bald: false, text: "70 %", getan: "gereinigt" }];
 
-  // ---------- ohne Licht-Passwort bzw. ohne Dienst: nur ein Hinweis, niemand wird gefragt
+  // ---------- ohne Licht-Passwort bzw. ohne Dienst: nur ein Hinweis (nie zwei), niemand wird gefragt
   {
+    const hinweise = s => s.js(() => [...document.querySelectorAll('section[data-seite="haushalt"] .seite-leer')].filter(e => !e.hidden && e.getClientRects().length).length);
     const d = sauger();
     const s = await auf(p, d, { speicher: {} });
     await s.ruhe();
-    const v = await sicht(s);
-    p.eq("ohne Licht-Passwort: Hinweis, kein Kasten", [v.leer, v.kasten, v.einr], ["Robby braucht das Licht-Passwort – unter „Steuern“ → Licht eingeben.", false, false]);
+    let v = await sicht(s);
+    p.eq("ohne Licht-Passwort: ein Hinweis oben für Aufgaben und Saugroboter, kein Kasten", [v.hh, v.leer, v.kasten, v.einr, await hinweise(s)],
+      ["Aufgaben, Futter, Klo und der Saugroboter brauchen das Licht-Passwort – unter „Steuern“ → Licht eingeben.", null, false, false, 1]);
+    p.eq("ohne Licht-Passwort: die Gruppe des Saugroboters fällt ganz weg", await s.js(() => document.querySelector("#sa-teil").getClientRects().length), 0);
     p.eq("ohne Licht-Passwort: kein Abruf an den Saugroboter-Dienst", s.an(S).length, 0);
     await s.zu();
-    const s2 = await p.seite({ hash: "robby", speicher: { lichtPass: sp(LP) }, quellen: [datei("licht", { url: L }), lichtQuelle] });
+    // ohne Lichtdienst (data/licht.json fehlt): kein Hinweis zu den Aufgaben, der Saugroboter sagt es selbst
+    const s1 = await p.seite({ hash: "haushalt", quellen: [datei("sauger", { url: S }), d.quelle] });
+    await s1.ruhe();
+    v = await sicht(s1);
+    p.eq("ohne Lichtdienst und Passwort: nur der Hinweis beim Saugroboter", [v.hh, v.leer, await hinweise(s1), s1.an(S).length], [null, "Der Saugroboter braucht das Licht-Passwort – unter „Steuern“ → Licht eingeben.", 1, 0]);
+    await s1.zu();
+    const s2 = await p.seite({ hash: "haushalt", speicher: { lichtPass: sp(LP) }, quellen: [datei("licht", { url: L }), lichtQuelle] });
     await s2.ruhe();
-    p.eq("ohne data/sauger.json: „kein Dienst eingerichtet“", [(await sicht(s2)).leer, s2.an(S).length], ["Kein Saugroboter-Dienst eingerichtet.", 0]);
+    v = await sicht(s2);
+    p.eq("ohne data/sauger.json: „kein Dienst eingerichtet“ (leise, einmal), die Aufgaben ohne Hinweis", [v.hh, v.leer, await hinweise(s2), s2.an(S).length], [null, "Kein Saugroboter-Dienst eingerichtet.", 1, 0]);
     await s2.zu();
+    // ohne Licht-Passwort und ohne (bzw. gerade nicht lesbare) data/sauger.json: nur der Hinweis oben – der Saugroboter sagt dann
+    // nicht zusätzlich „kein Dienst“ bzw. „nicht erreichbar“; mit Passwort steht genau sein Hinweis da
+    for (const [name, sa, pass, soll] of [["fehlt (404)", null, false, ["Aufgaben, Futter und Klo brauchen das Licht-Passwort – unter „Steuern“ → Licht eingeben.", null]],
+      ["nicht lesbar (offline)", "aus", false, ["Aufgaben, Futter und Klo brauchen das Licht-Passwort – unter „Steuern“ → Licht eingeben.", null]],
+      ["nicht lesbar (offline), mit Passwort", "aus", true, [null, "Saugroboter-Dienst gerade nicht erreichbar – neuer Versuch läuft."]]]) {
+      const s3 = await p.seite({ hash: "haushalt", speicher: pass ? { lichtPass: sp(LP) } : {}, quellen: [...(sa ? [datei("sauger", sa)] : []), datei("licht", { url: L }), lichtQuelle] });
+      await s3.ruhe();
+      v = await sicht(s3);
+      p.eq(`Lichtdienst da, data/sauger.json ${name}: genau ein Hinweis`, [v.hh, v.leer, await hinweise(s3), s3.an(S).length], [...soll, 1, 0]);
+      await s3.zu();
+    }
   }
 
   // ---------- Ruhe in der Station: Anzeige, Abruf, Räume, Wartung, Konto, Formate
@@ -155,12 +193,21 @@ export default async function (p) {
     p.eq("in der Station: Zustand mit Akku, letzte Reinigung, Hinweis auf fälliges Teil", [v.art, v.gross, v.klein, v.stempel], ["wart", "in der Station · 96 %", "Hauptbürste fällig · zuletzt gestern 14:20 · 38 min · 46 m²", "Stand 10:30"]);
     p.eq("Hinweise der Station (Art als Farbe), ein Knopf „Alles saugen“", [v.hinweise, v.knoepfe], [["info:Mopps trocknen", "warn:Wassertank leer " + XSS], ["Alles saugen"]]);
     p.eq("Räume des Roboters, nichts gewählt: Start der Räume gesperrt", [v.raeume, v.los], [["Wohnzimmer", "Küche", "Flur", XSS], "Räume wählen (gesperrt)"]);
-    p.eq("Namen und Hinweise werden als Text gezeigt, nicht ausgeführt", await s.js(() => [window.__xss === undefined, document.querySelectorAll('section[data-seite="robby"] img').length]), [true, 0]);
+    p.eq("Namen und Hinweise werden als Text gezeigt, nicht ausgeführt", await s.js(() => [window.__xss === undefined, document.querySelectorAll("#sa-teil img").length]), [true, 0]);
     p.eq("Wartung: fällig und bald markiert, mit Rest", await s.js(() => [...document.querySelectorAll("#sa-wa .sa-wt")].map(b => [b.className, b.querySelector(".n").textContent, b.querySelector(".r").textContent, b.querySelector(".sa-bar i").style.width].join("|"))),
       ["sa-wt faellig|Hauptbürste|fällig|0%", "sa-wt bald|Filter|noch 12 h|8%", "sa-wt|Sensoren|70 %|70%"]);
     p.eq("Konto: nur die gekürzte Adresse des Dienstes, Knopf „Zugang löschen“", v.konto, "Roborock-Konto a…@e….comZugang löschen");
     p.eq("Automatik aus: nur der Schalter", await automatik(s), { an: "false", ab: null, tag: null, raeume: "", plan: null, ruht: false, text: "Saugen, wenn ihr beide außer Haus seiddieselben Zeiten wie die Heizungs-Absenkung · höchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter 30 %" });
     for (const [b, h] of [[1180, 820], [1024, 768], [820, 1180], [390, 844]]) { await s.groesse(b, h); p.eq(`Format ${b}×${h}: nichts ragt aus dem Bild`, await bild(s), { quer: false, raus: [] }); }
+    // Anordnung: rechte Spalte nach Katzen und Haus, Zustand – Automatik – Wartung – Konto untereinander; an der Wand blättert die
+    // Spalte für sich (die Seite steht), am Handy steht alles untereinander
+    const reihe = ["Katzen", "Haus", "sa-teil", "Dieses Gerät", "datenstand"], gruppe = ["sauger", "sa-au-box", "sa-wa-box", "sa-fuss-box"];
+    for (const [b, h] of [[1180, 820], [1024, 768]]) {
+      await s.groesse(b, h);
+      p.eq(`Wand ${b}×${h}: Saugroboter rechts nach Katzen und Haus, die Spalte blättert für sich, die Seite steht`, await anordnung(s), { spalte: 1, kaesten: reihe, gruppe, blaettert: "auto", seiteFest: true, untereinander: false });
+    }
+    await s.groesse(390, 844);
+    p.eq("Handy 390×844: alles untereinander, Saugroboter nach Katzen und Haus", await anordnung(s), { spalte: 1, kaesten: reihe, gruppe, blaettert: "visible", seiteFest: false, untereinander: true });
     await s.groesse(1180, 820);
 
     // Alles saugen: Rückfrage, „Nein“ sendet nichts
@@ -242,7 +289,7 @@ export default async function (p) {
     await s.warte(() => !!document.querySelector("#sa-oben .sa-fe"), { was: "Fehler" });
     v = await sicht(s);
     p.eq("Fehler am Roboter: groß der Fehlertext, Erklärung mit „quittieren“, Band über der Seite", [v.art, v.gross, v.klein, v.fehler, v.knoepfe, v.band],
-      ["err", "Hauptbürste blockiert " + XSS, "am Roboter · 14 %", "Hauptbürste blockiert " + XSS + "Fehler am Roboter – beheben, dann quittierenFehler quittieren", [], "Saugroboter: Hauptbürste blockiert " + XSS + " Fehler am Roboter · antippen für Robby"]);
+      ["err", "Hauptbürste blockiert " + XSS, "am Roboter · 14 %", "Hauptbürste blockiert " + XSS + "Fehler am Roboter – beheben, dann quittierenFehler quittieren", [], "Saugroboter: Hauptbürste blockiert " + XSS + " Fehler am Roboter · antippen für Haushalt"]);
     p.eq("Fehlertext wird nicht ausgeführt", await s.js(() => [window.__xss === undefined, document.querySelectorAll("#sa-oben img, #sa-band img").length]), [true, 0]);
     await tippe(s, '#sa-oben [data-sa="quittieren"]');
     await s.warte(() => !document.querySelector("#sa-oben .sa-fe"), { was: "Fehler weg" });
@@ -424,6 +471,75 @@ export default async function (p) {
     await s.zu();
   }
 
+  // ---------- Sprung zum Saugroboter: alte Adressen #robby und #sauger, Fehlerband und Karte „Robby“ auf der Übersicht führen nach
+  // „Haushalt“ und holen die Gruppe nach oben (an der Wand in der rechten Spalte, am Handy auf der Seite)
+  for (const [b, h] of [[1180, 820], [390, 844]]) {
+    const d = sauger({ wartung: wartung() });
+    for (const alt of ["robby", "sauger"]) {
+      const s = await auf(p, d, { hash: alt, breite: b, hoehe: h });
+      await s.warte(() => !!document.querySelector("#sa-oben .sa-oben"), { was: "Zustand" }); await s.ruhe();
+      p.eq(`${b}×${h}: alte Adresse „#${alt}“ öffnet „Haushalt“ beim Saugroboter`, await sprungZiel(s), { hash: "#haushalt", seite: "haushalt", oben: true, geblaettert: true });
+      await s.zu();
+    }
+    // Karte „Robby“ auf der Übersicht (in „Zuhause“)
+    const s = await auf(p, d, { hash: "start", breite: b, hoehe: h });
+    await s.warte(() => !!document.querySelector('#zuhause-s a[data-sprung="sauger"]'), { was: "Karte „Robby“" });
+    p.eq("Karte „Robby“: Link nach „Haushalt“, Beschriftung nennt das Ziel", await s.js(() => { const a = document.querySelector("#zuhause-s .sa-z>a"); return [a.getAttribute("href"), / – antippen für Haushalt$/.test(a.getAttribute("aria-label"))]; }), ["#haushalt", true]);
+    await s.tippe('#zuhause-s a[data-sprung="sauger"]');
+    await s.warte(() => location.hash === "#haushalt" && document.documentElement.dataset.seite === "haushalt", { was: "„Haushalt“ offen" }); await s.ruhe();
+    p.eq(`${b}×${h}: Karte „Robby“ antippen → Saugroboter in „Haushalt“`, await sprungZiel(s), { hash: "#haushalt", seite: "haushalt", oben: true, geblaettert: true });
+    // Fehler: Band oben – antippen führt ebenso hin; steht man schon in „Haushalt“ (oben), blättert es dorthin
+    d.zustand = { code: 12, text: "Fehler", art: "fehler", modus: "saugen", leistung: "normal" }; d.fehler = { code: 5, text: "Hauptbürste blockiert", quelle: "roboter" };
+    await s.gehe("start"); await frisch(s);
+    await s.warte(() => !document.querySelector("#sa-band").hidden, { was: "Fehlerband" });
+    p.eq("Fehlerband: Link nach „Haushalt“", await s.js(() => [document.querySelector("#sa-band a").getAttribute("href"), document.querySelector("#sa-band a").dataset.sprung]), ["#haushalt", "sauger"]);
+    await s.tippe("#sa-band a");
+    await s.warte(() => location.hash === "#haushalt" && document.documentElement.dataset.seite === "haushalt", { was: "„Haushalt“ offen" }); await s.ruhe();
+    p.eq(`${b}×${h}: Fehlerband antippen → Saugroboter in „Haushalt“`, await sprungZiel(s), { hash: "#haushalt", seite: "haushalt", oben: true, geblaettert: true });
+    await s.js(() => { document.querySelector("#sa-teil").closest(".spalte").scrollTop = 0; scrollTo(0, 0); });
+    await s.tippe("#sa-band a"); await s.ruhe();
+    p.eq(`${b}×${h}: Fehlerband in „Haushalt“ selbst: blättert zum Saugroboter`, await sprungZiel(s), { hash: "#haushalt", seite: "haushalt", oben: true, geblaettert: true });
+    // über die Leiste beginnt „Haushalt“ oben (der Sprung gilt nur einmal)
+    await s.gehe("wetter"); await s.gehe("haushalt"); await s.ruhe();
+    p.eq(`${b}×${h}: „Haushalt“ über die Leiste beginnt oben`, (await sprungZiel(s)).geblaettert, false);
+    d.zustand = { code: 8, text: "in der Station", art: "station", modus: "saugen", leistung: "normal" }; d.fehler = null;
+    await s.zu();
+  }
+
+  // ---------- Sprung beim Kaltstart (Lesezeichen „#robby“): Der Saugroboter antwortet vor dem Lichtdienst – Aufgaben, Katzen und
+  // Haus erscheinen erst danach über ihm. Die Gruppe bleibt trotzdem oben im Bild, auch ohne Scroll-Anchoring (Safari am iPad) und
+  // wenn sie beim Sprung schon ganz oben stand (Scroll 0); nach eigener Bedienung blättert die Seite nicht mehr von selbst
+  {
+    // in der Seite: in welcher Reihenfolge Saugroboter und Aufgaben erscheinen; __ohneAnker: Scroll-Anchoring aus
+    const folge = () => { window.__folge = []; new MutationObserver(() => { const f = window.__folge;
+      if (!f.includes("sa") && document.querySelector("#sa-oben .sa-oben")) f.push("sa"); if (!f.includes("hh") && document.querySelector("#hh-l .hh-z")) f.push("hh"); }).observe(document, { subtree: true, childList: true });
+      if (window.__ohneAnker) document.addEventListener("DOMContentLoaded", () => { for (const e of [document.documentElement, document.body, ...document.querySelectorAll(".spalte")]) e.style.overflowAnchor = "none"; }); };
+    const liste = Array.from({ length: 7 }, (_, i) => ({ id: (i + 1).toString(16).padStart(12, "0"), name: "Aufgabe " + (i + 1), tage: 7, wer: "", dran: null, zuletzt: U - (i + 2) * 24 * STD, hinweis: "", link: "" }));
+    // Lichtdienst, der /kater erst nach 0,6 s beantwortet (Aufgaben, Futter und Klo, Gäste-WLAN)
+    const spaet = [u => u.origin === L, async a => {
+      if (a.methode !== "OPTIONS" && a.kopf["x-castle-pass"] === LP && a.url.pathname === "/kater") {
+        await new Promise(r => setTimeout(r, 600));
+        return { status: 200, kopf, json: { futter: U - STD, klo: U - STD, wlan: true, notizen: [], absender: [], haushalt: liste } };
+      }
+      return lichtQuelle[1](a);
+    }];
+    for (const [b, h, anker] of [[390, 844, true], [390, 844, false], [1180, 820, false]]) {
+      const name = `${b}×${h}${anker ? "" : " ohne Scroll-Anchoring"}`, d = sauger({ wartung: wartung() });
+      const s = await p.seite({ hash: "robby", breite: b, hoehe: h, speicher: { lichtPass: sp(LP) }, vorher: anker ? folge : `() => { window.__ohneAnker = true; (${folge})(); }`,
+        quellen: [datei("sauger", { url: S }), datei("licht", { url: L }), d.quelle, spaet] });
+      d.s = s;
+      await s.warte(() => window.__folge.length === 2 && document.querySelectorAll("#hh-l .hh-z").length === 7, { was: "Saugroboter und Aufgaben" }); await s.ruhe();
+      p.eq(`${name}: Kaltstart „#robby“ – der Saugroboter steht vor den Aufgaben da, Katzen und Haus kommen danach`, [await s.js(() => window.__folge), await s.sichtbar('.petb[data-art="futter"]'), await s.sichtbar("#pill-wlan")], [["sa", "hh"], true, true]);
+      p.eq(`${name}: Aufgaben, Katzen und Haus erscheinen darüber – die Gruppe des Saugroboters bleibt oben im Bild`, await sprungZiel(s), { hash: "#haushalt", seite: "haushalt", oben: true, geblaettert: true });
+      // eigene Bedienung (Taste): danach blättert die Seite nicht mehr von selbst, auch wenn sich darüber etwas ändert
+      await s.taste("Shift");
+      await s.js(() => { document.querySelector("#sa-teil").closest(".spalte").scrollTop = 0; scrollTo(0, 0); const e = document.querySelector("#hh-leer"); e.textContent = "Probe"; e.hidden = false; });
+      await bilder(s); await s.ruhe();
+      p.eq(`${name}: nach eigener Bedienung bleibt die Seite stehen, wo man sie hinblättert`, (await sprungZiel(s)).geblaettert, false);
+      await s.zu();
+    }
+  }
+
   // ---------- Besuchsmodus (auf dem Gerät gemerkt): bedienbar, aber ohne Einrichten/Löschen und ohne Hinweis, wann niemand da ist
   {
     const d = sauger({ automatik: { an: true, ab: "09:00", raeume: [], nurNachTag: true, geplant: { von: U + 90 * MIN, bis: U + 300 * MIN }, ruht: "Besuch", laeuft: false }, planT: U });
@@ -431,7 +547,7 @@ export default async function (p) {
     await s.warte(() => !!document.querySelector("#sa-oben .sa-oben"), { was: "Zustand" });
     p.eq("Besuchsmodus: der Dienst erfährt es mit dem Abruf (besuch=1)", new URL(gesendet(s, "/status")[0].url).search, "?besuch=1");
     const a = await automatik(s), v = await sicht(s);
-    p.eq("Besuchsmodus: Automatik ruht, kein Zeitpunkt, kein „außer Haus“", [a.plan, a.text, /außer Haus/.test(await s.text('section[data-seite="robby"]')) || /12:00|15:30/.test(await s.text("#sa-oben") + await s.text("#sa-au .sa-plan"))], ["Ruht im Besuchsmodus", "Saugen in den Zeitfenstern der Heizungs-Absenkunghöchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter 30 %", false]);
+    p.eq("Besuchsmodus: Automatik ruht, kein Zeitpunkt, kein „außer Haus“", [a.plan, a.text, /außer Haus/.test(await s.text("#sa-teil")) || /12:00|15:30/.test(await s.text("#sa-oben") + await s.text("#sa-au .sa-plan"))], ["Ruht im Besuchsmodus", "Saugen in den Zeitfenstern der Heizungs-Absenkunghöchstens einmal am Tag · nie im Besuchsmodus, nicht bei Fehler oder Akku unter 30 %", false]);
     p.eq("Besuchsmodus: kein „Zugang löschen“, Start bleibt möglich", [v.konto, v.knoepfe], ["Roborock-Konto a…@e….com", ["Alles saugen"]]);
     d.verloren = true;
     await frisch(s);

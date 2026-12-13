@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Münchner Bäder (SWM): Auslastung mitschreiben, Öffnungszeiten und Hinweise lesen
-   -> data/baeder.json (für die Seite „Bäder“) und data/baeder/JJJJ-MM.json (Verlauf, nur für die Auswertung).
+   -> data/baeder.json (für den Teil „Bäder“ der Seite „Auslastung“) und data/baeder/JJJJ-MM.json (Verlauf, nur für die Auswertung).
 
 Gelesen werden alle Bäder der Liste SEITEN. Welche davon die Seite zeigt, wählt man auf dem Gerät – das Projekt erfährt es nicht.
 

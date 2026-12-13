@@ -1,5 +1,5 @@
 // Datenstand (data/quellen.json, scripts/datenstand.py): Kasten auf „Haushalt“, Hinweis auf der Übersicht nur bei roten Quellen,
-// „Stand …“ der Reiter gelb, Live-Quellen des Geräts, Lesen (Projekt zuerst, dann Seite), Takt, kaputte Dateien, Nachtgrenzen,
+// „Stand …“ der Reiter gelb (auf „Auslastung“ je Teil, der verborgene als Punkt am Umschalter), Live-Quellen des Geräts, Lesen (Projekt zuerst, dann Seite), Takt, kaputte Dateien, Nachtgrenzen,
 // Besuchsmodus, Handy – und dieselbe Rechnung wie der Selbsttest (Gleichlauf mit scripts/datenstand.py). Alles erfunden; die
 // Vorlage pruefung/vorlagen/quellen-beispiel.json nutzt auch der Python-Prüflauf (Teil „datenstand“).
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -104,6 +104,24 @@ export default async function (p) {
       ["gelb | Bäder-Auslastung |  | Stand vor 1 h", true]);
     p.eq("in 50 min: alle 15 min neu gelesen (3 weitere Abrufe)", s.an(ROH).length, 4);
     p.eq("Seite gestartet (Wächter still)", await bereit(s), true);
+    await s.zu();
+  }
+
+  // ---------- Auslastung: „Stand …“ je Teil (die Quellen nennen weiter die Reiter „baeder“ und „pr“); der verborgene Teil zeigt
+  // eine gelbe/rote Quelle als Punkt an seinem Knopf im Umschalter (Titel: welche) – nicht als gelbe Zeile
+  {
+    const s = await oeffne(p, [projekt(VORLAGE), seite({ v: 1, quellen: {} })], { hash: "auslastung" });
+    const punkte = () => s.js(() => [...document.querySelectorAll("#ausl-um button")].map(b => b.dataset.teil + (b.classList.contains("ds-hin") ? " ● " + b.title : "")));
+    const nach = () => s.js(() => getComputedStyle(document.querySelector("#pr-stand"), "::after").content);
+    p.eq("Auslastung mit „Bäder“: P+R (verborgen, rot) als Punkt am Umschalter, Bäder ohne; „Stand“ der Bäder ungefärbt",
+      [await punkte(), await farbe(s, "#bd-stand") === GELB, await gelbe(s)], [["baeder", "pr ● P+R-Auslastung nicht aktuell"], false, ["pr-stand: P+R-Auslastung nicht aktuell", "wetter: Pollenflug nicht aktuell"]]);
+    p.eq("der Punkt ist gelb", await s.js(() => getComputedStyle(document.querySelector("#ausl-t-pr"), "::after").backgroundColor), GELB);
+    await s.tippe("#ausl-t-pr");
+    await s.warte(() => !document.querySelector("#ausl-pr").hidden, { was: "Teil „P+R“" });
+    p.eq("umgeschaltet auf „P+R“: kein Punkt, „Stand …“ von P+R gelb mit dem Zusatz", [await punkte(), await farbe(s, "#pr-stand"), await nach()], [["baeder", "pr"], GELB, '" · P+R-Auslastung nicht aktuell"']);
+    // nach 50 min ist auch die Bäder-Auslastung (62 min) gelb – „Bäder“ ist verborgen: Punkt an seinem Knopf
+    await s.zeit(50 * MIN);
+    p.eq("50 min später: Bäder (verborgen) gelb → Punkt am Knopf „Bäder“", [await punkte(), (await gelbe(s)).includes("bd-stand: Bäder-Auslastung nicht aktuell")], [["baeder ● Bäder-Auslastung nicht aktuell", "pr"], true]);
     await s.zu();
   }
 
@@ -336,10 +354,10 @@ export default async function (p) {
         schrift: parseFloat(getComputedStyle(document.querySelector("#datenstand .ds-z")).fontSize) };
     });
     p.eq(`${name} ${b}×${h}: Pille im Bild, kein seitliches Blättern, Zeilen im Kasten, Schrift ≥ 12 px`, [pr, m.quer, m.raus, m.drin, m.schrift >= 12], [true, false, [], true, true]);
-    for (const r of ["pr", "wetter"]) {
-      await s.gehe(r);
-      const q = await s.js(r => { const k = document.querySelector(`section[data-seite="${r}"]>h2>small`), h = k.parentElement.getBoundingClientRect();
-        return { alt: k.classList.contains("ds-alt"), quer: document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth, drin: h.left >= 0 && h.right <= innerWidth + 0.5 }; }, r);
+    for (const [r, stand] of [["pr", "#pr-stand"], ["wetter", 'section[data-seite="wetter"]>h2>small']]) {
+      await s.gehe(r);   // „#pr“: Seite „Auslastung“ mit dem Teil „P+R“
+      const q = await s.js(w => { const k = document.querySelector(w), h = k.parentElement.getBoundingClientRect();
+        return { alt: k.classList.contains("ds-alt"), quer: document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth, drin: h.left >= 0 && h.right <= innerWidth + 0.5 }; }, stand);
       p.eq(`${name} ${b}×${h}: „${r}“ mit gelbem Stand und Zusatz, kein seitliches Blättern`, [q.alt, q.quer, q.drin], [true, false, true]);
     }
     await s.zu();

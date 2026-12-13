@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """P+R-Anlagen (P+R Park & Ride GmbH): Auslastung mitschreiben und auswerten
-   -> data/pr.json (für den Reiter „P+R“) und data/pr/JJJJ-MM.json (Rohverlauf, nur für die Auswertung).
+   -> data/pr.json (für den Teil „P+R“ der Seite „Auslastung“) und data/pr/JJJJ-MM.json (Rohverlauf, nur für die Auswertung).
 
 Gelesen werden alle Anlagen mit Zählung (ANLAGEN). Welche davon die Seite zeigt, wählt man auf dem Gerät – das Projekt
 erfährt es nicht. Ereignisse (data/ereignisse.json aus scripts/fetch_ereignisse.py) gehören zu jeder Anlage, deren Bahnhof

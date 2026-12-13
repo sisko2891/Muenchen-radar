@@ -1,12 +1,13 @@
-/* Seite „Bäder“ (Münchner Bäder der SWM): Auslastung, Verlauf heute, üblicher Wert und Prognose, Öffnungszeiten, Hinweise.
+/* Seite „Auslastung“, Teil „Bäder“ (Münchner Bäder der SWM): Auslastung, Verlauf heute, üblicher Wert und Prognose, Öffnungszeiten, Hinweise.
    Alles kommt aus data/baeder.json vom Datenabgleich (scripts/fetch_baeder.py): alle Bäder mit Bereichen, Zeiten, Hinweisen,
    dem Durchschnitt je Wochentag und Stunde (Stundenwert = Mittel der Messungen von h:00 bis h:59), den Stundenwerten von heute und dem jüngsten Wert („letzter“, alle 15 min).
    Die Zählung selbst lässt die SWM im Browser nur von ihrer eigenen Seite lesen – das Gerät fragt dort nicht an. Damit
    dieser Wert nicht auf die nächste Veröffentlichung der Seite wartet (etwa alle 3 Stunden), liest die Seite die
    Datei direkt aus dem Projekt (ROH) und nimmt die mitveröffentlichte Fassung nur als Reserve.
    Welche Bäder hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „baeder“).
-   Das Projekt selbst kennt die Auswahl nicht.
-   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, seite, berlinMinutes, bTag, wTag. */
+   Das Projekt selbst kennt die Auswahl nicht. Abgerufen und gezeichnet wird nur, solange der Teil zu sehen ist (app.js teilOffen:
+   Seite „Auslastung“ offen und „Bäder“ gewählt) – beim Umschalten ruft app.js baederAuf.
+   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, teilOffen, berlinMinutes, bTag, wTag. */
 (()=>{
 "use strict";
 // die Auswertung im Projekt selbst (GitHub): Adresse aus der der Seite abgeleitet, lokal und anderswo gibt es sie nicht
@@ -357,7 +358,7 @@ function wahlHtml(e){
     `</div><p>Bis zu ${MAX_WAHL} Bäder. Die Auswahl bleibt auf diesem Gerät.${e.wahl.length?' <button type="button" class="bd-knopf" data-bd="fertig">Fertig</button>':""}</p>`;
 }
 function zeichnen(){
-  const sec=document.querySelector('section[data-seite="baeder"]');if(!sec)return;
+  const sec=document.querySelector('section[data-teil="baeder"]');if(!sec)return;
   if(!gebunden){gebunden=true;sec.addEventListener("click",klick);}
   const e=einst(), baeder=gewaehlt(), auf=!!D&&(wahlAuf||!baeder.length);
   const st=$("#bd-stand");
@@ -405,20 +406,20 @@ function klick(ev){
 }
 
 /* ---------- Takt ---------- */
-// Aufruf beim Öffnen der Seite (Router in app.js)
+// Aufruf beim Öffnen der Seite bzw. beim Umschalten auf „Bäder“ (app.js auslAuf)
 window.baederAuf=()=>{
   for(const k of Object.keys(sicht))sicht[k].tag=null;   // wieder „heute“
   wahlAuf=false;jetztSetzen();zeichnen();
   datenLaden().then(zeichnen);
 };
-// solange die Seite offen ist: jede Minute neu zeichnen (Uhrzeit, „geöffnet“), alle 5 min die Daten neu lesen
+// solange der Teil zu sehen ist: jede Minute neu zeichnen (Uhrzeit, „geöffnet“), alle 5 min die Daten neu lesen
 setInterval(()=>{
   try{
-    if(document.hidden||seite!=="baeder")return;
+    if(document.hidden||!teilOffen("baeder"))return;
     jetztSetzen();zeichnen();
     if(navigator.onLine!==false)datenLaden().then(zeichnen);
   }catch{}
 },60e3);
 // andere Fenstergröße (Gerät gedreht): Die Verläufe passen sich ihrer Fläche an
-addEventListener("resize",()=>{try{if(seite==="baeder"&&!document.hidden)zeichnen();}catch{}});
+addEventListener("resize",()=>{try{if(teilOffen("baeder")&&!document.hidden)zeichnen();}catch{}});
 })();
