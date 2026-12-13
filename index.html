@@ -1539,9 +1539,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .kz .duft path{animation:kz-dampf 2.4s ease-in-out infinite} .kz .duft path:nth-child(2){animation-delay:-.8s} .kz .duft path:nth-child(3){animation-delay:-1.6s}
 .kz .flimmer{animation:kz-dampf 1.8s ease-in-out infinite} .kz .funken{animation:kz-puls .8s ease-in-out infinite}
 .kz .blitz{animation:kz-puls 1.6s ease-in-out infinite} .kz .zitter{animation:kz-wind .5s linear infinite}
-/* Störung: die Kelle schwingt leicht um die Pfote · Robby-Fehler: die Pfote kratzt, die Fragezeichen pulsen · Aufgaben: der Staubwedel
-   wedelt um die Pfote, Staubwölkchen atmen (eigene Gruppen um Pfote und Beiwerk: .pfote trägt den Auftritt) */
-.kz .kelle{transform-box:view-box;transform-origin:183px 82px;animation:kz-kelle 1.8s ease-in-out infinite} @keyframes kz-kelle{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(5deg)}}
+/* Störung: die Strahlen der blauen Rundumleuchte blinken links und rechts im Wechsel · Robby-Fehler: die Pfote kratzt, die Fragezeichen
+   pulsen · Aufgaben: der Staubwedel wedelt um die Pfote, Staubwölkchen atmen (eigene Gruppen um Pfote und Beiwerk: .pfote trägt den Auftritt) */
+.kz .blau path{animation:kz-blau .9s steps(1) infinite} .kz .blau path:nth-child(2){animation-delay:-.45s} @keyframes kz-blau{50%{opacity:.12}}
 .kz .kratz{animation:kz-kratz .45s ease-in-out infinite} @keyframes kz-kratz{50%{transform:translate(-2px,3px)}}
 .kz .frage text{animation:kz-puls 1.6s ease-in-out infinite} .kz .frage text:nth-child(2){animation-delay:-.8s}
 .kz .wedel{transform-box:view-box;transform-origin:177px 84px;animation:kz-wedel 1.1s ease-in-out infinite} @keyframes kz-wedel{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(5deg)}}
