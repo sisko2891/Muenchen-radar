@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Wöchentlicher Selbsttest: prüft von außen, ob Seite, Datenabgleich und alle Dienste laufen -> data/selbsttest.json.
+"""Wöchentlicher Selbsttest: prüft von außen, ob Seite, Datenabgleich, Datenquellen (Datenstand) und alle Dienste laufen
+-> data/selbsttest.json.
 
 Die Datei ist öffentlich (die Seite zeigt bei einem Fehler einen Hinweis an der Wand). Sie enthält deshalb nur neutrale
 Texte („Heizung: Anmeldung bei tado erneuern“) – keine Zeiten von Diensten, keine Inhalte, keinen Pausen-Zustand.
@@ -14,6 +15,8 @@ import hashlib, json, os, re, sys, urllib.error, urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import datenstand
 
 WURZEL = Path(__file__).resolve().parent.parent
 OUT = WURZEL / "data" / "selbsttest.json"
@@ -237,6 +240,26 @@ def db_pruefen(t, soll, s4, jetzt):
         else "S4-Zähler bekommt keine Echtzeit der DB (Reserve) mehr" if not echt else "S4-Zähler bekommt den Fahrplan der DB (Reserve) nicht mehr")
 
 
+def datenstand_pruefen(t, seite, repo, jetzt):
+    """Datenstand der öffentlichen Quellen (data/quellen.json): je Quelle, die nicht grün ist, ein Punkt mit neutralem Text –
+    Stufe und Text nach derselben Regel wie die Seite (scripts/datenstand.py). Gelesen wird zuerst der Stand im Projekt
+    (der Zählauftrag speichert alle 15 min, veröffentlicht wird nur etwa alle 2,5 h), sonst die veröffentlichte Fassung."""
+    alle = None
+    for url in ([f"https://raw.githubusercontent.com/{repo}/main/data/quellen.json"] if repo else []) + [seite + "data/quellen.json"]:
+        c, _, d = holen(url)
+        alle = datenstand.lesen(d) if c == 200 else None     # wie die Seite: nur brauchbare Einträge mit gültigem Schlüssel
+        if alle:
+            break
+    if not alle:
+        t.p("datenstand", False, "Datenstand der Quellen fehlt oder ist nicht lesbar")
+        return
+    auffaellig = datenstand.bewerten(alle, jetzt)
+    for k, _, text in auffaellig:
+        t.p("daten-" + k, False, text)
+    if not auffaellig:
+        t.p("datenstand", True, "Datenquellen aktuell")
+
+
 def main():
     jetzt = datetime.now(timezone.utc)
     if os.environ.get("SELBSTTEST_ANLASS") == "zeitplan" and OUT.exists():
@@ -258,6 +281,7 @@ def main():
     soll = holen(seite + "data/s4-soll.json")
     fahrplan_pruefen(t, soll, s4, jetzt)
     db_pruefen(t, soll, s4, jetzt)
+    datenstand_pruefen(t, seite, repo, jetzt)
     ok = all(p["ok"] for p in t.punkte)
     if os.environ.get("GITHUB_OUTPUT"):   # nur ein echter Test bewertet den Lauf (ein übersprungener meldet nichts doppelt)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:

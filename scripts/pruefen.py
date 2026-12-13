@@ -176,6 +176,13 @@ def netz_sperren():
     socket.getaddrinfo = gesperrt
 
 
+def datei_inhalt(pfad):
+    try:
+        return pfad.read_bytes()
+    except OSError:
+        return None
+
+
 def main():
     netz_sperren()
     teile = sys.argv[1:] or sorted(f.stem for f in (HIER / "pruefteile").glob("*.py") if not f.name.startswith("_"))
@@ -183,6 +190,12 @@ def main():
     if not teile:
         p.fehl += 1
         print("FEHLER: keine Teile gefunden (scripts/pruefteile/)")
+    # Datenstand (scripts/datenstand.py): Die Abrufskripte tragen jeden Versuch ein – im Prüflauf nur in eine Wegwerf-Datei;
+    # die echte data/quellen.json muss am Ende Zeichen für Zeichen dieselbe sein
+    echt = HIER.parent / "data" / "quellen.json"
+    echt_vorher = datei_inhalt(echt)
+    ablage = tempfile.TemporaryDirectory(prefix="pruefen-datenstand-")
+    os.environ["QUELLEN_DATEI"] = str(Path(ablage.name) / "quellen.json")
     for teil in teile:
         p.teil = teil
         sys.argv = ["pruefen"]           # neutral: Skripte, die argv lesen, sollen keine Datei nach dem Teil benennen
@@ -195,6 +208,9 @@ def main():
         if p.ok + p.fehl == vorher:
             p.fehl += 1
             print(f"FEHLER {teil}: keine einzige Prüfung gelaufen")
+    ablage.cleanup()
+    p.teil = "pruefen"
+    p.eq("echte data/quellen.json unverändert (Prüfläufe schreiben nur in Wegwerf-Dateien)", datei_inhalt(echt) == echt_vorher, True)
     print(f"{p.ok} Prüfungen in Ordnung, {p.fehl} fehlgeschlagen")
     sys.exit(1 if p.fehl else 0)
 

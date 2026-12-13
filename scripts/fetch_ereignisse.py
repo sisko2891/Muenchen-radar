@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Veranstaltungen an großen Orten in München -> data/ereignisse.json (nur für die P+R-Auswertung in scripts/fetch_pr.py).
 
-Quellen – jede mit eigenem Stand; fällt eine aus oder liefert sie nichts, bleibt ihr letzter Stand:
+Quellen – jede mit eigenem Stand; fällt eine aus oder liefert sie plötzlich nichts mehr (keine Termine, obwohl von ihr
+künftige bekannt waren), bleibt ihr letzter Stand. Eine gültige Antwort ohne Termine ist sonst ein Erfolg (Sommerpause,
+neue Saison noch nicht eingetragen):
   fussball     OpenLigaDB (frei, ODbL): Heimspiele des FC Bayern in Bundesliga, DFB-Pokal und Champions League (Allianz
                Arena). Der Wettbewerb „ucl2026“ ist ein Duplikat mit Platzhaltern und bleibt außen vor, ebenso Endspiele
                an neutralen Orten. Stehen alle Spiele eines Bundesliga-Spieltags (bis 32) zur selben Zeit, ist die Zeit ein
@@ -21,11 +23,14 @@ Aufruf:  fetch_ereignisse.py              -> aus dem Netz
          fetch_ereignisse.py --test DIR   -> Quellen aus DIR: fussball_team.json, fussball_bl1_<Saison>.json,
                                              eishockey_del.json, olympiapark_<Seite>.html (Test)
 Umgebung (nur Test): EREIGNISSE_OUT (Zielordner statt data/), EREIGNISSE_JETZT (Zeitpunkt, ISO, Ortszeit München)
+Datenstand beim Test: QUELLEN_DATEI, sonst EREIGNISSE_OUT/quellen.json, sonst nichts (nie data/quellen.json)
 """
-import hashlib, html, json, os, re, sys, time, urllib.request
+import contextlib, hashlib, html, json, os, re, sys, time, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import datenstand
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 OUT = Path(os.environ.get("EREIGNISSE_OUT") or DATA)
@@ -362,43 +367,50 @@ def main():
     alt_quellen = alt.get("quellen") if isinstance(alt.get("quellen"), dict) else {}
     liste = [e for e in alt.get("liste") or [] if isinstance(e, dict) and gueltig(e)] if isinstance(alt.get("liste"), list) else []
     quellen, gefragt, ausgefallen = {}, 0, 0
-    for name, fn, netz in QUELLEN:
-        vor = alt_quellen.get(name) if isinstance(alt_quellen.get(name), dict) else {}
-        if netz:
+    # Datenstand (data/quellen.json): je gefragter Quelle ein Eintrag „ereignisse-<Name>“; die Versuche bleiben offen, bis
+    # ereignisse.json geschrieben ist (scheitert das, steht dort kein Erfolg, sondern „intern“)
+    with contextlib.ExitStack() as stapel:
+        for name, fn, netz in QUELLEN:
+            vor = alt_quellen.get(name) if isinstance(alt_quellen.get(name), dict) else {}
+            if netz:
+                try:
+                    frisch = zeit.astimezone(timezone.utc) - datetime.fromisoformat(vor["stand"]).astimezone(timezone.utc) < timedelta(hours=ABSTAND_H)
+                except (KeyError, TypeError, ValueError):
+                    frisch = False
+                if frisch:
+                    quellen[name] = {"stand": vor["stand"], "ok": bool(vor.get("ok"))}
+                    print(f"{name}: zuletzt vor weniger als {ABSTAND_H} h gefragt – letzter Stand bleibt")
+                    continue
+                gefragt += 1
+            abruf = stapel.enter_context(datenstand.Abruf("ereignisse-" + name, zeit, OUT, test=TEST is not None))
             try:
-                frisch = zeit.astimezone(timezone.utc) - datetime.fromisoformat(vor["stand"]).astimezone(timezone.utc) < timedelta(hours=ABSTAND_H)
-            except (KeyError, TypeError, ValueError):
-                frisch = False
-            if frisch:
-                quellen[name] = {"stand": vor["stand"], "ok": bool(vor.get("ok"))}
-                print(f"{name}: zuletzt vor weniger als {ABSTAND_H} h gefragt – letzter Stand bleibt")
+                neu = [e for e in fn(heute) if gueltig(e)]
+                # keine Termine: verdächtig nur, wenn von dieser Quelle künftige bekannt waren (sonst Sommerpause o. Ä.)
+                if not neu and any(e["quelle"] == name and letzter_tag(e) >= heute for e in liste):
+                    raise datenstand.Leer("keine Einträge")
+                abruf.ok(anzahl=len(neu))
+            except Exception as e:
+                print(f"{name}: nicht lesbar ({type(e).__name__}) – letzter Stand bleibt")
+                quellen[name] = {"stand": iso(zeit), "ok": False}
+                ausgefallen += 1
+                abruf.ausnahme(e)
                 continue
-            gefragt += 1
-        try:
-            neu = [e for e in fn(heute) if gueltig(e)]
-            if not neu:
-                raise ValueError("keine Einträge")
-        except Exception as e:
-            print(f"{name}: nicht lesbar ({type(e).__name__}) – letzter Stand bleibt")
-            quellen[name] = {"stand": iso(zeit), "ok": False}
-            ausgefallen += 1
-            continue
-        ids = {e["id"] for e in neu}
-        # Vergangenes dieser Quelle bleibt (für die Wirkungsmessung), Künftiges ersetzt der neue Stand
-        liste = [e for e in liste if e["quelle"] != name or (e["id"] not in ids and letzter_tag(e) < heute)] + neu
-        quellen[name] = {"stand": iso(zeit), "ok": True}
-        print(f"{name}: {len(neu)} Einträge")
-    eindeutig = {}
-    for e in liste:
-        if (heute - letzter_tag(e)).days <= HALTEN:
-            eindeutig[e["id"]] = e
-    liste = sorted(eindeutig.values(), key=lambda e: (e["tag"], -1 if e["beginn"] is None else e["beginn"], e["ort"], e["titel"], e["id"]))
-    orte = {k: {"lat": v[0], "lon": v[1]} for k, v in ORTE.items()}
-    if not gefragt and alt.get("liste") == liste and alt.get("orte") == orte:
-        print("nichts Neues – nichts geschrieben")
-    else:
-        schreiben(OUT / "ereignisse.json", {"v": 1, "stand": iso(zeit), "quellen": quellen, "orte": orte, "liste": liste})
-        print("gespeichert:", len(liste), "Ereignisse, davon künftig", sum(1 for e in liste if letzter_tag(e) >= heute))
+            ids = {e["id"] for e in neu}
+            # Vergangenes dieser Quelle bleibt (für die Wirkungsmessung), Künftiges ersetzt der neue Stand
+            liste = [e for e in liste if e["quelle"] != name or (e["id"] not in ids and letzter_tag(e) < heute)] + neu
+            quellen[name] = {"stand": iso(zeit), "ok": True}
+            print(f"{name}: {len(neu)} Einträge")
+        eindeutig = {}
+        for e in liste:
+            if (heute - letzter_tag(e)).days <= HALTEN:
+                eindeutig[e["id"]] = e
+        liste = sorted(eindeutig.values(), key=lambda e: (e["tag"], -1 if e["beginn"] is None else e["beginn"], e["ort"], e["titel"], e["id"]))
+        orte = {k: {"lat": v[0], "lon": v[1]} for k, v in ORTE.items()}
+        if not gefragt and alt.get("liste") == liste and alt.get("orte") == orte:
+            print("nichts Neues – nichts geschrieben")
+        else:
+            schreiben(OUT / "ereignisse.json", {"v": 1, "stand": iso(zeit), "quellen": quellen, "orte": orte, "liste": liste})
+            print("gespeichert:", len(liste), "Ereignisse, davon künftig", sum(1 for e in liste if letzter_tag(e) >= heute))
     if ausgefallen:
         raise SystemExit(f"{ausgefallen} Quelle(n) ausgefallen – ihr letzter Stand bleibt")
 

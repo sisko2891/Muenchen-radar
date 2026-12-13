@@ -91,6 +91,9 @@ function uhrSkript(start) {
     },
     // Uhr auf einen festen Zeitpunkt stellen, ohne Zeitgeber auszulösen (vor dem Laden der Seite gedacht)
     auf(t) { versatz = merk(t - D.now()); for (const x of uhren.values()) { echtClrT(x.h); stellen(x); } },
+    // die Uhr des Geräts wird verstellt (ging vor, wird zurückgestellt): Date springt um ms, die Zeitgeber laufen weiter wie
+    // bisher – im Browser hängen sie nicht an der Uhrzeit
+    springe(ms) { versatz = merk(versatz + ms); for (const x of uhren.values()) { echtClrT(x.h); x.um += ms; stellen(x); } },
   };
 }
 

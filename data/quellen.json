@@ -1,0 +1,32 @@
+{"v":1,"quellen":{
+"baeder":
+{"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8}},
+"baeder-seiten":
+{"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720}},
+"bergson":
+{"name":"Bergson-Programm","reiter":"freizeit","grenze":{"tag":1440}},
+"ereignisse-eishockey":
+{"name":"Eishockeyspiele","reiter":null,"grenze":{"tag":1440}},
+"ereignisse-fussball":
+{"name":"Fußballspiele","reiter":null,"grenze":{"tag":1440}},
+"ereignisse-hand":
+{"name":"Veranstaltungsliste von Hand","reiter":null,"grenze":{"tag":1440}},
+"ereignisse-olympiapark":
+{"name":"Olympiapark-Veranstaltungen","reiter":null,"grenze":{"tag":1440}},
+"ereignisse-wiesn":
+{"name":"Wiesn-Termine","reiter":null,"grenze":{"tag":1440}},
+"ferien":
+{"name":"Schulferien","reiter":null,"grenze":{"tag":10080}},
+"kino":
+{"name":"Kinopreise","reiter":"freizeit","grenze":{"tag":1440}},
+"kino-events":
+{"name":"Kino-Events","reiter":"freizeit","grenze":{"tag":1440}},
+"kino-germering":
+{"name":"Kino Germering","reiter":"freizeit","grenze":{"tag":1440}},
+"pollen":
+{"name":"Pollenflug","reiter":"wetter","grenze":{"tag":1440}},
+"pr":
+{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7}},
+"s4-soll":
+{"name":"S4-Sollfahrplan","reiter":"s4","grenze":{"tag":21600}}
+}}

@@ -243,8 +243,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # geänderte öffentliche Daten
-          # nur die Dateien, die dieser Abgleich schreibt – Adressdateien der Dienste, Soll-Fahrplan und Selbsttest nie
-          for f in programm ferien pollen kino kino-germering baeder pr ereignisse; do [ -f "data/$f.json" ] && git add "data/$f.json"; done
+          # nur die Dateien, die dieser Abgleich schreibt – Adressdateien der Dienste, Soll-Fahrplan und Selbsttest nie;
+          # quellen = Datenstand je Quelle (scripts/datenstand.py): ohne FETCH_HEAD – je Quelle eine eigene Zeile, so führt
+          # git die Einträge des Zählauftrags beim Speichern ohne Konflikt mit diesen zusammen
+          for f in programm ferien pollen kino kino-germering baeder pr ereignisse quellen; do [ -f "data/$f.json" ] && git add "data/$f.json"; done
           [ -d data/baeder ] && git add data/baeder     # Verlauf der Bäder-Auslastung (je Monat eine Datei)
           [ -d data/pr ] && git add data/pr             # Verlauf der P+R-Auslastung (je Monat eine Datei)
           # Sicherung: Verschlüsselte private Dateien werden nie (wieder) ins Projekt aufgenommen
@@ -262,6 +264,7 @@ jobs:
           find _site -name '*.enc.json' -delete     # private Ablagen gehören nie auf die öffentliche Seite
           rm -rf _site/data/baeder                  # Verlauf der Bäder-Auslastung: die Seite liest nur die Auswertung (baeder.json)
           rm -rf _site/data/pr                      # Verlauf der P+R-Auslastung: die Seite liest nur die Auswertung (pr.json)
+          # data/quellen.json (Datenstand je Quelle) bleibt: Seite und Selbsttest lesen sie
           # Ein Skript mit Syntaxfehler legte die Wand lahm (Versionsprüfung und Neuladen stecken in app.js): dann wird
           # nichts hochgeladen – die bisherige Fassung bleibt online, und der Lauf wird rot. Jedes Skript einzeln und alle
           # zusammen (ein doppelt vergebener Name in zwei Skripten stoppt im Browser das zweite).
@@ -319,9 +322,12 @@ jobs:
           # übernähme das Speichern eine Fassung ohne dessen letzten Wert
           # ohne --depth: eine flache Spitze hätte keine Vorfahren, und der Schutz in werkzeug/git-speichern.sh hielte den
           # Verlauf dann für neu angelegt (nichts gespeichert), sobald main während des Laufs weitergerückt ist
+          # dazu den Datenstand (data/quellen.json) – nur hier, vor dem ersten Skript dieses Auftrags: Er baut auf dem neuesten
+          # Eintrag auf (letzter Erfolg, Serie), und später holen hieße, den eigenen Eintrag der Bäder zu verwerfen
           if git fetch -q origin main 2>/dev/null; then
             git checkout FETCH_HEAD -- data/baeder.json 2>/dev/null || true
             git checkout FETCH_HEAD -- data/baeder 2>/dev/null || true
+            git checkout FETCH_HEAD -- data/quellen.json 2>/dev/null || true
           fi
           python3 scripts/fetch_baeder.py
       # eigener Schritt: fällt der Betreiber aus oder hängt er, bleibt der Wert der Bäder trotzdem (und umgekehrt)
@@ -360,6 +366,7 @@ jobs:
           [ -d data/baeder ] && git add data/baeder
           [ -f data/pr.json ] && git add data/pr.json
           [ -d data/pr ] && git add data/pr
+          [ -f data/quellen.json ] && git add data/quellen.json    # Datenstand (auch ein am Zeitlimit abgebrochener Versuch)
           AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0); echo "::add-mask::$AUTH"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
           # neutraler Text: nennt weder Quelle noch Anlage

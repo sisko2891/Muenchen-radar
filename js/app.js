@@ -889,7 +889,9 @@ binde("#pill-fenster","click",()=>{zeige("steuern");loadHeat();});
 /* ---------- Wöchentlicher Selbsttest (Ablauf „Wöchentlicher Selbsttest“ → data/selbsttest.json, öffentlich und neutral) ----------
    Ein Hinweis erscheint nur, wenn etwas nicht stimmt oder der letzte Test älter als 9 Tage ist; Antippen nennt die Punkte. */
 let selbst=null;
-const selbstFehler=()=>(selbst&&Array.isArray(selbst.punkte)?selbst.punkte:[]).filter(x=>x&&x.ok===false&&typeof x.text==="string").map(x=>x.text.slice(0,120));   // Anzahl ehrlich; angezeigt werden höchstens 10
+// Anzahl ehrlich; angezeigt werden höchstens 10. Ohne die Datenquellen („daten-…“): die zeigt der Datenstand (#pill-daten) selbst,
+// nach der Uhr – sonst stünde eine längst wieder frische Quelle bis zum nächsten Selbsttest eine Woche lang hier.
+const selbstFehler=()=>(selbst&&Array.isArray(selbst.punkte)?selbst.punkte:[]).filter(x=>x&&x.ok===false&&typeof x.text==="string"&&!(typeof x.k==="string"&&x.k.startsWith("daten-"))).map(x=>x.text.slice(0,120));
 function showSelbst(){
   const p=$("#pill-selbst"), t=Date.parse(selbst?.t), f=selbstFehler(), alt=Number.isFinite(t)&&Date.now()-t>9*864e5;if(!p)return;
   p.hidden=!selbst||!(f.length||alt);
@@ -899,6 +901,177 @@ async function loadSelbst(){try{const d=await getJSON("data/selbsttest.json");se
 binde("#pill-selbst","click",()=>{const f=selbstFehler();
   toast(f.length?f.slice(0,10).join(" · ")+(f.length>10?` · und ${f.length-10} weitere`:""):"Der letzte Selbsttest ist älter als 9 Tage – Ablauf „Wöchentlicher Selbsttest“ bei GitHub prüfen.");});
 setTimeout(loadSelbst,4000);setInterval(()=>{if(!document.hidden)loadSelbst();else showSelbst();},6*3600e3);
+/* ---------- Datenstand (Kasten auf „Haushalt“, Hinweis auf der Übersicht, „Stand …“ der Reiter; README „Datenstand“) ----------
+   data/quellen.json (scripts/datenstand.py): je öffentlicher Quelle des Datenabgleichs letzter Versuch, letzter Erfolg, Fehlerart
+   und Grenze. Gelesen wie die Bäder: zuerst aus dem Projekt (DS_ROH – der Zählauftrag speichert alle 15 min, veröffentlicht wird
+   nur etwa alle 2,5 h), sonst die mitveröffentlichte Fassung; 3 s nach dem Start, dann alle 15 min, solange die Seite sichtbar
+   ist. Die Stufe rechnet die Seite genau wie der Selbsttest (dsStufe = stufe() in scripts/datenstand.py), jede Minute neu aus der
+   Uhr des Geräts – die Grenze hängt von der Stunde jetzt ab (Nachtfenster).
+   - „Haushalt“: alle Quellen mit Punkt (grün, gelb, rot, grau = noch kein Stand), „Stand vor …“ und Grund bzw. Hinweis; darunter
+     die Quellen, die dieses Gerät selbst live abruft (dsLive: nur im Speicher der Seite, nie gespeichert oder gesendet).
+     Nichts davon ist privat: Dienste, Termine, Heizung, Licht, Robby und Musik stehen nicht darin (auch im Besuchsmodus gleich).
+   - Übersicht: keine Ampel – nur wenn eine Quelle rot ist, ein Hinweis neben dem des Selbsttests (#pill-daten); Antippen nennt die
+     Gründe und öffnet „Haushalt“.
+   - Reiter: das „Stand …“ oben wird gelb, solange eine Quelle dieses Reiters gelb oder rot ist (dahinter, welche).
+   Ein Fehler hier hält die Seite nie auf: Laden und Zeichnen fangen alles ab. */
+const DS_ROH=(()=>{const m=/^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname), repo=location.pathname.split("/")[1];
+  return m&&repo?`https://raw.githubusercontent.com/${m[1]}/${repo}/main/data/quellen.json`:null;})();
+const DS_TAKT=15*60e3;
+const DS_FEHLER={netz:"Quelle nicht erreichbar",http:"Quelle meldet Fehler",format:"Format der Quelle geändert?",leer:"Quelle liefert keine Daten",
+  zu_alt:"Quelle liefert nur veraltete Daten",abbruch:"Abruf abgebrochen – Zeitlimit?",intern:"Fehler im Abrufskript"};
+const DS_STUFEN=["rot","gelb","offen","gruen"], DS_PUNKT={rot:"nicht aktuell",gelb:"etwas veraltet",offen:"noch kein Stand",gruen:"aktuell"};
+// „Stand …“ je Reiter (sonst die Zeile neben der Überschrift der Seite)
+const DS_STAND={baeder:"#bd-stand",pr:"#pr-stand",s4:"#s4-stand"};
+let dsQ=null, dsVersuch=0, dsLaeuft=false, dsGelesen=false, dsSprung=false;   // brauchbare Einträge [{k,e}] (null: keine Fassung lesbar) · letzter Ladeversuch · Abruf läuft · schon einmal gelesen · nach „Haushalt“ zum Kasten
+const dsCmp=(a,b)=>a<b?-1:a>b?1:0;   // nach Zeichen (wie Python), nicht nach Sprache
+const dsGanz=(x,a,b)=>Number.isInteger(x)&&x>=a&&x<=b;
+// Zeitpunkt nur genau „JJJJ-MM-TTTHH:MM:SSZ“ und als Datum gültig (kein 30. Februar, kein 24:00) → ms, sonst null
+function dsZeit(s){
+  if(typeof s!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(s)||s.startsWith("0000"))return null;
+  try{const d=new Date(s);return d.toISOString().slice(0,19)+"Z"===s?d.getTime():null;}catch{return null;}
+}
+// brauchbar: Name, Grenze tag (Minuten), optional Nachtgrenze mit vollen Stunden – sonst wird der Eintrag übergangen
+function dsBrauchbar(e){
+  if(!e||typeof e!=="object"||Array.isArray(e)||typeof e.name!=="string"||!e.name)return false;
+  const g=e.grenze;if(!g||typeof g!=="object"||Array.isArray(g)||!dsGanz(g.tag,1,1e7))return false;
+  return !Object.hasOwn(g,"nacht")||(dsGanz(g.nacht,1,1e7)&&dsGanz(g.nacht_ab,0,24)&&dsGanz(g.nacht_bis,0,24));
+}
+// Nachtfenster der Quelle zur Stunde jetzt (München) offen? Über Mitternacht, wenn nacht_ab > nacht_bis
+function dsNacht(g,jetzt){
+  if(!Object.hasOwn(g,"nacht"))return false;
+  const h=+fmtT(jetzt).slice(0,2)%24, ab=g.nacht_ab, bis=g.nacht_bis;
+  return ab>bis?h>=ab||h<bis:ab<=h&&h<bis;
+}
+const dsGrenze=(g,jetzt)=>dsNacht(g,jetzt)?g.nacht:g.tag;   // Grenze in Minuten zur Stunde jetzt
+const dsAlter=(e,jetzt)=>{const t=dsZeit(e.erfolg);return t==null?null:Math.max(0,(jetzt-t)/60e3);};   // Minuten seit dem letzten Erfolg
+// Stufe: null (unbrauchbar) · offen · rot · gelb · gruen – genau wie stufe() in scripts/datenstand.py
+function dsStufe(e,jetzt){
+  if(!dsBrauchbar(e))return null;
+  if(dsZeit(e.versuch)==null&&dsZeit(e.erfolg)==null)return "offen";
+  const g=dsGrenze(e.grenze,jetzt), a=dsAlter(e,jetzt), serie=Number.isInteger(e.serie)?e.serie:0;
+  if(a==null||a>2*g)return "rot";
+  // zweimal hintereinander unbrauchbare Antwort – nicht im Nachtfenster: dort zählt nur das Alter
+  if(e.ok===false&&(e.fehler==="format"||e.fehler==="leer")&&serie>=2&&!dsNacht(e.grenze,jetzt))return "rot";
+  return a>g?"gelb":"gruen";
+}
+function dsGrund(e){
+  if(e.ok!==false)return "";
+  const f=e.fehler;
+  if(f==="http"&&dsGanz(e.code,100,599))return `${DS_FEHLER.http} (HTTP ${e.code})`;
+  return typeof f==="string"&&Object.hasOwn(DS_FEHLER,f)?DS_FEHLER[f]:"Abruf gescheitert";
+}
+const dsDauer=min=>{const m=Math.max(1,Math.floor(min));return m<60?`${m} min`:m<2880?`${Math.floor(m/60)} h`:`${Math.floor(m/1440)} Tagen`;};
+// eine Zeile zu einer Quelle, die nicht grün ist (dieselbe wie im Selbsttest); kurz: ohne Grund in Klammern (Pille der Übersicht)
+function dsMeldung(e,jetzt,kurz){
+  const s=dsStufe(e,jetzt), gr=dsGrund(e), kl=gr&&!kurz?` (${gr})`:"";
+  if(s==="offen")return `${e.name}: noch kein Abruf erfasst`;
+  const a=dsAlter(e,jetzt);
+  if(a==null)return `${e.name}: noch kein erfolgreicher Abruf${kl}`;
+  if(a>dsGrenze(e.grenze,jetzt))return kurz?`${e.name} seit ${dsDauer(a)} nicht aktuell`:`${e.name}: seit ${dsDauer(a)} nicht aktuell${kl}`;
+  return `${e.name}: ${gr||"nicht aktuell"}`;
+}
+// Inhalt einer Fassung → brauchbare Einträge (Schlüssel wie im Abgleich) oder null, wenn keiner brauchbar ist
+function dsLesen(d){
+  const q=d&&typeof d==="object"&&!Array.isArray(d)?d.quellen:null;
+  if(!q||typeof q!=="object"||Array.isArray(q))return null;
+  const l=Object.keys(q).filter(k=>/^[a-z0-9-]{1,40}$/.test(k)&&dsBrauchbar(q[k])).map(k=>({k,e:q[k]}));
+  return l.length?l:null;
+}
+async function dsLaden(){
+  if(dsLaeuft)return;
+  dsLaeuft=true;dsVersuch=Date.now();
+  let l=null;
+  for(const u of [DS_ROH,"data/quellen.json"]){if(!u||l)continue;try{l=dsLesen(await getJSON(u));}catch{}}
+  dsQ=l;dsGelesen=true;dsLaeuft=false;
+  dsZeigen();
+}
+// Quellen, die dieses Gerät selbst abruft: Name, Grenze in Minuten (nur nach einem Fehlschlag von Bedeutung). Gezeigt wird nur,
+// was seit dem Laden der Seite gefragt wurde (das Radar z. B. nicht, wo der Browser es nicht kann).
+const DS_LIVE=[["wetter","Wetter (Open-Meteo)",30],["luft","Luftqualität (Open-Meteo)",60],["warnungen","Wetterwarnungen (DWD)",60],["radar","Regenradar (DWD)",60],
+  ["abfahrten","S4-Abfahrten (MVG)",5],["meldungen","S4-Störungsmeldungen (MVG)",15],["kino","Kinoprogramm (kino.de)",120]];
+const dsLiveZ=Object.create(null);   // je Quelle {versuch, erfolg, ok, fehler, code} – nur hier im Speicher
+// Fehlerart wie im Abgleich: Zeitlimit, keine Verbindung, HTTP-Status (getJSON wirft ihn als Text), sonst unbrauchbare Antwort
+function dsFehlerArt(e){
+  const m=String(e?.message??"");
+  if(e?.name==="TimeoutError"||e?.name==="AbortError")return ["abbruch",null];
+  if(/^(Failed to fetch|Load failed|NetworkError)/.test(m))return ["netz",null];
+  if(/^[1-5][0-9]{2}$/.test(m))return ["http",+m];
+  return ["format",null];
+}
+// von den Abrufen aufgerufen (auch aus js/radar.js): ok oder der Fehler
+function dsLive(k,ok,e){
+  try{const z=dsLiveZ[k]||(dsLiveZ[k]={versuch:0,erfolg:0,ok:true,fehler:"",code:null}), t=Date.now();
+    z.versuch=t;z.ok=!!ok;
+    if(ok){z.erfolg=t;z.fehler="";z.code=null;}else[z.fehler,z.code]=dsFehlerArt(e);
+    if(seite==="haushalt"&&!document.hidden)dsZeigen();}catch{}   // offener Kasten: gleich zeigen (sonst mit dem Minutentakt)
+}
+// gescheitert: gelb, wenn der letzte Erfolg älter als die Grenze ist, rot ab der doppelten (oder ohne Erfolg); sonst grün
+function dsLiveStufe(z,g,jetzt){
+  if(!z||!z.versuch)return null;
+  if(z.ok)return "gruen";
+  const a=z.erfolg?(jetzt-z.erfolg)/60e3:Infinity;
+  return a>2*g?"rot":a>g?"gelb":"gruen";
+}
+function dsZeile(name,s,alter,unten){
+  return `<div class="ds-z ${s}" role="listitem"><i role="img" aria-label="${DS_PUNKT[s]}"></i><span class="ds-n">${esc(name)}${unten?`<small>${esc(unten)}</small>`:""}</span>`
+    +`<span class="ds-t">${alter==null?"noch kein Stand":"Stand vor "+dsDauer(alter)}</span></div>`;
+}
+function dsKasten(l,jetzt){
+  const box=$("#ds-l");if(!box)return;
+  const nicht=l.filter(x=>x.s!=="gruen").length;
+  setzT("#ds-sum",!dsQ?"":nicht?`${l.length-nicht} von ${l.length} aktuell`:`alle ${l.length} aktuell`);
+  const h=!dsQ?`<p class="ds-leer">${dsGelesen?"Datenstand der Quellen fehlt oder ist nicht lesbar.":"Lade …"}</p>`
+    :[...l].sort((a,b)=>DS_STUFEN.indexOf(a.s)-DS_STUFEN.indexOf(b.s)||a.e.name.localeCompare(b.e.name,"de"))
+      .map(({e,s})=>dsZeile(e.name.slice(0,80),s,dsAlter(e,jetzt),dsGrund(e)||(typeof e.hinweis==="string"?e.hinweis.slice(0,120):""))).join("");
+  if(box._html!==h){box.innerHTML=h;box._html=h;}
+  const lv=$("#ds-live");if(!lv)return;
+  const hl=DS_LIVE.map(([k,name,g])=>{const z=dsLiveZ[k], s=dsLiveStufe(z,g,jetzt);
+    return s?dsZeile(name,s,z.erfolg?Math.max(0,(jetzt-z.erfolg)/60e3):null,z.ok?"":dsGrund({ok:false,fehler:z.fehler,code:z.code})):"";}).join("");
+  if(lv._html!==hl){lv.innerHTML=hl;lv._html=hl;}
+  const lk=$("#ds-live-k");if(lk&&lk.hidden!==!hl)lk.hidden=!hl;
+}
+// Übersicht: nur bei roten Quellen – eine: ihre Meldung kurz (der Grund steht im Toast), mehrere: die Anzahl
+function dsPille(l,jetzt){
+  const p=$("#pill-daten");if(!p)return;
+  const r=l.filter(x=>x.s==="rot"), rot=r.map(x=>dsMeldung(x.e,jetzt)).sort(dsCmp);
+  const t=r.length===1?dsMeldung(r[0].e,jetzt,true):r.length?`${r.length} Datenquellen nicht aktuell`:"";
+  p._rot=rot;
+  const war=p.hidden;p.hidden=!t;
+  if(t&&p.textContent!==t)setPill(p,"bad",t);
+  if(war!==p.hidden&&uebBereit){try{rechtsEng();}catch{}katzinger();}
+}
+// Reiter: „Stand …“ gelb, solange eine seiner Quellen gelb oder rot ist; dahinter (CSS ::after) welche
+function dsReiter(l,jetzt){
+  const je={};
+  for(const x of l)if((x.s==="gelb"||x.s==="rot")&&typeof x.e.reiter==="string"&&SEITEN.includes(x.e.reiter))(je[x.e.reiter]??=[]).push(x);
+  for(const r of SEITEN){
+    const el=document.querySelector(DS_STAND[r]||`section[data-seite="${r}"]>h2>small`);if(!el)continue;
+    const z=je[r]||[], t=z.length?z.map(x=>x.e.name.slice(0,80)).sort(dsCmp).join(", ")+" nicht aktuell":"";
+    el.classList.toggle("ds-alt",!!t);
+    if(t){if(el.dataset.ds!==t)el.dataset.ds=t;el.title=z.map(x=>dsMeldung(x.e,jetzt)).sort(dsCmp).join("\n");}
+    else if(el.dataset.ds!=null){delete el.dataset.ds;el.removeAttribute("title");}
+  }
+}
+function dsZeigen(){
+  const jetzt=Date.now();let l=[];
+  try{l=dsQ?dsQ.map(x=>({...x,s:dsStufe(x.e,jetzt)})).filter(x=>x.s):[];}catch{}
+  for(const f of [dsPille,dsReiter,dsKasten])try{f(l,jetzt);}catch(e){console.warn("Datenstand:",e&&e.message);}
+}
+// beim Öffnen von „Haushalt“ (route): frisch zeichnen, nach dem Antippen des Hinweises zum Kasten
+function dsAuf(){
+  dsZeigen();
+  if(dsSprung){dsSprung=false;try{$("#datenstand")?.scrollIntoView({block:"nearest"});}catch{}}
+}
+binde("#pill-daten","click",()=>{
+  const r=$("#pill-daten")?._rot||[];
+  dsSprung=true;zeige("haushalt");
+  toast(r.length?r.slice(0,10).map(x=>x.slice(0,160)).join(" · ")+(r.length>10?` · und ${r.length-10} weitere`:""):"Alle Datenquellen sind wieder aktuell.");
+});
+// neu lesen nach 15 min – oder sofort, wenn die Uhr des Geräts zurückgestellt wurde (sonst erst, wenn die alte Zeit wieder erreicht ist)
+const dsFaellig=()=>{const d=Date.now()-dsVersuch;return d<0||d>=DS_TAKT-5e3;};
+setTimeout(dsLaden,3000);
+setInterval(()=>{if(document.hidden)return;if(dsFaellig())dsLaden();else dsZeigen();},60e3);
+document.addEventListener("visibilitychange",()=>{if(document.hidden||!dsGelesen)return;if(dsFaellig())dsLaden();else dsZeigen();});
 setInterval(showFenster,60000);
 function renderHeat(){
   showFenster();
@@ -1913,14 +2086,14 @@ async function loadWx(){
     const h=d.hourly, c=d.current, nowH=String(c.time||"").slice(0,13);
     const iNow=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===nowH));
     const dy=d.daily&&Array.isArray(d.daily.time)&&Array.isArray(d.daily.temperature_2m_max)&&Array.isArray(d.daily.temperature_2m_min)?d.daily:{time:[]};
-    wxRoh={d,c,h,iNow};wxDaily=dy;wxOk=Date.now();
+    wxRoh={d,c,h,iNow};wxDaily=dy;wxOk=Date.now();dsLive("wetter",true);
     wxState={temp:Math.round(c.temperature_2m),code:c.weather_code,day:c.is_day,morgen:dy.time[1]?{max:Math.round(dy.temperature_2m_max[1]),min:Math.round(dy.temperature_2m_min[1]),pp:dy.precipitation_probability_max?.[1]||0}:null};
     sonneMerken();
     const rg=regenHinweis(c,h,iNow), pr=$("#pill-rain");
     if(pr){pr._rg=rg||null;if(rg)setPill(pr,"warn",`${rg.schnee?"Schnee":"Regen"} ab ${rg.zeit} · ${rg.p} %`);regenPille();}
     wxZeigen();showFenster();nightRefresh();
   }catch(e){
-    console.warn("Wetter:",e&&e.message);
+    console.warn("Wetter:",e&&e.message);dsLive("wetter",false,e);
     // alte Anzeige zunächst behalten; in 2 Minuten erneut versuchen. Wird sie zu alt, steht das dabei (ab 30 min)
     // bzw. sie verschwindet ganz (ab 3 h) – ein Wetterbericht von gestern hilft nicht.
     const alt=Date.now()-wxOk, pr=$("#pill-rain");
@@ -2027,7 +2200,7 @@ function showLuft(){
 }
 async function loadLuft(){
   try{const d=await getJSON("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=48.15&longitude=11.41&current=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone&timezone=Europe%2FBerlin");
-    if(d.current&&Number.isFinite(+d.current.european_aqi)){luft=d.current;luftOk=Date.now();}}catch{}
+    if(d.current&&Number.isFinite(+d.current.european_aqi)){luft=d.current;luftOk=Date.now();dsLive("luft",true);}else dsLive("luft",false,new Error("unerwartete Antwort"));}catch(e){dsLive("luft",false,e);}
   showLuft();
 }
 loadLuft();setInterval(()=>{if(!document.hidden)loadLuft();},30*60000);
@@ -2149,12 +2322,13 @@ async function loadDeps(){
     depsRoh=roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime))
       .map(d=>({...d,destination:String(d.destination??""),infos:(Array.isArray(d.infos)?d.infos:[]).filter(i=>i&&typeof i==="object")}));
     depsNeu();
-    depsOk=Date.now();
+    depsOk=Date.now();dsLive("abfahrten",true);
     nightRefresh();
     renderDeps();
     dbJetzt();busPruefen();   // gestört: Bus-Alternative holen
     setzT("#dep-stamp","Stand "+fmtT(Date.now())+" · aktualisiert alle 30 s");
   }catch(e){
+    dsLive("abfahrten",false,e);
     // kurzer Aussetzer: die letzten Abfahrten (höchstens 3 min alt) weiter anzeigen, abgefahrene Züge ausblenden
     // (lässt sich der letzte Stand nicht zeichnen, etwa wegen einer unerwarteten Form der Antwort: lieber die klare Meldung als ein stehengebliebener Stand)
     let alt=false;
@@ -2247,13 +2421,14 @@ async function loadMsgs(){
   try{
     const neu=await getJSON(`${MVG}/messages?messageTypes=INCIDENT`);if(!Array.isArray(neu))throw new Error("unerwartete Antwort");
     const inc=msgNorm(neu).filter(m=>m.type==="INCIDENT");   // falls die MVG den Filter einmal nicht beachtet: nichts doppelt
-    msgs=[...inc,...msgsPlan.filter(msgOffen)];msgsOk=Date.now();renderMsgs();
+    msgs=[...inc,...msgsPlan.filter(msgOffen)];msgsOk=Date.now();dsLive("meldungen",true);renderMsgs();
     const jetzt=Date.now();
     if(jetzt-msgsPlanOk>=29*60000&&jetzt-msgsPlanVers>=10*60000){msgsPlanVers=jetzt;
       try{const alle=await getJSON(`${MVG}/messages`);
         if(Array.isArray(alle)){msgsPlan=msgNorm(alle).filter(m=>m.type!=="INCIDENT");msgsPlanOk=Date.now();msgs=[...inc,...msgsPlan.filter(msgOffen)];renderMsgs();}}catch{}}
   }
   catch(e){
+    dsLive("meldungen",false,e);
     // Aussetzer: vorhandene Meldungen stehen lassen; nach 10 min ohne Daten zählen sie nicht mehr für den Hinweis im Abfahrtskasten
     if(!msgs.length){for(const el of [$("#msgs"),$("#umsgs")])if(el)el.innerHTML=`<div class="empty">Störungsmeldungen nicht abrufbar (${esc(errTxt(e))}).</div>`;msgsHtml="";}
     showDepStatus();
@@ -2457,7 +2632,7 @@ const kommt=x=>Array.isArray(x?.showtimes)&&x.showtimes.some(s=>Date.parse(s.sho
 async function kinoHolen(id,alt){
   let d=null,fehler=null;
   // Abruffehler beim Neuladen, aber schon ein echtes kino.de-Programm mit kommenden Vorstellungen da: das bleibt stehen (Aufrufer fängt den Fehler)
-  try{d=kinoOk(await getJSON(KINO+id+"/"));}catch(e){fehler=e;if(alt&&!alt.reserve&&kommt(alt))throw e;}
+  try{d=kinoOk(await getJSON(KINO+id+"/"));dsLive("kino",true);}catch(e){fehler=e;dsLive("kino",false,e);if(alt&&!alt.reserve&&kommt(alt))throw e;}
   if(kommt(d)||!KINO_RESERVE[id]){if(d)return d;throw fehler;}
   try{
     const r=kinoOk(await getJSON(KINO_RESERVE[id])),jetzt=Date.now(),alter=jetzt-Date.parse(r.stand);
@@ -4254,8 +4429,8 @@ function warnungZeigen(){
   if(uebBereit){rechtsEng();zlRand();}   // Band und Hinweis nehmen der rechten Spalte und unten in der Mitte Höhe
 }
 async function loadDwd(){
-  try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();dwdFehl=false;}
-  catch(e){dwdFehl=true;console.warn("Warnungen:",e&&e.message);}
+  try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();dwdFehl=false;dsLive("warnungen",true);}
+  catch(e){dwdFehl=true;dsLive("warnungen",false,e);console.warn("Warnungen:",e&&e.message);}
   warnungZeigen();
 }
 setTimeout(loadDwd,5000);
@@ -4901,7 +5076,7 @@ function route(){
   if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="robby")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte), Warnungen stehen nur auf Übersicht und „Wetter“
   if(p!==vorher){katzinger();scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
   const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:()=>{wxZeigen();if(typeof radarAuf==="function")radarAuf();},steuern:()=>{loadHeat();loadLicht();},
-    robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();},baeder:()=>{if(typeof baederAuf==="function")baederAuf();},pr:()=>{if(typeof prAuf==="function")prAuf();}}[p];
+    robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();dsAuf();},baeder:()=>{if(typeof baederAuf==="function")baederAuf();},pr:()=>{if(typeof prAuf==="function")prAuf();}}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="haushalt")hhImportWeiter();
 }

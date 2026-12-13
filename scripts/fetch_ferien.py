@@ -6,6 +6,8 @@ import json, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import datenstand
+
 OUT = Path(__file__).resolve().parent.parent / "data" / "ferien.json"
 UA = {"User-Agent": "Mozilla/5.0 (compatible; Datenabruf/1.0)", "Accept": "application/json"}
 ZURUECK, VORAUS = 400, 400      # Tage
@@ -38,19 +40,27 @@ def ferienapi():
 
 
 def main():
-    for quelle in (openholidays, ferienapi):
-        try:
-            f = [x for x in quelle() if x["bis"] >= von.isoformat() and x["von"] <= bis.isoformat()]
-        except Exception as e:
-            print(quelle.__name__, "fehlgeschlagen:", type(e).__name__)
-            continue
-        if f:
-            f.sort(key=lambda x: x["von"])
-            OUT.write_text(json.dumps({"stand": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                       "quelle": quelle.__name__, "ferien": f}, ensure_ascii=False, indent=1), encoding="utf-8")
-            print("Ferien gespeichert:", len(f), "über", quelle.__name__)
-            return
-    print("keine Ferien erhalten, alte Datei bleibt")
+    jetzt = datetime.now(timezone.utc)
+    # Datenstand (data/quellen.json): als Fehlerart zählt die der ersten Quelle (die zweite ist nur die Reserve)
+    with datenstand.Abruf("ferien", jetzt) as abruf:
+        art = None
+        for quelle in (openholidays, ferienapi):
+            try:
+                f = [x for x in quelle() if x["bis"] >= von.isoformat() and x["von"] <= bis.isoformat()]
+            except Exception as e:
+                print(quelle.__name__, "fehlgeschlagen:", type(e).__name__)
+                art = art or datenstand.fehlerart(e)
+                continue
+            if f:
+                f.sort(key=lambda x: x["von"])
+                OUT.write_text(json.dumps({"stand": jetzt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                           "quelle": quelle.__name__, "ferien": f}, ensure_ascii=False, indent=1), encoding="utf-8")
+                print("Ferien gespeichert:", len(f), "über", quelle.__name__)
+                abruf.ok(anzahl=len(f), hinweis=None if quelle is openholidays else "über die Reserve-Quelle")
+                return
+            art = art or ("leer", None)
+        print("keine Ferien erhalten, alte Datei bleibt")
+        abruf.fehler(*art)
 
 
 if __name__ == "__main__":

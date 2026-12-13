@@ -9,7 +9,9 @@ Gelesen werden alle Bäder der Liste SEITEN. Welche davon die Seite zeigt, wähl
               Im Browser lässt die SWM sie nur von ihrer eigenen Seite lesen – deshalb holt sie dieser Abgleich und nicht
               das Gerät; die Seite zeigt als „jetzt“ den jüngsten Wert von hier („letzter“).
   Seiten      je Bad die Seite auf swm.de: Name, Bereiche der Auslastungsanzeige, Öffnungszeiten, Hinweise und was als
-              „derzeit geschlossen“ markiert ist; höchstens alle SEITEN_ALT min (öfter wird ohnehin nicht veröffentlicht)
+              „derzeit geschlossen“ markiert ist; höchstens alle SEITEN_ALT min (öfter wird ohnehin nicht veröffentlicht).
+              Scheinen die Seiten umgebaut (keine mehr mit Öffnungszeiten, siehe umbau), bleiben die letzten Fassungen mit
+              Zeiten höchstens ZEITEN_HALTEN Tage stehen (Vermerk „zeiten_stand“; Datenstand „format“ bis zur Behebung)
   Auswertung  je Stunde das Mittel ihrer Messungen (18 Uhr = 18:00 bis 18:59); daraus der Durchschnitt je Wochentag und
               Stunde aus den letzten FENSTER Tagen (ohne heute) und die Stundenwerte von heute
 
@@ -18,11 +20,14 @@ Ohne neuen Wert und ohne neu gelesene Seite schreibt der Lauf nichts (kein leere
 Aufruf:  fetch_baeder.py              -> von swm.de
          fetch_baeder.py --test DIR   -> Zählung aus DIR/zaehlung.json, Seiten aus DIR/<Pfad, „/“ als „__“>.html (Test)
 Umgebung (nur Test): BAEDER_OUT (Zielordner statt data/), BAEDER_JETZT (Zeitpunkt, ISO, Ortszeit München)
+Datenstand beim Test: QUELLEN_DATEI, sonst BAEDER_OUT/quellen.json, sonst nichts (nie data/quellen.json – datenstand.py)
 """
-import html, json, os, re, sys, time, urllib.request
+import contextlib, html, json, os, re, sys, time, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import datenstand
 
 OUT = Path(os.environ.get("BAEDER_OUT") or Path(__file__).resolve().parent.parent / "data")
 BASIS = "https://www.swm.de"
@@ -37,6 +42,7 @@ UA = "Mozilla/5.0 (compatible; Datenabruf/1.0)"
 TZ = ZoneInfo("Europe/Berlin")
 ABSTAND = 10        # min zwischen zwei Werten im Verlauf (der Ablauf startet alle 15 min; ein Lauf dicht dahinter zählt nicht noch einmal)
 SEITEN_ALT = 150    # min, bis eine Bad-Seite erneut gelesen wird
+ZEITEN_HALTEN = 14  # Tage: so lange bleiben die letzten Öffnungszeiten stehen, wenn die Seiten umgebaut scheinen (umbau)
 FENSTER = 56        # Tage, aus denen der Durchschnitt gerechnet wird (8 Wochen – folgt so der Jahreszeit)
 H0, H1 = 6, 23      # Stunden der Auswertung (6 … 23 Uhr; jede reicht von h:00 bis h:59)
 LUECKE = 130        # min: weiter auseinander liegende Werte werden nicht verbunden (ein ausgefallener Lauf ist erlaubt)
@@ -91,23 +97,27 @@ def zaehlung(bekannt):
     wechselnden Zusatz kommen alle Bereiche frisch. Die Seite der SWM selbst fragt je Bereich mit ?area_id=<Nr.> – das ist
     die Reserve für die bekannten Bereiche, falls der erste Weg einmal nicht mehr alles liefert."""
     if TEST:
-        return bereiche_aus((TEST / "zaehlung.json").read_text(encoding="utf-8"))
+        aus = bereiche_aus((TEST / "zaehlung.json").read_text(encoding="utf-8"))
+        if not aus:
+            raise datenstand.Leer("keine Bereiche")
+        return aus
+    erster = None                   # erster Fehler: bestimmt die Fehlerart im Datenstand (Netz, HTTP, Format)
     try:
         aus = bereiche_aus(holen(f"{ZAEHLUNG}?t={int(time.time() // 60)}"))
     except Exception as e:
         print("Zählung (alle Bereiche) nicht lesbar:", type(e).__name__)
-        aus = {}
+        aus, erster = {}, e
     if len(aus) < min(5, len(bekannt)):
         aus = {}
         for nr in sorted(bekannt, key=int)[:60]:
             try:
                 aus.update({k: v for k, v in bereiche_aus(holen(f"{ZAEHLUNG}?area_id={int(nr)}")).items() if k == nr})
-            except Exception:
-                pass
+            except Exception as e:
+                erster = erster or e
             time.sleep(0.3)
         print("Zählung je Bereich:", len(aus), "von", len(bekannt))
     if not aus:
-        raise ValueError("keine Bereiche")
+        raise datenstand.Leer("keine Bereiche") from erster     # ohne Fehler: Antwort ohne Bereiche („leer“)
     return aus
 
 
@@ -289,6 +299,40 @@ def seite_lesen(pfad, zeit):
     return bad
 
 
+def echte_zeiten(b):
+    """Fassung mit Öffnungszeiten vom letzten Lesen (behaltene tragen „zeiten_stand“ und zählen hier nicht)"""
+    return isinstance(b, dict) and bool(b.get("zeiten")) and not b.get("zeiten_stand")
+
+
+def hatte_zeiten(b):
+    """Fassung, die Öffnungszeiten hat oder hatte: zuletzt gelesen, bei einem Umbau behalten oder nach ZEITEN_HALTEN vermerkt"""
+    return isinstance(b, dict) and bool(b.get("zeiten") or b.get("zeiten_stand"))
+
+
+def umbau(bekannt, vorher):
+    """Seiten umgebaut (z. B. Wartungsseiten: Überschrift da, keine Öffnungszeiten)? Ja, wenn keine Seite mit bekanntem Stand
+    – gerade gelesen oder noch frisch – Öffnungszeiten hat, aber eine gelesene beim letzten Mal welche hatte oder eine noch
+    behaltene trägt. Seiten ohne Zeiten gibt es auch sonst (Freibäder im Winter); solange ein anderes Bad Zeiten zeigt, ist
+    das kein Umbau – auch nicht, wenn gerade nur Freibäder fällig waren.
+    bekannt: Fassungen der gelesenen und der frischen Seiten (nicht der gerade unlesbaren); vorher: alte Fassungen der gelesenen"""
+    return not any(echte_zeiten(b) for b in bekannt) and any(hatte_zeiten(b) for b in [*vorher, *bekannt])
+
+
+def behalten(neu, vor, zeit):
+    """Fassung einer Seite bei einem Umbau: die alte mit ihren Öffnungszeiten – besser die letzten bekannten als keine; beim
+    nächsten Lesen greift so der Vergleich wieder (zweimal „format“: rot). „stand“ wird neu (gelesen wird erst wieder nach
+    SEITEN_ALT), „zeiten_stand“ sagt, wann die Zeiten zuletzt wirklich gelesen wurden. Höchstens ZEITEN_HALTEN Tage; danach
+    die neue Fassung ohne Zeiten – der Vermerk bleibt, die Quelle bleibt „format“, bis eine Seite wieder Zeiten hat."""
+    seit = vor.get("zeiten_stand") or vor.get("stand")
+    try:
+        alter = zeit.astimezone(timezone.utc) - datetime.strptime(seit, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):     # Zeitpunkt unlesbar: Alter unbekannt, Zeiten nicht behalten
+        return {**neu, "zeiten_stand": neu["stand"]}
+    if vor.get("zeiten") and alter <= timedelta(days=ZEITEN_HALTEN):
+        return {**vor, "stand": neu["stand"], "zeiten_stand": seit}
+    return {**neu, "zeiten_stand": seit}
+
+
 # ---------- Auswertung ----------
 def wert_um(ts, vs, ziel):
     """Wert zur Minute „ziel“: zwischen den Nachbarn gemittelt, ein einzelner naher Wert direkt, sonst None"""
@@ -392,51 +436,86 @@ def main():
     alt_baeder = {b.get("k"): b for b in alt.get("baeder") or [] if isinstance(b, dict)}
     namen = {nr: b.get("name", "") for nr, b in (alt.get("bereiche") or {}).items() if isinstance(b, dict)}
 
-    neu_wert = False
-    try:
-        werte = zaehlung([nr for nr in namen if nr.isdigit()])
-        namen.update({nr: w["name"] for nr, w in werte.items()})
-        neu_wert = mitschreiben(werte, zeit)
-        print("Zählung:", len(werte), "Bereiche –", "Wert gespeichert" if neu_wert else f"letzter Wert jünger als {ABSTAND} min, nichts gespeichert")
-    except Exception as e:
-        print("Zählung nicht lesbar:", type(e).__name__)
-        werte = None
-
-    baeder, gelesen, fehler = [], 0, 0
-    for pfad in SEITEN:
-        k, vor = pfad.rsplit("/", 1)[-1], None
-        vor = alt_baeder.get(k)
-        frisch = False
-        if vor:
-            try:
-                frisch = (zeit.astimezone(timezone.utc) - datetime.strptime(vor["stand"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).total_seconds() < SEITEN_ALT * 60
-            except (KeyError, ValueError, TypeError):
-                frisch = False
-        if frisch:
-            baeder.append(vor)
-            continue
+    # Datenstand (data/quellen.json): Zählung als „baeder“, Seiten als „baeder-seiten“. Beide Versuche bleiben offen, bis
+    # baeder.json geschrieben ist – stürzt die Auswertung danach ab, steht dort kein Erfolg, sondern „intern“.
+    with contextlib.ExitStack() as stapel:
+        neu_wert = False
+        # Nachts zählt die SWM nicht – eine leere oder unbrauchbare Antwort im Nachtfenster der Quelle ist dann kein Versuch
+        # (der Eintrag bleibt); Netz- und HTTP-Fehler zählen immer.
+        abruf = stapel.enter_context(datenstand.Abruf("baeder", zeit, OUT, test=TEST is not None))
         try:
-            baeder.append(seite_lesen(pfad, zeit))
-            gelesen += 1
+            werte = zaehlung([nr for nr in namen if nr.isdigit()])
+            namen.update({nr: w["name"] for nr, w in werte.items()})
+            neu_wert = mitschreiben(werte, zeit)
+            print("Zählung:", len(werte), "Bereiche –", "Wert gespeichert" if neu_wert else f"letzter Wert jünger als {ABSTAND} min, nichts gespeichert")
+            abruf.ok(anzahl=len(werte))
         except Exception as e:
-            fehler += 1
-            print("Seite nicht lesbar:", pfad, type(e).__name__)
-            if vor:
-                baeder.append(vor)      # letzter Stand bleibt (mit seinem alten Zeitpunkt)
-        if not TEST:
-            time.sleep(0.5)             # die Seiten der SWM nicht im Sekundentakt abfragen
-    print("Seiten: gelesen", gelesen, "· unverändert übernommen", len(baeder) - gelesen, "· Fehler", fehler)
+            print("Zählung nicht lesbar:", type(e).__name__)
+            werte = None
+            art, code = datenstand.fehlerart(e)
+            if art in datenstand.UNBRAUCHBAR and datenstand.nacht("baeder", zeit):
+                abruf.verwerfen()
+            else:
+                abruf.fehler(art, code)
 
-    if not neu_wert and not gelesen:
-        if werte is None and fehler:   # auch beim ersten Lauf ohne alte Datei: keine leere baeder.json schreiben
-            raise SystemExit("weder Zählung noch Seiten lesbar – alte Daten bleiben")
-        if "letzter" in alt:           # (ohne „letzter“: Datei eines älteren Stands, einmal neu schreiben)
-            print("nichts Neues – nichts geschrieben")
-            return
-    bereiche, seit, tage, letzter = auswerten(zeit, namen)
-    schreiben(OUT / "baeder.json", {"stand": zeit.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "h0": H0, "h1": H1,
-                                    "seit": seit, "tage": tage, "letzter": letzter, "baeder": baeder, "bereiche": bereiche})
-    print("gespeichert:", len(baeder), "Bäder,", len(bereiche), "Bereiche, Verlauf seit", seit, f"({tage} Tage im Fenster)")
+        baeder, fehler, faellig, art = [], 0, [], None
+        for pfad in SEITEN:
+            k, vor = pfad.rsplit("/", 1)[-1], None
+            vor = alt_baeder.get(k)
+            frisch = False
+            if vor:
+                try:
+                    frisch = (zeit.astimezone(timezone.utc) - datetime.strptime(vor["stand"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).total_seconds() < SEITEN_ALT * 60
+                except (KeyError, ValueError, TypeError):
+                    frisch = False
+            baeder.append(vor if frisch else None)
+            if not frisch:
+                faellig.append((len(baeder) - 1, pfad, vor))
+        # die Seiten: nur, wenn eine fällig war (sonst kein Versuch). Umbau der Seiten (umbau): „format“, und die Seiten, die
+        # Öffnungszeiten hatten, behalten ihre letzte Fassung (behalten) – so greift der Vergleich beim nächsten Lesen wieder
+        abruf = stapel.enter_context(datenstand.Abruf("baeder-seiten", zeit, OUT, test=TEST is not None)) if faellig else None
+        gelesene, unlesbar = [], set()      # (Platz, Fassung vom letzten Lesen) je gelesener Seite; Plätze der unlesbaren
+        for i, pfad, vor in faellig:
+            try:
+                baeder[i] = seite_lesen(pfad, zeit)
+                gelesene.append((i, vor))
+            except Exception as e:
+                fehler += 1
+                unlesbar.add(i)
+                art = art or datenstand.fehlerart(e)
+                print("Seite nicht lesbar:", pfad, type(e).__name__)
+                baeder[i] = vor             # letzter Stand bleibt (mit seinem alten Zeitpunkt)
+            if not TEST:
+                time.sleep(0.5)             # die Seiten der SWM nicht im Sekundentakt abfragen
+        gelesen = len(gelesene)
+        if abruf and gelesen and umbau([b for i, b in enumerate(baeder) if b and i not in unlesbar], [vor for _, vor in gelesene]):
+            print(f"Seiten: keine mehr mit Öffnungszeiten – Aufbau geändert? Letzte Fassungen bleiben (höchstens {ZEITEN_HALTEN} Tage)")
+            for i, vor in gelesene:
+                if hatte_zeiten(vor):
+                    baeder[i] = behalten(baeder[i], vor, zeit)
+            abruf.fehler("format")
+        elif abruf and gelesen:
+            abruf.ok(anzahl=gelesen, hinweis=f"{fehler} von {len(faellig)} Seiten nicht lesbar" if fehler else None)
+        elif abruf and len(faellig) < len(SEITEN):
+            # nur einzelne unlesbare Seiten erneut versucht (sie behalten ihren alten Zeitpunkt und sind deshalb alle 15 min
+            # fällig), die übrigen sind frisch gelesen: kein Versuch – sonst wäre die Quelle schon nach 30 min rot. Ob die
+            # Seiten lesbar sind, zeigt das nächste volle Lesen (Erfolg mit Hinweis „n von m Seiten nicht lesbar“)
+            abruf.verwerfen()
+        elif abruf:
+            abruf.fehler(*art)
+        baeder = [b for b in baeder if b]
+        print("Seiten: gelesen", gelesen, "· unverändert übernommen", len(baeder) - gelesen, "· Fehler", fehler)
+
+        if not neu_wert and not gelesen:
+            if werte is None and fehler:   # auch beim ersten Lauf ohne alte Datei: keine leere baeder.json schreiben
+                raise SystemExit("weder Zählung noch Seiten lesbar – alte Daten bleiben")
+            if "letzter" in alt:           # (ohne „letzter“: Datei eines älteren Stands, einmal neu schreiben)
+                print("nichts Neues – nichts geschrieben")
+                return
+        bereiche, seit, tage, letzter = auswerten(zeit, namen)
+        schreiben(OUT / "baeder.json", {"stand": zeit.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "h0": H0, "h1": H1,
+                                        "seit": seit, "tage": tage, "letzter": letzter, "baeder": baeder, "bereiche": bereiche})
+        print("gespeichert:", len(baeder), "Bäder,", len(bereiche), "Bereiche, Verlauf seit", seit, f"({tage} Tage im Fenster)")
 
 
 if __name__ == "__main__":

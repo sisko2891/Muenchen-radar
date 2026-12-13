@@ -12,6 +12,7 @@ Wochentag und Zeitzone des Rechners).
 import contextlib
 import csv
 import hashlib
+import http.client
 import io
 import json
 import math
@@ -82,6 +83,35 @@ def starte(p, fn, *a):
         except (Exception, SystemExit) as e:
             r = e
     return aus.getvalue(), r
+
+
+def datenstand_eintrag(k):
+    """ganzer Eintrag der Quelle k im Datenstand dieses Prüflaufs (Wegwerf-Datei aus QUELLEN_DATEI, gesetzt von
+    scripts/pruefen.py) – {} ohne Eintrag"""
+    import datenstand
+    return datenstand.eintraege().get(k) or {}
+
+
+def ds_stand(k):
+    """-> (ok, Fehlerart, HTTP-Status, Versuch, Anzahl) der Quelle k im Datenstand dieses Prüflaufs"""
+    e = datenstand_eintrag(k)
+    return e.get("ok"), e.get("fehler"), e.get("code"), e.get("versuch"), e.get("anzahl")
+
+
+@contextlib.contextmanager
+def wie_von_hand(p, d):
+    """Testaufruf wie von Hand: ohne QUELLEN_DATEI; „das Projekt“ ist dabei ein Wegwerf-Ordner d/projekt (schriebe ein Skript
+    doch dorthin, fiele es auf, ohne die echte data/quellen.json anzufassen)"""
+    import datenstand
+    with p.umgebung(QUELLEN_DATEI=None), p.setze(datenstand, "WURZEL", d / "projekt"):
+        yield
+
+
+def ds_in(ordner, k):
+    """-> (ok, Versuch) der Quelle k im Datenstand ordner/quellen.json"""
+    import datenstand
+    e = datenstand.eintraege(Path(ordner) / "quellen.json").get(k) or {}
+    return e.get("ok"), e.get("versuch")
 
 
 def std(werte):
@@ -440,12 +470,16 @@ def pruefe_baeder(p):
         p.eq("baeder main (1): Verlauf des Monats", lies(d / "baeder" / "2027-01.json"),
              {"v": 1, "max": {"9001": 200, "9002": 500}, "tage": {"2027-01-11": {"t": [600], "a": {"9001": [40], "9002": [0]}}}})
         p.eq("baeder main (1): nur diese Dateien", sorted(str(x.relative_to(d)) for x in d.rglob("*") if x.is_file()), ["baeder.json", "baeder/2027-01.json"])
+        p.eq("baeder main (1): Datenstand – Zählung und Seiten gelungen", (ds_stand("baeder"), ds_stand("baeder-seiten")),
+             ((True, None, None, "2027-01-11T09:00:00Z", 2), (True, None, None, "2027-01-11T09:00:00Z", 2)))
 
         # 9 min später: Wert zu dicht am letzten, Seiten noch frisch -> nichts geschrieben
         vorher, zahl["antwort"] = ziel.read_bytes(), zaehl_antwort((9001, 44, 200, "Musterbad Halle"), (9002, 0, 500, "Probebad"))
         aus, r, urls = lauf_main("2027-01-11T10:09")
         p.eq("baeder main (2): dichter Lauf holt nur die Zählung und schreibt nichts", (r, urls, ziel.read_bytes() == vorher, "nichts geschrieben" in aus), (None, [z_url], True, True))
         p.eq("baeder main (2): Verlauf unverändert", lies(d / "baeder" / "2027-01.json")["tage"]["2027-01-11"]["t"], [600])
+        p.eq("baeder main (2): Datenstand – Zählung gelesen (gelungen, auch ohne neuen Wert); keine Seite fällig: kein Versuch",
+             (ds_stand("baeder"), ds_stand("baeder-seiten")[3]), ((True, None, None, "2027-01-11T09:09:00Z", 2), "2027-01-11T09:00:00Z"))
 
         # genau ABSTAND nach dem ersten Wert: gespeichert; Seiten werden nicht erneut gelesen
         zahl["antwort"] = zaehl_antwort((9001, 50, 200, "Musterbad Halle"), (9002, 0, 500, "Probebad"))
@@ -456,7 +490,7 @@ def pruefe_baeder(p):
         p.eq("baeder main (3): Stunde = Mittel ihrer Messungen", neu["bereiche"]["9001"]["heute"], std({9: 40, 10: 45}))
 
         # Seiten: eine Minute vor SEITEN_ALT noch frisch, mit SEITEN_ALT neu gelesen
-        seiten["musterbad"] = bad_seite("Musterbad am Park", [(9001, "swim", "Halle")], liste=["Sauna (derzeit geschlossen)"])
+        seiten["musterbad"] = bad_seite("Musterbad am Park", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>", liste=["Sauna (derzeit geschlossen)"])
         zahl["antwort"] = zaehl_antwort((9001, 60, 200, "Musterbad Halle"), (9002, 2, 500, "Probebad"))
         aus, r, urls = lauf_main("2027-01-11T12:29")
         p.eq("baeder main (4): 149 min alte Seiten bleiben", (r, urls, lies(ziel)["baeder"]), (None, [z_url], [musterbad, probebad]))
@@ -474,6 +508,8 @@ def pruefe_baeder(p):
         aus, r, urls = lauf_main("2027-01-11T12:45")
         p.eq("baeder main (6): Zählung gestört, Reserve je bekanntem Bereich versucht", (r, urls), (None, [z_url, "/.rest/bath/visitorCount?area_id=9001", "/.rest/bath/visitorCount?area_id=9002"]))
         p.eq("baeder main (6): Datei bleibt, Meldung im Protokoll", (ziel.read_bytes() == vorher, "Zählung nicht lesbar" in aus, "nichts geschrieben" in aus), (True, True, True))
+        p.eq("baeder main (6): Datenstand – Zählung „netz“, letzter Erfolg bleibt", (ds_stand("baeder")[:4], datenstand_eintrag("baeder").get("erfolg")),
+             ((False, "netz", None, "2027-01-11T11:45:00Z"), "2027-01-11T11:30:00Z"))
 
         # Datei eines älteren Stands (ohne „letzter“): wird einmal neu geschrieben, auch ohne Neues
         alt = lies(ziel)
@@ -493,6 +529,9 @@ def pruefe_baeder(p):
         p.eq("baeder main (8): ohne Zählung bleibt der letzte Wert mit seinem Zeitpunkt", (neu["stand"], neu["letzter"]),
              ("2027-01-11T14:10:00Z", {"zeit": "2027-01-11T11:29:00Z", "z": {"9001": 60, "9002": 2}}))
         p.eq("baeder main (8): Stunden nach dem letzten Wert bleiben leer", neu["bereiche"]["9001"]["heute"], std({9: 40, 10: 45, 12: 60}))
+        p.eq("baeder main (8): Datenstand – Zählung „http“ 500; Seiten gelungen mit Hinweis", (ds_stand("baeder")[:3], ds_stand("baeder-seiten"),
+                                                                                             datenstand_eintrag("baeder-seiten").get("hinweis")),
+             ((False, "http", 500), (True, None, None, "2027-01-11T14:10:00Z", 1), "1 von 2 Seiten nicht lesbar"))
 
         # weder Zählung noch Seiten: Abbruch mit Fehler, alte Datei bleibt
         vorher = ziel.read_bytes()
@@ -500,6 +539,34 @@ def pruefe_baeder(p):
         aus, r, urls = lauf_main("2027-01-11T17:45")
         p.eq("baeder main (9): nichts lesbar -> Abbruch mit Meldung (Lauf scheitert)", (type(r), "alte Daten bleiben" in str(r)), (SystemExit, True))
         p.eq("baeder main (9): alte Datei bleibt", ziel.read_bytes() == vorher, True)
+        p.eq("baeder main (9): Datenstand trotz Abbruch geschrieben – Zählung und Seiten „http“ 500", (ds_stand("baeder"), ds_stand("baeder-seiten")),
+             ((False, "http", 500, "2027-01-11T16:45:00Z", None), (False, "http", 500, "2027-01-11T16:45:00Z", None)))
+        # nachts (Nachtfenster der Quelle 23–8 Uhr Ortszeit) antwortet die Zählung ohne Bereiche: kein Versuch, der Eintrag bleibt;
+        # ein Netzfehler zählt auch nachts; ab 8 Uhr ist „leer“ ein Fehler
+        regeln[0] = (r"/\.rest/bath/visitorCount\?", zaehl_antwort())
+        vorher_stand = datenstand_eintrag("baeder")
+        for wann in ("2027-01-11T23:00", "2027-01-12T07:59"):
+            aus, r, urls = lauf_main(wann)
+            p.eq(f"baeder main (Nacht {wann[11:]}): leere Zählung -> Datenstand der Zählung unverändert", datenstand_eintrag("baeder"), vorher_stand)
+        aus, r, urls = lauf_main("2027-01-12T08:00")
+        p.eq("baeder main (Morgen 08:00): leere Zählung -> „leer“, Serie läuft weiter", (ds_stand("baeder")[:4], datenstand_eintrag("baeder").get("serie")),
+             ((False, "leer", None, "2027-01-12T07:00:00Z"), vorher_stand.get("serie", 0) + 1))
+        regeln[0] = (r"/\.rest/bath/visitorCount\?", TimeoutError("timed out"))
+        aus, r, urls = lauf_main("2027-01-12T02:00")
+        p.eq("baeder main (Nacht 02:00): Netzfehler zählt auch nachts", ds_stand("baeder")[:4], (False, "netz", None, "2027-01-12T01:00:00Z"))
+        # zweimal leer kurz vor der Nacht (die Bäder schließen früher): bis 23 Uhr rot; im Nachtfenster zählt die leere Zählung
+        # nicht als Versuch und es gilt nur das Alter – keine rote Nacht; ab 8 Uhr ohne neuen Wert wieder rot
+        regeln[0] = (r"/\.rest/bath/visitorCount\?", lambda a: zahl["antwort"])
+        lauf_main("2027-01-12T22:23")
+        regeln[0] = (r"/\.rest/bath/visitorCount\?", zaehl_antwort())
+        for wann in ("2027-01-12T22:38", "2027-01-12T22:53", "2027-01-12T23:30"):
+            lauf_main(wann)
+        import datenstand
+        e = datenstand_eintrag("baeder")
+        um = lambda tag, h, m: datetime(2027, 1, tag, h, m, tzinfo=BERLIN)
+        p.eq("baeder main: zweimal leer vor der Nacht – rot bis 23 Uhr, nachts nach dem Alter, ab 8 Uhr wieder rot",
+             (e.get("fehler"), e.get("serie"), e.get("erfolg"), [datenstand.stufe(e, x) for x in (um(12, 22, 55), um(12, 23, 30), um(13, 3, 0), um(13, 6, 45), um(13, 8, 0))]),
+             ("leer", 2, "2027-01-12T21:23:00Z", ["rot", "gruen", "gruen", "gruen", "rot"]))
         p.eq("baeder main: keine Zwischendateien", sorted(str(x.relative_to(d)) for x in d.rglob("*") if x.is_file()), ["baeder.json", "baeder/2027-01.json"])
     del pausen[:]
 
@@ -527,6 +594,129 @@ def pruefe_baeder(p):
              (type(r), "alte Daten bleiben" in str(r), len(urls), sorted(str(x.relative_to(d)) for x in d.rglob("*"))), (SystemExit, True, 3, []))
     del pausen[:]
 
+    # Seiten umgebaut: alle lesbar (Überschrift da), aber keine einzige mehr mit Öffnungszeiten, obwohl gelesene Seiten vorher
+    # welche hatten – das ist kein Erfolg, sondern „format“ (sonst bliebe der Umbau unbemerkt). Ein Bad, das schon vorher keine
+    # Zeiten hatte (Freibad im Winter), allein neu gelesen: Erfolg.
+    regeln[:] = [(r"/\.rest/bath/visitorCount\?", lambda a: zahl["antwort"]), (r"^https://www\.swm\.de/baeder/", lambda a: seiten[a.full_url.split("/baeder/", 1)[1]])]
+    seiten.update({"musterbad": bad_seite("Musterbad", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>"),
+                   "freibaeder-beispiel/probebad": bad_seite("Probebad – Freibad", [(9002, "swim", "Becken")])})
+    zahl["antwort"] = zaehl_antwort((9001, 40, 200, "Musterbad Halle"), (9002, 0, 500, "Probebad"))
+    with p.ordner() as d, p.setze(b, "OUT", d), p.setze(b, "SEITEN", list(seiten)), p.setze(b, "time", zeit_ersatz), p.setze(b, "TEST", None), p.setze(sys, "argv", ["fetch_baeder.py"]):
+        lauf_main("2027-01-11T10:00")
+        p.eq("baeder Seiten (1): eine mit, eine ohne Öffnungszeiten – gelungen", ds_stand("baeder-seiten"), (True, None, None, "2027-01-11T09:00:00Z", 2))
+        alt = lies(d / "baeder.json")
+        alt["baeder"][1]["stand"] = "gestern"                                   # nur das Freibad (ohne Zeiten) wird fällig
+        (d / "baeder.json").write_text(json.dumps(alt), encoding="utf-8")
+        aus, r, urls = lauf_main("2027-01-11T10:15")
+        p.eq("baeder Seiten (2): nur das Bad ohne Zeiten gelesen (hatte vorher keine) – gelungen", (urls[1:], ds_stand("baeder-seiten")),
+             (["/baeder/freibaeder-beispiel/probebad"], (True, None, None, "2027-01-11T09:15:00Z", 1)))
+        seiten.update({k: bad_seite("Wartung", []) for k in seiten})
+        aus, r, urls = lauf_main("2027-01-11T12:45")
+        p.eq("baeder Seiten (3): alle gelesen, keine mehr mit Öffnungszeiten (vorher eine) – „format“, Lauf läuft durch",
+             (r, len(urls), ds_stand("baeder-seiten")[:4]), (None, 3, (False, "format", None, "2027-01-11T11:45:00Z")))
+        # Auswertung stürzt ab, nachdem Zählung und Seiten gelesen sind (wieder mit Zeiten): baeder.json bleibt alt – kein
+        # Erfolg, sondern „intern“
+        seiten.update({"musterbad": bad_seite("Musterbad", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>")})
+        vorher = (d / "baeder.json").read_bytes()
+        with p.setze(b, "auswerten", lambda *a: 1 / 0):
+            aus, r, urls = lauf_main("2027-01-11T15:30")
+        p.eq("baeder main: Absturz nach gelungenem Abruf -> „intern“ (Zählung und Seiten), baeder.json unverändert",
+             (type(r), len(urls), ds_stand("baeder")[:2], ds_stand("baeder-seiten")[:2], (d / "baeder.json").read_bytes() == vorher),
+             (ZeroDivisionError, 3, (False, "intern"), (False, "intern"), True))
+    del pausen[:]
+    seiten.update({"musterbad": bad_seite("Musterbad", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>"),
+                   "freibaeder-beispiel/probebad": bad_seite("Probebad – Freibad", [(9002, "swim", "Becken")])})
+
+    # Eine einzelne Seite dauerhaft unlesbar (ohne Überschrift): Sie behält ihren alten Zeitpunkt und ist alle 15 min fällig –
+    # diese Nachversuche allein sind kein Versuch der Quelle (sonst wäre sie nach 30 min rot); das volle Lesen meldet Erfolg mit
+    # Hinweis. Sind alle Seiten fällig und keine lesbar: „format“
+    import datenstand
+    with p.ordner() as d, p.setze(b, "OUT", d), p.setze(b, "SEITEN", list(seiten)), p.setze(b, "time", zeit_ersatz), p.setze(b, "TEST", None), p.setze(sys, "argv", ["fetch_baeder.py"]):
+        lauf_main("2027-01-11T10:00")
+        seiten["musterbad"] = "<html><body><p>kaputt</p></body></html>"
+        aus, r, urls = lauf_main("2027-01-11T12:45")
+        e1 = dict(datenstand_eintrag("baeder-seiten"))
+        p.eq("baeder Seite ohne Überschrift (1): volles Lesen, eine unlesbar – Erfolg mit Hinweis",
+             (len(urls) - 1, e1.get("ok"), e1.get("hinweis"), e1.get("serie")), (2, True, "1 von 2 Seiten nicht lesbar", 0))
+        stufen = []
+        for wann in ("2027-01-11T13:00", "2027-01-11T13:15", "2027-01-11T13:30", "2027-01-11T14:30"):
+            aus, r, urls = lauf_main(wann)
+            stufen.append((len(urls) - 1, datenstand_eintrag("baeder-seiten") == e1,
+                           datenstand.stufe(datenstand_eintrag("baeder-seiten"), datetime.fromisoformat(wann).replace(tzinfo=BERLIN))))
+        p.eq("baeder Seite ohne Überschrift (2): Nachversuche nur dieser Seite – kein Versuch, Eintrag unverändert, grün",
+             stufen, [(1, True, "gruen")] * 4)
+        seiten["freibaeder-beispiel/probebad"] = "<html><body><p>kaputt</p></body></html>"
+        aus, r, urls = lauf_main("2027-01-11T15:30")
+        p.eq("baeder Seite ohne Überschrift (3): beide fällig, keine lesbar – „format“",
+             (len(urls) - 1, ds_stand("baeder-seiten")[:2]), (2, (False, "format")))
+    del pausen[:]
+    seiten.update({"musterbad": bad_seite("Musterbad", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>"),
+                   "freibaeder-beispiel/probebad": bad_seite("Probebad – Freibad", [(9002, "swim", "Becken")])})
+
+    # Umbau über mehrere Läufe (wie die 19 Seiten der SWM als Wartungsseiten: Überschrift da, keine Öffnungszeiten). Die Seiten,
+    # die Zeiten hatten, behalten ihre letzte Fassung (Zeiten bleiben sichtbar; „stand“ neu, „zeiten_stand“ = wann zuletzt
+    # gelesen) – so greift der Vergleich beim nächsten Lesen wieder: Serie 2, rot. Höchstens ZEITEN_HALTEN (14) Tage, danach
+    # ohne Zeiten, der Vermerk bleibt und die Quelle rot; Seiten wieder mit Zeiten: gelungen, Serie 0, kein Vermerk mehr
+    import datenstand
+    normal = dict(seiten)
+    wartung = {k: bad_seite("Wartung", []) for k in seiten}
+    with p.ordner() as d, p.setze(b, "OUT", d), p.setze(b, "SEITEN", list(seiten)), p.setze(b, "time", zeit_ersatz), p.setze(b, "TEST", None), p.setze(sys, "argv", ["fetch_baeder.py"]):
+        def umbau_lauf(wann, inhalt):
+            """-> (Abbruch, gelesene Seiten, (ok, Fehlerart, Serie) der Seiten im Datenstand, Stufe, {Bad: Fassung in baeder.json})"""
+            seiten.update(inhalt)
+            aus, r, urls = lauf_main(wann)
+            e = datenstand_eintrag("baeder-seiten")
+            return (r, len(urls) - 1, (e.get("ok"), e.get("fehler"), e.get("serie")), datenstand.stufe(e, datetime.fromisoformat(wann).replace(tzinfo=BERLIN)),
+                    {x["k"]: x for x in lies(d / "baeder.json")["baeder"]})
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-11T10:00", normal)
+        alt_muster = bd["musterbad"]
+        p.eq("baeder Umbau (1): gelungen, Musterbad mit Zeiten", (r, n, ds, stufe, bool(alt_muster["zeiten"]), "zeiten_stand" in alt_muster), (None, 2, (True, None, 0), "gruen", True, False))
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-11T12:45", wartung)
+        p.eq("baeder Umbau (2): Wartungsseiten -> „format“ Serie 1 (noch grün)", (r, n, ds, stufe), (None, 2, (False, "format", 1), "gruen"))
+        p.eq("baeder Umbau (2): Musterbad behält seine letzte Fassung (Zeiten), neuer Stand, Vermerk", bd["musterbad"],
+             {**alt_muster, "stand": "2027-01-11T11:45:00Z", "zeiten_stand": "2027-01-11T09:00:00Z"})
+        p.eq("baeder Umbau (2): Freibad ohne Zeiten (hatte nie welche) – neue Fassung, kein Vermerk", (bd["probebad"]["name"], bd["probebad"]["zeiten"], "zeiten_stand" in bd["probebad"]),
+             ("Wartung", [], False))
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-11T13:00", wartung)
+        p.eq("baeder Umbau (3): 15 min später keine Seite fällig – kein Versuch, Zeiten bleiben", (n, ds, datenstand_eintrag("baeder-seiten").get("versuch"), bool(bd["musterbad"]["zeiten"])),
+             (0, (False, "format", 1), "2027-01-11T11:45:00Z", True))
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-11T15:30", wartung)
+        p.eq("baeder Umbau (4): zweiter Lauf -> Serie 2, rot; Zeiten bleiben, Vermerk unverändert", (r, n, ds, stufe, bd["musterbad"]["zeiten"], bd["musterbad"].get("zeiten_stand"), bd["musterbad"]["stand"]),
+             (None, 2, (False, "format", 2), "rot", alt_muster["zeiten"], "2027-01-11T09:00:00Z", "2027-01-11T14:30:00Z"))
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-25T10:00", wartung)
+        p.eq("baeder Umbau (5): genau 14 Tage nach dem letzten Lesen mit Zeiten – Zeiten bleiben", (ds, stufe, bd["musterbad"]["zeiten"], bd["musterbad"].get("zeiten_stand")),
+             ((False, "format", 3), "rot", alt_muster["zeiten"], "2027-01-11T09:00:00Z"))
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-25T12:45", wartung)
+        p.eq("baeder Umbau (6): älter als 14 Tage – Zeiten fallen weg (neue Fassung), Vermerk bleibt, rot", (ds, stufe, bd["musterbad"]["name"], bd["musterbad"]["zeiten"], bd["musterbad"].get("zeiten_stand")),
+             ((False, "format", 4), "rot", "Wartung", [], "2027-01-11T09:00:00Z"))
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-25T15:30", wartung)
+        p.eq("baeder Umbau (7): danach bleibt die Quelle rot (Vermerk statt Zeiten)", (n, ds, stufe, bd["musterbad"]["zeiten"]), (2, (False, "format", 5), "rot", []))
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-25T18:15", normal)
+        p.eq("baeder Umbau (8): Seiten wieder mit Zeiten -> gelungen, Serie 0, grün; Fassung neu ohne Vermerk",
+             (r, n, ds, stufe, bd["musterbad"]["zeiten"], "zeiten_stand" in bd["musterbad"], bd["musterbad"]["stand"]),
+             (None, 2, (True, None, 0), "gruen", alt_muster["zeiten"], False, "2027-01-25T17:15:00Z"))
+        # Rückkehr schon nach zwei Läufen (Zeiten noch behalten): ebenso gelungen, die behaltene Fassung wird ersetzt
+        umbau_lauf("2027-01-25T20:50", wartung)
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-25T23:25", wartung)
+        p.eq("baeder Umbau (9): erneut zwei Läufe Wartung -> rot, Zeiten behalten", (ds, stufe, "zeiten_stand" in bd["musterbad"]), ((False, "format", 2), "rot", True))
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-26T02:00", normal)
+        p.eq("baeder Umbau (10): Seiten wieder mit Zeiten -> gelungen, Serie 0, kein Vermerk", (ds, stufe, "zeiten_stand" in bd["musterbad"], bd["musterbad"]["stand"]),
+             ((True, None, 0), "gruen", False, "2027-01-26T01:00:00Z"))
+
+        # nur das Freibad fällig (eigener Takt nach einem Fehler) und am Saisonende ohne Zeiten, das Hallenbad frisch mit
+        # Zeiten: kein Umbau – gelungen, das Freibad ohne Zeiten und ohne Vermerk (sonst zeigte es wochenlang die Sommerzeiten)
+        sommer = bad_seite("Probebad – Freibad", [(9002, "swim", "Becken")], zeiten="<p>Mo bis So: 9 bis 20 Uhr</p>")
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-26T04:40", {"freibaeder-beispiel/probebad": sommer})
+        p.eq("baeder Freibad (1): beide mit Zeiten", (ds, bool(bd["probebad"]["zeiten"]), bool(bd["musterbad"]["zeiten"])), ((True, None, 0), True, True))
+        alt = lies(d / "baeder.json")
+        next(x for x in alt["baeder"] if x["k"] == "probebad")["stand"] = "gestern"          # nur das Freibad wird fällig
+        (d / "baeder.json").write_text(json.dumps(alt), encoding="utf-8")
+        r, n, ds, stufe, bd = umbau_lauf("2027-01-26T05:00", {"freibaeder-beispiel/probebad": normal["freibaeder-beispiel/probebad"]})
+        p.eq("baeder Freibad (2): nur das Freibad gelesen, ohne Zeiten; Hallenbad frisch mit Zeiten – gelungen, kein Vermerk",
+             (n, ds, bd["probebad"]["zeiten"], "zeiten_stand" in bd["probebad"], bool(bd["musterbad"]["zeiten"])), (1, (True, None, 0), [], False, True))
+    del pausen[:]
+    seiten.update(normal)
+
     # Aufruf „--test ORDNER“ mit BAEDER_OUT: alles aus Dateien, kein Netz, keine Pausen
     with p.ordner() as d:
         (d / "quelle").mkdir()
@@ -536,11 +726,18 @@ def pruefe_baeder(p):
             with p.setze(sys, "argv", ["fetch_baeder.py", "--test", str(d / "quelle")]), p.umgebung(BAEDER_OUT=str(d / "ziel"), BAEDER_JETZT="2027-03-28T10:00"):
                 t = p.modul("fetch_baeder", neu=True)
                 p.eq("baeder --test: Ordner aus Aufruf und Umgebung", (t.TEST, t.OUT), (d / "quelle", d / "ziel"))
-                with p.setze(t, "SEITEN", list(seiten)), p.setze(t, "time", zeit_ersatz), netz(p, []) as abrufe:
+                with p.setze(t, "SEITEN", list(seiten)), p.setze(t, "time", zeit_ersatz), netz(p, []) as abrufe, wie_von_hand(p, d):
                     aus, r = starte(p, t.main)
                 neu = lies(d / "ziel" / "baeder.json")
                 p.eq("baeder --test: Lauf aus Dateien", (r, abrufe, pausen, neu["letzter"], [x["k"] for x in neu["baeder"]]),
                      (None, [], [], {"zeit": "2027-03-28T08:00:00Z", "z": {"9002": 11}}, ["probebad"]))
+                p.eq("baeder --test: Datenstand im Zielordner, nicht im Projekt", (ds_in(d / "ziel", "baeder"), (d / "projekt").exists()),
+                     ((True, "2027-03-28T08:00:00Z"), False))
+                # ohne BAEDER_OUT schreibt der Testaufruf seine Daten nach data/ (hier „das Projekt“ d/projekt) – den Datenstand nicht
+                with p.setze(t, "OUT", d / "projekt" / "data"), p.setze(t, "SEITEN", list(seiten)), p.setze(t, "time", zeit_ersatz), netz(p, []), wie_von_hand(p, d):
+                    aus, r = starte(p, t.main)
+                p.eq("baeder --test ohne BAEDER_OUT: Daten in data/, kein Eintrag in data/quellen.json",
+                     (r, sorted(str(x.relative_to(d / "projekt")) for x in (d / "projekt").rglob("*") if x.is_file())), (None, ["data/baeder.json", "data/baeder/2027-03.json"]))
         finally:
             with p.setze(sys, "argv", ["fetch_baeder.py"]), p.umgebung(BAEDER_OUT=None):
                 p.modul("fetch_baeder", neu=True)                                # Modul wieder im üblichen Zustand
@@ -700,6 +897,8 @@ def pruefe_programm(p):
              [(jan(1), "10:00", "Frühschoppen"), (jan(1), "11:00", "Neujahrskonzert"), (jan(1), "20:00", "Abendjazz"), ("2027-02-05", "19:00", "Februarfest")])
         p.eq("programm main (1): Datei kompakt, Abrufe", (ziel.read_text(encoding="utf-8").startswith('{"stand":"'), "\n" in ziel.read_text(encoding="utf-8"), len(abrufe)), (True, False, 4))
         p.wahr("programm main (1): Ausgabe nennt die Zahlen", "2 Kino-Events, 4 Termine im Bergson" in aus)
+        p.eq("programm main (1): Datenstand – beide Quellen gelungen", (ds_stand("kino-events"), ds_stand("bergson")),
+             ((True, None, None, s1, 2), (True, None, None, s1, 5)))
 
         # drei Stunden später: Bergson gestört, eine Eventseite gestört, die andere liefert wieder
         aus, r, abrufe = lauf_main(datetime(2027, 1, 1, 2, 30, tzinfo=UTC), bergson=(503, ""), filmnacht=(500, ""),
@@ -711,6 +910,8 @@ def pruefe_programm(p):
         p.eq("programm main (2): gestörte Eventseite behält ihre Termine, die andere hat jetzt welche", [(e["titel"], [t["tag"] for t in e["termine"]]) for e in neu["kinoevents"]],
              [("Lange Filmnacht", [jan(1), jan(2)]), ("Überraschungsfilm", [jan(2)])])
         p.wahr("programm main (2): Fehler steht im Protokoll", "bergson FEHLER" in aus)
+        p.eq("programm main (2): Datenstand – Bergson „http“ 503 (letzter Erfolg bleibt), Kino-Events gelungen",
+             (ds_stand("bergson")[:4], datenstand_eintrag("bergson").get("erfolg"), ds_stand("kino-events")[:4]), ((False, "http", 503, s2), s1, (True, None, None, s2)))
 
         # zwei Tage später: Bergson liefert eine leere Seite (Umbau?), Mathäser ganz weg – der letzte Stand bleibt, Vergangenes fällt
         aus, r, abrufe = lauf_main(datetime(2027, 1, 3, 12, 0, tzinfo=UTC), bergson=bg_seite(), liste=TimeoutError("timed out"))
@@ -719,6 +920,16 @@ def pruefe_programm(p):
              (None, s3, [False, False], "0 Einträge gelesen (Seite geändert?) – der letzte Stand bleibt"))
         p.eq("programm main (3): nur noch Kommendes – Kino-Events ohne kommenden Spieltag entfallen",
              ([e["titel"] for e in neu["kinoevents"]], [e["titel"] for e in neu["bergson"]]), ([], ["Februarfest"]))
+        import datenstand
+        p.eq("programm main (3): Datenstand – Bergson „leer“ (zweiter Fehler in Folge: rot), Kino-Events „netz“",
+             (ds_stand("bergson")[:4], datenstand_eintrag("bergson").get("serie"), datenstand.stufe(datenstand_eintrag("bergson"), datetime(2027, 1, 3, 12, 0, tzinfo=UTC)), ds_stand("kino-events")[:4]),
+             ((False, "leer", None, s3), 2, "rot", (False, "netz", None, s3)))
+        # beide Quellen gelesen, dann stürzt das Zusammenstellen der Datei ab: programm.json bleibt alt – kein Erfolg, sondern „intern“
+        vorher = ziel.read_bytes()
+        with p.setze(pg, "_kommend_kino", lambda *a: 1 / 0):
+            aus, r, abrufe = lauf_main(datetime(2027, 1, 4, 12, 0, tzinfo=UTC))
+        p.eq("programm main (4): Absturz nach dem Abruf -> Datenstand „intern“ (beide Quellen), Datei unverändert",
+             (type(r), ds_stand("kino-events")[:2], ds_stand("bergson")[:2], ziel.read_bytes() == vorher), (ZeroDivisionError, (False, "intern"), (False, "intern"), True))
 
     # alte Datei unbrauchbar oder mit Bruchstücken: wie ein erster Lauf bzw. nur das Brauchbare
     for name, inhalt in (("kaputt", "{halb"), ("Liste", "[1]"), ("anderer Aufbau", '{"kinoevents":"x","bergson":{}}'),
@@ -888,12 +1099,15 @@ def pruefe_kino(p):
              {"d": "2027-01-01", "z": "20:00", "t": "Der letzte Fahrplan", "o": "", "s": "Kino 3", "v": [], "p": 16.0, "a": "premium", "g": "ab 18 Uhr", "b": False})
         p.eq("kino main: Originaltitel, Saal", [(x["o"], x["s"]) for x in m if x["t"] == "Beispiel im Glück"][:1], [("Example", "Kino 7")])
         p.eq("kino main: Datei kompakt, keine Warnung", (ziel.read_text(encoding="utf-8").startswith('{"stand":"'), "\n" in ziel.read_text(encoding="utf-8"), "::warning::" in aus), (True, False, False))
+        p.eq("kino main: Datenstand gelungen", (ds_stand("kino"), datenstand_eintrag("kino").get("hinweis")), ((True, None, None, "2026-12-31T23:30:00Z", 24), None))
 
         # Nebenquellen fallen aus: zweite Woche fehlt, Preisliste nicht lesbar -> feste Werte mit Warnung
         aus, r, urls = lauf_main(woche2=(500, ""), preise=TimeoutError("timed out"))
         neu = lies(ziel)
         p.eq("kino main: ohne zweite Woche und Preisliste", (r, len(neu["mathaeser"]), neu["preisliste"], neu["zuschlag_premium"], "::warning::Kino: Preisliste nicht lesbar" in aus),
              (None, 21, "fest", 3.0, True))
+        p.eq("kino main: ohne Preisliste – Datenstand gelungen mit Hinweis", (ds_stand("kino")[:2], datenstand_eintrag("kino").get("hinweis")),
+             ((True, None), "Preisliste nicht lesbar – feste Preise"))
         aus, r, urls = lauf_main(preise="<html>Preise demnächst</html>")
         p.eq("kino main: Preisseite ohne Tabelle", (r, lies(ziel)["preisliste"], "::warning::" in aus), (None, "fest", True))
         aus, r, urls = lauf_main(woche2="", programm=kino_programm(8))
@@ -903,10 +1117,13 @@ def pruefe_kino(p):
         vorher = ziel.read_bytes()
         aus, r, urls = lauf_main(woche2="", programm=kino_programm(7))
         p.eq("kino main: 19 Vorstellungen -> Abbruch mit Meldung", (type(r), "nur 19 Vorstellungen" in str(r), "alte Datei bleibt" in str(r)), (SystemExit, True, True))
-        for name, antwort, art in (("Fehlerstatus", (500, ""), urllib.error.HTTPError), ("Zeitüberschreitung", TimeoutError("timed out"), TimeoutError),
-                                   ("leere Antwort", "", SystemExit), ("Unsinn", "<html><body>Wartungsarbeiten</body></html>", SystemExit)):
+        p.eq("kino main: 19 Vorstellungen -> Datenstand „format“ (trotz Abbruch)", ds_stand("kino")[:3], (False, "format", None))
+        for name, antwort, art, fehler in (("Fehlerstatus", (500, ""), urllib.error.HTTPError, ("http", 500)), ("Zeitüberschreitung", TimeoutError("timed out"), TimeoutError, ("netz", None)),
+                                           ("leere Antwort", "", SystemExit, ("format", None)), ("Unsinn", "<html><body>Wartungsarbeiten</body></html>", SystemExit, ("format", None))):
             aus, r, urls = lauf_main(programm=antwort)
-            p.eq(f"kino main: Programm – {name} -> Lauf scheitert", type(r), art)
+            p.eq(f"kino main: Programm – {name} -> Lauf scheitert, Datenstand mit Fehlerart", (type(r), ds_stand("kino")[:3]), (art, (False, *fehler)))
+        p.eq("kino main: nach fünf Fehlern in Folge Serie 5, letzter Erfolg bleibt", (datenstand_eintrag("kino").get("serie"), datenstand_eintrag("kino").get("erfolg")),
+             (5, "2026-12-31T23:30:00Z"))
         p.eq("kino main: nach allen Ausfällen steht die alte Datei unverändert da", (ziel.read_bytes() == vorher, sorted(x.name for x in d.iterdir())), (True, ["kino.json"]))
 
     # Aufruf mit lokalen Dateien (Test): kein Netz, Datum aus dem Aufruf oder von heute
@@ -920,6 +1137,14 @@ def pruefe_kino(p):
             with p.setze(k, "date", kalender(date(2027, 2, 2))):
                 aus, r, _ = lauf_main(("fetch_kino.py", str(d / "prog.html"), str(d / "preise.html")))
             p.eq("kino main (Dateien): ohne Datum gilt heute", (r, sorted({x["d"] for x in lies(d / "kino.json")["mathaeser"]})), (None, ["2027-01-03", "2027-02-02", "2027-02-03"]))
+            p.eq("kino main (Dateien): mit ausdrücklichem QUELLEN_DATEI dort eingetragen", (ds_stand("kino")[:2], datenstand_eintrag("kino").get("hinweis")),
+                 ((True, None), "Preisliste nicht lesbar – feste Preise"))
+            # ohne QUELLEN_DATEI (von Hand): nichts eingetragen – nicht in data/quellen.json (hier „das Projekt“ d/projekt), nicht daneben
+            (d / "kino.json").unlink()
+            with wie_von_hand(p, d):
+                aus, r, _ = lauf_main(("fetch_kino.py", str(d / "prog.html"), str(d / "preise.html"), "2027-01-13"))
+            p.eq("kino main (Dateien) ohne QUELLEN_DATEI: Daten geschrieben, kein Datenstand", (r, (d / "projekt").exists(), sorted(x.name for x in d.iterdir())),
+                 (None, False, ["kino.json", "preise.html", "prog.html"]))
         p.eq("kino main (Dateien): kein Abruf", abrufe, [])
 
 
@@ -1028,8 +1253,11 @@ def pruefe_germering(p):
         ziel = d / "kino-germering.json"
         aus, r, urls = lauf_main(kino_de=kommend(10))
         p.eq("germering main: kino.de liefert genug -> nur dieser Abruf, nichts geschrieben", (r, urls, ziel.exists()), (None, ["3209"], False))
+        p.eq("germering main: kino.de liefert genug -> Datenstand gelungen", (ds_stand("kino-germering"), datenstand_eintrag("kino-germering").get("hinweis")),
+             ((True, None, None, "2026-12-31T23:30:00Z", 10), "Reserve nicht nötig"))
         aus, r, urls = lauf_main(woche=woche(0))
         p.eq("germering main: Reserve zu dünn (6) -> Warnung, nichts geschrieben", (r, urls, ziel.exists(), "::warning::Germering" in aus), (None, ["3209", "kinoprogramm", "1081"], False, True))
+        p.eq("germering main: Reserve zu dünn -> Datenstand „leer“", ds_stand("kino-germering")[:3], (False, "leer", None))
         aus, r, urls = lauf_main()
         p.eq("germering main: kino.de liefert zu wenig -> Reserve aus der Woche ab heute (Ortszeit)", (r, urls), (None, ["3209", "kinoprogramm", "1081"]))
         neu = lies(ziel)
@@ -1038,11 +1266,15 @@ def pruefe_germering(p):
         p.eq("germering main: zwölf Vorstellungen, nach Zeit geordnet", [x["showtime"] for x in neu["showtimes"]],
              [f"2027-01-0{t}T{h}:00:00Z" for t in (1, 2, 3) for h in (14, 14, 19, 19)])
         p.eq("germering main: nur die Datei, kompakt", (sorted(x.name for x in d.iterdir()), "\n" in ziel.read_text(encoding="utf-8")), (["kino-germering.json"], False))
+        p.eq("germering main: Reserve geschrieben -> Datenstand gelungen mit Hinweis", (ds_stand("kino-germering"), datenstand_eintrag("kino-germering").get("hinweis")),
+             ((True, None, None, "2026-12-31T23:30:00Z", 12), "aus der Reserve-Quelle"))
+        vorher_stand = datenstand_eintrag("kino-germering")
 
         # frische Reserve: kein Abruf
         vorher = ziel.read_bytes()
         aus, r, urls = lauf_main(silvester + timedelta(hours=2, minutes=29, seconds=59))
         p.eq("germering main: Reserve jünger als 2,5 h -> kein Abruf", (r, urls, ziel.read_bytes() == vorher), (None, [], True))
+        p.eq("germering main: Reserve frisch -> kein Versuch im Datenstand", datenstand_eintrag("kino-germering"), vorher_stand)
         aus, r, urls = lauf_main(silvester + timedelta(hours=2, minutes=30), kino_de=(500, ""), plakate=TimeoutError("timed out"))
         neu = lies(ziel)
         p.eq("germering main: nach 2,5 h neu; kino.de gestört -> Reserve, ohne Plakate", (r, urls, neu["stand"], len(neu["showtimes"]), neu["movies"][0]["media"]["poster_url"]),
@@ -1057,8 +1289,11 @@ def pruefe_germering(p):
         for name, antwort, art in (("Fehlerstatus", (503, ""), urllib.error.HTTPError), ("Zeitüberschreitung", TimeoutError("timed out"), TimeoutError)):
             aus, r, urls = lauf_main(silvester + timedelta(hours=5), woche=antwort)
             p.eq(f"germering main: Wochenansicht – {name} -> Lauf scheitert, Datei bleibt", (type(r), ziel.read_bytes() == vorher), (art, True))
+            p.eq(f"germering main: Wochenansicht – {name} -> Datenstand mit Fehlerart", ds_stand("kino-germering")[:3], (False, *{"Fehlerstatus": ("http", 503)}.get(name, ("netz", None))))
         aus, r, urls = lauf_main(silvester + timedelta(hours=5), woche="<html>Wartung</html>")
         p.eq("germering main: Wochenansicht ohne Inhalt -> Warnung, Datei bleibt", (r, "::warning::Germering" in aus, ziel.read_bytes() == vorher), (None, True, True))
+        p.eq("germering main: Wochenansicht ohne Inhalt -> Datenstand „leer“", ds_stand("kino-germering")[:3], (False, "leer", None))
+        vorher_stand = datenstand_eintrag("kino-germering")
 
         # Aufruf mit lokalen Dateien (Test): gibt nur aus, schreibt nichts, kein Netz
         (d / "woche.html").write_text(woche(2), encoding="utf-8")
@@ -1068,6 +1303,7 @@ def pruefe_germering(p):
             aus2, r2, _ = lauf_main(argv=("fetch_germering.py", str(d / "woche.html"), "2027-01-01"))
         p.eq("germering main (Dateien): Ausgabe statt Datei", (r, r2, abrufe, ziel.read_bytes() == vorher, len(json.loads(aus)["showtimes"]), json.loads(aus)["movies"][0]["media"]["poster_url"],
                                                                json.loads(aus2)["movies"][0]["media"]["poster_url"]), (None, None, [], True, 12, "https://bilder.kino.de/plakat-erfunden.jpg", ""))
+        p.eq("germering main (Dateien): kein Eintrag im Datenstand", datenstand_eintrag("kino-germering"), vorher_stand)
 
 
 # ---------- fetch_soll.py
@@ -1188,20 +1424,37 @@ def pruefe_soll(p):
         aus, r, _ = lauf_main((200, gut, {"Last-Modified": "Mon, 11 Jan 2027 03:00:00 GMT"}))
         p.eq("soll main: schreibt den Fahrplan ab heute (Ortszeit) mit Stand der Quelle", (r, lies(ziel)), (None, {**so.auswerten(gut, mittwoch), "stand": "2027-01-11"}))
         p.eq("soll main: kompakt mit Zeilenende", (ziel.read_text(encoding="utf-8").count("\n"), ziel.read_text(encoding="utf-8").endswith("}\n")), (1, True))
+        p.eq("soll main: Datenstand gelungen (Anzahl Fahrten)", ds_stand("s4-soll"), (True, None, None, "2027-01-12T23:30:00Z", sum(len(v) for v in lies(ziel)["tage"].values())))
         ziel.write_text(json.dumps(lies(ziel), indent=2), encoding="utf-8")
         vorher = ziel.read_bytes()
         aus, r, _ = lauf_main((200, gut, {"Last-Modified": "Mon, 11 Jan 2027 03:00:00 GMT"}))
         p.eq("soll main: unverändert -> Datei nicht angefasst", (r, ziel.read_bytes() == vorher, "unverändert" in aus), (None, True, True))
-        for name, antwort, art in (("Fehlerstatus", (500, ""), urllib.error.HTTPError), ("Zeitüberschreitung", TimeoutError("timed out"), TimeoutError), ("Unsinn", "<html>Wartung</html>", zipfile.BadZipFile),
-                                   ("leere Antwort", b"", zipfile.BadZipFile), ("Fahrplan ohne die Linie", feed(fahrten, kalender, linien=(("r3", "S3"),)), SystemExit),
-                                   ("zu wenige Fahrten", feed(eine, [dienst("knapp", "20270113", "20270120")]), SystemExit)):
+        p.eq("soll main: unverändert -> Datenstand gelungen", ds_stand("s4-soll")[:2], (True, None))
+        for name, antwort, art, fehler in (("Fehlerstatus", (500, ""), urllib.error.HTTPError, ("http", 500)), ("Zeitüberschreitung", TimeoutError("timed out"), TimeoutError, ("netz", None)),
+                                           ("Unsinn", "<html>Wartung</html>", zipfile.BadZipFile, ("format", None)), ("leere Antwort", b"", zipfile.BadZipFile, ("format", None)),
+                                           ("Fahrplan ohne die Linie", feed(fahrten, kalender, linien=(("r3", "S3"),)), SystemExit, ("format", None)),
+                                           ("zu wenige Fahrten", feed(eine, [dienst("knapp", "20270113", "20270120")]), SystemExit, ("format", None))):
             aus, r, _ = lauf_main(antwort)
             p.eq(f"soll main: {name} -> Lauf scheitert, alte Datei bleibt", (type(r), ziel.read_bytes() == vorher), (art, True))
+            p.eq(f"soll main: {name} -> Datenstand mit Fehlerart (trotz Abbruch)", ds_stand("s4-soll")[:3], (False, *fehler))
         aus, r, _ = lauf_main((200, feed(fahrten, kalender), {"Last-Modified": "irgendwann"}))
         p.eq("soll main: neuer Fahrplan ersetzt den alten; unlesbares Änderungsdatum -> kein Stand", (r, lies(ziel)), (None, so.auswerten(feed(fahrten, kalender), mittwoch)))
+        # gelesen und ausgewertet, aber das Schreiben scheitert: kein Erfolg im Datenstand, sondern „intern“
+        (d / "datei").write_text("kein Ordner", encoding="utf-8")
+        with p.setze(so, "OUT", d / "datei" / "s4-soll.json"):
+            aus, r, _ = lauf_main((200, gut, {"Last-Modified": "Mon, 11 Jan 2027 03:00:00 GMT"}))
+        p.eq("soll main: Schreiben scheitert nach dem Abruf -> Datenstand „intern“", (isinstance(r, OSError), ds_stand("s4-soll")[:2]), (True, (False, "intern")))
+        (d / "datei").unlink()
         (d / "lokal.zip").write_bytes(gut)
         aus, r, abrufe = lauf_main(None, ("fetch_soll.py", str(d / "lokal.zip")))
         p.eq("soll main (Datei): ohne Netz, ohne Stand", (r, abrufe, lies(ziel)), (None, [], so.auswerten(gut, mittwoch)))
+        p.eq("soll main (Datei): mit ausdrücklichem QUELLEN_DATEI dort eingetragen", ds_stand("s4-soll")[:2], (True, None))
+        # ohne QUELLEN_DATEI (von Hand): nichts eingetragen – nicht in data/quellen.json (hier „das Projekt“ d/projekt), nicht daneben
+        ziel.unlink()
+        with wie_von_hand(p, d):
+            aus, r, abrufe = lauf_main(None, ("fetch_soll.py", str(d / "lokal.zip")))
+        p.eq("soll main (Datei) ohne QUELLEN_DATEI: Fahrplan geschrieben, kein Datenstand", (r, ziel.exists(), (d / "projekt").exists(), sorted(x.name for x in (d / "data").iterdir())),
+             (None, True, False, ["s4-soll.json"]))
 
 
 # ---------- fetch_pollen.py
@@ -1225,6 +1478,7 @@ def pruefe_pollen(p):
         aus, r, abrufe = lauf_main(antwort(fremd, region))
         p.eq("pollen main: Stufen je Tag (über den Jahreswechsel), Namen mit Umlaut, Unbekanntes entfällt", (r, lies(ziel)),
              (None, {"stand": "2026-12-31T23:30:00Z", "ausgabe": "2026-12-31 11:00 Uhr", "region": "Allgäu/Oberbayern/Bay. Wald", "tage": tage_soll}))
+        p.eq("pollen main: Datenstand gelungen (Anzahl Tage)", ds_stand("pollen"), (True, None, None, "2026-12-31T23:30:00Z", 3))
         p.eq("pollen main: Kennung gesetzt, Datei lesbar eingerückt mit Umlauten", ("Datenabruf" in abrufe[0]["kopf"].get("user-agent", ""), ziel.read_text(encoding="utf-8").startswith('{\n "stand"'),
                                                                                   "Gräser" in ziel.read_text(encoding="utf-8")), (True, True, True))
         nach_name = {**region, "partregion_id": 999, "partregion_name": "Oberbayern (neu geschnitten)"}
@@ -1244,9 +1498,22 @@ def pruefe_pollen(p):
                                         ("Unsinn", "<html>Wartung</html>", ValueError, ""), ("leere Antwort", "", ValueError, ""), ("Liste statt Objekt", [1], Exception, "")):
             aus, r, _ = lauf_main(inhalt)
             p.eq(f"pollen main: {name} -> Lauf scheitert, alte Datei bleibt", (isinstance(r, art), text in str(r), ziel.read_bytes() == vorher), (True, True, True))
+            p.eq(f"pollen main: {name} -> Datenstand mit Fehlerart (trotz Abbruch)", ds_stand("pollen")[:3],
+                 (False, *{"keine Werte": ("leer", None), "Region ohne Pollen": ("leer", None), "Fehlerstatus": ("http", 500), "Zeitüberschreitung": ("netz", None)}.get(name, ("format", None))))
+        # Ausgabe von vorgestern: reicht nicht bis heute (in München schon der 1.1.) -> geschrieben, aber „zu_alt“
+        aus, r, _ = lauf_main(antwort(region, ausgabe="2026-12-29 11:00 Uhr"))
+        p.eq("pollen main: Ausgabe reicht nicht bis heute -> Datei geschrieben, Datenstand „zu_alt“", (r, max(lies(ziel)["tage"]), ds_stand("pollen")[:3]),
+             (None, "2026-12-31", (False, "zu_alt", None)))
         (d / "lokal.json").write_text(json.dumps(antwort(region)), encoding="utf-8")
         aus, r, abrufe = lauf_main(None, ("fetch_pollen.py", str(d / "lokal.json")))
         p.eq("pollen main (Datei): ohne Netz", (r, abrufe, lies(ziel)["tage"]), (None, [], tage_soll))
+        p.eq("pollen main (Datei): mit ausdrücklichem QUELLEN_DATEI dort eingetragen", ds_stand("pollen")[:2], (True, None))
+        # ohne QUELLEN_DATEI (von Hand): nichts eingetragen – nicht in data/quellen.json (hier „das Projekt“ d/projekt), nicht daneben
+        ziel.unlink()
+        with wie_von_hand(p, d):
+            aus, r, abrufe = lauf_main(None, ("fetch_pollen.py", str(d / "lokal.json")))
+        p.eq("pollen main (Datei) ohne QUELLEN_DATEI: Daten geschrieben, kein Datenstand", (r, (d / "projekt").exists(), sorted(x.name for x in d.iterdir())),
+             (None, False, ["lokal.json", "pollen.json"]))
 
 
 # ---------- fetch_ferien.py
@@ -1285,17 +1552,24 @@ def pruefe_ferien(p):
              (None, ["https://openholidaysapi.org/SchoolHolidays?countryIsoCode=DE&subdivisionCode=DE-BY&languageIsoCode=DE&validFrom=2026-11-22&validTo=2028-02-05"]))
         p.eq("ferien main: nur Ferien im Zeitraum, nach Beginn geordnet, deutscher Name", lies(ziel), {"stand": "2027-01-01T08:00:00Z", "quelle": "openholidays", "ferien": oh_soll})
         p.eq("ferien main: Datei lesbar eingerückt mit Umlauten", (ziel.read_text(encoding="utf-8").startswith('{\n "stand"'), "Frühjahrsferien" in ziel.read_text(encoding="utf-8")), (True, True))
+        p.eq("ferien main: Datenstand gelungen", (ds_stand("ferien"), datenstand_eintrag("ferien").get("hinweis")), ((True, None, None, "2027-01-01T08:00:00Z", 4), None))
         for name, erste in (("Fehlerstatus", (500, "")), ("Zeitüberschreitung", TimeoutError("timed out")), ("leere Liste", []), ("anderer Aufbau", {"fehler": "x"}), ("Unsinn", "<html>"),
                             ("nichts im Zeitraum", [oh[2], oh[3]]), ("Eintrag ohne Beginn", [{"endDate": "2027-01-08"}])):
             ziel.write_text("alt", encoding="utf-8")
             aus, r, urls = lauf_main(erste)
             p.eq(f"ferien main: erste Quelle – {name} -> zweite Quelle, alle Jahre des Zeitraums", (r, [u[-4:] for u in urls[1:]], lies(ziel)),
                  (None, ["2026", "2027", "2028"], {"stand": "2027-01-01T08:00:00Z", "quelle": "ferienapi", "ferien": fa_soll}))
+            p.eq(f"ferien main: erste Quelle – {name} -> Datenstand gelungen über die Reserve", (ds_stand("ferien")[:2], datenstand_eintrag("ferien").get("hinweis")),
+                 ((True, None), "über die Reserve-Quelle"))
         ziel.write_text("alt", encoding="utf-8")
         for name, zweite in (("Fehlerstatus", (500, "")), ("ein Jahr gestört", lambda a: (503, "") if a.full_url.endswith("2028") else je_jahr(a)), ("nichts im Zeitraum", lambda a: fa["2026"][1:]),
                              ("Unsinn", "<html>"), ("Ende unlesbar", [{"start": "2027-01-01", "end": "bald"}])):
             aus, r, urls = lauf_main((500, ""), zweite)
             p.eq(f"ferien main: beide Quellen ohne Ergebnis ({name}) -> alte Datei bleibt, Lauf endet ohne Fehler", (r, ziel.read_text(encoding="utf-8"), "alte Datei bleibt" in aus), (None, "alt", True))
+            p.eq(f"ferien main: beide Quellen ohne Ergebnis ({name}) -> Datenstand mit der Fehlerart der ersten", ds_stand("ferien")[:3], (False, "http", 500))
+        for name, erste, fehler in (("Zeitüberschreitung", TimeoutError("timed out"), ("netz", None)), ("nichts im Zeitraum", [oh[2]], ("leer", None)), ("Unsinn", "<html>", ("format", None))):
+            aus, r, urls = lauf_main(erste, (503, ""))
+            p.eq(f"ferien main: beide ohne Ergebnis, erste Quelle {name} -> Datenstand „{fehler[0]}“", (r, ds_stand("ferien")[:3]), (None, (False, *fehler)))
     # vergangene Ferien bleiben in der Datei, solange die P+R-Auswertung diese Tage liest: ein Ferientag vor 50 Tagen zählt dort weiter als „ferien“
     pr, heute = p.modul("fetch_pr"), neujahr.date()
     with p.ordner() as d, p.setze(f, "OUT", d / "ferien.json"), p.setze(f, "von", heute - timedelta(days=f.ZURUECK)), p.setze(f, "bis", heute + timedelta(days=f.VORAUS)), \
@@ -1344,7 +1618,13 @@ def pruefe_selbsttest(p):
     jobs = lambda ergebnis="success", fertig=vor(hours=2): {"jobs": [{"name": "takt", "conclusion": "success"}, {"name": "update", "conclusion": ergebnis, "completed_at": iso(fertig)}]}
     api = r"^https://api\.github\.com/repos/Beispiel/radar/actions/"
     adr = lambda name: rf"^https://{name}\.{re.escape(konto)}\.workers\.dev"
+    import datenstand
+    # Datenstand der Quellen: alle frisch (Stand im Projekt und veröffentlichte Fassung)
+    frisch_eintrag = lambda k: {**datenstand.kopf(k), "versuch": iso(vor(minutes=20)), "erfolg": iso(vor(minutes=20)), "ok": True, "serie": 0}
+    frische_quellen = datenstand.text({k: frisch_eintrag(k) for k in datenstand.QUELLEN})
     welt = {
+        "quellen_roh": (r"^https://raw\.githubusercontent\.com/Beispiel/radar/main/data/quellen\.json$", frische_quellen),
+        "quellen": (r"^https://beispiel\.github\.io/radar/data/quellen\.json$", frische_quellen),
         "seite": ("^" + re.escape(seite) + "$", html()), "js": ("^" + re.escape(seite) + r"js/app\.js\?v=[0-9a-f]{12}$", js),
         "programm": (r"/radar/data/programm\.json$", {"stand": iso(vor(hours=1))}),
         "soll": (r"/radar/data/s4-soll\.json$", {"tage": {tag(): [[minute(vor(minutes=30)), 0]], tag(7): [[minute(montag) + 7 * 1440, 0]]}}),
@@ -1362,7 +1642,7 @@ def pruefe_selbsttest(p):
              ("abgleich", True, "Datenabgleich läuft"), ("s4", True, "S4-Zähler läuft"), ("speicher", True, "Datenspeicher erreichbar und geschützt"), ("eigen", True, "Eigene Daten geschützt"),
              ("freigabe", True, "Freigabe zum Schreiben nur für Pause und eigene Daten"), ("heizung", True, "Heizung: in Ordnung"), ("licht", True, "Licht: in Ordnung"),
              ("weg", True, "Arbeitsweg: in Ordnung"), ("sauger", True, "Saugroboter: in Ordnung"), ("musik", True, "Musik: in Ordnung"), ("fahrplan", True, "Soll-Fahrplan der S4 aktuell"),
-             ("dbecht", True, "Echtzeit der DB (Reserve des S4-Zählers) erreichbar")]
+             ("dbecht", True, "Echtzeit der DB (Reserve des S4-Zählers) erreichbar"), ("datenstand", True, "Datenquellen aktuell")]
     soll = lambda **neu: [(k, *neu.get(k, (ok, text))) for k, ok, text in GRUEN if neu.get(k, 1) is not None]
     texte = []                                                      # alles, was geschrieben oder ausgegeben wurde
 
@@ -1395,7 +1675,7 @@ def pruefe_selbsttest(p):
     # alles in Ordnung
     punkte, r, abrufe, aus, datei, gemeldet = lauf()
     p.eq("selbsttest grün: alle Punkte", punkte, GRUEN)
-    p.eq("selbsttest grün: Datei, Rückgabe, Meldung an den Ablauf", (datei and (datei["t"], datei["ok"], sorted(datei)), r, gemeldet, "15 von 15" in aus),
+    p.eq("selbsttest grün: Datei, Rückgabe, Meldung an den Ablauf", (datei and (datei["t"], datei["ok"], sorted(datei)), r, gemeldet, "16 von 16" in aus),
          (("2027-01-11T10:00:00Z", True, ["ok", "punkte", "t"]), 0, "geprueft=1\n", True))
     p.eq("selbsttest grün: Passwörter nur an den jeweils eigenen Dienst", sorted({(re.match(r"https://([^./]+)", a["url"]).group(1), a["kopf"]["x-castle-pass"]) for a in abrufe if "x-castle-pass" in a["kopf"]}),
          sorted([("heizung", geheim["HEIZUNG_PASS"]), ("licht", geheim["LICHT_PASS"]), ("weg", geheim["WEG_PASS"]), ("sauger", geheim["LICHT_PASS"]), ("musik", geheim["LICHT_PASS"])]))
@@ -1476,12 +1756,26 @@ def pruefe_selbsttest(p):
         ("Anstöße als Liste", {"anstoesse": [1]}, {}, dict(zeitgeber=(False, "Zeitgeber stößt den Abgleich nicht mehr an"))),
         ("Aufträge als Liste", {"jobs1": [1]}, {}, dict(abgleich=(False, "Datenabgleich lief länger nicht"))),
         ("Zähler antwortet mit Liste", {"s4": (200, [1], cors)}, {}, dict(s4=(False, "S4-Zähler steht"), fahrplan=(False, "S4-Zähler kennt den Soll-Fahrplan nicht"), dbecht=kein_echt)),
-        ("Fahrplan als Liste", {"soll": [1]}, {}, dict(fahrplan=veraltet))]
+        ("Fahrplan als Liste", {"soll": [1]}, {}, dict(fahrplan=veraltet)),
+        # Datenstand: nicht lesbar (Projekt und Seite) -> ein Punkt; nur das Projekt gestört -> die veröffentlichte Fassung zählt
+        ("Datenstand fehlt", {"quellen_roh": (404, ""), "quellen": (404, "")}, {}, dict(datenstand=(False, "Datenstand der Quellen fehlt oder ist nicht lesbar"))),
+        ("Datenstand unlesbar", {"quellen_roh": "kaputt", "quellen": '{"v":1,"quellen":[]}'}, {}, dict(datenstand=(False, "Datenstand der Quellen fehlt oder ist nicht lesbar"))),
+        ("Datenstand nur auf der Seite", {"quellen_roh": TimeoutError("timed out")}, {}, {})]
     for name, anders, env, neu in faelle:
         punkte, r, abrufe, aus, datei, gemeldet = lauf(anders, **env)
         p.eq("selbsttest – " + name, punkte, soll(**neu))
         erwartet_ok = all(x[1] for x in soll(**neu))
         p.eq("selbsttest – " + name + ": Gesamturteil, Rückgabe, Fehler im Protokoll", (datei and datei["ok"], r, aus.count("✗")), (erwartet_ok, 0, sum(not x[1] for x in soll(**neu))))
+    # eine Quelle rot, eine gelb: je ein Punkt statt „Datenquellen aktuell“, rot zuerst; das Projekt hat Vorrang vor der Seite
+    schief = {k: frisch_eintrag(k) for k in datenstand.QUELLEN}
+    schief["pollen"] = {**schief["pollen"], "erfolg": iso(vor(hours=30)), "ok": False, "fehler": "leer", "serie": 1}
+    schief["pr"] = {**schief["pr"], "erfolg": iso(vor(hours=3)), "ok": False, "fehler": "http", "code": 503, "serie": 9}
+    punkte, r, abrufe, aus, datei, gemeldet = lauf({"quellen_roh": datenstand.text(schief)})
+    p.eq("selbsttest – Datenstand: rote und gelbe Quelle je ein Punkt (rot zuerst), Lauf rot", (punkte, datei and datei["ok"]),
+         (soll(datenstand=None) + [("daten-pr", False, "P+R-Auslastung: seit 3 h nicht aktuell (Quelle meldet Fehler (HTTP 503))"),
+                                   ("daten-pollen", False, "Pollenflug: seit 30 h nicht aktuell (Quelle liefert keine Daten)")], False))
+    punkte, *_ = lauf({"quellen_roh": (500, ""), "quellen": datenstand.text(schief)})
+    p.eq("selbsttest – Datenstand: Projekt gestört -> die veröffentlichte Fassung zählt", [x[0] for x in punkte][-2:], ["daten-pr", "daten-pollen"])
     punkte, r, abrufe, *_ = lauf({"adr_heizung": {"url": "https://heizung.fremd.example"}})
     p.eq("selbsttest: an eine fremde Adresse geht nichts", [a["url"] for a in abrufe if "fremd.example" in a["url"]], [])
     punkte, r, abrufe, *_ = lauf(GH_TOKEN=None)
@@ -1976,6 +2270,8 @@ def pruefe_pr_lauf(p):
         p.eq("pr main (1): Kopf", {k: daten[k] for k in ("v", "stand", "quelle", "stufen")},
              {"v": 1, "stand": "2027-03-10T10:23:00+01:00", "quelle": "P+R Park & Ride GmbH", "stufen": {"m": 75, "v": 95}})
         p.eq("pr main (1): alle gezählten Anlagen", list(daten["anlagen"]), ["musterplatz", "beispielhof", "uebungsfeld"])
+        p.eq("pr main (1): Datenstand gelungen, Hinweis nur mit Anzahlen", (ds_stand("pr"), datenstand_eintrag("pr").get("hinweis")),
+             ((True, None, None, "2027-03-10T09:23:00Z", 2), "2 von 3 Anlagen mit gültigem Wert"))
         roh = lies(d / "pr" / "2027-03.json")["tage"]["2027-03-10"]
         p.eq("pr main (1): Rohverlauf – Wert roh, nicht lesbare Anlage mit Lücke, Prognose des Betreibers",
              (roh["t"][-1], {k: x[-1] for k, x in roh["b"].items()}, {len(x) for x in roh["b"].values()} == {len(roh["t"])}, roh["g"], roh["p"]),
@@ -2033,10 +2329,12 @@ def pruefe_pr_lauf(p):
         aus, r, urls = lauf_main("2027-03-10T10:32")
         p.eq("pr main (2): 9 min nach dem letzten Wert wird nicht gefragt", (r, urls, ziel.read_bytes() == vorher, aus),
              (None, [], True, "letzter Wert jünger als 10 min – nichts abgefragt, nichts geschrieben\n"))
+        p.eq("pr main (2): nicht gefragt -> kein Versuch im Datenstand", ds_stand("pr")[3], "2027-03-10T09:23:00Z")
         # eingefrorene Zählung: dieselben Zeiten 31/32 min später
         aus, r, urls = lauf_main("2027-03-10T10:52")
         p.eq("pr main (3): eingefrorene Zählung zählt nicht, nichts geschrieben", (r, len(urls), ziel.read_bytes() == vorher, aus.splitlines()[0], aus.splitlines()[-1]),
              (None, 3, True, "P+R: 3 Anlagen – 0 gültige Werte, 2 ohne gültigen Wert (zu alt oder unplausibel), 1 Fehler", "nichts Neues – nichts geschrieben"))
+        p.eq("pr main (3): nur veraltete Zeiten -> Datenstand „zu_alt“", ds_stand("pr")[:4], (False, "zu_alt", None, "2027-03-10T09:52:00Z"))
         # Überzählung (120 % gilt), Zeitüberschreitung, unlesbare Antwort
         antworten.update({"mup": pr_antwort(480, 400, "10.03.2027 10:58"), "bsh": TimeoutError("timed out"), "%C3%BCbf": pr_antwort(0, 0, "10.03.2027 10:58")})
         aus, r, urls = lauf_main("2027-03-10T11:00")
@@ -2047,6 +2345,9 @@ def pruefe_pr_lauf(p):
              (None, "Fehlerarten: Antwort unlesbar ×1, Zeitüberschreitung ×1", {"zeit": "2027-03-10T10:58:00+01:00", "belegt": 400, "frei": 0, "proz": 100, "trend": "auf"},
               [660, 100], 480))
         p.eq("pr main (4): ohne neuen Wert bleibt der letzte (höchstens 6 h alt)", daten["anlagen"]["uebungsfeld"]["jetzt"]["zeit"], "2027-03-10T10:20:00+01:00")
+        p.eq("pr main (4): eine Anlage mit gültigem Wert genügt -> Datenstand gelungen, Serie zurück auf 0",
+             (ds_stand("pr"), datenstand_eintrag("pr").get("serie"), datenstand_eintrag("pr").get("hinweis")),
+             ((True, None, None, "2027-03-10T10:00:00Z", 1), 0, "1 von 3 Anlagen mit gültigem Wert"))
         # über 120 %: null im Verlauf, „jetzt“ bleibt der letzte gültige
         antworten.update({"mup": pr_antwort(481, 400, "10.03.2027 11:08"), "bsh": (404, ""), "%C3%BCbf": pr_antwort(125, 250, "10.03.2027 11:09")})
         aus, r, urls = lauf_main("2027-03-10T11:10")
@@ -2064,6 +2365,27 @@ def pruefe_pr_lauf(p):
         aus, r, urls = lauf_main("2027-03-10T11:30")
         p.eq("pr main (7): nichts lesbar -> Abbruch mit Meldung (Lauf scheitert), Datei bleibt", (type(r), str(r), len(urls), ziel.read_bytes() == vorher, aus.splitlines()[1]),
              (SystemExit, "keine Anlage lesbar – alte Daten bleiben", 3, True, "Fehlerarten: HTTP 503 ×1, Netz ×1, Zeitüberschreitung ×1"))
+        p.eq("pr main (7): Datenstand trotz Abbruch – häufigste Fehlerart (bei Gleichstand nach Namen)", ds_stand("pr")[:4], (False, "http", 503, "2027-03-10T10:30:00Z"))
+        p.eq("pr Datenstand: Fehlerart aus den gezählten Fehlern", [m.datenstand_fehler(f) for f in (
+            {"Netz": 2, "HTTP 503": 1}, {"Zeitüberschreitung": 1}, {"Antwort unlesbar": 3, "Netz": 1}, {"Abbruch nach 4 Fehlern in Folge": 9, "HTTP 500": 4},
+            {"ConnectionResetError": 2}, {"RuntimeError": 1}, {"Abbruch (Zeitlimit)": 3}, {})],
+            [("netz", None), ("netz", None), ("format", None), ("http", 500), ("netz", None), ("intern", None), ("intern", None), ("intern", None)])
+        # Netzfehler aus http.client und ssl (nicht eingebaut): auch „netz“, nicht „Fehler im Abrufskript“
+        p.eq("pr Datenstand: Verbindungsfehler aus http.client und ssl -> „netz“", [m.datenstand_fehler({k: 3}) for k in (
+            "RemoteDisconnected", "IncompleteRead", "BadStatusLine", "SSLError", "SSLEOFError", "socket.timeout", "Kaputt")],
+            [("netz", None)] * 5 + [("intern", None)] * 2)
+        antworten.update({"mup": http.client.RemoteDisconnected("x"), "bsh": http.client.RemoteDisconnected("x"), "%C3%BCbf": http.client.IncompleteRead(b"")})
+        aus, r, urls = lauf_main("2027-03-10T11:40")
+        p.eq("pr main (8): Gegenstelle bricht ab -> Datenstand „netz“", (type(r), aus.splitlines()[1], ds_stand("pr")[:3]),
+             (SystemExit, "Fehlerarten: IncompleteRead ×1, RemoteDisconnected ×2", (False, "netz", None)))
+        # Abruf gelungen, dann stürzt die Auswertung ab: pr.json bleibt alt – kein Erfolg im Datenstand, sondern „intern“
+        antworten.update({"mup": pr_antwort(300, 400, "10.03.2027 11:53"), "bsh": (404, ""), "%C3%BCbf": pr_antwort(100, 250, "10.03.2027 11:54")})
+        vorher, erfolg = ziel.read_bytes(), datenstand_eintrag("pr").get("erfolg")
+        with p.setze(m, "auswerten", lambda *a: 1 / 0):
+            aus, r, urls = lauf_main("2027-03-10T11:55")
+        p.eq("pr main (9): Absturz nach gelungenem Abruf -> Datenstand „intern“, letzter Erfolg bleibt, pr.json unverändert",
+             (type(r), len(urls), ds_stand("pr")[:2], datenstand_eintrag("pr").get("erfolg") == erfolg, erfolg is not None, ziel.read_bytes() == vorher),
+             (ZeroDivisionError, 3, (False, "intern"), True, True, True))
         p.eq("pr main: Protokolle ohne Anlagen (Namen, Kennungen, Codes)", sorted({x for a in PR_ANLAGEN for x in a[:3] for aus in ausgaben if x in aus}), [])
         p.eq("pr main: nur diese Dateien", sorted(str(x.relative_to(d)) for x in d.rglob("*") if x.is_file()),
              ["ereignisse.json", "ferien.json", "pr.json", "pr/2027-01.json", "pr/2027-02.json", "pr/2027-03.json"])
@@ -2079,14 +2401,21 @@ def pruefe_pr_lauf(p):
                 t = p.modul("fetch_pr", neu=True)
                 p.eq("pr --test: Ordner aus Aufruf und Umgebung", (t.TEST, t.OUT), (d / "quelle", d / "ziel"))
                 del pausen[:]
-                with p.setze(t, "ANLAGEN", PR_ANLAGEN), p.setze(t, "time", zeit_ersatz), netz(p, []) as abrufe:
+                with p.setze(t, "ANLAGEN", PR_ANLAGEN), p.setze(t, "time", zeit_ersatz), netz(p, []) as abrufe, wie_von_hand(p, d):
                     aus, r = starte(p, t.main)
                 neu = lies(d / "ziel" / "pr.json")
+                p.eq("pr --test: Datenstand im Zielordner, nicht im Projekt", (ds_in(d / "ziel", "pr"), (d / "projekt").exists()), ((True, "2027-01-13T07:00:00Z"), False))
                 p.eq("pr --test: Lauf aus Dateien, ohne Netz und Pausen", (r, abrufe, pausen, list(neu["anlagen"]), neu["anlagen"]["uebungsfeld"]["jetzt"]["belegt"],
                                                                            "FileNotFoundError ×1" in aus), (None, [], [], ["musterplatz", "uebungsfeld"], 5, True))
                 mp = neu["anlagen"]["musterplatz"]
                 p.eq("pr --test: unter 4 Tagen keine eigenen Kurven, kein „voll ab“, nur „?“", (mp["ueblich"], mp["prognose"], mp["voll"], mp["sicher_bis"], mp["tage"][0]["q"], mp["ausblick"][0]["s"]),
                      ({"n": 1, "kurve": []}, [], None, None, "keine", "?"))
+                # ohne PR_OUT schreibt der Testaufruf seine Daten nach data/ (hier „das Projekt“ d/projekt) – den Datenstand nicht
+                with p.setze(t, "OUT", d / "projekt" / "data"), p.setze(t, "ANLAGEN", PR_ANLAGEN), p.setze(t, "time", zeit_ersatz), netz(p, []), wie_von_hand(p, d):
+                    aus, r = starte(p, t.main)
+                p.eq("pr --test ohne PR_OUT: Daten in data/, kein Eintrag in data/quellen.json",
+                     (r, (d / "projekt" / "data" / "pr.json").exists(), (d / "projekt" / "data" / "quellen.json").exists()), (None, True, False))
+                del pausen[:]
         finally:
             with p.setze(sys, "argv", ["fetch_pr.py"]), p.umgebung(PR_OUT=None):
                 p.modul("fetch_pr", neu=True)
@@ -2551,12 +2880,16 @@ def pruefe_ereignisse(p):
         p.eq("ereignisse main (1): Liste geordnet nach Tag und Beginn, jeder Eintrag gültig, Kennungen eindeutig",
              (liste == sorted(liste, key=lambda e: (e["tag"], -1 if e["beginn"] is None else e["beginn"], e["ort"], e["titel"], e["id"])),
               all(m.gueltig(e) for e in liste), len({e["id"] for e in liste})), (True, True, 22))
+        p.eq("ereignisse main (1): Datenstand je Quelle gelungen", [ds_stand("ereignisse-" + q) for q in ("fussball", "eishockey", "olympiapark", "wiesn", "hand")],
+             [(True, None, None, "2027-01-10T11:00:00Z", n) for n in (9, 2, 7, 2, 2)])
 
         vorher = ziel.read_bytes()
         aus, r, n = lauf_main("2027-01-10T15:00")
         p.eq("ereignisse main (2): nach 3 h fragt keine Netzquelle, nichts Neues, nichts geschrieben", (r, n, ziel.read_bytes() == vorher, aus.splitlines()),
              (None, 0, True, [f"{q}: zuletzt vor weniger als 6 h gefragt – letzter Stand bleibt" for q in ("fussball", "eishockey", "olympiapark")]
               + ["wiesn: 2 Einträge", "hand: 2 Einträge", "nichts Neues – nichts geschrieben"]))
+        p.eq("ereignisse main (2): nicht gefragte Netzquellen ohne Versuch, lokale Quellen neu", [ds_stand("ereignisse-" + q)[3] for q in ("fussball", "eishockey", "olympiapark", "wiesn", "hand")],
+             ["2027-01-10T11:00:00Z"] * 3 + ["2027-01-10T14:00:00Z"] * 2)
 
         antworten["team"] = [s for s in team if not isinstance(s, dict) or s["matchID"] not in (1, 2)] + [oldb_spiel(16, "2027-03-06T14:30:00Z", FC, GAST1, spieltag=24)]
         antworten["s1"] = (500, "")
@@ -2567,6 +2900,8 @@ def pruefe_ereignisse(p):
              (type(r), str(r), n, "olympiapark: nicht lesbar (HTTPError) – letzter Stand bleibt" in aus, daten["quellen"]["olympiapark"], sum(1 for x in daten["liste"] if x["quelle"] == "olympiapark")),
              (SystemExit, "1 Quelle(n) ausgefallen – ihr letzter Stand bleibt", 4, True, {"stand": "2027-01-10T18:00:00+01:00", "ok": False}, 7))
         p.eq("ereignisse main (3): Vergangenes bleibt, Künftiges folgt der Quelle", ("fussball-1" in ids, "fussball-2" in ids, "fussball-16" in ids), (True, False, True))
+        p.eq("ereignisse main (3): Datenstand – Olympiapark „http“ 500 (trotz Abbruch), Fußball gelungen",
+             (ds_stand("ereignisse-olympiapark")[:4], ds_stand("ereignisse-fussball")[:4]), ((False, "http", 500, "2027-01-10T17:00:00Z"), (True, None, None, "2027-01-10T17:00:00Z")))
 
         alt = lies(ziel)
         muster = next(e for e in alt["liste"] if e["id"] == "fussball-1")
@@ -2590,6 +2925,37 @@ def pruefe_ereignisse(p):
         daten = lies(d / "ereignisse.json")
         p.eq("ereignisse main (neu, alles gestört): lokale Quellen gespeichert, Lauf scheitert", (type(r), str(r), n, [q["ok"] for q in daten["quellen"].values()], len(daten["liste"])),
              (SystemExit, "3 Quelle(n) ausgefallen – ihr letzter Stand bleibt", 3, [False, False, False, True, True], 4))
+        p.eq("ereignisse main (neu, alles gestört): Datenstand je Quelle mit Fehlerart", [ds_stand("ereignisse-" + q)[:3] for q in ("fussball", "eishockey", "olympiapark", "wiesn", "hand")],
+             [(False, "http", 503), (False, "netz", None), (False, "http", 503), (True, None, None), (True, None, None)])
+        (d / "hand.json").unlink()
+        aus, r, n = lauf_main("2027-01-10T23:00")
+        p.eq("ereignisse main: Hand-Liste fehlt -> „leer“", ds_stand("ereignisse-hand")[:3], (False, "leer", None))
+    del pausen[:]
+
+    # eine Quelle antwortet gültig, aber ohne Termine (Sommerpause, neue Saison noch nicht eingetragen): ohne bekannte künftige
+    # Termine der Quelle ist das ein Erfolg mit 0; kannte sie künftige Termine, ist es verdächtig – „leer“, ihr letzter Stand bleibt
+    antworten.update(team=team, liga=liga, eis=[], s1=seite1, s2=seite2)
+    with p.ordner() as d, erfunden(m), p.setze(m, "OUT", d), p.setze(m, "HAND", d / "hand.json"), p.setze(sys, "argv", ["fetch_ereignisse.py"]):
+        (d / "hand.json").write_text(json.dumps(hand), encoding="utf-8")
+        aus, r, n = lauf_main("2027-01-10T12:00")
+        daten = lies(d / "ereignisse.json")
+        p.eq("ereignisse main (leer, nichts Künftiges bekannt): Erfolg mit 0 Einträgen, kein Ausfall",
+             (r, "eishockey: 0 Einträge" in aus, daten["quellen"]["eishockey"]["ok"], ds_stand("ereignisse-eishockey")), (None, True, True, (True, None, None, "2027-01-10T11:00:00Z", 0)))
+        antworten["eis"] = eis
+        lauf_main("2027-01-10T18:00")
+        antworten.update(eis=[], team=[])
+        aus, r, n = lauf_main("2027-01-11T00:00")
+        daten = lies(d / "ereignisse.json")
+        p.eq("ereignisse main (leer, Künftiges bekannt): „leer“, letzter Stand bleibt, Lauf scheitert",
+             (type(r), str(r), ds_stand("ereignisse-eishockey")[:3], ds_stand("ereignisse-fussball")[:3], daten["quellen"]["eishockey"]["ok"],
+              sum(1 for x in daten["liste"] if x["quelle"] == "eishockey"), ds_stand("ereignisse-olympiapark")[:2]),
+             (SystemExit, "2 Quelle(n) ausgefallen – ihr letzter Stand bleibt", (False, "leer", None), (False, "leer", None), False, 2, (True, None)))
+        # alle Quellen gelesen, dann scheitert das Schreiben der Datei: kein Erfolg im Datenstand, sondern „intern“
+        antworten.update(eis=eis, team=team)
+        with p.setze(m, "schreiben", lambda *a: (_ for _ in ()).throw(OSError("voll"))):
+            aus, r, n = lauf_main("2027-01-11T06:00")
+        p.eq("ereignisse main: Schreiben scheitert nach dem Abruf -> Datenstand „intern“ (alle gefragten Quellen)",
+             (type(r), n, [ds_stand("ereignisse-" + q)[:2] for q in ("fussball", "eishockey", "olympiapark", "wiesn", "hand")]), (OSError, 5, [(False, "intern")] * 5))
     del pausen[:]
 
     # Aufruf „--test ORDNER“ mit EREIGNISSE_OUT und EREIGNISSE_JETZT: Quellen aus Dateien, kein Netz, keine Pausen
@@ -2603,10 +2969,18 @@ def pruefe_ereignisse(p):
             with p.setze(sys, "argv", ["fetch_ereignisse.py", "--test", str(d / "quelle")]), p.umgebung(EREIGNISSE_OUT=str(d / "ziel"), EREIGNISSE_JETZT="2027-01-10T12:00"):
                 t = p.modul("fetch_ereignisse", neu=True)
                 p.eq("ereignisse --test: Ordner aus Aufruf und Umgebung", (t.TEST, t.OUT), (d / "quelle", d / "ziel"))
-                with erfunden(t), p.setze(t, "TEST", d / "quelle"), p.setze(t, "HAND", d / "hand.json"), netz(p, []) as abrufe:
+                with erfunden(t), p.setze(t, "TEST", d / "quelle"), p.setze(t, "HAND", d / "hand.json"), netz(p, []) as abrufe, wie_von_hand(p, d):
                     aus, r = starte(p, t.main)
+                p.eq("ereignisse --test: Datenstand im Zielordner, nicht im Projekt", (ds_in(d / "ziel", "ereignisse-olympiapark"), (d / "projekt").exists()),
+                     ((True, "2027-01-10T11:00:00Z"), False))
                 p.eq("ereignisse --test: Lauf aus Dateien (Seite 2 fehlt: Ende der Liste)", (r, abrufe, pausen, len(lies(d / "ziel" / "ereignisse.json")["liste"]), aus.splitlines()[2]),
                      (None, [], [], 21, "olympiapark: 6 Einträge"))
+                # ohne EREIGNISSE_OUT schreibt der Testaufruf seine Daten nach data/ (hier „das Projekt“ d/projekt) – den Datenstand nicht
+                with erfunden(t), p.setze(t, "OUT", d / "projekt" / "data"), p.setze(t, "TEST", d / "quelle"), p.setze(t, "HAND", d / "hand.json"), netz(p, []), wie_von_hand(p, d):
+                    aus, r = starte(p, t.main)
+                p.eq("ereignisse --test ohne EREIGNISSE_OUT: Daten in data/, kein Eintrag in data/quellen.json",
+                     (r, (d / "projekt" / "data" / "ereignisse.json").exists(), (d / "projekt" / "data" / "quellen.json").exists()), (None, True, False))
+                del pausen[:]
         finally:
             with p.setze(sys, "argv", ["fetch_ereignisse.py"]), p.umgebung(EREIGNISSE_OUT=None):
                 p.modul("fetch_ereignisse", neu=True)
