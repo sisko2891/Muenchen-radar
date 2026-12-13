@@ -868,7 +868,7 @@ export class TadoState {
   //   (höchstens 3 Stunden). Meldet tado während dieser Zeit oder binnen 30 Minuten nach seiner letzten Meldung erneut,
   //   zählt das zur selben Öffnung (der Beginn bleibt stehen).
   // - Feuchte: Beginn ab 65 %, Ende erst unter 63 % (sonst flackert die Anzeige an der Grenze) – nach dem gerundeten Wert, also
-  //   genau die Schwellen, nach denen die Seite „lüften“ zeigt (eine Regel; js/app.js LUEFT_AB/LUEFT_BIS).
+  //   genau die Schwellen, nach denen die Seite „lüften“ zeigt (eine Regel; js/app/heizung.js LUEFT_AB/LUEFT_BIS).
   // Ergänzt die Räume um fensterOffen, fensterSeit, feuchtSeit; liefert true, wenn sich die Merker geändert haben.
   merken(z, raeume, states, now) {
     const FEUCHT_AB = 65, FEUCHT_ENDE = 63, ERNEUT = 30 * 60e3, NACHLAUF = 3 * 3600e3, LUECKE = 30 * 60e3;

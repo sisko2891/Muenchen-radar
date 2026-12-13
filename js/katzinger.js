@@ -5,27 +5,32 @@
       1 Fenster offen  linst frierend über den Hinweis „Fenster offen“
       2 S4 verspätet   sitzt neben den Abfahrten und tippt auf die Uhr (Abfahrtszeile: ab +3 min, Ausfall, endet vorher;
                        tagsüber nur die S4-Kachel: ab +5 min, nächste fällt aus oder endet vorher)
-      3 Futter fällig  sitzt mit leerem Napf auf dem Futter-Knopf
-      4 Klo fällig     sitzt auf dem Klo-Knopf und hält sich die Nase zu (Knopf „fällig“ bzw. „alt“, wie beim Futter)
-      5 Notiz          lugt mit einem Notizblatt über den ruhigen Zettel (bzw. die nächste Kante darunter, sonst über „Heute“) –
+      3 Störung        steht mit Warnweste und Kelle daneben: rotes Unwetterband (amtliche Unwetterwarnung – nur sie steht auf der
+                       Übersicht als Band) oder S4 gestört im Fokus (rotes „… gestört“)
+      4 Futter fällig  sitzt mit leerem Napf auf dem Futter-Knopf
+      5 Klo fällig     sitzt auf dem Klo-Knopf und hält sich die Nase zu (Knopf „fällig“ bzw. „alt“, wie beim Futter)
+      6 Notiz          lugt mit einem Notizblatt über den ruhigen Zettel (bzw. die nächste Kante darunter, sonst über „Heute“) –
                        nur in den ersten 2 h, nachdem die gezeigte Notiz gelesen wurde (eigene, die noch „wartet“, zählen nicht;
                        ungelesen steht sie als Band oben, danach säße er sonst tagelang dort)
-      6 Besuchsmodus   winkt auf dem Klo-Knopf
-      7 Robby saugt    fährt unter der Robby-Karte mit
-      8 Gewitter       versteckt sich, nur Ohren und große Augen, Blitz (Wettercode 95–99)
-      9 Wetterhinweis  hängt am Hinweis unter der Uhr (Glätte, amtliche Warnung)
-     10 Sturm          hält sich an der Kante fest, alles weht (Böen ab 60 km/h)
-     11 Regen in Kürze streckt die Pfote aus, Schirm noch zu: Regen beginnt laut Übersicht in höchstens 30 min (Hinweis „Regen ab …“
+      7 Besuchsmodus   winkt auf dem Klo-Knopf
+      8 Robby-Fehler   kratzt sich ratlos am Kopf, Fragezeichen (Band „Saugroboter: …“ oder Karte „Robby · Fehler“)
+      9 Robby saugt    fährt unter der Robby-Karte mit
+     10 Gewitter       versteckt sich, nur Ohren und große Augen, Blitz (Wettercode 95–99)
+     11 Wetterhinweis  hängt am Hinweis unter der Uhr (Glätte, amtliche Warnung)
+     12 Sturm          hält sich an der Kante fest, alles weht (Böen ab 60 km/h)
+     13 Regen in Kürze streckt die Pfote aus, Schirm noch zu: Regen beginnt laut Übersicht in höchstens 30 min (Hinweis „Regen ab …“
                        oder „Regen beginnt“ unter „Heute“, Radar bzw. Stundenwerte) und es regnet noch nicht
-     12 Selbsttest rot linst mit der Lupe (roter Hinweis „Selbsttest …“ oder Hinweis „Datenstand“)
-     13 Hitze / Frost  ab 30° platt mit Eis am Stiel · ab −5° mit Schal und Ohrenschützern (statt Kopfschmuck)
-     14 Pollen         niest (heute starke Belastung einer Art, dieselbe Schwelle wie „Luft & Pollen“ auf „Wetter“: ab „mittel bis
+     14 Selbsttest rot linst mit der Lupe (roter Hinweis „Selbsttest …“ oder Hinweis „Datenstand“)
+     15 Aufgaben       sitzt mit Staubwedel da: mindestens 3 fällige Haushaltsaufgaben, wie „Heute“ sie zählt (je Aufgabe eine Zeile,
+                       dazu „+N weitere im Haushalt“)
+     16 Hitze / Frost  ab 30° platt mit Eis am Stiel · ab −5° mit Schal und Ohrenschützern (statt Kopfschmuck)
+     17 Pollen         niest (heute starke Belastung einer Art, dieselbe Schwelle wie „Luft & Pollen“ auf „Wetter“: ab „mittel bis
                        hoch“). Die Übersicht zeigt keine Pollen – sie kommen aus data/pollen.json (öffentlich, DWD), das die Seite
                        ohnehin lädt; kein eigener Abruf
-     15 sonst          liegt eingerollt in der Zeile des wärmsten Raums (kein Platz: sitzt auf „Heute“); am 6.12. sitzt er
+     18 sonst          liegt eingerollt in der Zeile des wärmsten Raums (kein Platz: sitzt auf „Heute“); am 6.12. sitzt er
                        stattdessen in einem roten Nikolausstiefel, Silvester abends (31.12. 18 Uhr bis 1.1. 1 Uhr) mit Wunderkerze –
                        beide auf „Heute“, sonst unten rechts darin
-   In dieser Reihenfolge; die erste Stelle, an der Platz ist, gewinnt. Wetter (8, 10, 11, 13, 14) nur mit frischem Wetter (wie
+   In dieser Reihenfolge; die erste Stelle, an der Platz ist, gewinnt. Wetter (10, 12, 13, 16, 17) nur mit frischem Wetter (wie
    „jetzt“ neben der Uhr: höchstens 30 min alt, sonst steht dort „Stand …“): Wettercode, Temperatur und Böen von jetzt.
    Plätze rechts: Unter Uhr und Wetter (ohne Kasten) bleiben bis zum nächsten Kasten nur etwa 15–28 px – zu wenig für eine Figur.
    Gewitter, Sturm, Hitze, Frost und Pollen sitzen darum auf der Oberkante des nächsten Kastens unter dem Wetter (meist Futter/Klo),
@@ -34,11 +39,16 @@
    Kürze steht rechts neben dem Hinweis „Regen ab …“ (den gibt es nur, wenn der Beginn nicht mehr in „Heute“ steht – kurz vor
    Mitternacht), sonst wie das Wetter. Selbsttest/Datenstand: über die nächste Kante unter dem Hinweis, sonst über „Heute“, dann neben
    dem Hinweis, zuletzt von unten in „Heute“. Notiz: über den Zettel bzw. die nächste Kante darunter, über „Heute“, von unten in „Heute“.
+   Störung: Unwetterband und Fokus stehen oben in der Mitte (über dem Band ist kein Platz) – er steht auf der Oberkante von „Heute“,
+   von links gesucht (gleich rechts neben Kacheln bzw. Abfahrten, so nah am Fokus wie möglich), sonst unten rechts in „Heute“.
+   Robby-Fehler: auf der Oberkante der Robby-Karte; darüber stehen meist Futter/Klo bzw. die Räume (kein Platz) – dann frei unter der
+   Karte (wo er sonst mitfährt, wenn Robby saugt), sonst auf bzw. in „Heute“. Aufgaben: auf „Heute“ (dort stehen sie), sonst darin;
+   abends mit PIN ist „Heute“ mit den Aufgaben voll – dann frei unter dem untersten Kasten der rechten Spalte.
    Haben beide frei (du: frei/Urlaub, sie: frei/Urlaub/Feiertag/Wochenende – Homeoffice und krank zählen nicht), sitzen statt
    des ruhenden Katzinger zwei Katzen in den Farben der beiden auf der Karte „Heute“ – je nach Tageszeit, Wetter und Kalender:
    Silvester abends mit Wunderkerzen (geht Nacht und Kalender vor), nachts schlafend, morgens mit Tassen, bei Regen unter einem
    Schirm, bei Sonne ab 20° mit Sonnenbrille, mit Popcorn (Kino/Film im Kalender), Hütchen (Geburtstag/Feier) oder Kopfhörern
-   (Konzert). Katzinger kommt dann nur bei 1–14. Ist der nächste gemeinsame freie Tag in „Nächste Tage“ zu sehen, warten die zwei
+   (Konzert). Katzinger kommt dann nur bei 1–17. Ist der nächste gemeinsame freie Tag in „Nächste Tage“ zu sehen, warten die zwei
    klein in dessen Zeile.
    Zur Jahreszeit trägt er etwas auf dem Kopf (die zwei Katzen ebenso, außer mit Hütchen oder Kopfhörern): 1.–26. Dezember eine
    Weihnachtsmütze, an Halloween (31.10.) einen Kürbis, von Karfreitag bis Ostermontag Hasenohren, zur Wiesn einen Trachtenhut,
@@ -47,7 +57,7 @@
    sonst rückt er an der Kante entlang, wird kleiner oder bleibt weg. Er liest nur, was die Übersicht ohnehin zeigt (bzw. die
    öffentlichen Pollen), sendet nichts, ruft nichts ab und ist nicht antippbar. Ohne PIN-Daten und im Besuchsmodus gibt es die zwei
    Katzen nicht (sie verrieten den Dienstplan). Die Gruppe trägt den Namen ihrer Stelle (data-stelle, zum Nachsehen und Prüfen).
-   Aufruf: kzBald() nach jedem Zeichnen der Übersicht (app.js), dazu bei neuer Größe. Aussehen: index.html (Abschnitt Katzinger). */
+   Aufruf: kzBald() nach jedem Zeichnen der Übersicht (app/uebersicht.js), dazu bei neuer Größe. Aussehen: index.html (Abschnitt Katzinger). */
 (()=>{
 "use strict";
 const TINTE="#e6ecf7", BLAU="#86b8ff", GRUEN="#63d6a0", ROSA="#ff9db5", GOLD="#f2c14e", ROT="#ff6b6b", KUERBIS="#ffa24a";
@@ -55,8 +65,12 @@ const KOPF="l4-32 24 16q24-8 48 0l24-16 4 32", SAUM="q-8.7 12-17.3 0q-8.7 12-17.
 const HERZ="M0 9L-9 0A6.4 6.4 0 0 1 0-6A6.4 6.4 0 0 1 9 0Z";
 const AKZENT={ruhig:"#8fd6ff",genervt:"#ff8f8f",friert:"#8fd6ff",feiert:GOLD,besuch:"#ffb070",schlaeft:"#b9b4ff",hunger:"#ffb070",bang:"#ffb070",froh:ROSA,musik:"#c9a0ff",sonne:GOLD,robby:"#6fe0cf",
   // neu: Klo fällig · neue Notiz · Selbsttest/Datenstand rot · Regen in Kürze · Gewitter · Hitze · Frost · Sturm · Pollen · Silvester
-  klo:"#a9d46a",notiz:"#ffd36b",lupe:"#ff8f8f",regenbald:"#7cc4ff",gewitter:GOLD,hitze:"#ffa24a",frost:"#bfe6ff",sturm:"#9fc4ff",pollen:"#e3d65a",silvester:GOLD};
+  klo:"#a9d46a",notiz:"#ffd36b",lupe:"#ff8f8f",regenbald:"#7cc4ff",gewitter:GOLD,hitze:"#ffa24a",frost:"#bfe6ff",sturm:"#9fc4ff",pollen:"#e3d65a",silvester:GOLD,
+  // neu: Störung (Warnweste) · Robby-Fehler (Fragezeichen in der Farbe von Robby) · viele Aufgaben (Staubwedel)
+  stoerung:"#ff8a2a",ratlos:"#6fe0cf",wedel:"#ffb070"};
 const SCHAL="#ff6b6b", EIS=ROSA, STIEL="#d9cbb0", SCHWEISS="#8fd6ff";
+// Störung: Warnweste, Reflexstreifen, Scheibe der Kelle · Staubwedel: Federn
+const WESTE="#ff8a2a", REFLEX="#eef3fb", KELLE="#fbfcff", FEDERN=[ROSA,GOLD,"#7cc4ff",GRUEN,"#c9a0ff",KUERBIS,ROSA];
 // Notiz: Papier und Schrift wie der Zettel (index.html .nz-zettel) · Pfoten auf hellem Grund dunkel gefüllt (helle Kontur bleibt)
 const ZETTEL="#fff8e1", ZETTEL_TINTE="#9a6406", PFOTE_DUNKEL="#16203a";
 // Stimmungen mit eigenem Kopfschmuck: der des Tages entfällt (Frost: Ohrenschützer)
@@ -76,12 +90,18 @@ function gesicht(st,a,o){
     // Sturm und Pollen – zusammengekniffen wie „friert“ (> <)
     klo:`<path d="M71 80h22M107 80h22"/><circle cx="${82+bx}" cy="85" r="4.2" fill="currentColor" stroke="none"/><circle cx="${118+bx}" cy="85" r="4.2" fill="currentColor" stroke="none"/>`,
     lupe:`<path d="M73 86q9-6 18 0"/><circle cx="${118+bx}" cy="${81+by}" r="8" fill="currentColor" stroke="none"/><circle cx="${115+bx}" cy="${78+by}" r="2.6" fill="#10162a" stroke="none"/>`,
-    gewitter:`<circle cx="81" cy="80" r="11.5"/><circle cx="119" cy="80" r="11.5"/><circle cx="${81+bx}" cy="${80+by}" r="3.6" fill="currentColor" stroke="none"/><circle cx="${119+bx}" cy="${80+by}" r="3.6" fill="currentColor" stroke="none"/>`};
+    gewitter:`<circle cx="81" cy="80" r="11.5"/><circle cx="119" cy="80" r="11.5"/><circle cx="${81+bx}" cy="${80+by}" r="3.6" fill="currentColor" stroke="none"/><circle cx="${119+bx}" cy="${80+by}" r="3.6" fill="currentColor" stroke="none"/>`,
+    // neu: Störung – ernst, die Brauen leicht zur Mitte gesenkt · Robby-Fehler – ratlos, eine Braue hoch, Blick nach oben ·
+    // Aufgaben – Lider halb zu (leicht genervt, aber bei der Arbeit)
+    stoerung:`<path d="M72 75l19 4M128 75l-19 4"/><circle cx="${83+bx}" cy="${87+by}" r="4.6" fill="currentColor" stroke="none"/><circle cx="${117+bx}" cy="${87+by}" r="4.6" fill="currentColor" stroke="none"/>`,
+    ratlos:`<path d="M71 72q10-9 21-3M109 78q9-3 19 0"/><circle cx="${82+bx}" cy="${86+by}" r="4.6" fill="currentColor" stroke="none"/><circle cx="${118+bx}" cy="${86+by}" r="4.6" fill="currentColor" stroke="none"/>`,
+    wedel:`<path d="M71 79l22 2M129 79l-22 2"/><circle cx="${82+bx}" cy="85" r="4.2" fill="currentColor" stroke="none"/><circle cx="${118+bx}" cy="85" r="4.2" fill="currentColor" stroke="none"/>`};
   A.feiert=A.musik=A.besuch=A.robby=A.silvester=A.froh;A.schlaeft=A.zu;A.notiz=A.regenbald=A.frost=A.ruhig;A.pollen=A.sturm=A.friert;
   // Klo: angewiderter Wellenmund, etwas rechts und tiefer (über der Nase liegt die Pfote)
   const LACHT="M88 98q12 14 24 0z", OH="M96.5 102a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0", M={ruhig:"M92 100q8 7 16 0",froh:LACHT,feiert:LACHT,musik:LACHT,besuch:LACHT,robby:LACHT,sonne:LACHT,friert:"M90 103l5-4 5 4 5-4 5 4",genervt:"M92 104q8-6 16 0",
     bang:"M91 103q4.5-5 9 0t9 0",schlaeft:"M97 102a3 3 0 1 0 6 0a3 3 0 1 0-6 0",hunger:"M96 101q4 4 8 0",
-    klo:"M101 116q4-4.5 8 0t8 0",notiz:LACHT,silvester:LACHT,regenbald:OH,frost:OH,sturm:"M91 103q4.5-5 9 0t9 0",pollen:"M93 99q7-3 14 0q1 12-7 12t-7-12z"};
+    klo:"M101 116q4-4.5 8 0t8 0",notiz:LACHT,silvester:LACHT,regenbald:OH,frost:OH,sturm:"M91 103q4.5-5 9 0t9 0",pollen:"M93 99q7-3 14 0q1 12-7 12t-7-12z",
+    stoerung:"M93 103h14",ratlos:"M92 104q4-4 8-1t8-1",wedel:"M92 104q8-4 16 0"};
   const voll=M[st]===LACHT||st==="schlaeft"||st==="pollen";
   return `<g class="aug">${A[st]||A.ruhig}</g>${st==="klo"?"":`<path d="M97 93h6l-3 4z" fill="${a}" stroke="none"/>`}`
     +(o.kl?"":`${st in M&&!M[st]?"":`<path d="${M[st]||M.ruhig}"${voll?' fill="currentColor"':""}/>`}<g class="schnurr" opacity=".5"><path d="M70 96H54M70 102l-15 5M130 96h16M130 102l15 5"/></g>`);
@@ -120,6 +140,23 @@ function beiwerk(st,a,o,unten){
   if(st==="silvester"){const f=o.funke||GOLD;return `<path d="M152 112q22-12 22-40"/><path d="M174 74l9-38" opacity=".75"/>`
     +`<g fill="none" stroke="${f}" class="funken"><path d="M190 30h10M180 30h-10M185 25v-10M185 35v10M189 26l7-7M181 34l-7 7M189 34l7 7M181 26l-7-7"/><circle cx="185" cy="30" r="3" fill="${f}"/>`
     +`<g fill="${f}" stroke="none"><circle cx="203" cy="12" r="2"/><circle cx="166" cy="10" r="1.8"/><circle cx="206" cy="46" r="1.8"/></g></g>`;}
+  // neu – Störung (Disponent): orange Warnweste über dem Körper (V-Ausschnitt unterm Mund, helle Reflexstreifen quer und über den
+  // Schultern); rechts hält er die Kelle hoch (Stiel, weiße Scheibe mit rotem Ring, die Pfote fest darum) – sie schwingt leicht (.kelle)
+  if(st==="stoerung")return `<path d="M49.5 110H79l21 17 21-17h29.5v25.5h-101z" fill="${WESTE}" stroke="none"/>`
+    +`<path d="M50.5 131h99M63 111.5v19.5M137 111.5v19.5" stroke="${REFLEX}" style="stroke-width:calc(var(--sw) * 1.15)"/>`
+    +`<path d="M152 116q17 1 23-20"/><g class="kelle"><path d="M183 74V43"/><circle cx="183" cy="27" r="14" fill="${KELLE}" stroke="${ROT}" style="stroke-width:calc(var(--sw) * 2.3)"/>`
+    +`<g class="pfote"><rect x="172" y="70" width="22" height="25" rx="11" fill="${PFOTE_DUNKEL}"/><path d="M179.5 75v6M186.5 75v6"/></g></g>`;
+  // neu – Robby-Fehler: kratzt sich ratlos am Kopf (der Arm kommt rechts hoch, die Pfote liegt schräg am Ohr und kratzt: .kratz),
+  // zwei Fragezeichen pulsen daneben
+  if(st==="ratlos")return `<path d="M152 108q22-8 15-37"/><g class="kratz"><g class="pfote" transform="rotate(-24 160 60)"><rect x="149" y="47.5" width="22" height="25" rx="11" fill="${PFOTE_DUNKEL}"/><path d="M156.5 52v6M163.5 52v6"/></g></g>`
+    +`<g class="zitter" stroke="${a}"><path d="M178 50l7-4M180 61h8M178 72l7 4"/></g>`
+    +`<g class="frage" fill="${a}" stroke="none" font-family="system-ui" font-weight="900"><text x="170" y="34" font-size="42">?</text><text x="198" y="21" font-size="28" transform="rotate(14 206 12)">?</text></g>`;
+  // neu – viele Aufgaben: hält einen Staubwedel hoch (Stiel, bunte Federn im Fächer) und wedelt (.wedel); ein Schweißtropfen, Staubwölkchen
+  if(st==="wedel"){const F=[[-34,32],[34,32],[-22,38],[22,38],[-11,42],[11,42],[0,45]].map(([w,l],i)=>`<path transform="translate(191 45) rotate(${w+16})" d="M0 0C-9-${(l*.3).toFixed(1)}-8.5-${(l*.8).toFixed(1)} 0-${l}C8.5-${(l*.8).toFixed(1)} 9-${(l*.3).toFixed(1)} 0 0Z" fill="${FEDERN[i]}"/>`).join("");
+    return `<path d="M36 60q-4 6-4 9a4 4 0 0 0 8 0q0-3-4-9z" fill="${SCHWEISS}" stroke="none"/><path d="M152 112q19 0 22-20"/>`
+    +`<g class="wedel"><path d="M178 88L190 48" stroke="${STIEL}" style="stroke-width:calc(var(--sw) * 1.4)"/><g stroke="none">${F}</g><rect x="185" y="43" width="12" height="8" rx="3" fill="${GOLD}" stroke="none" transform="rotate(17 191 47)"/>`
+    +`<g class="pfote"><rect x="166" y="74" width="22" height="25" rx="11" fill="${PFOTE_DUNKEL}"/><path d="M173.5 79v6M180.5 79v6"/></g></g>`
+    +`<g class="staub" fill="#9aa5c0" stroke="none"><circle cx="224" cy="46" r="3.4"/><circle cx="218" cy="62" r="2.6"/><circle cx="230" cy="60" r="2"/></g>`;}
   return "";
 }
 // Kopfschmuck zur Jahreszeit (Maße wie der sitzende Kopf: Mitte x 100, Scheitel y 50; f: Faktor für kleinere Köpfe;
@@ -141,7 +178,7 @@ const KOPF_WIND="l16-32 16 16q22-8 44 0l36-10-8 26";
 const PFOTEN=y=>`<g class="pfote"><rect x="${y?27:55}" y="${y?10:89}" width="22" height="25" rx="11"/><path d="M${y?34.5:62.5} ${y?15:104}v6M${y?41.5:69.5} ${y?15:104}v6"/><rect x="${y?151:123}" y="${y?10:89}" width="22" height="25" rx="11"/><path d="M${y?158.5:130.5} ${y?15:104}v6M${y?165.5:137.5} ${y?15:104}v6"/></g>`;
 const POSEN={
   // sitzt auf einer Kante: der Saum hängt vorne über, der Schwanz baumelt
-  sitz:(st,a,o)=>({vb:st==="pollen"?[-10,-4,254,190]:[-10,-4,212,190],an:[100,124],in:`<g class="baumel"><path pathLength="1" class="umr schw" d="M152 112q22 0 23 20v22q0 13-11 11"/></g><path pathLength="1" class="umr koer" d="M48 136V70${KOPF}V136${SAUM}z"/><g class="innen">${gesicht(st,a,o)}${beiwerk(st,a,o,136)}</g>${deko(o.deko,100,1,o.dekoSp)}`}),
+  sitz:(st,a,o)=>({vb:[-10,-4,{pollen:254,wedel:244,ratlos:226}[st]||212,190],an:[100,124],in:`<g class="baumel"><path pathLength="1" class="umr schw" d="M152 112q22 0 23 20v22q0 13-11 11"/></g><path pathLength="1" class="umr koer" d="M48 136V70${KOPF}V136${SAUM}z"/><g class="innen">${gesicht(st,a,o)}${beiwerk(st,a,o,136)}</g>${deko(o.deko,100,1,o.dekoSp)}`}),
   // linst über eine Kante: nur der Kopf bis unter die Augen, die Pfoten über der Kante
   guck:(st,a,o)=>{const id="kzc"+(++nr);return {vb:[10,-4,160,124],an:[100,99],kante:1,in:`<clipPath id="${id}"><rect x="-60" y="-60" width="320" height="159"/></clipPath><g clip-path="url(#${id})"><g class="hoch"><path class="koer" d="M48 150V70${KOPF}V150"/><g class="innen">${gesicht(st,a,{...o,kl:true})}${beiwerk(st,a,o,150)}</g>${deko(o.deko,100,1,o.dekoSp)}</g></g>${PFOTEN(0)}`};},
   // hängt an einer Kante (hält sich mit beiden Pfoten fest)
@@ -335,7 +372,7 @@ function wiesn(y){
   return [`${y}-09-${z(a)}`,`${y}-10-${z(Math.max(3,e))}`];
 }
 // Kopfschmuck heute: Geburtstag im Kalender (Termin von heute in der Zeitleiste) · Silvester, Neujahr · Halloween · 1.–26. Dezember ·
-// Karfreitag bis Ostermontag (Feiertage aus app.js) · Wiesn
+// Karfreitag bis Ostermontag (Feiertage aus app/termine.js) · Wiesn
 function dekoHeute(L){
   const t=bTag(Date.now()), md=t.slice(5), y=+t.slice(0,4);
   if((L&&L.zeitleiste||[]).some(x=>x&&x.kal&&/geburtstag/i.test(String(x.b||"")))||md==="12-31"||md==="01-01")return "huetchen";
@@ -392,7 +429,7 @@ function paarStellen(L){
   return [{id:"vorfreude",gr:[36,30],frei:[tk,z],bau:h=>paar(h,"herz",false),
     pl:h=>reihe(r.left+100,r.right-50,r.bottom-4-18*h/118,14).sort((a,b)=>Math.abs(a[0]-mitte)-Math.abs(b[0]-mitte))}];
 }
-// Wetter von jetzt (wie neben der Uhr), nur frisch: höchstens 30 min alt – älter steht dort „Stand …“ (wxJetztZeigen in app.js)
+// Wetter von jetzt (wie neben der Uhr), nur frisch: höchstens 30 min alt – älter steht dort „Stand …“ (wxJetztZeigen in app/wetter.js)
 function wxJetzt(){
   if(typeof wxRoh==="undefined"||!wxRoh||!wxRoh.c||typeof wxOk==="undefined"||!(Date.now()-wxOk<=30*60000))return null;
   return wxRoh.c;
@@ -411,6 +448,14 @@ function regenBald(L,c){
 function notizFrisch(z){
   const id=z.querySelector("[data-id]")?.dataset.id, l=typeof nzListe!=="undefined"&&Array.isArray(nzListe)?nzListe:[], n=l.find(x=>x&&x.id===id);
   return !!n&&Number.isFinite(n.gelesen)&&Date.now()-n.gelesen<=2*3600e3;
+}
+// neu – fällige Haushaltsaufgaben, wie „Heute“ sie zählt (app/lage.js lageBerechnen: je fällige Aufgabe eine Zeile, höchstens HH_ZL, dazu
+// „+N weitere im Haushalt“)
+function aufgabenFaellig(L){
+  let n=0;
+  for(const x of L&&Array.isArray(L.zeitleiste)?L.zeitleiste:[]){if(!x)continue;
+    if(x.hh)n++;else{const m=/^\+(\d+) weitere im Haushalt$/.exec(String(x.b||""));if(m)n+=+m[1];}}
+  return n;
 }
 // Kästen der rechten Spalte mit einer Oberkante, auf der er sitzen oder über die er linsen kann – von oben nach unten (gleiche Höhe:
 // der rechte zuerst), nur unterhalb von „ab“, höchstens n
@@ -441,6 +486,11 @@ function katzingerStellen(L,paarDa){
   //   vonUnten: wer über eine Kante linst, linst von unten über den unteren Rand in den Kasten (Pfoten auf dem Rand)
   const vonUnten=(id,el,gr,bau)=>{if(!da(el))return;const r=R(el);
     S.push({id,art:"unten",gr,frei:[el],innen:el,wirt:el,bau:h=>bau(h,{fuell:false}),pl:(h,K)=>rechtsIn(r,K,r.bottom-1)});};
+  //   unter (neu): steht frei unter einem Kasten (rechte Spalte, wo sonst nichts steht – wie Robby saugt), sein oberster Punkt 6 px
+  //   unter dessen Rand, rechts beginnend, zwischen den Rändern von „quer“ (sonst des Kastens); ohne Ausschnitte des Himmels (keine
+  //   Kante zu verdecken)
+  const unter=(id,el,gr,bau,quer=el)=>{if(!da(el)||!quer)return;const r=R(quer), y=R(el).bottom;
+    S.push({id,art:"unter",gr,frei:[],bau:h=>bau(h,{fuell:false}),pl:(h,K)=>reihe(r.right-6-rand(K,k=>k.r),r.left+6+rand(K,k=>-k.l),y+6+rand(K,k=>-k.t),16)});};
   // Fenster offen: linst über den Hinweis
   const pf=$("#pill-fenster");
   if(da(pf)){const r=R(pf);S.push({id:"fenster",gr:[62,50],frei:[pf],wirt:pf,bau:h=>gruppe([teil("guck",0,0,{h,st:"friert",bl:[0,1],pfoten:true})]),pl:h=>reihe(r.right-58*h/62,r.left+50*h/62,r.top+1)});}
@@ -450,6 +500,14 @@ function katzingerStellen(L,paarDa){
   if(rh&&(zeile||kachel)){
     const ende=zeile?Math.max(...[...az.children].map(e=>R(e).right)):-Infinity;
     S.push({id:"spaet",gr:[84,66,52],frei:[hb],bau:h=>gruppe([teil("sitz",0,0,{h,st:"genervt",bl:[-1,0],fuell:true})]),pl:h=>reihe(Math.max(rh.left+70*h/84,ende+24+62*h/84),rh.right-90*h/84,rh.top+1,20)});}
+  // neu – Störung: rotes Unwetterband (steht nur bei einer amtlichen Unwetterwarnung auf der Übersicht; orange steht als Hinweis unter
+  // der Uhr) oder S4 gestört im Fokus (rotes „… gestört“, app/lage.js s4Stoerung): steht mit Warnweste und Kelle daneben. Band und Fokus
+  // stehen oben in der Mitte, über dem Band ist kein Platz – auf der Oberkante von „Heute“, von links gesucht (gleich rechts neben
+  // Kacheln bzw. Abfahrten, so nah am Fokus wie möglich), sonst unten rechts in „Heute“
+  const wb=$("#warnung"), fl=$("#fokus .lab.rot");
+  if(rh&&(da(wb)&&wb.classList.contains("rot")||da(fl)&&/gestört/i.test(fl.textContent))){const bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"stoerung",bl:[-1,0],fuell:true,...x})]);
+    S.push({id:"stoerung",gr:[84,66,52],frei:[hb],bau,pl:h=>reihe(rh.left+70*h/84,rh.right-100*h/84,rh.top+1,20)});
+    innen("stoerung",hb,[56,44,36],bau);}
   // Futter fällig: mit leerem Napf auf dem Futter-Knopf
   const pk=a=>$(`#zuhause-pet .pk[data-art="${a}"]`), fu=pk("futter"), kl=pk("klo"), faellig=b=>da(b)&&(b.classList.contains("due")||b.classList.contains("alt"));
   if(faellig(fu)){const r=R(fu);
@@ -467,6 +525,13 @@ function katzingerStellen(L,paarDa){
   if(typeof besuch!=="undefined"&&besuch){
     if(da(kl)){const r=R(kl);S.push({id:"besuch",gr:[62,48],frei:[kl,fu],bau:h=>gruppe([teil("sitz",0,0,{h,st:"besuch",fuell:true,kl:false})]),pl:h=>reihe(r.right-44*h/62,r.left+40*h/62,r.top+1,12)});}
     aufHeute("besuch-h","besuch",[74,58]);}
+  // neu – Robby-Fehler (Band „Saugroboter: …“ oder Karte „Robby · Fehler“, beide nur mit frischem Stand): kratzt sich ratlos am Kopf –
+  // auf der Oberkante der Karte; darüber stehen meist Futter/Klo bzw. die Räume (gemessen: 6 px Luft), dann frei unter der Karte, sonst
+  // auf „Heute“, zuletzt unten darin
+  const sb=$("#sa-band"), sk=$("#zuhause-s .sa-k");
+  if(da(sb)||da(sk)&&sk.classList.contains("err")){const bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"ratlos",bl:[1,-1],fuell:true,...x})]);
+    if(da(sk)){aufKante("robbyfehler",sk,[56,46,36],bau,54,116);unter("robbyfehler",sk,[56,46,36],bau);}
+    if(rh){aufKante("robbyfehler",hb,[70,56,44],bau,110,132,{schritt:20});innen("robbyfehler",hb,[56,44,36],bau);}}
   // Robby saugt: fährt unter der Karte hin und her, sonst unten in der Mitte
   const rk=$("#zuhause-s .sa-k.lauf");
   if(da(rk)){const r=R(rk), mi=$(".s-start>.mitte"), fahr=(id,l,rr,unten)=>S.push({id,gr:[58,46],frei:[],weit:h=>Math.max(0,rr-l-208*h/118),
@@ -501,6 +566,12 @@ function katzingerStellen(L,paarDa){
     if(rh)aufKante("lupe",hb,[50,44,36],bau,50,80,{wirt:true,schritt:20});
     for(const p of rot)neben("lupe",p,[50,44,36],bau,48,80,15);
     if(rh)vonUnten("lupe",hb,[50,44,36],bau);}
+  // neu – viele Aufgaben (mindestens 3 fällig, wie „Heute“ sie zählt): sitzt mit Staubwedel auf „Heute“ (dort stehen sie), sonst darin;
+  // abends mit PIN steht „Heute“ oben und ist mit den Aufgaben (rechts die Haken) voll – dann frei unter dem untersten Kasten der
+  // rechten Spalte (Aufgaben kommen vom Lichtdienst, Futter und Klo stehen also immer da)
+  if(rh&&aufgabenFaellig(L)>=3){const bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"wedel",bl:[1,0],fuell:true,...x})]);
+    aufKante("aufgaben",hb,[70,56,44],bau,110,140,{schritt:20});innen("aufgaben",hb,[56,44,36],bau);
+    const un=kanten(0,99).sort((a,b)=>R(b).bottom-R(a).bottom)[0];if(un)unter("aufgaben",un,[56,46,36],bau,$(".s-start>.rechts"));}
   // Hitze (ab 30°): liegt platt mit Eis am Stiel · Frost (ab −5°): Schal und Ohrenschützer (statt Kopfschmuck)
   if(temp>=30)wetter("hitze",[62,50,40],(h,x)=>gruppe([teil("platt",0,0,{h,st:"hitze",fuell:true,...x})]),112,104);
   else if(temp<=-5)wetter("frost",[56,44,36],(h,x)=>gruppe([teil("sitz",0,0,{h,st:"frost",fuell:true,...x})]),54,54);
@@ -584,7 +655,7 @@ function zeigen(){
   }catch(e){console.warn("Katzinger:",e&&e.message);}
   window.kzBald.ms=performance.now()-t0;   // Dauer des Durchlaufs, zum Nachsehen
 }
-// nach jedem Zeichnen der Übersicht (app.js übergibt die Lage), bei neuer Größe und wenn ein Kasten wächst oder schrumpft
+// nach jedem Zeichnen der Übersicht (app/uebersicht.js übergibt die Lage), bei neuer Größe und wenn ein Kasten wächst oder schrumpft
 window.kzBald=L=>{if(L)lage=L;if(!bald)bald=requestAnimationFrame(zeigen);};
 addEventListener("resize",()=>window.kzBald());
 addEventListener("scroll",()=>{ausrichten(Z.p.el);ausrichten(Z.k.el);},{passive:true});

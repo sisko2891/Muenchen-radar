@@ -6,9 +6,9 @@
    Welche Anlagen hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „pr“, Liste der
    Kennungen, höchstens 4; „Gerät abmelden“ löscht sie). Das Projekt kennt sie nicht, keine Anfrage enthält sie.
    Ohne Auswahl ruft die Seite nichts ab – erst ein Tipp auf „Anlagen zeigen“ holt die Liste. Mit Auswahl liest sie alle 5 min neu,
-   solange der Teil zu sehen ist (app.js teilOffen: Seite „Auslastung“ offen und „P+R“ gewählt), sonst gar nicht – auch nicht,
+   solange der Teil zu sehen ist (app/seiten.js teilOffen: Seite „Auslastung“ offen und „P+R“ gewählt), sonst gar nicht – auch nicht,
    während dort „Bäder“ gewählt ist: P+R steht nur hier, nicht in der Übersicht („Heute“, „Nächste Tage“).
-   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, teilOffen, bTag, bMin, wTag, dnPlus, berlinMinutes. */
+   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store (app/grund.js), teilOffen (app/seiten.js), bTag, bMin, wTag (app/lage.js), dnPlus (app/dienst.js), berlinMinutes (app/wand.js). */
 (()=>{
 "use strict";
 // die Auswertung im Projekt selbst (GitHub): Adresse aus der der Seite abgeleitet, lokal und anderswo gibt es sie nicht
@@ -260,7 +260,7 @@ function klick(ev){
 function neu(){
   try{if(teilOffen("pr"))zeichnen();}catch{}
 }
-// Aufruf beim Öffnen der Seite bzw. beim Umschalten auf „P+R“ (app.js auslAuf)
+// Aufruf beim Öffnen der Seite bzw. beim Umschalten auf „P+R“ (app/seiten.js auslAuf)
 window.prAuf=()=>{
   wahlAuf=false;zeichnen();
   const p=wahl().length?datenLaden(OFFEN_MS):null;if(p)p.then(neu);

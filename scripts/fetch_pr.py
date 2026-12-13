@@ -157,7 +157,7 @@ def ganzzahl(x):
 # ---------- Kalender ----------
 @lru_cache(maxsize=None)
 def feiertage(y):
-    """gesetzliche Feiertage in Bayern (München) – dieselbe Rechnung wie feiertageJahr() in js/app.js"""
+    """gesetzliche Feiertage in Bayern (München) – dieselbe Rechnung wie feiertageJahr() in js/app/termine.js"""
     a, b, c = y % 19, y // 100, y % 100
     d, e, f = b // 4, b % 4, (b + 8) // 25
     g = (b - f + 1) // 3

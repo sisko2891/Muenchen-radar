@@ -342,13 +342,13 @@ def ganztag(titel, von, bis=None, **mehr):
 
 # ---------- Rechnen wie die Seite (unabhängig von den Skripten)
 def zugang_soll(geheimnis, name, runden):
-    """(Zugangsschlüssel als Hex, dessen Hash) wie in js/app.js, zugangKey: PBKDF2-SHA256, Salt = fester Text je Ablage"""
+    """(Zugangsschlüssel als Hex, dessen Hash) wie in js/app/speicher.js, zugangKey: PBKDF2-SHA256, Salt = fester Text je Ablage"""
     key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=("katzingers-castle/zugang/v1/" + name).encode(), iterations=runden).derive(geheimnis.encode())
     return key.hex(), hashlib.sha256(key).hexdigest()
 
 
 def klar(enc, geheimnis):
-    """Entschlüsseln wie js/app.js, decryptPriv: PBKDF2-SHA256 (enc.iter Runden, enc.salt), AES-256-GCM (enc.iv)"""
+    """Entschlüsseln wie js/app/speicher.js, decryptPriv: PBKDF2-SHA256 (enc.iter Runden, enc.salt), AES-256-GCM (enc.iv)"""
     b = base64.b64decode
     key = hashlib.pbkdf2_hmac("sha256", geheimnis.encode(), b(enc["salt"]), enc["iter"], 32)
     return json.loads(AESGCM(key).decrypt(b(enc["iv"]), b(enc["ct"]), None))
@@ -524,7 +524,7 @@ def daten_pruefen(p, m):
     p.eq("Zugang: Rundenzahl", daten.ITER, 600_000)
     p.eq("Zugang: Schlüssel wie im Browser", daten.zugangsschluessel(PIN_KURZ, "privat").hex(), soll[0])
     p.eq("Zugang: der Dienst bekommt nur den Hash des Schlüssels", daten.zugang(PIN_KURZ, "privat"), soll[1])
-    seite = (SKRIPTE.parent / "js" / "app.js").read_text(encoding="utf-8")
+    seite = "\n".join(f.read_text(encoding="utf-8") for f in sorted((SKRIPTE.parent / "js" / "app").glob("*.js")))   # Teile von js/app.js
     p.eq("Zugang: die Seite rechnet mit derselben Rundenzahl", sorted(set(map(int, re.findall(r"iterations:\s*(\d+)", seite)))), [daten.ITER])
     p.wahr("Zugang: die Seite nimmt dasselbe Salt", '"katzingers-castle/zugang/v1/"+name' in seite)
 

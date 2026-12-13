@@ -312,10 +312,39 @@ export default async function (p) {
     await s.warte(() => document.querySelector("#night .kzg"), { was: "Katze an der Nachtuhr" });
     p.eq("Nacht: Katze nur an der Uhr, keine auf der Übersicht", await katzen(s), ["Nacht: [p-lieg s-ruhig]"]);
     p.eq("Nacht: nichts Privates außer dem nächsten Dienst", await s.js(() => ["Alex", "Kim", "Zahnarzt", "Früh A"].filter(x => document.querySelector("#night").innerHTML.includes(x))), []);
+    // Anzeige-Takt (Kalender, Dienste, Arbeitsweg, Fenster-Hinweis, Kino-Tag): lief vor der Nacht, ruht unter der Nachtanzeige,
+    // Aufwecken holt jede Aufgabe sofort einmal nach
+    const laeufe = () => s.js(() => Object.fromEntries(anzeigeAufgaben.map(a => [a.name, a.n])));
+    const n0 = await laeufe();
+    p.eq("Anzeige-Takt: fünf Aufgaben, jede lief vor der Nacht", Object.entries(n0).map(([k, v]) => k + (v > 0 ? " lief" : " nie")).sort(),
+      ["kinoTag lief", "renderCal lief", "renderDuty lief", "showFenster lief", "wegShow lief"]);
+    await s.zeit(10 * MIN);
+    p.eq("Anzeige-Takt: unter der Nachtanzeige 10 min lang kein Lauf", await laeufe(), n0);
     await s.tippe("#night");
     p.eq("Antippen weckt: volle Ansicht", [await s.sichtbar("#night"), await s.sichtbar("#werwo")], [false, true]);
+    const n1 = await laeufe();
+    p.eq("Anzeige-Takt: Aufwecken holt jede Aufgabe genau einmal nach", Object.keys(n0).filter(k => n1[k] !== n0[k] + 1), []);
     await s.zeit(90e3); p.eq("nach 90 Sekunden noch wach", await s.sichtbar("#night"), false);
     await s.zeit(45e3); p.eq("nach gut zwei Minuten wieder Nacht", await s.sichtbar("#night"), true);
+    await s.zu();
+  }
+  {
+    // Anzeige-Takt, wenn die Uhr des Geräts zurückgestellt wird (ging 1 h vor): die Aufgaben laufen gleich weiter,
+    // nicht erst, wenn die alte Zeit wieder erreicht ist
+    const d = speicher({ uhr: U, privat: dienste(U, [[0, ...FRUEH]]), eigen: eigen(U) });
+    const s = await p.seite({ uhr: U, quellen: d.quellen, speicher: angemeldet() });
+    await da(s);
+    const laeufe = () => s.js(() => Object.fromEntries(anzeigeAufgaben.map(a => [a.name, a.n])));
+    await s.zeit(2 * MIN);
+    const n0 = await laeufe();
+    await s.js(() => __uhr.springe(-3600e3));
+    await s.zeit(30e3);
+    const n1 = await laeufe();
+    p.eq("Anzeige-Takt: Uhr zurückgestellt – jede Aufgabe läuft binnen 30 s wieder", Object.keys(n0).filter(k => !(n1[k] > n0[k])), []);
+    await s.zeit(3 * MIN);
+    const n2 = await laeufe();
+    p.eq("Anzeige-Takt: … und danach im gewohnten Abstand (3 min: Arbeitsweg alle 20 s, die übrigen jede Minute)",
+      Object.entries(n2).filter(([k, v]) => k === "wegShow" ? v - n1[k] < 8 || v - n1[k] > 10 : v - n1[k] < 2 || v - n1[k] > 4).map(([k]) => k), []);
     await s.zu();
   }
   {

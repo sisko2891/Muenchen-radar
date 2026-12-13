@@ -5,9 +5,9 @@
    dieser Wert nicht auf die nächste Veröffentlichung der Seite wartet (etwa alle 3 Stunden), liest die Seite die
    Datei direkt aus dem Projekt (ROH) und nimmt die mitveröffentlichte Fassung nur als Reserve.
    Welche Bäder hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „baeder“).
-   Das Projekt selbst kennt die Auswahl nicht. Abgerufen und gezeichnet wird nur, solange der Teil zu sehen ist (app.js teilOffen:
+   Das Projekt selbst kennt die Auswahl nicht. Abgerufen und gezeichnet wird nur, solange der Teil zu sehen ist (app/seiten.js teilOffen:
    Seite „Auslastung“ offen und „Bäder“ gewählt) – beim Umschalten ruft app.js baederAuf.
-   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, teilOffen, berlinMinutes, bTag, wTag. */
+   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store (app/grund.js), teilOffen (app/seiten.js), berlinMinutes (app/wand.js), bTag, wTag (app/lage.js). */
 (()=>{
 "use strict";
 // die Auswertung im Projekt selbst (GitHub): Adresse aus der der Seite abgeleitet, lokal und anderswo gibt es sie nicht
@@ -406,7 +406,7 @@ function klick(ev){
 }
 
 /* ---------- Takt ---------- */
-// Aufruf beim Öffnen der Seite bzw. beim Umschalten auf „Bäder“ (app.js auslAuf)
+// Aufruf beim Öffnen der Seite bzw. beim Umschalten auf „Bäder“ (app/seiten.js auslAuf)
 window.baederAuf=()=>{
   for(const k of Object.keys(sicht))sicht[k].tag=null;   // wieder „heute“
   wahlAuf=false;jetztSetzen();zeichnen();

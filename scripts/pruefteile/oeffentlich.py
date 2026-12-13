@@ -2166,13 +2166,13 @@ def pruefe_pr(p):
                                                              {"von": "2027-05-01"}, "x"]}), encoding="utf-8")
         p.eq("pr ferien_lesen: nur lesbare Zeiträume", m.ferien_lesen(), [("2027-03-22", "2027-04-02")])
 
-    # dieselben Rechnungen wie die Seite: Feiertage (js/app.js) und Wiesn (js/katzinger.js), 1990–2100
-    ft = re.search(r"^const _ftCache=\{\};\nfunction feiertageJahr\(y\)\{.*?^\}$", (WURZEL / "js" / "app.js").read_text(encoding="utf-8"), re.S | re.M)
+    # dieselben Rechnungen wie die Seite: Feiertage (js/app/termine.js) und Wiesn (js/katzinger.js), 1990–2100
+    ft = re.search(r"^const _ftCache=\{\};\nfunction feiertageJahr\(y\)\{.*?^\}$", (WURZEL / "js" / "app" / "termine.js").read_text(encoding="utf-8"), re.S | re.M)
     wi = re.search(r"^function wiesn\(y\)\{.*?^\}$", (WURZEL / "js" / "katzinger.js").read_text(encoding="utf-8"), re.S | re.M)
     p.wahr("pr Abgleich: Rechnungen der Seite gefunden (feiertageJahr, wiesn)", ft and wi)
     js = js_wert(p, "pr Abgleich", ft.group(0) + "\n" + wi.group(0), "Array.from({length:111},(_,i)=>[1990+i,feiertageJahr(1990+i),wiesn(1990+i)])") if ft and wi else None
     if js is not None:
-        p.eq("pr Abgleich: Feiertage wie js/app.js", [y for y, f, _ in js if m.feiertage(y) != f], [])
+        p.eq("pr Abgleich: Feiertage wie js/app/termine.js", [y for y, f, _ in js if m.feiertage(y) != f], [])
         p.eq("pr Abgleich: Wiesn wie js/katzinger.js", [y for y, _, wz in js if [x.isoformat() for x in ef.wiesn(y)] != wz], [])
         p.eq("pr Abgleich: alle Jahre", len(js), 111)
 

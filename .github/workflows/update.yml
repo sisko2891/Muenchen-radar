@@ -18,8 +18,9 @@ on:
   push:
     branches: [main]
     # Änderungen nur an den Cloudflare-Diensten, ihren Abläufen, dem Selbsttest, den Prüfläufen oder der Beschreibung brauchen keinen
-    # Datenabgleich (enthält ein Push auch anderes, läuft er wie bisher)
-    paths-ignore: ["daten/**", "licht/**", "sauger/**", "musik/**", "worker/**", "weg/**", "README.md", ".github/workflows/*-deploy.yml", ".github/workflows/selbsttest.yml", "scripts/selbsttest.py", ".github/workflows/fahrplan.yml", "scripts/fetch_soll.py", "pruefung/**", "scripts/pruefen.py", "scripts/pruefteile/**", ".github/workflows/pruefen.yml"]
+    # Datenabgleich (enthält ein Push auch anderes, läuft er wie bisher). Nicht ausgenommen: pruefung/app.mjs und syntax.mjs –
+    # sie fügen beim Veröffentlichen js/app.js zusammen bzw. prüfen die Seite
+    paths-ignore: ["daten/**", "licht/**", "sauger/**", "musik/**", "worker/**", "weg/**", "README.md", ".github/workflows/*-deploy.yml", ".github/workflows/selbsttest.yml", "scripts/selbsttest.py", ".github/workflows/fahrplan.yml", "scripts/fetch_soll.py", "pruefung/teile/**", "pruefung/vorlagen/**", "pruefung/seite.mjs", "pruefung/browser.mjs", "pruefung/welt.mjs", "pruefung/dauer.json", "scripts/pruefen.py", "scripts/pruefteile/**", ".github/workflows/pruefen.yml"]
 
 permissions:
   contents: read
@@ -261,6 +262,9 @@ jobs:
         run: |
           mkdir _site
           cp -r index.html js lib img data fonts _site/
+          # js/app.js: aus den Teilen in js/app/ zusammengefügt (ein Skript, läuft in einem Zug); die Teile selbst braucht die Seite nicht
+          node pruefung/app.mjs _site/js/app.js
+          rm -r _site/js/app
           find _site -name '*.enc.json' -delete     # private Ablagen gehören nie auf die öffentliche Seite
           rm -rf _site/data/baeder                  # Verlauf der Bäder-Auslastung: die Seite liest nur die Auswertung (baeder.json)
           rm -rf _site/data/pr                      # Verlauf der P+R-Auslastung: die Seite liest nur die Auswertung (pr.json)
@@ -268,6 +272,7 @@ jobs:
           # Ein Skript mit Syntaxfehler legte die Wand lahm (Versionsprüfung und Neuladen stecken in app.js): dann wird
           # nichts hochgeladen – die bisherige Fassung bleibt online, und der Lauf wird rot. Jedes Skript einzeln und alle
           # zusammen (ein doppelt vergebener Name in zwei Skripten stoppt im Browser das zweite).
+          node pruefung/syntax.mjs js/app/*.js     # jeder Teil von app.js für sich (Fehler mit Teil und Zeile)
           node pruefung/syntax.mjs --seite _site/index.html $(find _site -name '*.js' | sort)
           python3 - <<'PY'
           # Skripte mit Prüfsumme adressieren: Seite und Skript passen so immer zusammen (kein veralteter Zwischenspeicher),

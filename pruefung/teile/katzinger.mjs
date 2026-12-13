@@ -1,7 +1,7 @@
 // Prüft Katzinger, den Hausgeist der Übersicht (js/katzinger.js): die Varianten Klo, Notiz, Lupe, Gewitter, Sturm, Hitze, Frost und
 // Pollen – erscheinen sie, an der richtigen Stelle, ohne Text zu verdecken, bei mehreren Wandgrößen –, die Reihenfolge, das Zeitfenster
 // der Notiz, Bewegungen, Handy und Besuchsmodus. Schwellen, altes Wetter, Regen in Kürze, Datum und Nacht: katzinger-zeit.mjs; abends
-// mit PIN („Heute“ ganz oben): katzinger-abend.mjs. Alle Daten erfunden.
+// mit PIN („Heute“ ganz oben): katzinger-abend.mjs; Störung, Robby-Fehler und viele Aufgaben: katzinger-stoerung.mjs. Alle Daten erfunden.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HERKUNFT, WURZEL } from "../browser.mjs";
@@ -107,11 +107,12 @@ export const wetterMit = (uhr, aend = {}, o = {}) => [/^https:\/\/api\.open-mete
 export const radarAb = ab => [/^https:\/\/api\.brightsky\.dev\/radar\?/, a => radar(a, t => (t >= ab ? 2 : 0))];
 export const pollenHoch = (uhr, wert = 2.5) => datei("pollen", { stand: iso(uhr), tage: { [new Date(uhr).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" })]: { Erle: wert, Hasel: 1 } } });
 export const selbstRot = uhr => datei("selbsttest", { t: iso(uhr - STD), ok: false, punkte: [{ k: "seite", ok: false, text: "Seite nicht erreichbar" }] });
-// Lichtdienst (licht/: /kater, /status) mit Futter, Klo und Notizen – Passwort wie beim echten
-const LICHT = dienstAdresse("licht"), LP = "licht-passwort-k";   // erfunden
+// Lichtdienst (licht/: /kater, /status) mit Futter, Klo, Notizen und Haushaltsaufgaben – Passwort wie beim echten
+const LICHT = dienstAdresse("licht");
+export const LP = "licht-passwort-k";   // erfunden (auch für den Saugroboter: katzinger-stoerung.mjs)
 const KOPF = { "access-control-allow-origin": HERKUNFT, "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "Content-Type, X-Castle-Pass, X-Castle-Geraet", "cache-control": "no-store" };
-export function licht(uhr, { futter = 2, klo = 2, notizen = [] } = {}) {   // futter/klo: vor so vielen Stunden
-  const kater = { futter: uhr - futter * STD, klo: uhr - klo * STD, wlan: false, notizen, absender: ["K"], haushalt: [] };
+export function licht(uhr, { futter = 2, klo = 2, notizen = [], haushalt = [] } = {}) {   // futter/klo: vor so vielen Stunden
+  const kater = { futter: uhr - futter * STD, klo: uhr - klo * STD, wlan: false, notizen, absender: ["K"], haushalt };
   const quelle = [u => u.origin === LICHT, a => {
     if (a.methode === "OPTIONS") return { status: 204, kopf: KOPF, text: "" };
     if (a.kopf["x-castle-pass"] !== LP) return { status: 401, kopf: KOPF, json: { error: "Passwort falsch" } };
@@ -178,7 +179,8 @@ export default async function (p) {
   s = await blick("Frost im Dezember", { uhr: Date.UTC(2026, 11, 9, 9, 30), quellen: [wetterMit(Date.UTC(2026, 11, 9, 9, 30), { temperature_2m: -6 })] });
   p.eq("Frost im Dezember: Ohrenschützer, keine Mütze", [await an(s, "frost"), await schmuck(s)], ["frost [p-sitz s-frost]", []]); await s.zu();
 
-  // ---------- Reihenfolge: 3 Futter · 4 Klo · 5 Notiz · 8 Gewitter · 9 Wetterhinweis · 10 Sturm · 11 Regen in Kürze · 12 Selbsttest · 13 Hitze · 14 Pollen
+  // ---------- Reihenfolge: 4 Futter · 5 Klo · 6 Notiz · 10 Gewitter · 11 Wetterhinweis · 12 Sturm · 13 Regen in Kürze · 14 Selbsttest · 16 Hitze · 17 Pollen
+  // (3 Störung, 8 Robby-Fehler, 15 Aufgaben: katzinger-stoerung.mjs)
   const alles = { weather_code: 95, wind_gusts_10m: 60, temperature_2m: 30 };
   for (const [name, o, soll, mitRadar] of [
     ["Futter vor Klo und allem Wetter", mit(licht(U, { futter: 25, klo: 26 }), q(wetterMit(U, alles), pollenHoch(U))), "futter [p-sitz s-hunger]"],

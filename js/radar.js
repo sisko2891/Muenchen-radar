@@ -4,13 +4,13 @@
      („Regen ab ca. 21:25, leicht“). Die Bilder laufen von allein (0,4 s je Bild, am Ende kurze Pause; wünscht das Gerät weniger
      Bewegung, erst auf Knopfdruck), mit Knopf Pause/Weiter und Zeitleiste zum Ziehen. Neu alle 5 min, solange die Seite offen
      ist (rund 25 KB); scheitert der Abruf, steht dort ein Hinweis, neuer Versuch nach 2 min.
-   - Übersicht: nur Aubing (3 km Umkreis, rund 4 KB) alle 10 min, nachts alle 30 min. radarRegen() gibt app.js (regenBeginn)
+   - Übersicht: nur Aubing (3 km Umkreis, rund 4 KB) alle 10 min, nachts alle 30 min. radarRegen() gibt app.js (regenBeginn in app/lage.js)
      die genauere Uhrzeit für „Regen beginnt“.
    Abgefragt wird nur die gerundete Lage (wie Wetter und Warnungen). Ohne Zeitangabe liefert die Quelle die Stunde davor und
    nur 1 Stunde Vorhersage – darum fragt die Seite von 15 min vor jetzt bis 2 h nach jetzt. Die Bilder kommen gepackt (zlib)
    und werden mit DecompressionStream entpackt (Safari ab 16.4); fehlt das, bleibt alles wie ohne Radar (Kasten unsichtbar).
    Daten gelten, solange die jüngste Messung höchstens 30 min alt ist.
-   Nutzt aus app.js: $, esc, fmtT, getJSON, seite, isNight, wakeUntil, schneeUm, dsLive (Abrufzustand für „Datenstand“). Stellt bereit: radarAuf, radarRegen. */
+   Nutzt aus app.js: $, esc, fmtT, getJSON, seite (app/grund.js), isNight, wakeUntil (app/wand.js), schneeUm (app/lage.js), dsLive (app/datenstand.js; Abrufzustand für „Datenstand“). Stellt bereit: radarAuf, radarRegen. */
 (()=>{
 "use strict";
 const LAT=48.15, LON=11.41;      // gerundete Lage (wie Wetter und Warnungen)
@@ -29,7 +29,7 @@ const laeuft={g:false,k:false}, versuch={g:0,k:0}, fehler={g:false,k:false};
 let pos=0, timer=null, angehalten=false, los=false;   // Animation: Bild, Zeitgeber, von Hand angehalten, von Hand gestartet
 // gezeigte Seite (app.js; das Skript hier läuft vorher – bis dahin gibt es sie noch nicht)
 const aufWetter=()=>typeof seite!=="undefined"&&seite==="wetter";
-// Abrufzustand für den Kasten „Datenstand“ (app.js dsLive; bleibt im Speicher der Seite)
+// Abrufzustand für den Kasten „Datenstand“ (app/datenstand.js dsLive; bleibt im Speicher der Seite)
 const live=(ok,e)=>{try{if(typeof dsLive==="function")dsLive("radar",ok,e);}catch{}};
 
 /* ---------- Daten ---------- */
@@ -86,7 +86,7 @@ function auswerten(R,jetzt){
   const a=nass.indexOf(true);
   return a<0?{jetzt:false,beginn:null,bis}:{jetzt:false,beginn:B[a].t,staerke:st(a,nass.indexOf(false,a)),bis};
 }
-// für app.js (regenBeginn): Auswertung aus den jüngsten gültigen Daten (Karte oder nur Aubing), sonst null
+// für app.js (regenBeginn in app/lage.js): Auswertung aus den jüngsten gültigen Daten (Karte oder nur Aubing), sonst null
 window.radarRegen=(jetzt=Date.now())=>{
   const R=[gross,klein].filter(x=>gilt(x,jetzt)).sort((a,b)=>b.stand-a.stand||b.abruf-a.abruf)[0];
   return R?auswerten(R,jetzt):null;
