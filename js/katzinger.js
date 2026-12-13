@@ -5,7 +5,7 @@
       1 Fenster offen  linst frierend über den Hinweis „Fenster offen“
       2 S4 verspätet   sitzt neben den Abfahrten und tippt auf die Uhr (Abfahrtszeile: ab +3 min, Ausfall, endet vorher;
                        tagsüber nur die S4-Kachel: ab +5 min, nächste fällt aus oder endet vorher)
-      3 Störung        steht mit Warnweste und Kelle daneben: rotes Unwetterband (amtliche Unwetterwarnung – nur sie steht auf der
+      3 Störung        steht mit blauer Rundumleuchte auf dem Kopf daneben: rotes Unwetterband (amtliche Unwetterwarnung – nur sie steht auf der
                        Übersicht als Band) oder S4 gestört im Fokus (rotes „… gestört“)
       4 Futter fällig  sitzt mit leerem Napf auf dem Futter-Knopf
       5 Klo fällig     sitzt auf dem Klo-Knopf und hält sich die Nase zu (Knopf „fällig“ bzw. „alt“, wie beim Futter)
@@ -66,15 +66,15 @@ const HERZ="M0 9L-9 0A6.4 6.4 0 0 1 0-6A6.4 6.4 0 0 1 9 0Z";
 const AKZENT={ruhig:"#8fd6ff",genervt:"#ff8f8f",friert:"#8fd6ff",feiert:GOLD,besuch:"#ffb070",schlaeft:"#b9b4ff",hunger:"#ffb070",bang:"#ffb070",froh:ROSA,musik:"#c9a0ff",sonne:GOLD,robby:"#6fe0cf",
   // neu: Klo fällig · neue Notiz · Selbsttest/Datenstand rot · Regen in Kürze · Gewitter · Hitze · Frost · Sturm · Pollen · Silvester
   klo:"#a9d46a",notiz:"#ffd36b",lupe:"#ff8f8f",regenbald:"#7cc4ff",gewitter:GOLD,hitze:"#ffa24a",frost:"#bfe6ff",sturm:"#9fc4ff",pollen:"#e3d65a",silvester:GOLD,
-  // neu: Störung (Warnweste) · Robby-Fehler (Fragezeichen in der Farbe von Robby) · viele Aufgaben (Staubwedel)
-  stoerung:"#ff8a2a",ratlos:"#6fe0cf",wedel:"#ffb070"};
+  // neu: Störung (Blaulicht: Kuppel und Strahlen der Rundumleuchte) · Robby-Fehler (Fragezeichen in der Farbe von Robby) · viele Aufgaben (Staubwedel)
+  stoerung:"#3d8bff",ratlos:"#6fe0cf",wedel:"#ffb070"};
 const SCHAL="#ff6b6b", EIS=ROSA, STIEL="#d9cbb0", SCHWEISS="#8fd6ff";
-// Störung: Warnweste, Reflexstreifen, Scheibe der Kelle · Staubwedel: Federn
-const WESTE="#ff8a2a", REFLEX="#eef3fb", KELLE="#fbfcff", FEDERN=[ROSA,GOLD,"#7cc4ff",GRUEN,"#c9a0ff",KUERBIS,ROSA];
+// Störung: Glanz auf der Kuppel der Rundumleuchte · Staubwedel: Federn
+const GLANZ="#eef3fb", FEDERN=[ROSA,GOLD,"#7cc4ff",GRUEN,"#c9a0ff",KUERBIS,ROSA];
 // Notiz: Papier und Schrift wie der Zettel (index.html .nz-zettel) · Pfoten auf hellem Grund dunkel gefüllt (helle Kontur bleibt)
 const ZETTEL="#fff8e1", ZETTEL_TINTE="#9a6406", PFOTE_DUNKEL="#16203a";
-// Stimmungen mit eigenem Kopfschmuck: der des Tages entfällt (Frost: Ohrenschützer)
-const EIGENER_KOPF={frost:1};
+// Stimmungen mit eigenem Kopfschmuck: der des Tages entfällt (Frost: Ohrenschützer · Störung: Rundumleuchte)
+const EIGENER_KOPF={frost:1,stoerung:1};
 let nr=0;
 
 /* ----- Zeichnung: Einheit = Kopf 104 breit; Anker = der Punkt der Figur, der auf der Kante sitzt ----- */
@@ -140,12 +140,11 @@ function beiwerk(st,a,o,unten){
   if(st==="silvester"){const f=o.funke||GOLD;return `<path d="M152 112q22-12 22-40"/><path d="M174 74l9-38" opacity=".75"/>`
     +`<g fill="none" stroke="${f}" class="funken"><path d="M190 30h10M180 30h-10M185 25v-10M185 35v10M189 26l7-7M181 34l-7 7M189 34l7 7M181 26l-7-7"/><circle cx="185" cy="30" r="3" fill="${f}"/>`
     +`<g fill="${f}" stroke="none"><circle cx="203" cy="12" r="2"/><circle cx="166" cy="10" r="1.8"/><circle cx="206" cy="46" r="1.8"/></g></g>`;}
-  // neu – Störung (Disponent): orange Warnweste über dem Körper (V-Ausschnitt unterm Mund, helle Reflexstreifen quer und über den
-  // Schultern); rechts hält er die Kelle hoch (Stiel, weiße Scheibe mit rotem Ring, die Pfote fest darum) – sie schwingt leicht (.kelle)
-  if(st==="stoerung")return `<path d="M49.5 110H79l21 17 21-17h29.5v25.5h-101z" fill="${WESTE}" stroke="none"/>`
-    +`<path d="M50.5 131h99M63 111.5v19.5M137 111.5v19.5" stroke="${REFLEX}" style="stroke-width:calc(var(--sw) * 1.15)"/>`
-    +`<path d="M152 116q17 1 23-20"/><g class="kelle"><path d="M183 74V43"/><circle cx="183" cy="27" r="14" fill="${KELLE}" stroke="${ROT}" style="stroke-width:calc(var(--sw) * 2.3)"/>`
-    +`<g class="pfote"><rect x="172" y="70" width="22" height="25" rx="11" fill="${PFOTE_DUNKEL}"/><path d="M179.5 75v6M186.5 75v6"/></g></g>`;
+  // neu – Störung: blaue Rundumleuchte mitten auf dem Kopf (blaue Kuppel mit Glanz auf dunklem Sockel; eigener Kopfschmuck, der des
+  // Tages entfällt) – die Strahlen blinken links (mit dem nach oben) und rechts im Wechsel (.blau)
+  if(st==="stoerung")return `<path class="kuppel" d="M86 47q0-24 14-24t14 24z" fill="${a}"/><path d="M93 40q0-9 5-11" stroke="${GLANZ}" style="stroke-width:calc(var(--sw) * .9)"/>`
+    +`<rect x="81" y="46" width="38" height="9" rx="3" fill="${PFOTE_DUNKEL}"/>`
+    +`<g class="blau" stroke="${a}"><path d="M76 30l-13-8M73 43H57M100 15V3"/><path d="M124 30l13-8M127 43h16"/></g>`;
   // neu – Robby-Fehler: kratzt sich ratlos am Kopf (der Arm kommt rechts hoch, die Pfote liegt schräg am Ohr und kratzt: .kratz),
   // zwei Fragezeichen pulsen daneben
   if(st==="ratlos")return `<path d="M152 108q22-8 15-37"/><g class="kratz"><g class="pfote" transform="rotate(-24 160 60)"><rect x="149" y="47.5" width="22" height="25" rx="11" fill="${PFOTE_DUNKEL}"/><path d="M156.5 52v6M163.5 52v6"/></g></g>`
@@ -501,7 +500,7 @@ function katzingerStellen(L,paarDa){
     const ende=zeile?Math.max(...[...az.children].map(e=>R(e).right)):-Infinity;
     S.push({id:"spaet",gr:[84,66,52],frei:[hb],bau:h=>gruppe([teil("sitz",0,0,{h,st:"genervt",bl:[-1,0],fuell:true})]),pl:h=>reihe(Math.max(rh.left+70*h/84,ende+24+62*h/84),rh.right-90*h/84,rh.top+1,20)});}
   // neu – Störung: rotes Unwetterband (steht nur bei einer amtlichen Unwetterwarnung auf der Übersicht; orange steht als Hinweis unter
-  // der Uhr) oder S4 gestört im Fokus (rotes „… gestört“, app/lage.js s4Stoerung): steht mit Warnweste und Kelle daneben. Band und Fokus
+  // der Uhr) oder S4 gestört im Fokus (rotes „… gestört“, app/lage.js s4Stoerung): steht mit blauer Rundumleuchte daneben. Band und Fokus
   // stehen oben in der Mitte, über dem Band ist kein Platz – auf der Oberkante von „Heute“, von links gesucht (gleich rechts neben
   // Kacheln bzw. Abfahrten, so nah am Fokus wie möglich), sonst unten rechts in „Heute“
   const wb=$("#warnung"), fl=$("#fokus .lab.rot");

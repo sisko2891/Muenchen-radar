@@ -1,11 +1,11 @@
 // Prüft Katzinger bei Störungen und viel Arbeit (js/katzinger.js): Störung – rotes Unwetterband oder S4 gestört im Fokus – mit
-// Warnweste und Kelle, Robby-Fehler (kratzt sich ratlos am Kopf), viele Aufgaben (ab 3 fälligen mit Staubwedel): erscheinen sie, an der
+// blauer Rundumleuchte, Robby-Fehler (kratzt sich ratlos am Kopf), viele Aufgaben (ab 3 fälligen mit Staubwedel): erscheinen sie, an der
 // erwarteten Stelle, ohne Text zu verdecken, bei mehreren Wandgrößen; ihre Auslöser und Schwellen, ihr Platz in der Reihenfolge,
 // Bewegungen, gemeinsamer freier Tag. Übrige Varianten: katzinger.mjs; abends mit PIN: katzinger-abend.mjs. Alle Daten erfunden.
 import { HERKUNFT } from "../browser.mjs";
 import { datei, dienstAdresse, berlinTag, tagPlus } from "../welt.mjs";
 import { speicher, dienste, angemeldet, FRUEH } from "./dienst.mjs";
-import { MIN, STD, TAG, kz, paarFig, an, bereit, sichtbar, neu, platz, verdeckt, drin, bewegt, wetterMit, selbstRot, licht, LP } from "./katzinger.mjs";
+import { MIN, STD, TAG, kz, paarFig, an, bereit, sichtbar, neu, platz, verdeckt, drin, bewegt, schmuck, wetterMit, selbstRot, licht, LP } from "./katzinger.mjs";
 import { eigen } from "./katzinger-zeit.mjs";
 
 const SEK = 1e3;
@@ -88,14 +88,23 @@ export default async function (p) {
     return s;
   };
 
-  // ---------- Störung: rotes Unwetterband (tagsüber, ohne S4-Störung) – Weste mit Reflexstreifen, Kelle; steht auf „Heute“
+  // ---------- Störung: rotes Unwetterband (tagsüber, ohne S4-Störung) – blaue Rundumleuchte auf dem Kopf; steht auf „Heute“
   let s = await variante("Störung: Unwetter (rot)", rot(), "stoerung [p-sitz s-stoerung]", "#heute");
   p.eq("Störung: das rote Band steht da", [await s.sichtbar("#warnung"), await s.js(() => document.querySelector("#warnung").classList.contains("rot"))], [true, true]);
-  p.eq("Störung: Weste, Reflexstreifen und Kelle (Scheibe, Pfote am Stiel) sind gezeichnet", await s.js(() => { const g = document.querySelector('#kz .kzg[data-stelle="stoerung"]');
-    return g && [!!g.querySelector('path[fill="#ff8a2a"]'), !!g.querySelector('path[stroke="#eef3fb"]'), !!g.querySelector(".kelle circle"), !!g.querySelector(".kelle .pfote")]; }), [true, true, true, true]);
-  p.eq("Störung: die Kelle schwingt", await bewegt(s, ".kelle"), ["kz-kelle"]);
+  p.eq("Störung: Rundumleuchte mitten auf dem Kopf (blaue Kuppel, dunkler Sockel), Strahlen links und rechts, kein Kopfschmuck des Tages",
+    await s.js(() => { const g = document.querySelector('#kz .kzg[data-stelle="stoerung"]'), k = g?.querySelector('svg.kz .kuppel[fill="#3d8bff"]'), f = g?.querySelector("svg.kz .fig");
+      if (!k || !f) return "fehlt";
+      const kr = k.getBoundingClientRect(), fr = f.getBoundingClientRect(), mitte = (kr.left + kr.right) / 2;
+      return [Math.abs(mitte - (fr.left + fr.right) / 2) < fr.width * 0.15, kr.bottom < fr.top + fr.height * 0.4, !!g.querySelector('svg.kz rect[fill="#16203a"]'),
+        g.querySelectorAll(".blau path").length, g.querySelector(".blau").getAttribute("stroke"), g.querySelectorAll(".deko").length]; }),
+    [true, true, true, 2, "#3d8bff", 0]);
+  p.eq("Störung: die Strahlen blinken, links und rechts im Wechsel", [await bewegt(s, ".blau path"),
+    await s.js(() => [...document.querySelectorAll('#kz .kzg[data-stelle="stoerung"] .blau path')].map(e => getComputedStyle(e).animationDelay))], [["kz-blau"], ["0s", "-0.45s"]]);
   p.wahr("Durchlauf bleibt schnell (kzBald.ms unter 40 ms)", (await s.js(() => window.kzBald.ms)) < 40);
   await s.zu();
+  // im Dezember: die Rundumleuchte ist sein eigener Kopfschmuck – keine Weihnachtsmütze darunter
+  { const D = am(2026, 12, 9); s = await blick(mit({ uhr: D }, rot(D)));
+    p.eq("Störung im Dezember: Rundumleuchte statt Mütze", [await an(s, "stoerung"), await schmuck(s)], ["stoerung [p-sitz s-stoerung]", []]); await s.zu(); }
   // S4 gestört nur durch eine Meldung (alle Züge pünktlich, kein Band): Fokus „S4 gestört“ morgens im Fenster – im Hochformat ist
   // die Mitte schmal, die Abfahrten stehen knapp über „Heute“: dort sitzt er unten rechts darin
   s = await variante("Störung: S4 gestört (Meldung)", mit(MORGEN, q(...mvg([fahrt(F, 6), fahrt(F, 16), fahrt(F, 26)], [meldung(F)]))), "stoerung [p-sitz s-stoerung]", "#heute", { "820×1180": "innen" });
@@ -105,7 +114,7 @@ export default async function (p) {
   // dieselbe Lage ohne Meldung: kein Anlass
   s = await blick(mit(MORGEN, q(...mvg([fahrt(F, 6), fahrt(F, 16), fahrt(F, 26)]))));
   p.eq("S4 pünktlich, ohne Meldung: keine Störung", /^stoerung/.test(await kz(s) || ""), false); await s.zu();
-  // orange Warnung (markant): steht als Hinweis unter der Uhr – Katzinger hängt daran, keine Weste
+  // orange Warnung (markant): steht als Hinweis unter der Uhr – Katzinger hängt daran, keine Rundumleuchte
   s = await blick({ welt: { warnungen: [warnung(U, "moderate")] }, warte: ["#wx-hinweis"] });
   p.eq("orange Warnung: kein Band, Hinweis – keine Störung", [await s.sichtbar("#warnung"), await an(s, "hinweis")], [false, "hinweis [p-haeng s-bang]"]); await s.zu();
 
