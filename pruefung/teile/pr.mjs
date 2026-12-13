@@ -1,4 +1,4 @@
-// Reiter „P+R“: Auswahl, Auslastung jetzt, Verlauf, „sicher bis · voll ab“, 7 Tage, 4 Wochen, Veranstaltungen, auffällige Tage,
+// Seite „Auslastung“, Teil „P+R“ (früher eigener Reiter; die alte Adresse #pr wählt ihn – die Prüfungen öffnen ihn so): Auswahl, Auslastung jetzt, Verlauf, „sicher bis · voll ab“, 7 Tage, 4 Wochen, Veranstaltungen, auffällige Tage,
 // nichts davon in der Übersicht, Takt der Abrufe – alle Daten erfunden. Grundlage ist die Vorlage pruefung/vorlagen/pr-beispiel.json (genau
 // das Format, das scripts/fetch_pr.py schreibt); die Anlagen und Orte darin gibt es nicht (Musterplatz, Beispielhof, Musterarena …).
 import { readFileSync, mkdirSync } from "node:fs";
@@ -141,7 +141,7 @@ export default async function (p) {
       const d = vorlage(); aendern(d);
       const s = await p.seite({ hash: "pr", speicher: { pr: [k] }, quellen: [[ROH, () => d]] });
       await s.warte(() => document.querySelector(".pr-a"), { was: "Kasten" });
-      const r = await kasten(s, k); r.html = await s.js(() => document.querySelector('section[data-seite="pr"]').innerHTML); r.x = await s.js(() => window.__x); await s.zu(); return r;
+      const r = await kasten(s, k); r.html = await s.js(() => document.querySelector('section[data-teil="pr"]').innerHTML); r.x = await s.js(() => window.__x); await s.zu(); return r;
     };
     const jetzt = o => d => Object.assign(d.anlagen.musterplatz.jetzt, o);
     let k = await lauf(jetzt({ belegt: 388, frei: 12, proz: 97, trend: "ab" }));
@@ -225,7 +225,7 @@ export default async function (p) {
     const s = await p.seite({ hash: "pr", speicher: { pr: ["musterplatz"] }, quellen: [[ROH, halb]] });
     await s.warte(() => document.querySelector(".pr-a"), { was: "Kasten" });
     const k = await kasten(s, "musterplatz");
-    p.eq("halbe Formen: Name, keine Angabe, ohne „undefined“, „NaN“ oder „null“", [k.name, k.proz, /undefined|NaN|\bnull\b|\[object/.test(await s.text('section[data-seite="pr"]'))], ["Musterplatz", "–", false]);
+    p.eq("halbe Formen: Name, keine Angabe, ohne „undefined“, „NaN“ oder „null“", [k.name, k.proz, /undefined|NaN|\bnull\b|\[object/.test(await s.text('section[data-teil="pr"]'))], ["Musterplatz", "–", false]);
     await s.gehe("start"); await s.zeit(11e3);
     p.eq("halbe Formen: Übersicht steht", /undefined|NaN|\[object/.test(await s.text("#heute")), false);
     await s.zu();
@@ -240,7 +240,7 @@ export default async function (p) {
       await bereit(s, 2);
       const k = await kasten(s, "musterplatz");
       p.eq("unmögliche Tage: übergangen, beide Kästen, ohne „undefined“ oder Programmtext", [await kaesten(s), k.tage, k.aus, k.auf, k.ev.filter(x => /Nie|Kaputtes/.test(x)),
-        /undefined|NaN|native code|\[object/.test(await s.text('section[data-seite="pr"]'))],
+        /undefined|NaN|native code|\[object/.test(await s.text('section[data-teil="pr"]'))],
         [["musterplatz", "beispielhof"], ["heute", "Sa 16.", "So 17.", "Mo 18.", "Di 19."], "||13◆:m heute", ["Fr 8.1. 97 % statt üblich 60 %"], ["morgen 20:00 Probehalle: Kaputtes Ende vermutet x"], false]);
       await s.zu();
     }
@@ -268,7 +268,7 @@ export default async function (p) {
     await r.zu();
   }
 
-  // ---------- Übersicht: P+R steht nur auf dem eigenen Reiter – weder in „Heute“ noch in „Nächste Tage“, mit und ohne PIN, nie im Besuch
+  // ---------- Übersicht: P+R steht nur in seinem Teil der Seite „Auslastung“ – weder in „Heute“ noch in „Nächste Tage“, mit und ohne PIN, nie im Besuch
   {
     // alles, was dort früher einen Eintrag gab: Auswahl, belegte Veranstaltung heute und an den nächsten Tagen (auch mehrtägig) und
     // eine Anlage, die jetzt deutlich voller ist als üblich (97 % statt üblich 80 %)
@@ -287,7 +287,7 @@ export default async function (p) {
     const spuren = s => s.js(() => {
       const txt = ["#heute", "#tageskarten", "#fokus", "#fokus-kacheln"].map(q => document.querySelector(q)?.innerText || "").join(" ");
       return { text: txt.match(/P\+R|Musterplatz|Beispielhof|Musterarena|Probehalle|Testwiese|Abendspiel|Probemarkt|deutlich voller|voll ab|voll erwartet|Andrang/g) || [],
-        verweise: document.querySelectorAll('#zeitleiste a[href="#pr"], #tageskarten a[href="#pr"], #tageskarten .tn-t.pr, #fokus-kacheln a[href="#pr"], #fokus a[href="#pr"]').length,
+        verweise: document.querySelectorAll(':is(#zeitleiste, #tageskarten, #fokus-kacheln, #fokus) :is(a[href="#pr"], a[href="#auslastung"]), #tageskarten .tn-t.pr').length,
         schnittstelle: typeof window.prUebersicht };
     });
     const leer = { text: [], verweise: 0, schnittstelle: "undefined" };
@@ -346,12 +346,33 @@ export default async function (p) {
     await s.zeit(46 * MIN);
     p.eq("Übersicht mit Auswahl: kein Abruf für P+R (Start und 46 min)", s.an(PR).length, 0);
     await s.zu();
-    // offener Reiter: alle 5 min; ohne Bedienung zurück zur Übersicht – dann keiner mehr
+    // Auslastung mit dem Teil „Bäder“ (ohne Wahl): für P+R nichts, auch nicht im Takt; umgeschaltet auf „P+R“ gleich ein Abruf,
+    // zurück auf „Bäder“ keiner mehr
+    s = await p.seite({ hash: "auslastung", speicher: { pr: ["musterplatz"] }, quellen: [[ROH, () => vorlage()]] });
+    await warten(s, 11);
+    p.eq("Auslastung mit „Bäder“: kein Abruf für P+R (Öffnen und 11 min)", [await s.js(() => document.querySelector("#ausl-baeder").hidden), s.an(PR).length], [false, 0]);
+    await s.tippe("#ausl-t-pr"); await bereit(s, 1);
+    p.eq("umgeschaltet auf „P+R“: gleich ein Abruf, der Kasten steht da", s.an(PR).length, 1);
+    // Tipp auf den schon gewählten Teil (und Pos1 dort): die offene Auswahl bleibt offen
+    await s.tippe("#pr-wahl-k");
+    const offenAuswahl = () => s.js(() => [document.querySelector("#pr-wahl").hidden, document.querySelector("#pr-wahl-k").getAttribute("aria-expanded")]);
+    p.eq("„Auswahl“ geöffnet", await offenAuswahl(), [false, "true"]);
+    await s.tippe("#ausl-t-pr"); await s.taste("End");
+    p.eq("Tipp auf „P+R“ (schon gewählt) und Ende: die Auswahl bleibt offen", [await offenAuswahl(), await s.js(() => document.activeElement?.id)], [[false, "true"], "ausl-t-pr"]);
+    await s.tippe("#ausl-t-baeder");
+    await s.warte(() => document.querySelector("#ausl-pr").hidden, { was: "wieder „Bäder“" });
+    const zurueck = s.an(PR).length;
+    await warten(s, 16);
+    p.eq("zurück auf „Bäder“: kein Abruf mehr für P+R (16 min)", s.an(PR).length - zurueck, 0);
+    await s.neuLaden(); await warten(s, 6);
+    p.eq("neu geladen mit „Bäder“: kein Abruf für P+R", s.an(PR).length - zurueck, 0);
+    await s.zu();
+    // offener Teil: alle 5 min; ohne Bedienung zurück zur Übersicht – dann keiner mehr
     s = await p.seite({ hash: "pr", speicher: { pr: ["musterplatz"] }, quellen: [[ROH, () => vorlage()]] });
     await bereit(s, 1);
     const vorher = s.an(ROH).length;
     await warten(s, 21);
-    p.eq("offener Reiter: alle 5 min (4 Abrufe in 21 min)", [vorher, s.an(ROH).length - vorher], [1, 4]);
+    p.eq("offener Teil „P+R“: alle 5 min (4 Abrufe in 21 min)", [vorher, s.an(ROH).length - vorher], [1, 4]);
     await s.zeit(3 * MIN);
     const dann = s.an(ROH).length;
     await s.zeit(31 * MIN);
@@ -361,7 +382,7 @@ export default async function (p) {
     await s.zu();
   }
 
-  // ---------- Größen: nichts ragt seitlich hinaus, an der Wand blättert nur der Kasten; Leiste mit zehn Reitern passt am Handy
+  // ---------- Größen: nichts ragt seitlich hinaus, an der Wand blättert nur der Kasten; Leiste mit acht Reitern passt am Handy
   {
     const vier = fuenf();
     const s = await p.seite({ hash: "pr", breite: 1180, hoehe: 820, speicher: { pr: ["musterplatz", "beispielhof", "uebungsfeld", "probehalle"] }, quellen: [[ROH, () => vier]] });
@@ -378,20 +399,21 @@ export default async function (p) {
       if (w >= 1000) p.eq(`${w}×${h}: Kästen nebeneinander, die Seite blättert nicht`, [m.oben, m.hoch], [1, true]);
       if (w < 700) {
         p.eq(`${w}×${h}: Kästen untereinander`, m.oben, 4);
-        p.eq(`${w}×${h}: Leiste mit zehn Reitern, jeder mindestens 36 px breit, keine Beschriftung ragt hinaus`, await s.js(() => { const a = [...document.querySelectorAll("#nav a[data-p]")];
-          return [a.length, a.every(x => x.getBoundingClientRect().width >= 36), a.every(x => x.scrollWidth <= x.clientWidth + 1)]; }), [10, true, true]);
+        p.eq(`${w}×${h}: Leiste mit acht Reitern, jeder mindestens 36 px breit, keine Beschriftung ragt hinaus`, await s.js(() => { const a = [...document.querySelectorAll("#nav a[data-p]")];
+          return [a.length, a.every(x => x.getBoundingClientRect().width >= 36), a.every(x => x.scrollWidth <= x.clientWidth + 1)]; }), [8, true, true]);
+        p.eq(`${w}×${h}: Umschalter „Bäder | P+R“ im Bild, Knöpfe mindestens 44 px`, await s.js(() => [...document.querySelectorAll("#ausl-um button")].map(b => { const q = b.getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth && q.height >= 44 && q.width >= 44; })), [true, true]);
       }
     }
-    // niedrige Fenster: Die Leiste links passt sich an – alle zehn Reiter im Bild und antippbar (bei 1024×600 auch „P+R“)
+    // niedrige Fenster: Die Leiste links passt sich an – alle acht Reiter im Bild und antippbar (bei 1024×600 auch „S4“ unten)
     for (const [w, h] of [[1180, 640], [1024, 600], [1280, 600]]) {
       await s.groesse(w, h); await s.zeit(500);
       p.eq(`${w}×${h}: Leiste links vollständig im Bild, jeder Reiter frei antippbar`, await s.js(() => [...document.querySelectorAll("#nav a[data-p]")].filter(a => {
         const q = a.getBoundingClientRect(), e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
         return !(q.top >= 0 && q.bottom <= innerHeight + 1 && q.height >= 40 && a.contains(e)); }).map(a => a.dataset.p)), []);
     }
-    // Handy quer (sehr niedrig): Die Leiste blättert für sich, „P+R“ ist erreichbar
+    // Handy quer (sehr niedrig): Die Leiste blättert für sich, der letzte Reiter „S4“ ist erreichbar
     await s.groesse(844, 390); await s.zeit(500);
-    p.eq("844×390: Leiste blättert für sich bis „P+R“", await s.js(() => { const n = document.querySelector("#nav"), a = n.querySelector('a[data-p="pr"]'); a.scrollIntoView({ block: "nearest" });
+    p.eq("844×390: Leiste blättert für sich bis „S4“", await s.js(() => { const n = document.querySelector("#nav"), a = n.querySelector('a[data-p="s4"]'); a.scrollIntoView({ block: "nearest" });
       const q = a.getBoundingClientRect(); return [n.scrollHeight > n.clientHeight, q.bottom <= innerHeight + 1, document.documentElement.scrollWidth <= innerWidth]; }), [true, true, true]);
     await s.zu();
   }

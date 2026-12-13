@@ -8,8 +8,10 @@ import { WURZEL, BASIS, HERKUNFT } from "../browser.mjs";
 import { datei, dienstAdresse } from "../welt.mjs";
 
 const SEK = 1e3, MIN = 60e3, STD = 3600e3, TAG = 864e5;
-const REITER = ["start", "dienst", "steuern", "robby", "haushalt", "freizeit", "baeder", "wetter", "s4", "pr"];
-const NAMEN = ["Übersicht", "Dienst", "Steuern", "Robby", "Haushalt", "Freizeit", "Bäder", "Wetter", "S4", "P+R"];
+const REITER = ["start", "dienst", "steuern", "haushalt", "freizeit", "auslastung", "wetter", "s4"];
+const NAMEN = ["Übersicht", "Dienst", "Steuern", "Haushalt", "Freizeit", "Auslastung", "Wetter", "S4"];
+// alte Adressen → Seite (die früheren Reiter „Bäder“, „P+R“ und „Robby“ sind in „Auslastung“ bzw. „Haushalt“ aufgegangen)
+const ALT = { live: "s4", kino: "freizeit", events: "freizeit", aubing: "start", baeder: "auslastung", pr: "auslastung", robby: "haushalt", sauger: "haushalt" };
 const GROESSEN = [[1180, 820, "Wand"], [1180, 640, "Wand niedrig"], [1024, 768, "Tablet quer"], [820, 1180, "Hochformat"], [390, 844, "Handy"], [360, 740, "Handy schmal"]];
 // Zeitpunkt in München (Winterzeit: UTC+1, sommer: UTC+2)
 const berlin = (j, mo, t, h = 0, m = 0, sek = 0, sommer = false) => Date.UTC(j, mo - 1, t, h - (sommer ? 2 : 1), m, sek);
@@ -20,6 +22,20 @@ const tab = r => `#nav a[data-p="${r}"]`;
 // der Router reagiert auf „hashchange“ (kommt kurz nach dem Tipp): abwarten, bis die Seite gewechselt hat
 const luft = s => s.js(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1)))));
 const auf = async (s, r) => { await s.tippe(tab(r)); await s.warte(r => document.documentElement.dataset.seite === r, { was: "Seite „" + r + "“ offen" }, r); };
+// Ansichten für Prüfungen, die alle Seiten durchgehen: „Auslastung“ je Teil – „auslastung“ mit „Bäder“, „pr“ mit „P+R“ (früher
+// eigene Reiter). zeigeSicht öffnet die Seite über die Leiste und wählt den Teil über den Umschalter (die Wahl bleibt gemerkt)
+const AUSL_SICHT = { auslastung: "baeder", pr: "pr" };
+const SICHTEN = REITER.flatMap(r => r === "auslastung" ? ["auslastung", "pr"] : [r]);
+const seiteVon = v => AUSL_SICHT[v] ? "auslastung" : v;
+const sektion = v => AUSL_SICHT[v] ? `section[data-teil="${AUSL_SICHT[v]}"]` : `section[data-seite="${v}"]`;
+async function zeigeSicht(s, v) {
+  const t = AUSL_SICHT[v];
+  await auf(s, seiteVon(v));
+  if (t && await s.js(t => document.querySelector("#ausl-t-" + t).getAttribute("aria-selected") !== "true", t)) {
+    await s.tippe("#ausl-t-" + t);
+    await s.warte(t => !document.querySelector(`section[data-teil="${t}"]`).hidden, { was: "Teil „" + t + "“ offen" }, t);
+  }
+}
 const gehe = async (s, h) => { await s.gehe(h); await luft(s); };
 
 // welche Seite gerade steht: Adresse, Kennung am Dokument, sichtbare Seiten, markierter Knopf der Leiste
@@ -58,7 +74,9 @@ const zaehlen = (s, ab = 0) => { const z = {};
 async function leiste(p) {
   let s = await p.seite();
   p.eq("Start ohne Adresse: Übersicht", await stand(s), soll("start", ""));
-  p.eq("Leiste: zehn Seiten in fester Reihenfolge", await s.js(() => [...document.querySelectorAll("#nav a[data-p]")].map(a => a.dataset.p + "=" + a.textContent.trim())), REITER.map((r, i) => r + "=" + NAMEN[i]));
+  p.eq("Leiste: acht Seiten in fester Reihenfolge", await s.js(() => [...document.querySelectorAll("#nav a[data-p]")].map(a => a.dataset.p + "=" + a.textContent.trim())), REITER.map((r, i) => r + "=" + NAMEN[i]));
+  p.eq("Leiste: jedes Symbol ein Strichbild 24×24", await s.js(() => [...document.querySelectorAll("#nav a[data-p]")].map(a => a.querySelector("svg")?.getAttribute("viewBox"))), REITER.map(() => "0 0 24 24"));
+  p.eq("Seite: kein Link mehr auf die alten Reiter (#baeder, #pr, #robby, #sauger)", await s.js(() => document.querySelectorAll('a[href="#baeder"], a[href="#pr"], a[href="#robby"], a[href="#sauger"], a[data-p="baeder"], a[data-p="pr"], a[data-p="robby"]').length), 0);
   for (const r of [...REITER.slice(1), "start"]) {
     await auf(s, r);
     p.eq(`Leiste: Tipp auf „${r}“ zeigt genau diese Seite und markiert sie`, await stand(s), soll(r));
@@ -71,7 +89,7 @@ async function leiste(p) {
     await gehe(s, h);
     p.eq(`Adresse: unbekanntes „#${h}“ führt zur Übersicht`, await stand(s), soll("start"));
   }
-  for (const [alt, neu] of Object.entries({ live: "s4", kino: "freizeit", events: "freizeit", sauger: "robby", aubing: "start" })) {
+  for (const [alt, neu] of Object.entries(ALT)) {
     await auf(s, "dienst");
     await gehe(s, alt);
     p.eq(`Adresse: alte „#${alt}“ zeigt „${neu}“ und steht danach auch so in der Adresse`, await stand(s), soll(neu));
@@ -95,11 +113,61 @@ async function leiste(p) {
   await s.zu();
 
   // Lesezeichen: Seite gleich mit Adresse öffnen
-  for (const [h, r] of [["wetter", "wetter"], ["sauger", "robby"], ["quatsch", "start"]]) {
+  for (const [h, r] of [["wetter", "wetter"], ["sauger", "haushalt"], ["robby", "haushalt"], ["baeder", "auslastung"], ["pr", "auslastung"], ["quatsch", "start"]]) {
     s = await p.seite({ hash: h });
     p.eq(`Lesezeichen „#${h}“ öffnet „${r}“`, await stand(s), soll(r));
     await s.zu();
   }
+}
+
+// ---------- Auslastung: Umschalter „Bäder | P+R“ statt des Titels, Wahl bleibt auf dem Gerät (ohne Wahl Bäder), alte Adressen
+// #baeder und #pr wählen ihren Teil. Was dabei abgerufen wird, prüfen die Teile „baeder“ und „pr“.
+const ausl = s => s.js(() => ({ teile: [...document.querySelectorAll('section[data-seite="auslastung"]')].filter(x => x.getBoundingClientRect().height > 0).map(x => x.dataset.teil).join(","),
+  reiter: [...document.querySelectorAll('#ausl-um [role="tab"]')].map(b => `${b.dataset.teil}:${b.getAttribute("aria-selected")}:${b.tabIndex}`).join(" "),
+  kopf: document.querySelector("#ausl-um")?.closest("section[data-teil]")?.dataset.teil ?? null, gemerkt: localStorage.getItem("auslTeil") }));
+const teilSoll = (t, gemerkt = JSON.stringify(t)) => ({ teile: t, reiter: t === "pr" ? "baeder:false:-1 pr:true:0" : "baeder:true:0 pr:false:-1", kopf: t, gemerkt });
+async function auslastung(p) {
+  let s = await p.seite({ hash: "auslastung" });
+  p.eq("Auslastung: ohne Wahl der Teil „Bäder“, der Umschalter steht in seiner Überschrift", await ausl(s), teilSoll("baeder", null));
+  p.eq("Auslastung: Umschalter als Reiterliste mit zwei Reitern, je mindestens 44 × 44 px", await s.js(() => { const u = document.querySelector("#ausl-um");
+    return [u.getAttribute("role"), u.getAttribute("aria-label"), u.parentElement.tagName, ...[...u.querySelectorAll("button")].map(b => { const q = b.getBoundingClientRect(); return [b.getAttribute("role"), b.textContent, b.getAttribute("aria-controls"), q.width >= 44 && q.height >= 44]; })]; }),
+    ["tablist", "Auslastung", "H2", ["tab", "Bäder", "ausl-baeder", true], ["tab", "P+R", "ausl-pr", true]]);
+  p.eq("Auslastung: neben dem Umschalter bleibt die Zeile „Stand …“ des Teils", await s.js(() => [...document.querySelector("#ausl-baeder>h2").children].map(e => e.id).filter(Boolean)), ["ausl-um", "bd-stand", "bd-wahl-k"]);
+  await s.tippe("#ausl-t-pr"); await luft(s);
+  p.eq("Umschalten auf „P+R“: nur dieser Teil zu sehen, Umschalter in seiner Überschrift, Wahl gemerkt", [await ausl(s), await stand(s)], [teilSoll("pr"), soll("auslastung")]);
+  p.eq("„P+R“: Zeile „Stand …“ und „Auswahl“ bleiben neben dem Umschalter", await s.js(() => [...document.querySelector("#ausl-pr>h2").children].map(e => e.id).filter(Boolean)), ["ausl-um", "pr-stand", "pr-wahl-k"]);
+  await s.neuLaden();
+  p.eq("neu geladen: die Wahl „P+R“ bleibt", [await ausl(s), await stand(s)], [teilSoll("pr"), soll("auslastung")]);
+  await auf(s, "wetter"); await auf(s, "auslastung");
+  p.eq("andere Seite und zurück: „P+R“ bleibt gewählt", await ausl(s), teilSoll("pr"));
+  // Tastatur wie bei Reitern: Pfeile wechseln den Teil, der Fokus bleibt auf dem Umschalter
+  await s.js(() => document.querySelector("#ausl-t-pr").focus());
+  await s.taste("ArrowLeft"); await luft(s);
+  p.eq("Tastatur: Pfeil links wählt „Bäder“, der Fokus wandert mit", [await ausl(s), await s.js(() => document.activeElement?.id)], [teilSoll("baeder"), "ausl-t-baeder"]);
+  await s.taste("End"); await luft(s);
+  p.eq("Tastatur: Ende wählt „P+R“", [(await ausl(s)).teile, await s.js(() => document.activeElement?.id)], ["pr", "ausl-t-pr"]);
+  await s.tippe("#ausl-t-pr"); await luft(s);
+  p.eq("Tipp auf den schon gewählten Teil ändert nichts", await ausl(s), teilSoll("pr"));
+  // alte Adressen wählen ihren Teil – auch, wenn die Seite schon offen ist
+  await gehe(s, "baeder");
+  p.eq("alte Adresse „#baeder“: Auslastung mit „Bäder“, gemerkt", [await stand(s), await ausl(s)], [soll("auslastung"), teilSoll("baeder")]);
+  await gehe(s, "pr");
+  p.eq("alte Adresse „#pr“: Auslastung mit „P+R“, gemerkt", [await stand(s), await ausl(s)], [soll("auslastung"), teilSoll("pr")]);
+  await s.zu();
+  s = await p.seite({ hash: "baeder", speicher: { auslTeil: JSON.stringify("pr") } });
+  p.eq("Lesezeichen „#baeder“ wählt „Bäder“, auch wenn zuletzt „P+R“ gewählt war", [await stand(s), await ausl(s)], [soll("auslastung"), teilSoll("baeder")]);
+  await s.zu();
+  // kaputte bzw. unbekannte Wahl im Speicher: Bäder
+  for (const w of ["{kaputt", JSON.stringify("robby"), JSON.stringify(["pr"]), JSON.stringify("constructor")]) {
+    s = await p.seite({ hash: "auslastung", speicher: { auslTeil: w } });
+    p.eq(`Wahl im Speicher unbrauchbar (${w}): „Bäder“`, (await ausl(s)).teile, "baeder");
+    await s.zu();
+  }
+  // die Wahl ist kein Geheimnis: auch im Besuchsmodus gemerkt
+  s = await p.seite({ hash: "auslastung", speicher: { besuch: "true" } });
+  await s.tippe("#ausl-t-pr"); await luft(s);
+  p.eq("Besuchsmodus: Umschalten geht und wird gemerkt", await ausl(s), teilSoll("pr"));
+  await s.zu();
 }
 
 // ---------- nach 2 min ohne Bedienung zurück zur Übersicht (Takt alle 15 s; Regel: inBedienung in js/app.js)
@@ -325,7 +393,7 @@ async function selbsttestHinweis(p) {
   p.eq("Selbsttest: Text aus der Datei wird nicht als HTML ausgeführt", await harmlos(s), true);
   await s.zeit(11 * SEK);
   p.eq("Selbsttest: die Auskunft verschwindet nach 10 s von selbst, der Hinweis bleibt", [await s.sichtbar("#toast"), (await pille(s))?.[0]], [false, "Selbsttest: 2 Probleme"]);
-  for (const r of REITER.slice(1)) { await auf(s, r); if (await s.sichtbar("#pill-selbst")) p.wahr(`Selbsttest: Hinweis steht nur auf der Übersicht, nicht auf „${r}“`, false); }
+  for (const v of SICHTEN.slice(1)) { await zeigeSicht(s, v); if (await s.sichtbar("#pill-selbst")) p.wahr(`Selbsttest: Hinweis steht nur auf der Übersicht, nicht auf „${v}“`, false); }
   await auf(s, "start");
   p.eq("Selbsttest: zurück auf der Übersicht steht der Hinweis wieder da", (await pille(s))?.[0], "Selbsttest: 2 Probleme");
   await s.zu();
@@ -372,9 +440,9 @@ async function selbsttestHinweis(p) {
   s = await mit(selbsttest(u - 2 * TAG, [{ k: "heizung", ok: false, text: "Heizung: Anmeldung abgelaufen" }]), { welt: { warnungen: [warnung(u)] } });
   const HINWEISE = ["#warnung", "#wx-hinweis", "#wx-warn", "#pill-selbst", "#pill-daten", "#sa-band", "#nz", "#lueft", "#pill-fenster", "#toast", "#night", "#grr"];
   const sichtbare = async () => { const l = []; for (const h of HINWEISE) if (await s.sichtbar(h)) l.push(h); return l.join(" "); };
-  for (const r of REITER) {
-    await auf(s, r);
-    p.eq(`Hinweise auf „${r}“ (rote Unwetterwarnung, Selbsttest mit Problem)`, await sichtbare(), r === "start" ? "#warnung #pill-selbst" : r === "wetter" ? "#wx-warn" : "");
+  for (const v of SICHTEN) {
+    await zeigeSicht(s, v);
+    p.eq(`Hinweise auf „${v}“ (rote Unwetterwarnung, Selbsttest mit Problem)`, await sichtbare(), v === "start" ? "#warnung #pill-selbst" : v === "wetter" ? "#wx-warn" : "");
   }
   await s.zu();
 }
@@ -387,17 +455,17 @@ async function ausfall(p) {
     [/^https:\/\/www\.mvg\.de\/api\/bgw-pt\/v3\/departures/, () => abfahrten(p.UHR + 10 * MIN)], [/^https:\/\/www\.mvg\.de\/api\/bgw-pt\/v3\/messages/, []]];
   let s = await p.seite({ quellen });
   await s.zeit(6 * SEK);
-  const text = async r => (await s.text(`section[data-seite="${r}"]`)).replace(/\s+/g, " ").trim();
+  const text = async v => (await s.text(sektion(v))).replace(/\s+/g, " ").trim();   // „pr“: Teil „P+R“ der Auslastung
   p.eq("Ausfall: die Übersicht zeigt Uhr und Datum, kein Wetter", [await s.text("#clock"), await s.text("#heute-dat"), await s.sichtbar("#wx-jetzt"), (await s.text("#fokus h1")).replace(/\s+/g, " ")], ["10:30", "Mittwoch, 13. Januar", false, "Mittwoch, 13. Januar"]);
   const erwartet = { wetter: ["Wetter gerade nicht abrufbar, neuer Versuch läuft."],
     s4: ["Abfahrten gerade nicht abrufbar (keine Verbindung). Neuer Versuch in 30 s.", "Störungsmeldungen nicht abrufbar (keine Verbindung).", "Statistik nicht abrufbar (Zähler nicht erreichbar)."],
-    freizeit: ["Programm nicht abrufbar (keine Verbindung)."], robby: ["Saugroboter-Dienst gerade nicht erreichbar – neuer Versuch läuft."], dienst: ["Dienste gerade nicht erreichbar – neuer Versuch läuft."] };
-  for (const r of REITER) {
-    await auf(s, r);
-    const t = await text(r);
-    p.eq(`Ausfall: „${r}“ steht da, ohne „undefined“, „NaN“ oder „null“`, [(await stand(s)).offen, /undefined|NaN|\bnull\b|\[object/.test(t)], [r, false]);
-    for (const e of erwartet[r] || [])   // die Meldung kommt, sobald der Abruf gescheitert ist – darauf warten statt sofort lesen
-      p.eq(`Ausfall: „${r}“ meldet „${e}“`, await s.warte((r, e) => document.querySelector(`section[data-seite="${r}"]`).innerText.replace(/\s+/g, " ").includes(e), { was: e }, r, e).then(() => true, () => false), true);
+    freizeit: ["Programm nicht abrufbar (keine Verbindung)."], haushalt: ["Saugroboter-Dienst gerade nicht erreichbar – neuer Versuch läuft."], dienst: ["Dienste gerade nicht erreichbar – neuer Versuch läuft."] };
+  for (const v of SICHTEN) {
+    await zeigeSicht(s, v);
+    const t = await text(v);
+    p.eq(`Ausfall: „${v}“ steht da, ohne „undefined“, „NaN“ oder „null“`, [(await stand(s)).offen, /undefined|NaN|\bnull\b|\[object/.test(t)], [seiteVon(v), false]);
+    for (const e of erwartet[v] || [])   // die Meldung kommt, sobald der Abruf gescheitert ist – darauf warten statt sofort lesen
+      p.eq(`Ausfall: „${v}“ meldet „${e}“`, await s.warte((q, e) => document.querySelector(q).innerText.replace(/\s+/g, " ").includes(e), { was: e }, sektion(v), e).then(() => true, () => false), true);
   }
   // die Quellen kommen wieder (Adressdateien der Dienste fehlen weiter: 404 wie in der Grundwelt)
   q.aus = false;
@@ -422,7 +490,7 @@ async function ausfall(p) {
     s = await p.seite({ quellen: [[NUR_SEITE, antwort]] });
     await s.zeit(6 * SEK);
     let alle = true;
-    for (const r of REITER) { await auf(s, r); if ((await stand(s)).offen !== r) alle = false; }
+    for (const v of SICHTEN) { await zeigeSicht(s, v); if ((await stand(s)).offen !== seiteVon(v)) alle = false; }
     await s.zeit(31 * SEK);
     p.eq(`Unbrauchbare Antworten (${name}): alle Seiten lassen sich öffnen, die Uhr läuft`, [alle, await s.text("#clock")], [true, "10:30"]);
     p.eq(`Unbrauchbare Antworten (${name}): Datenstand ohne „undefined“, „NaN“ oder „null“`, /undefined|NaN|\bnull\b|\[object/.test(await s.js(() => document.querySelector("#datenstand").textContent)), false);
@@ -430,15 +498,16 @@ async function ausfall(p) {
   }
 }
 
-// ---------- sechs Bildschirmgrößen × zehn Seiten (Grundwelt): nichts ragt seitlich hinaus, die Leiste bleibt bedienbar
+// ---------- sechs Bildschirmgrößen × acht Seiten (Auslastung mit beiden Teilen; Grundwelt): nichts ragt seitlich hinaus, die Leiste bleibt bedienbar
 async function groessen(p) {
   for (const [b, h, name] of GROESSEN) {
     const s = await p.seite({ breite: b, hoehe: h }), handy = b < 700;   // je Größe eine frische Seite (ein Handy wird nicht zum Tablet)
     await s.zeit(6 * SEK);
-    for (const r of [...REITER.slice(1), "start"]) {
-      await auf(s, r);
+    for (const [r, t] of [...REITER.slice(1), "start"].flatMap(r => r === "auslastung" ? [[r, "baeder"], [r, "pr"]] : [[r, ""]])) {
+      if (r !== "auslastung" || t === "baeder") await auf(s, r);
+      if (t) { await s.tippe("#ausl-t-" + t); await luft(s); }
       const m = await s.js(r => {
-        const de = document.documentElement, nav = document.querySelector("#nav").getBoundingClientRect(), sek = document.querySelector(`section[data-seite="${r}"]`), sr = sek.getBoundingClientRect();
+        const de = document.documentElement, nav = document.querySelector("#nav").getBoundingClientRect(), sek = document.querySelector(`section[data-seite="${r}"]:not([hidden])`), sr = sek.getBoundingClientRect();
         const knopf = [...document.querySelectorAll("#nav a[data-p], #crest")].filter(a => getComputedStyle(a).display !== "none").map(a => { const q = a.getBoundingClientRect(), e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
           return { da: q.width >= 36 && q.height >= 40, drin: q.left >= 0 && q.right <= innerWidth + 1 && q.top >= 0 && q.bottom <= innerHeight + 1, frei: a.contains(e) }; });
         const raus = [...sek.querySelectorAll(".box, h2, h3, .wk, .kachel, .tn, #fokus, .heute, .rechts")].filter(e => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.left < -1 || q.right > innerWidth + 1); }).length;
@@ -446,15 +515,16 @@ async function groessen(p) {
           knoepfe: knopf.length, da: knopf.every(k => k.da), drin: knopf.every(k => k.drin), frei: knopf.every(k => k.frei), raus,
           neben: nav.right <= sr.left + 1 || nav.top >= innerHeight - 90, navUnten: Math.round(innerHeight - nav.bottom) };
       }, r);
-      p.eq(`${name} ${b}×${h}, „${r}“: kein seitliches Blättern, nichts ragt hinaus`, [m.breite, m.quer, m.raus], [b, false, 0]);
-      p.eq(`${name} ${b}×${h}, „${r}“: Leiste vollständig, groß genug, im Bild und nicht verdeckt`, [m.knoepfe >= 10, m.da, m.drin, m.frei, m.neben], [true, true, true, true, true]);
-      if (!handy) p.eq(`${name} ${b}×${h}, „${r}“: die Seite blättert nicht als Ganzes (nur in ihren Kästen)`, m.hoch, false);
+      const rn = t ? `${r}: ${t}` : r;
+      p.eq(`${name} ${b}×${h}, „${rn}“: kein seitliches Blättern, nichts ragt hinaus`, [m.breite, m.quer, m.raus], [b, false, 0]);
+      p.eq(`${name} ${b}×${h}, „${rn}“: Leiste vollständig (acht Seiten${handy ? "" : " und Wappen"}), groß genug, im Bild und nicht verdeckt`, [m.knoepfe, m.da, m.drin, m.frei, m.neben], [handy ? 8 : 9, true, true, true, true]);
+      if (!handy) p.eq(`${name} ${b}×${h}, „${rn}“: die Seite blättert nicht als Ganzes (nur in ihren Kästen)`, m.hoch, false);
       else {
         // Handy: Leiste unten fest; ganz nach unten geblättert endet der Inhalt über ihr
-        const u = await s.js(r => { scrollTo(0, document.documentElement.scrollHeight); const nav = document.querySelector("#nav").getBoundingClientRect(), sek = document.querySelector(`section[data-seite="${r}"]`);
+        const u = await s.js(r => { scrollTo(0, document.documentElement.scrollHeight); const nav = document.querySelector("#nav").getBoundingClientRect(), sek = document.querySelector(`section[data-seite="${r}"]:not([hidden])`);
           const letzte = Math.max(0, ...[...sek.querySelectorAll("*")].filter(e => !e.closest("svg") && getComputedStyle(e).position !== "fixed").map(e => { const q = e.getBoundingClientRect(); return q.width && q.height ? q.bottom : 0; }));
           const erg = [Math.round(innerHeight - nav.bottom), letzte <= nav.top + 1]; scrollTo(0, 0); return erg; }, r);
-        p.eq(`${name} ${b}×${h}, „${r}“: Leiste bleibt unten stehen, der Inhalt endet darüber`, u, [0, true]);
+        p.eq(`${name} ${b}×${h}, „${rn}“: Leiste bleibt unten stehen, der Inhalt endet darüber`, u, [0, true]);
       }
     }
     if (handy) {
@@ -482,9 +552,9 @@ async function csp(p) {
   s = await p.seite({ quellen: volleWelt(t, async () => { try { return s ? await s.jetzt() : t; } catch { return t; } }),
     vorher: () => { window.__csp = []; document.addEventListener("securitypolicyviolation", e => window.__csp.push(e.effectiveDirective + " " + e.blockedURI)); } });
   await s.zeit(6 * SEK);
-  for (const r of [...REITER.slice(1), "start"]) await auf(s, r);
+  for (const r of [...REITER.slice(1), "start"]) { await auf(s, r); if (r === "auslastung") { await s.tippe("#ausl-t-pr"); await luft(s); await s.tippe("#ausl-t-baeder"); await luft(s); } }
   await s.zeit(35 * SEK);
-  p.eq("CSP: auf keiner der zehn Seiten ein Verstoß", await s.js(() => window.__csp), []);
+  p.eq("CSP: auf keiner der acht Seiten (Auslastung mit beiden Teilen) ein Verstoß", await s.js(() => window.__csp), []);
   p.eq("Seite: auch nach dem Zeichnen kein on…-Handler als Attribut", await s.js(() => [...document.querySelectorAll("*")].filter(e => [...e.attributes].some(a => /^on/i.test(a.name))).length), 0);
   const erlaubt = /^https:\/\/(sisko2891\.github\.io\/Muenchen-radar\/|www\.mvg\.de\/api\/|api\.open-meteo\.com\/|air-quality-api\.open-meteo\.com\/|api\.brightsky\.dev\/|kntkapi\.apps\.stroeermb\.de\/|raw\.githubusercontent\.com\/sisko2891\/Muenchen-radar\/|katzingers-daten\.katzingers-castle\.workers\.dev\/s4$)/;
   p.eq("Abrufe: nur an die eigene Seite, die bekannten Quellen und (Seite „S4“) den Zähler", [...new Set(s.abrufe.filter(a => !erlaubt.test(a.url)).map(a => a.url))], []);
@@ -569,7 +639,7 @@ async function himmel(p) {
 
 // ---------- kaputter Gerätespeicher: unlesbare Werte und falsche Typen in allen Schlüsseln der Seite
 async function speicher(p) {
-  const SCHLUESSEL = ["msgFilter", "keywords", "cinema", "regeln", "regenNass", "sonne", "himmel", "zugang", "geraet", "wegMin", "baeder", "pr", "besuch", "abPlan", "abWeg", "saPlan",
+  const SCHLUESSEL = ["msgFilter", "keywords", "cinema", "regeln", "regenNass", "sonne", "himmel", "zugang", "geraet", "wegMin", "baeder", "pr", "auslTeil", "besuch", "abPlan", "abWeg", "saPlan",
     "falsch:privat", "falsch:kalender", "dienstGesehen", "nzVon", "nzEigen", "muKlein", "grrPause", "skin", "privatPin", "kalenderPass", "heizungPass", "lichtPass", "wegPass", "ablage:privat", "ablage:kalender", "ablage:kater", "ablage:eigen"];
   const werte = { "kein JSON": "{kaputt", "Text": "kaputt", "Liste": [1, "x", null, {}], "Objekt": { a: 1, wahl: 5, now: "x", t: "x", du: 3 }, "wahr": true,
     "geschachtelt": { wahl: [null, 5, {}], ber: 7, now: {}, grau: {}, t: {}, privat: 5, v: 1, k: [], enc: 5, inhalt: { img: 7 }, plan: [null], bis: "x" } };
@@ -577,7 +647,7 @@ async function speicher(p) {
     const s = await p.seite({ speicher: Object.fromEntries(SCHLUESSEL.map(k => [k, wert])) });
     await s.zeit(6 * SEK);
     let alle = true;
-    for (const r of [...REITER.slice(1), "start"]) { await auf(s, r); if ((await stand(s)).offen !== r) alle = false; }
+    for (const v of [...SICHTEN.slice(1), "start"]) { await zeigeSicht(s, v); if ((await stand(s)).offen !== seiteVon(v)) alle = false; }
     await s.zeit(31 * SEK);
     p.eq(`Gerätespeicher voller Unsinn (${name}): alle Seiten öffnen sich, Uhr und Wetter stehen da`, [alle, await s.text("#clock"), (await s.text("#wx-jetzt")).trim()], [true, "10:30", "4°"]);
     p.eq(`Gerätespeicher voller Unsinn (${name}): nichts davon wird irgendwohin gesendet`, s.abrufe.filter(a => a.methode !== "GET" || /workers\.dev/.test(a.url) || Object.keys(a.kopf).some(k => k.startsWith("x-castle"))).map(a => a.url), []);
@@ -586,7 +656,7 @@ async function speicher(p) {
 }
 
 export default async function (p) {
-  for (const teil of [leiste, ruecksprung, uhr, fassung, nachts, dauerbetrieb, selbsttestHinweis, ausfall, groessen, csp, himmel, speicher]) {
+  for (const teil of [leiste, auslastung, ruecksprung, uhr, fassung, nachts, dauerbetrieb, selbsttestHinweis, ausfall, groessen, csp, himmel, speicher]) {
     const t0 = Date.now();
     await teil(p);
     if (process.env.PRUEFEN_ZEIT) console.log(`  ${teil.name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);

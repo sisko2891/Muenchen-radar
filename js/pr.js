@@ -1,4 +1,4 @@
-/* Seite „P+R“ (Park-and-Ride-Anlagen): Auslastung jetzt, Verlauf heute mit üblichem Band und Prognose, „sicher bis“ und
+/* Seite „Auslastung“, Teil „P+R“ (Park-and-Ride-Anlagen): Auslastung jetzt, Verlauf heute mit üblichem Band und Prognose, „sicher bis“ und
    „voll ab“, sieben Tage in 3-Stunden-Fenstern, Ausblick über vier Wochen, Veranstaltungen in der Nähe, auffällig volle Tage.
    Alles kommt fertig ausgewertet aus data/pr.json (scripts/fetch_pr.py) – die Seite rechnet keine Prognose, sie zeichnet nur.
    Beim Betreiber und bei den Veranstaltungslisten fragt das Gerät nie an: Gelesen wird wie bei den Bädern die Datei direkt aus
@@ -6,8 +6,9 @@
    Welche Anlagen hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „pr“, Liste der
    Kennungen, höchstens 4; „Gerät abmelden“ löscht sie). Das Projekt kennt sie nicht, keine Anfrage enthält sie.
    Ohne Auswahl ruft die Seite nichts ab – erst ein Tipp auf „Anlagen zeigen“ holt die Liste. Mit Auswahl liest sie alle 5 min neu,
-   solange der Reiter offen ist, sonst gar nicht: P+R steht nur auf diesem Reiter, nicht in der Übersicht („Heute“, „Nächste Tage“).
-   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, seite, bTag, bMin, wTag, dnPlus, berlinMinutes. */
+   solange der Teil zu sehen ist (app.js teilOffen: Seite „Auslastung“ offen und „P+R“ gewählt), sonst gar nicht – auch nicht,
+   während dort „Bäder“ gewählt ist: P+R steht nur hier, nicht in der Übersicht („Heute“, „Nächste Tage“).
+   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store, teilOffen, bTag, bMin, wTag, dnPlus, berlinMinutes. */
 (()=>{
 "use strict";
 // die Auswertung im Projekt selbst (GitHub): Adresse aus der der Seite abgeleitet, lokal und anderswo gibt es sie nicht
@@ -18,7 +19,7 @@ const ALT=30;              // min: älter gilt der Wert nicht mehr als „jetzt�
 const AB_UEBLICH=2;        // ab so vielen Tagen der Tagesart steht „üblich“ als Vergleich da
 const AB_EIGEN=4;          // ab so vielen rechnet der Abgleich eigene Prognose, „sicher bis“ und „voll ab“
 const DEUTLICH=15;         // Prozentpunkte über üblich: „deutlich voller als üblich“
-const OFFEN_MS=5*60e3;     // Abstand der Abrufe bei offenem Reiter (sonst ruft die Seite für P+R nichts ab)
+const OFFEN_MS=5*60e3;     // Abstand der Abrufe bei sichtbarem Teil (sonst ruft die Seite für P+R nichts ab)
 const TG=["So","Mo","Di","Mi","Do","Fr","Sa"], STUFEN=["g","m","h","v"];
 const STUFE_TXT={g:"wenig",m:"mittel",h:"hoch",v:"voll"};
 const ART={"mo-do":"Tagen Mo–Do",fr:"Freitagen",sa:"Samstagen",so:"Sonn- und Feiertagen",ferien:"Ferientagen (Mo–Fr)"};
@@ -212,7 +213,7 @@ function wahlHtml(w){
     `</div><p>Bis zu ${MAX_WAHL} Anlagen. Die Auswahl bleibt auf diesem Gerät.${w.length?' <button type="button" class="bd-knopf" data-pr="fertig">Fertig</button>':""}</p>`;
 }
 function zeichnen(){
-  const sec=document.querySelector('section[data-seite="pr"]');if(!sec)return;
+  const sec=document.querySelector('section[data-teil="pr"]');if(!sec)return;
   if(!gebunden){gebunden=true;sec.addEventListener("click",klick);}
   const w=gewaehlt(), auf=wahlAuf||!w.length, st=$("#pr-stand");
   if(st)st.textContent=dLaeuft&&!D?"Daten werden geladen …":!D?(geholt?"Daten noch nicht da – sie kommen mit dem nächsten Abgleich":"Auslastung der Park-and-Ride-Anlagen"):
@@ -255,25 +256,25 @@ function klick(ev){
 }
 
 /* ---------- Takt ---------- */
-// nach einem Abruf: den Reiter neu zeichnen, falls er noch offen ist
+// nach einem Abruf: den Teil neu zeichnen, falls er noch zu sehen ist
 function neu(){
-  try{if(seite==="pr")zeichnen();}catch{}
+  try{if(teilOffen("pr"))zeichnen();}catch{}
 }
-// Aufruf beim Öffnen der Seite (Router in app.js)
+// Aufruf beim Öffnen der Seite bzw. beim Umschalten auf „P+R“ (app.js auslAuf)
 window.prAuf=()=>{
   wahlAuf=false;zeichnen();
   const p=wahl().length?datenLaden(OFFEN_MS):null;if(p)p.then(neu);
 };
-// jede Minute bei offenem Reiter: neu zeichnen (Alter des Werts, Strich „jetzt“), mit Auswahl alle 5 min neu lesen; ist der
-// Reiter zu, ruft die Seite für P+R nichts ab
+// jede Minute bei sichtbarem Teil: neu zeichnen (Alter des Werts, Strich „jetzt“), mit Auswahl alle 5 min neu lesen; ist er
+// verborgen (andere Seite oder „Bäder“ gewählt), ruft die Seite für P+R nichts ab
 setInterval(()=>{
   try{
-    if(document.hidden||seite!=="pr")return;
+    if(document.hidden||!teilOffen("pr"))return;
     zeichnen();
     if(!wahl().length||navigator.onLine===false)return;
     const p=datenLaden(OFFEN_MS);if(p)p.then(neu);
   }catch{}
 },60e3);
 // andere Fenstergröße (Gerät gedreht): Die Verläufe passen sich ihrer Fläche an
-addEventListener("resize",()=>{try{if(seite==="pr"&&!document.hidden)zeichnen();}catch{}});
+addEventListener("resize",()=>{try{if(teilOffen("pr")&&!document.hidden)zeichnen();}catch{}});
 })();

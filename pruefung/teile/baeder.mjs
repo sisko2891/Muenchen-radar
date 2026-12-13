@@ -1,4 +1,4 @@
-// Reiter „Bäder“: Auswahl, Auslastung, Vergleich mit „üblich“, Prognose, Verlauf, Sperrzeilen, Öffnungszeiten – alle Daten erfunden.
+// Seite „Auslastung“, Teil „Bäder“ (früher eigener Reiter; die alte Adresse #baeder wählt ihn – die Prüfungen öffnen ihn so): Auswahl, Auslastung, Vergleich mit „üblich“, Prognose, Verlauf, Sperrzeilen, Öffnungszeiten – alle Daten erfunden.
 // Die Bäder hier gibt es nicht (Musterbad, Probebad …); die Seite kennt keine festen Bäder, sie zeigt, was in data/baeder.json steht.
 import { datei, berlinTag, tagPlus } from "../welt.mjs";
 
@@ -231,6 +231,28 @@ export default async function (p) {
     p.eq("ohne Bedienung zurück zur Übersicht; der verdeckte Reiter liest nicht weiter", [await s.js(() => location.hash), s.an(/baeder\.json/).length - dann], ["#start", 0]);
     await s.zu();
   }
+  // ---------- Auslastung mit dem Teil „P+R“: die Bäder lesen nichts – erst beim Umschalten auf „Bäder“
+  {
+    const s = await p.seite({ hash: "pr", speicher: wahl("musterbad"), quellen: [[ROH, () => daten(U, { wochen: 3 })]] });
+    const warten = async min => { for (let i = 0; i < min; i++) { await s.taste("Shift"); await s.zeit(MIN); } };
+    await warten(11);
+    p.eq("Auslastung mit „P+R“: kein Abruf für die Bäder (Öffnen und 11 min), ihr Teil ist verborgen", [s.an(/baeder\.json/).length, await s.js(() => document.querySelector("#ausl-baeder").hidden)], [0, true]);
+    await s.tippe("#ausl-t-baeder");
+    await s.warte(() => document.querySelector(".bad"), { was: "Bad gezeichnet" });
+    p.eq("umgeschaltet auf „Bäder“: gleich gelesen, der Kasten steht da", [s.an(ROH).length, (await kasten(s, "musterbad")).kopf], [1, "Musterbad"]);
+    // Tipp auf den schon gewählten Teil (und Pos1 dort): nichts wird zurückgesetzt – Auswahl bleibt offen, Samstag bleibt gewählt
+    const zustand = () => s.js(() => [document.querySelector('.bad[data-k="musterbad"] .bd-tg .an')?.textContent, document.querySelector("#bd-wahl").hidden, document.querySelector("#bd-wahl-k").getAttribute("aria-expanded")]);
+    await s.tippe('.bad[data-k="musterbad"] .bd-tg [data-t="5"]'); await s.tippe("#bd-wahl-k");
+    p.eq("Samstag gewählt, Auswahl offen", await zustand(), ["Sa", false, "true"]);
+    await s.tippe("#ausl-t-baeder"); await s.taste("Home");
+    p.eq("Tipp auf „Bäder“ (schon gewählt) und Pos1: Auswahl bleibt offen, Samstag bleibt, kein neuer Abruf", [await zustand(), await s.js(() => document.activeElement?.id), s.an(ROH).length], [["Sa", false, "true"], "ausl-t-baeder", 1]);
+    await s.tippe("#ausl-t-pr");
+    await s.warte(() => document.querySelector("#ausl-baeder").hidden, { was: "wieder „P+R“" });
+    const n = s.an(/baeder\.json/).length;
+    await warten(11);
+    p.eq("zurück auf „P+R“: die Bäder lesen nicht weiter (11 min)", s.an(/baeder\.json/).length - n, 0);
+    await s.zu();
+  }
   {
     // Wert aus der Zukunft (Uhr des Geräts geht nach): nicht verwenden
     const s = await p.seite({ hash: "baeder", speicher: wahl("musterbad"), quellen: [[ROH, () => daten(U, { alt: -11 })]] });
@@ -377,7 +399,7 @@ export default async function (p) {
     await s.warte(() => document.querySelector(".bad .bd-chw svg"), { was: "Verlauf gezeichnet" });
     p.eq("Hinweis ohne Sperrung: HTML steht als Text in der Zeile", (await kasten(s, "b2")).zeilen, [boese]);
     await s.tippe(".bd-hin"); await s.tippe("#bd-wahl-k");
-    p.eq("HTML in Namen, Bereich, Zeiten, Hinweisen: steht als Text da, nichts wird ausgeführt", await s.js(b => [window.__x === undefined, document.querySelectorAll('section[data-seite="baeder"] img').length,
+    p.eq("HTML in Namen, Bereich, Zeiten, Hinweisen: steht als Text da, nichts wird ausgeführt", await s.js(b => [window.__x === undefined, document.querySelectorAll('section[data-teil="baeder"] img').length,
       document.querySelector(".bd-kopf b").textContent === b, document.querySelector(".bd-b .n").textContent === b, document.querySelector("#bd-wahl .chip").firstChild.textContent === b], boese), [true, 0, true, true, true]);
     p.eq("unsichere Adresse: kein Link", await s.js(() => document.querySelectorAll(".bd-oz a").length), 0);
     await s.zu();

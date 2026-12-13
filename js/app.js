@@ -909,7 +909,7 @@ setTimeout(loadSelbst,4000);setInterval(()=>{if(!document.hidden)loadSelbst();el
    Uhr des Geräts – die Grenze hängt von der Stunde jetzt ab (Nachtfenster).
    - „Haushalt“: alle Quellen mit Punkt (grün, gelb, rot, grau = noch kein Stand), „Stand vor …“ und Grund bzw. Hinweis; darunter
      die Quellen, die dieses Gerät selbst live abruft (dsLive: nur im Speicher der Seite, nie gespeichert oder gesendet).
-     Nichts davon ist privat: Dienste, Termine, Heizung, Licht, Robby und Musik stehen nicht darin (auch im Besuchsmodus gleich).
+     Nichts davon ist privat: Dienste, Termine, Heizung, Licht, Saugroboter und Musik stehen nicht darin (auch im Besuchsmodus gleich).
    - Übersicht: keine Ampel – nur wenn eine Quelle rot ist, ein Hinweis neben dem des Selbsttests (#pill-daten); Antippen nennt die
      Gründe und öffnet „Haushalt“.
    - Reiter: das „Stand …“ oben wird gelb, solange eine Quelle dieses Reiters gelb oder rot ist (dahinter, welche).
@@ -920,7 +920,7 @@ const DS_TAKT=15*60e3;
 const DS_FEHLER={netz:"Quelle nicht erreichbar",http:"Quelle meldet Fehler",format:"Format der Quelle geändert?",leer:"Quelle liefert keine Daten",
   zu_alt:"Quelle liefert nur veraltete Daten",abbruch:"Abruf abgebrochen – Zeitlimit?",intern:"Fehler im Abrufskript"};
 const DS_STUFEN=["rot","gelb","offen","gruen"], DS_PUNKT={rot:"nicht aktuell",gelb:"etwas veraltet",offen:"noch kein Stand",gruen:"aktuell"};
-// „Stand …“ je Reiter (sonst die Zeile neben der Überschrift der Seite)
+// „Stand …“ je Reiter bzw. Teil der Auslastung (sonst die Zeile neben der Überschrift der Seite)
 const DS_STAND={baeder:"#bd-stand",pr:"#pr-stand",s4:"#s4-stand"};
 let dsQ=null, dsVersuch=0, dsLaeuft=false, dsGelesen=false, dsSprung=false;   // brauchbare Einträge [{k,e}] (null: keine Fassung lesbar) · letzter Ladeversuch · Abruf läuft · schon einmal gelesen · nach „Haushalt“ zum Kasten
 const dsCmp=(a,b)=>a<b?-1:a>b?1:0;   // nach Zeichen (wie Python), nicht nach Sprache
@@ -1040,16 +1040,30 @@ function dsPille(l,jetzt){
   if(t&&p.textContent!==t)setPill(p,"bad",t);
   if(war!==p.hidden&&uebBereit){try{rechtsEng();}catch{}katzinger();}
 }
-// Reiter: „Stand …“ gelb, solange eine seiner Quellen gelb oder rot ist; dahinter (CSS ::after) welche
+// Reiter: „Stand …“ gelb, solange eine seiner Quellen gelb oder rot ist; dahinter (CSS ::after) welche. Die Quellen nennen als
+// Reiter weiter „baeder“ bzw. „pr“ (data/quellen.json): das sind die beiden Teile der Seite „Auslastung“ mit je eigener Zeile
+// „Stand …“ (#bd-stand, #pr-stand) – die Seite selbst hat keine. Der gerade verborgene Teil zeigt es als Punkt am Umschalter.
+let dsTeilT={};   // je Teil der Auslastung: welche Quellen nicht aktuell sind (Punkt am Umschalter, dsReiterHin)
 function dsReiter(l,jetzt){
-  const je={};
-  for(const x of l)if((x.s==="gelb"||x.s==="rot")&&typeof x.e.reiter==="string"&&SEITEN.includes(x.e.reiter))(je[x.e.reiter]??=[]).push(x);
-  for(const r of SEITEN){
-    const el=document.querySelector(DS_STAND[r]||`section[data-seite="${r}"]>h2>small`);if(!el)continue;
+  const je={}, ziele=[...SEITEN.filter(r=>r!=="auslastung"),...AUSL_TEILE];
+  for(const x of l)if((x.s==="gelb"||x.s==="rot")&&typeof x.e.reiter==="string"&&ziele.includes(x.e.reiter))(je[x.e.reiter]??=[]).push(x);
+  const teil={};
+  for(const r of ziele){
     const z=je[r]||[], t=z.length?z.map(x=>x.e.name.slice(0,80)).sort(dsCmp).join(", ")+" nicht aktuell":"";
+    if(AUSL_TEILE.includes(r))teil[r]=t;
+    const el=document.querySelector(DS_STAND[r]||`section[data-seite="${r}"]>h2>small`);if(!el)continue;
     el.classList.toggle("ds-alt",!!t);
     if(t){if(el.dataset.ds!==t)el.dataset.ds=t;el.title=z.map(x=>dsMeldung(x.e,jetzt)).sort(dsCmp).join("\n");}
     else if(el.dataset.ds!=null){delete el.dataset.ds;el.removeAttribute("title");}
+  }
+  dsTeilT=teil;dsReiterHin();
+}
+// Punkt am Knopf des verborgenen Teils der Auslastung, solange dort eine Quelle gelb oder rot ist (welche: title)
+function dsReiterHin(){
+  for(const b of document.querySelectorAll("#ausl-um button[data-teil]")){
+    const t=b.dataset.teil!==auslTeil&&dsTeilT[b.dataset.teil]||"";
+    b.classList.toggle("ds-hin",!!t);
+    if(t){if(b.title!==t)b.title=t;}else if(b.hasAttribute("title"))b.removeAttribute("title");
   }
 }
 function dsZeigen(){
@@ -1278,11 +1292,13 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadLicht(
 /* ---------- Saugroboter (Roborock Saros 10 über den eigenen Dienst sauger/, mit dem Licht-Passwort) ----------
    Der Dienst spricht mit der Roborock-Cloud und hält den Zugang; die Seite fragt ihn mit dem Licht-Passwort ab. Adresse aus
    data/sauger.json (schreibt der Ablauf „Saugroboter-Dienst veröffentlichen“) – fehlt sie, bleibt alles ausgeblendet.
-   - Übersicht, „Zuhause“ unter den Räumen: eine Zeile (Zustand, Akku, letzte Reinigung, ▶ bzw. ⏸/⌂); der Text führt zum Kasten
-     auf „Robby“ (#robby). Fehler zusätzlich als Band oben (wie Unwetter). Türkis läuft, rot Fehler, orange Wartung, lila Automatik.
-   - Seite „Robby“: links Zustand und Knöpfe, Räume aus der Raumliste des Roboters (keine Karte), Modus und Saugleistung; rechts
-     Automatik, Wartung (antippen = zurücksetzen, mit Rückfrage) und das Konto. Nicht eingerichtet: nur die leise Zeile
-     „Saugroboter einrichten“ (E-Mail → Code); ohne Dienst bzw. Licht-Passwort ein Hinweis.
+   - Übersicht, „Zuhause“ unter den Räumen: eine Zeile (Zustand, Akku, letzte Reinigung, ▶ bzw. ⏸/⌂); der Text führt zum
+     Saugroboter in „Haushalt“ (#haushalt, dort hingeblättert: saSprungAus). Fehler zusätzlich als Band oben (wie Unwetter). Türkis
+     läuft, rot Fehler, orange Wartung, lila Automatik.
+   - Seite „Haushalt“, rechte Spalte (#sa-teil; früher eigene Seite „Robby“ – #robby und #sauger führen dorthin): Zustand und
+     Knöpfe, Räume aus der Raumliste des Roboters (keine Karte), Modus und Saugleistung; darunter je ein Kasten Automatik, Wartung
+     (antippen = zurücksetzen, mit Rückfrage) und das Konto. Nicht eingerichtet: nur die leise Zeile „Saugroboter einrichten“
+     (E-Mail → Code); ohne Dienst bzw. Licht-Passwort ein Hinweis (hhLeerZeigen – ohne Passwort einer für Aufgaben und Saugroboter).
    - Abruf jede Minute, solange die Seite sichtbar ist; nachts alle 5 min, nach einem Befehl 2 min lang alle 15 s (der Dienst hält
      den Stand selbst kurz vor). Nicht erreichbar: der letzte Stand bleibt, nach 15 min grau.
    - Automatik (Dienst, auch ohne offene Seite): Zeitfenster „beide außer Haus“ = der Absenkplan der Heizung (absenkSenden →
@@ -1365,7 +1381,7 @@ function saPlanAnders(d,jetzt){
 }
 async function saUrlHolen(){
   if(saUrl===null){try{saUrl=dienstAdresse((await getJSON("data/sauger.json")).url);saUrlFehl=false;}
-    catch(e){saUrl=e?.message==="404"?"":null;saUrlFehl=saUrl===null;}}   // offline: später erneut (saUrlFehl: Hinweis auf „Robby“)
+    catch(e){saUrl=e?.message==="404"?"":null;saUrlFehl=saUrl===null;}}   // offline: später erneut (saUrlFehl: Hinweis in „Haushalt“)
   return saUrl;
 }
 async function saLaden(){
@@ -1442,11 +1458,11 @@ function saKnopf(k,text){
   return text?`<button type="button" class="sa-b ${kl}" data-sa="${k}"${saBusy?" disabled":""}>${ico}${esc(k==="station"?"Station":l)}</button>`
     :`<button type="button" class="${kl}" data-sa="${k}" aria-label="${esc(l)}"${saBusy?" disabled":""}>${ico}</button>`;
 }
-// Karte „Robby“ in „Zuhause“ (Übersicht); leer = ausblenden. Kopf: Symbol, „Robby · Zustand“ und Unterzeile (Hinweis, Akku) – je
-// einzeilig (saZeilePassen), voller Text in title/aria-label, antippen → „Robby“; rechts die Knöpfe. Darunter zwei
-// Felder: in Ruhe „zuletzt“ (wann, Dauer, Fläche) und „Automatik“ (nächster Start nur mit PIN-Daten – die Zeiten verraten, wann
-// ihr weg seid), unterwegs „bisher“ (Dauer, Fläche, seit) und die Räume. Modus und Räume wählt man auf „Robby“; sind dort Räume
-// gewählt, startet ▶ nur diese.
+// Karte „Robby“ (der Name des Roboters) in „Zuhause“ (Übersicht); leer = ausblenden. Kopf: Symbol, „Robby · Zustand“ und Unterzeile
+// (Hinweis, Akku) – je einzeilig (saZeilePassen), voller Text in title/aria-label, antippen → Saugroboter in „Haushalt“ (saSprungAus);
+// rechts die Knöpfe. Darunter zwei Felder: in Ruhe „zuletzt“ (wann, Dauer, Fläche) und „Automatik“ (nächster Start nur mit
+// PIN-Daten – die Zeiten verraten, wann ihr weg seid), unterwegs „bisher“ (Dauer, Fläche, seit) und die Räume. Modus und Räume
+// wählt man in „Haushalt“; sind dort Räume gewählt, startet ▶ nur diese.
 // Fehler: was kaputt ist, steht groß im Band über dem Fokus (saBand) – die Karte zeigt nur „Fehler“ und den Akku.
 function saKarteHTML(){
   if(!saZeigen()||!saData)return "";
@@ -1456,15 +1472,15 @@ function saKarteHTML(){
   const sonder=err||d.verloren||!s.da, kurz=err?"Fehler":sonder?s.titelK:"", titel=sonder?"Robby · "+kurz:"Robby";
   const autoL=s.lauf&&d.lauf?.auto&&z.art!=="rueck";
   const teile=(err?s.teile.slice(1):sonder?s.teile:[s.teile.find(x=>/^<b>/.test(x.h)),{h:esc(z.text),t:z.text,w:2},d.akku!=null?s.teile.find(x=>/sa-akku/.test(x.h)):null]).filter(Boolean);
-  const voll=nb("Saugroboter: "+s.titel.replace(/^Saugroboter · /,"")+(s.unterT?" – "+s.unterT:"")), lab=nb(`Saugroboter: ${s.titel.replace(/^Saugroboter · /,"")}${s.unterT?", "+s.unterT:""} – antippen für Robby`);
+  const voll=nb("Saugroboter: "+s.titel.replace(/^Saugroboter · /,"")+(s.unterT?" – "+s.unterT:"")), lab=nb(`Saugroboter: ${s.titel.replace(/^Saugroboter · /,"")}${s.unterT?", "+s.unterT:""} – antippen für Haushalt`);
   const u=teile.map((x,i)=>`<span class="t"${i&&x.w?` data-w="${x.w}"`:""}>${i?" · ":""}${x.h}</span>`).join("");
-  // Start: mit gewählten Räumen nur diese (wie „Räume saugen“ auf „Robby“), sonst alles
+  // Start: mit gewählten Räumen nur diese (wie „Räume saugen“ in „Haushalt“), sonst alles
   const st=saStartbar(d), sel=st?saRaeume.filter(id=>d.raeume.some(r=>r.id===id)):[];
   const kn=s.kn.map(k=>{
     if(k!=="start"||!st)return saKnopf(k,false);
     const v=saVerb(saModusBody().modus||z.modus), t=sel.length?(sel.length===1?"1 Raum":sel.length+" Räume"):"Start";
     return `<button type="button" class="go txt" data-sa="${sel.length?"raeume":"start"}" aria-label="${esc(sel.length?`${t} ${v}`:"Start: alles "+v)}"${saBusy?" disabled":""}>${SA_PLAY}<span>${esc(t)}</span></button>`;}).join("");
-  let h=`<div class="sa-k ${s.kl}"><div class="sa-z"><a href="#robby" title="${esc(voll)}" aria-label="${esc(lab)}">${saIco(err)}<span class="sa-tx"><b>${kurz?`<span class="l">${esc(titel)}</span><span class="k">${esc(kurz)}</span>`:esc(titel)}</b>${u?`<small>${u}</small>`:""}</span></a>`
+  let h=`<div class="sa-k ${s.kl}"><div class="sa-z"><a href="#haushalt" data-sprung="sauger" title="${esc(voll)}" aria-label="${esc(lab)}">${saIco(err)}<span class="sa-tx"><b>${kurz?`<span class="l">${esc(titel)}</span><span class="k">${esc(kurz)}</span>`:esc(titel)}</b>${u?`<small>${u}</small>`:""}</span></a>`
     +(kn?`<span class="sa-kz">${kn}</span>`:"")+`</div>`;
   if(s.da&&!err&&!d.verloren){
     const F=(b,t,kl)=>`<div${kl?` class="${kl}"`:""} title="${esc(nb(b+" – "+t))}"><b>${esc(b)}</b>${esc(t)}</div>`, mehr=x=>[x?.dauer?saDauer(x.dauer):"",x?.flaeche?saQm(x.flaeche):""].filter(Boolean).join(" · ");
@@ -1485,7 +1501,7 @@ function saKarteHTML(){
 }
 // Auswahl geändert: beide Ansichten neu zeichnen und den Fokus auf demselben Knopf halten (Tastatur: sonst fiele er auf die Seite zurück)
 function saNeu(b){
-  const hatte=document.activeElement===b, box=b.closest(".s-robby"),
+  const hatte=document.activeElement===b, box=b.closest("#sa-teil"),
     q=`[data-sa="${b.dataset.sa}"]`+(b.dataset.id?`[data-id="${b.dataset.id}"]`:"");
   saKasten();if(uebBereit)zuhauseZeigen();
   if(hatte&&box&&!b.isConnected)box.querySelector(q)?.focus({preventScroll:true});
@@ -1508,10 +1524,11 @@ document.fonts?.ready?.then(()=>saZeilePassen()).catch(()=>{});
 // Band, solange der Roboter oder die Station einen Fehler meldet (nur mit frischem Stand). Auf der Übersicht steht es in der Mitte
 // über dem Fokus (wie das Lüftungsband): dort blättert die Zeitleiste, die rechte Spalte (ohne Blättern) verliert keine Höhe und
 // die Räume behalten ihre Abstände. Auf den anderen Seiten oben über der Seite; route() ruft es bei jedem Seitenwechsel.
+// Antippen → Saugroboter in „Haushalt“ (saSprungAus; steht man schon dort, wird nur hingeblättert).
 function saBand(){
   const el=$("#sa-band");if(!el)return;
   const d=saZeigen()&&saFrisch()&&saData.erreichbar&&!saData.verloren?saData:null, f=d?.fehler;
-  const h=f?`<a class="warn-a" href="#robby"><span><b>Saugroboter: ${esc(f.text)}</b> <small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Robby</small></span></a>`:"";
+  const h=f?`<a class="warn-a" href="#haushalt" data-sprung="sauger"><span><b>Saugroboter: ${esc(f.text)}</b> <small>${esc(f.quelle==="station"?"Fehler an der Station":"Fehler am Roboter"+saZt(d.zustand))} · antippen für Haushalt</small></span></a>`:"";
   const ort=seite==="start"?$("#lueft"):$("#nz");
   let neu=el._html!==h;
   if(ort&&el.nextElementSibling!==ort){ort.before(el);if(h)neu=true;}   // versteckt umziehen ändert nichts am Aufbau
@@ -1531,11 +1548,11 @@ function saModusBody(){
 const saModusText=b=>b.modus?` (${SA_MODI.find(x=>x[0]===b.modus)[1]}${b.leistung?", "+SA_LEISTUNG.find(x=>x[0]===b.leistung)[1]:""})`:"";
 // Startbar: in der Station oder stehend, ohne Fehler, erreichbar
 const saStartbar=d=>!!d&&d.erreichbar&&!d.verloren&&!d.fehler&&Date.now()-saStand<15*60e3&&["station","steht"].includes(d.zustand.art)&&!d.zustand.auftrag;   // offener Auftrag: erst „Weiter“
-// Seite „Robby“: links Zustand, Knöpfe und Auswahl (#sauger), rechts Automatik, Wartung und Konto (je ein Kasten, leer ausgeblendet)
+// Saugroboter in „Haushalt“ (#sa-teil): Zustand, Knöpfe und Auswahl (#sauger), darunter Automatik, Wartung und Konto (je ein
+// Kasten, leer ausgeblendet); der Hinweis ohne Dienst bzw. Passwort kommt aus hhLeerZeigen
 function saKasten(){
   const box=$("#sauger"), ein=$("#sa-einr");if(!box)return;
-  const leer=$("#sa-leer"), lt=abgemeldet?"":saUrl===""?"Kein Saugroboter-Dienst eingerichtet.":!saUrl?(saUrlFehl?"Saugroboter-Dienst gerade nicht erreichbar – neuer Versuch läuft.":""):!store.get(LICHT_KEY,"")?"Robby braucht das Licht-Passwort – unter „Steuern“ → Licht eingeben.":"";
-  if(leer){leer.hidden=!lt;setzT("#sa-leer",lt);}
+  hhLeerZeigen();
   // Besuchsmodus: Einrichten, Neu anmelden und „Zugang löschen“ erst nach dem Beenden mit der Dienst-PIN; eine offene Einrichtung schließt
   if(besuch&&saEin&&!saEin.busy){saEin=null;for(const id of ["sa-mail","sa-code"]){const i=document.getElementById(id);if(i)i.value="";}setzT("#sa-ein-err","");}
   const da=!!saUrl&&!!store.get(LICHT_KEY,"")&&!abgemeldet;
@@ -1597,7 +1614,34 @@ function saKasten(){
   saSetz("sa-fuss",d?`<div class="sa-fuss"><span>Roborock-Konto ${esc(d.konto||"verbunden")}</span>${besuch?"":`<button type="button" class="sa-b leise" data-sa="abmelden"${dis}>Zugang löschen</button>`}</div>`:"");
   // rechte Spalte: je Teil ein Kasten – ohne Inhalt fällt er weg
   for(const id of ["sa-au","sa-wa","sa-fuss"]){const b=document.getElementById(id+"-box"), c=document.getElementById(id);if(b&&c&&b.hidden!==c.hidden)b.hidden=c.hidden;}
+  saSprungAus();
 }
+// Sprung zum Saugroboter (alte Adressen #robby/#sauger, Fehlerband, Karte „Robby“, lila Einträge der Zeitleiste – Links mit
+// data-sprung="sauger"): „Haushalt“ öffnen und die Gruppe #sa-teil nach oben holen (an der Wand blättert nur die rechte Spalte).
+// Ist sie noch leer (Dienst lädt), geschieht das beim nächsten Zeichnen. Danach bleibt sie oben, bis man selbst bedient (Tipp,
+// Taste, Mausrad: lastTouch), höchstens 15 s nach dem Tipp bzw. Öffnen (wie dsSprung): Kästen darüber (Aufgaben, Katzen, Haus –
+// ihr Abruf läuft daneben) erscheinen oft erst danach und schöben sie aus dem Bild – stand sie schon ganz oben (Scroll 0) oder
+// fehlt Scroll-Anchoring (iPad), gleicht das sonst niemand aus. Jede Größenänderung in „Haushalt“ holt sie deshalb erneut hoch.
+let saSprungT=0;
+function saSprungAus(){
+  if(!saSprungT||seite!=="haushalt")return;
+  if(Date.now()-saSprungT>15e3||lastTouch>saSprungT){saSprungT=0;return;}   // abgelaufen bzw. selbst bedient (auch geblättert)
+  const t=$("#sa-teil");if(!t||!t.getClientRects().length)return;   // nichts sichtbar (display:none): später
+  t.scrollIntoView({block:"start"});
+}
+// Kasten in „Haushalt“ oder Band darüber ändert die Größe (erscheint, wächst): während des Sprungs nachblättern
+if(typeof ResizeObserver==="function"){
+  const ro=new ResizeObserver(()=>{if(saSprungT)saSprungAus();});
+  for(const e of document.querySelectorAll('#warnung,#sa-band,#nz,section[data-seite="haushalt"]>*,section[data-seite="haushalt"]>.spalte>*'))ro.observe(e);
+}
+binde(document,"click",e=>{
+  const a=e.target.closest?.('a[data-sprung="sauger"]');if(!a)return;
+  saSprungT=Date.now();
+  // schon in „Haushalt“: kein hashchange – gleich hier blättern; der Browser sprünge sonst zum Element #haushalt (Aufgaben)
+  if(seite==="haushalt"){e.preventDefault();saSprungAus();}
+});
+// beim Öffnen von „Haushalt“ (route): Stand höchstens 20 s alt, sonst neu abrufen
+function saAuf(){if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();saSprungAus();}
 function saZeichnen(){
   try{saKasten();}catch(e){console.warn("Saugroboter:",e&&e.message);}
   try{saBand();}catch(e){console.warn("Saugroboter:",e&&e.message);}
@@ -3673,8 +3717,8 @@ function lageBerechnen(jetzt,q){
   if(mitPriv&&q.sauger){
     const g=q.sauger.geplant;
     // laufende Reinigung: Zustand und Räume stehen rechts in „Zuhause“ – hier, dass die Automatik sie gestartet hat, und warum
-    if(q.sauger.laeuft)add(jetzt+2,"läuft","Saugroboter-Automatik",{s:"ihr seid beide außer Haus",kl:"lila",ziel:"robby"});
-    else if(g&&g.bis>jetzt&&g.von<endeHeute)add(Math.max(g.von,jetzt+2),g.von>jetzt?fmtT(g.von):"gleich","Saugroboter startet",{s:"Automatik · wenn ihr beide außer Haus seid",kl:"lila",ziel:"robby"});
+    if(q.sauger.laeuft)add(jetzt+2,"läuft","Saugroboter-Automatik",{s:"ihr seid beide außer Haus",kl:"lila",ziel:"haushalt",sprung:"sauger"});
+    else if(g&&g.bis>jetzt&&g.von<endeHeute)add(Math.max(g.von,jetzt+2),g.von>jetzt?fmtT(g.von):"gleich","Saugroboter startet",{s:"Automatik · wenn ihr beide außer Haus seid",kl:"lila",ziel:"haushalt",sprung:"sauger"});
   }
   // Haushalt (auch im Besuchsmodus): fällige Aufgaben nach dem, was gerade gilt, vor den Uhrzeiten – höchstens HH_ZL, dazu „+N weitere“
   const hhF=Array.isArray(q.haushalt)?hhSortiert(q.haushalt,jetzt).filter(x=>x.s.rest<=0):[];
@@ -3906,7 +3950,7 @@ function zeitleisteZeigen(L){
   const h=z.map(x=>{
     if(x.hh)return `<div class="e ${x.kl}"><span class="u">${esc(x.u)}</span>${hhText(x.b,x.hh,L.namen)}${hhHaken(x.hh.id,x.b)}</div>`;
     const inner=`<span class="u">${esc(x.u)}</span><b>${x.s4?'<span class="s4b">S4</span>':""}${x.wer&&x.bw!=null?(x.vor?esc(x.vor)+" ":"")+werMit(x.wer,L.namen)+" "+fett(x.bw):fett(x.b)}${x.tag?`<span class="zl-tag">${esc(x.tag)}</span>`:""}</b>${x.s?`<small>${fett(x.s)}</small>`:""}`;
-    return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}">${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("")
+    return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}"${x.sprung?` data-sprung="${esc(x.sprung)}"`:""}>${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("")
     ||`<div class="zl-leer">Heute steht nichts mehr an</div>`;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
   zlRand();
@@ -4909,9 +4953,7 @@ const hhHaken=(id,name)=>`<button type="button" class="hh-ok" data-hh-ok="${esc(
 function hhKasten(){
   const box=$("#haushalt"), l=$("#hh-l");if(!box||!l)return;
   const an=hhAktiv();if(box.hidden!==!an)box.hidden=!an;
-  // Seite „Haushalt“ ohne Licht-Passwort: Hinweis, wo es hingehört (Dieses Gerät bleibt bedienbar)
-  const leer=$("#hh-leer"), lt=!an&&lichtUrl&&!store.get(LICHT_KEY,"")&&!abgemeldet?"Aufgaben, Futter und Klo brauchen das Licht-Passwort – unter „Steuern“ → Licht eingeben.":"";
-  if(leer){leer.hidden=!lt;setzT("#hh-leer",lt);}
+  hhLeerZeigen();
   if(!an){if(l._html){l.innerHTML="";l._html="";}return;}
   const nm=namenSicht(), s=hhSortiert(hhListe,Date.now()), n=s.filter(x=>x.s.rest<=0).length;
   setzT("#hh-zahl",s.length?(n?n+" fällig":"nichts fällig"):"");
@@ -4919,6 +4961,18 @@ function hhKasten(){
     ||'<p class="muted hh-leer">Noch keine Aufgaben – mit „＋ Aufgabe“ anlegen.</p>';
   if(l._html!==h){l.innerHTML=h;l._html=h;}
   const nb=$("#hh-neu");if(nb)nb.hidden=hhListe.length>=HH_MAX;
+}
+// Hinweise in „Haushalt“, wenn ohne Licht-Passwort bzw. Dienst nichts zu bedienen ist (Dieses Gerät bleibt bedienbar). Ohne
+// Passwort steht oben einer für alles (Aufgaben, Futter, Klo und – mit Dienst – der Saugroboter); der Saugroboter bekommt dann
+// keinen zweiten, auch nicht „kein Dienst eingerichtet“ bzw. „gerade nicht erreichbar“ (das sagt er erst mit Passwort). Sonst beim
+// Saugroboter leise: kein Dienst eingerichtet, gerade nicht erreichbar, Passwort fehlt (ohne Lichtdienst) – nie zwei zugleich
+function hhLeerZeigen(){
+  let an=false;try{an=hhAktiv();}catch{}   // (vor dem Ende des Skripts noch nicht da: dann gilt „nicht aktiv“)
+  const pass=!!store.get(LICHT_KEY,""), hh=!an&&!!lichtUrl&&!pass&&!abgemeldet, sa=!!saUrl;
+  const lt=hh?(sa?"Aufgaben, Futter, Klo und der Saugroboter brauchen":"Aufgaben, Futter und Klo brauchen")+" das Licht-Passwort – unter „Steuern“ → Licht eingeben.":"";
+  const st=abgemeldet||hh?"":saUrl===""?"Kein Saugroboter-Dienst eingerichtet.":!saUrl?(saUrlFehl?"Saugroboter-Dienst gerade nicht erreichbar – neuer Versuch läuft.":"")
+    :!pass?"Der Saugroboter braucht das Licht-Passwort – unter „Steuern“ → Licht eingeben.":"";
+  for(const [id,t] of [["hh-leer",lt],["sa-leer",st]]){const el=document.getElementById(id);if(el){if(el.hidden!==!t)el.hidden=!t;setzT("#"+id,t);}}
 }
 // nach neuen Daten: Kasten, offenes Fenster, Übersicht (Zeitleiste und Zähler) – und ein wartender Link mit Aufgaben
 function hhZeigen(){
@@ -5058,29 +5112,82 @@ binde("#hh-ed-weg","click",hhEdLoeschen);
 addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(offen("hh-ed"))hhEdZu();else if(offen("hh-info"))hhInfoZu();});
 
 /* ---------- Seiten (Symbolleiste, Hash-Router) ----------
-   #start (Übersicht) · #dienst · #steuern (Heizung, Licht) · #robby (Saugroboter) · #haushalt (Aufgaben, Katzen, Haus, dieses Gerät) ·
-   #freizeit (mit Musik) · #baeder · #wetter · #s4 · #pr (P+R); alte Adressen #live → #s4, #kino/#events → #freizeit, #sauger → #robby.
-   Nur diese Werte gelten (Unbekanntes → Übersicht). Nach 2 min ohne Bedienung geht es zurück zur Übersicht. */
-const SEITEN=["start","dienst","steuern","robby","haushalt","freizeit","baeder","wetter","s4","pr"], SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit",sauger:"robby",aubing:"start"};   // #aubing: Reiter entfernt
+   Acht Seiten: #start (Übersicht) · #dienst · #steuern (Heizung, Licht) · #haushalt (Aufgaben, Katzen, Haus, Saugroboter, dieses
+   Gerät) · #freizeit (mit Musik) · #auslastung (Bäder | P+R, oben umzuschalten) · #wetter · #s4.
+   Alte Adressen: #live → #s4, #kino/#events → #freizeit, #aubing → Übersicht, #baeder bzw. #pr → #auslastung mit diesem Teil
+   (gewählt und gemerkt), #robby/#sauger → #haushalt zum Saugroboter (saSprungAus). Nur diese Werte gelten (Unbekanntes → Übersicht).
+   Nach 2 min ohne Bedienung geht es zurück zur Übersicht. */
+const SEITEN=["start","dienst","steuern","haushalt","freizeit","auslastung","wetter","s4"],
+  SEITE_ALT={live:"s4",kino:"freizeit",events:"freizeit",aubing:"start",baeder:"auslastung",pr:"auslastung",robby:"haushalt",sauger:"haushalt"};   // #aubing: Reiter entfernt; #baeder/#pr/#robby: Reiter zusammengelegt
+const ALT_TEIL={baeder:"baeder",pr:"pr"}, ALT_SAUGER=["robby","sauger"];
 function zeige(p){if(!SEITEN.includes(p))p="start";if(location.hash!=="#"+p)location.hash=p;else route();}
 function route(){
   // „#haushalt=…“ (Link mit Aufgaben zum Übernehmen): merken, aus der Adresse nehmen, weiter als „#haushalt“
   if(location.hash.startsWith("#haushalt=")){hhImportLesen(location.hash.slice(10));history.replaceState(null,"","#haushalt");}
   const h=location.hash.slice(1), p=SEITEN.includes(h)?h:Object.hasOwn(SEITE_ALT,h)?SEITE_ALT[h]:"start";   // nur eigene Einträge (nicht „constructor“ o. Ä.)
   if(h&&h!==p)history.replaceState(null,"","#"+p);
+  if(Object.hasOwn(ALT_TEIL,h))auslSetzen(ALT_TEIL[h]);   // alte Adresse #baeder/#pr: diesen Teil zeigen und merken
+  if(ALT_SAUGER.includes(h))saSprungT=Date.now();   // alte Adresse #robby/#sauger: zum Saugroboter blättern
+  else if(p!=="haushalt")saSprungT=0;
   const vorher=seite;seite=p;document.documentElement.dataset.seite=p;
-  document.querySelectorAll("section[data-seite]").forEach(x=>x.hidden=x.dataset.seite!==p);
+  document.querySelectorAll("section[data-seite]").forEach(x=>x.hidden=x.dataset.seite!==p||auslVerdeckt(x));
   document.querySelectorAll("#nav a[data-p]").forEach(a=>a.setAttribute("aria-current",a.dataset.p===p?"page":"false"));
   if(vorher==="dienst"&&p!=="dienst")dienstZu();
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
-  if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="robby")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte), Warnungen stehen nur auf Übersicht und „Wetter“
+  if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="haushalt")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte), Warnungen stehen nur auf Übersicht und „Wetter“
   if(p!==vorher){katzinger();scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
   const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:()=>{wxZeigen();if(typeof radarAuf==="function")radarAuf();},steuern:()=>{loadHeat();loadLicht();},
-    robby:()=>{if(Date.now()-saZuletzt>20e3)saLaden();else saZeichnen();},haushalt:()=>{hhKasten();loadPet();dsAuf();},baeder:()=>{if(typeof baederAuf==="function")baederAuf();},pr:()=>{if(typeof prAuf==="function")prAuf();}}[p];
+    haushalt:()=>{hhKasten();loadPet();dsAuf();saAuf();},auslastung:auslAuf}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="haushalt")hhImportWeiter();
 }
 addEventListener("hashchange",route);
+
+/* ---------- Auslastung: Bäder | P+R ----------
+   Zwei Teile einer Seite (index.html, section[data-teil]); oben schaltet ein Umschalter (Reiter, ≥ 44 px) um – er steht statt des
+   Titels in der Überschrift des sichtbaren Teils (auslKopf), Zeile „Stand …“ und „Auswahl“ bleiben je Teil. Die Wahl bleibt auf dem
+   Gerät (Schlüssel „auslTeil“, kein Geheimnis: bleibt auch beim Abmelden), ohne Wahl Bäder. Abgerufen wird nur, was zu sehen ist:
+   js/baeder.js und js/pr.js fragen teilOffen() (Seite offen UND Teil gewählt) – beim Umschalten ruft der neue Teil gleich ab,
+   der andere hört mit seinem nächsten Takt auf. */
+const AUSL_TEILE=["baeder","pr"], AUSL_KEY="auslTeil";
+let auslTeil=(t=>AUSL_TEILE.includes(t)?t:"baeder")(store.get(AUSL_KEY,"baeder"));
+function teilOffen(t){return seite==="auslastung"&&auslTeil===t;}
+const auslVerdeckt=x=>x.dataset.teil!=null&&x.dataset.teil!==auslTeil;   // Teil der Auslastung, der gerade nicht gewählt ist
+function auslSetzen(t){if(!AUSL_TEILE.includes(t))return;auslTeil=t;store.set(AUSL_KEY,t);}
+// Umschalter in die Überschrift des sichtbaren Teils (vor die Zeile „Stand …“), Reiter-Zustand (aria-selected, nur der gewählte
+// per Tab erreichbar) und Punkt für eine gelbe/rote Quelle des verborgenen Teils (dsReiter → .ds-hin)
+function auslKopf(){
+  const um=$("#ausl-um"), h=document.querySelector(`section[data-teil="${auslTeil}"]>h2`);if(!um||!h)return;
+  if(um.parentElement!==h){const f=um.contains(document.activeElement);h.prepend(um);if(f)um.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});}
+  for(const b of um.querySelectorAll("button[data-teil]")){const an=b.dataset.teil===auslTeil;
+    b.setAttribute("aria-selected",String(an));b.tabIndex=an?0:-1;}
+}
+function auslAuf(){
+  auslKopf();try{dsReiterHin();}catch{}
+  if(auslTeil==="baeder"&&typeof baederAuf==="function")baederAuf();
+  if(auslTeil==="pr"&&typeof prAuf==="function")prAuf();
+}
+// Umschalten: Teil zeigen und merken, der neue ruft gleich ab; Fokus bleibt auf dem Umschalter (Tastatur). Der schon gewählte
+// Teil (Tipp darauf, Pos1/Pfeil am Rand) bleibt, wie er ist: baederAuf/prAuf schlössen sonst die offene Auswahl und setzten den
+// gewählten Wochentag eines Bades auf heute zurück
+function auslWahl(t,fokus){
+  if(!AUSL_TEILE.includes(t))return;
+  const neu=t!==auslTeil;auslSetzen(t);
+  if(seite!=="auslastung"){zeige("auslastung");return;}
+  if(neu){
+    document.querySelectorAll('section[data-seite="auslastung"]').forEach(x=>{const v=auslVerdeckt(x);if(x.hidden!==v)x.hidden=v;});
+    scrollTo(0,0);document.querySelectorAll(`section[data-teil="${t}"] .box`).forEach(x=>{x.scrollTop=0;});katzinger();
+    try{auslAuf();}catch(e){console.warn("Auslastung:",e&&e.message);}
+  }
+  if(fokus)$(`#ausl-t-${t}`)?.focus({preventScroll:true});
+}
+binde("#ausl-um","click",e=>{const b=e.target.closest?.("button[data-teil]");if(b)auslWahl(b.dataset.teil,true);});
+// Tastatur wie bei Reitern: Pfeile links/rechts (bzw. hoch/runter), Pos1/Ende wechseln den Teil
+binde("#ausl-um","keydown",e=>{
+  const i=AUSL_TEILE.indexOf(auslTeil), n=AUSL_TEILE.length;
+  const z={ArrowRight:(i+1)%n,ArrowDown:(i+1)%n,ArrowLeft:(i-1+n)%n,ArrowUp:(i-1+n)%n,Home:0,End:n-1}[e.key];
+  if(z==null)return;e.preventDefault();auslWahl(AUSL_TEILE[z],true);
+});
 // Wand: nach 2 min ohne Bedienung zurück zur Übersicht (nicht während einer Eingabe, offener Notiz o. Ä. – siehe inBedienung)
 // Eine offene Auswahl der Abrufpause (auch nach einem Fehler) schließt nach 2 min ohne Bedienung; das Neuzeichnen nimmt
 // dabei auch ein fokussiertes Datumsfeld weg. Ein laufendes „Pausieren“ (busy) bleibt stehen.

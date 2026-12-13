@@ -109,7 +109,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .nav a .lb{position:absolute;top:1px;right:3px;display:inline-flex;align-items:center;gap:1px;height:17px;padding:0 6px 0 4px;box-sizing:border-box;border-radius:9px;
   background:var(--gelb);color:#1b1400;font:800 .62rem/17px var(--f);letter-spacing:0}
 .nav a .lb svg{width:10px;height:10px;stroke:none;fill:currentColor}
-/* Leiste links mit zehn Seiten: in niedrigen Fenstern dichter; reicht auch das nicht (Handy quer), blättert sie für sich */
+/* Leiste links mit acht Seiten: in niedrigen Fenstern dichter; reicht auch das nicht (Handy quer), blättert sie für sich */
 @media (min-width:700px){.nav{overflow-y:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}}
 @media (min-width:700px) and (max-height:700px){
   .nav{gap:2px;padding-top:calc(10px + env(safe-area-inset-top,0px) + var(--oben,0px) + var(--sy,0px));padding-bottom:8px}
@@ -131,11 +131,17 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .spalte{display:flex;flex-direction:column;gap:14px;min-width:0}
 .box{background:var(--k);border-radius:20px;padding:14px 16px;min-width:0;box-shadow:var(--glas)}
 .box.breit{grid-column:1/-1}
-/* Hinweis einer Seite, auf der ohne Passwort bzw. Dienst nichts zu bedienen ist (Robby, Haushalt; app.js saKasten, hhKasten) */
+/* Hinweis einer Seite bzw. eines Teils, in dem ohne Passwort bzw. Dienst nichts zu bedienen ist (Haushalt mit Saugroboter;
+   app.js hhLeerZeigen) */
 .seite-leer{margin:0;padding:12px 16px;border-radius:14px;background:var(--k);box-shadow:var(--glas);color:var(--mu2);font-size:.9rem;line-height:1.4}
 /* Haushalt, rechte Spalte: Katzen · Haus · Dieses Gerät je als Kasten mit zwei Knöpfen nebeneinander; ohne sichtbaren Knopf fällt
    der Kasten weg (z. B. Futter/Klo ohne Licht-Passwort) */
 .hb:not(:has(>.haus>:not([hidden]))){display:none}
+/* Haushalt, rechte Spalte: der Saugroboter als Gruppe (Zustand mit Räumen, Automatik, Wartung, Konto je ein Kasten) – die Kästen
+   stehen untereinander wie die übrigen; ist nichts davon sichtbar, fällt die Gruppe ganz weg (kein leerer Abstand). Sprung von
+   #robby/#sauger, dem Fehlerband und der Karte „Robby“ dorthin: app.js saSprungAus (scroll-margin: etwas Luft über dem Kasten) */
+.sa-teil{display:flex;flex-direction:column;gap:14px;flex:none;min-width:0;scroll-margin-top:12px}
+.sa-teil:not(:has(>:not([hidden]))){display:none}
 .hb .petb{min-height:72px}
 .box h3,.h3{font:700 .7rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3);margin:0 0 8px}
 .box h3 small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
@@ -327,7 +333,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zr.busy{opacity:.6}
 .zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Saugroboter in „Zuhause“: Kopf der Karte „Robby“ – Symbol, Zustand, Akku, rechts ▶ bzw. ⏸/⌂ (44 px); antippen des Textes →
-   „Robby“. Titel und Unterzeile stehen je in genau einer Zeile: bei Platzmangel fällt Entbehrliches weg (.weg) bzw.
+   Saugroboter in „Haushalt“. Titel und Unterzeile stehen je in genau einer Zeile: bei Platzmangel fällt Entbehrliches weg (.weg) bzw.
    gilt die Kurzform (.kurz: „in der Station“ statt „Robby · in der Station“; app.js saZeilePassen), zuletzt die Auslassung „…“;
    voller Text im title. */
 .sa-z{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:50px}
@@ -1069,7 +1075,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .lamp:not(:has(select)) input[type=range]{grid-column:3/5}
 .lamp:not(.on) input[type=range]{opacity:.45}
 .lamp select{grid-column:4;grid-row:1/3;width:6.6rem;min-height:40px;font:600 .74rem var(--f);border:0;border-radius:9px;background:var(--k3);color:var(--ink);padding:3px 6px}
-/* Saugroboter (Seite „Robby“, app.js saKasten): Zustand mit Knöpfen, Räume (Liste des Roboters, keine Karte), Modus und
+/* Saugroboter (in „Haushalt“, app.js saKasten): Zustand mit Knöpfen, Räume (Liste des Roboters, keine Karte), Modus und
    Saugleistung, Wartung, Automatik; Tippflächen ≥ 44 px. Ohne Einrichtung nur die leise Zeile „Saugroboter einrichten“. */
 .sauger{container-type:inline-size}
 .sa-oben{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px}
@@ -1137,7 +1143,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sa-plan b{color:var(--lila)} .sa-plan.ruht{background:var(--k2);box-shadow:inset 3px 0 0 var(--mu)} .sa-plan.ruht b{color:var(--ink)}
 .sa-fuss{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:16px;padding-top:10px;border-top:1px solid var(--rand);font-size:.78rem;color:var(--mu)}
 .sa-fuss .sa-b{margin-left:auto}
-.sa-konto .sa-fuss{margin-top:0;padding-top:0;border-top:0}   /* Seite „Robby“: das Konto steht im eigenen Kasten */
+.sa-konto .sa-fuss{margin-top:0;padding-top:0;border-top:0}   /* in „Haushalt“: das Konto steht im eigenen Kasten */
 .sa-einr{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px;border:0;background:none;color:var(--mu);font:500 .84rem var(--f);cursor:pointer;text-align:left;align-self:flex-start}
 .sa-einr svg{width:22px;height:22px;flex:none}
 .sa-form{display:grid;gap:10px;margin-top:4px}
@@ -1430,7 +1436,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .nav{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;flex-direction:row;justify-content:space-between;gap:0;
     padding:4px env(safe-area-inset-right,0px) calc(4px + env(safe-area-inset-bottom,0px)) env(safe-area-inset-left,0px);border-right:0;border-top:1px solid var(--nav-rand);background:rgba(11,14,24,.94)}
   .nav .crest{display:none}
-  .nav a{flex:1 1 0;width:auto;min-width:0;min-height:52px;padding:5px 0 4px;border-radius:12px;font-size:.5rem;letter-spacing:-.02em}   /* zehn Seiten: Beschriftung knapp */
+  .nav a{flex:1 1 0;width:auto;min-width:0;min-height:52px;padding:5px 0 4px;border-radius:12px;font-size:.5rem;letter-spacing:-.02em}   /* acht Seiten: Beschriftung knapp */
   .nav a svg{width:22px;height:22px}
   .haupt{padding-top:env(safe-area-inset-top,0px);padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
   .seite,.s-start{grid-template-columns:minmax(0,1fr)}
@@ -1543,7 +1549,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .kzg.mess,.kzg.mess *,#night .kzg,#night .kzg *,html.nacht #kz .kzg,html.nacht #kz .kzg *{animation:none!important}
 @media (prefers-reduced-motion:reduce){.kzg,.kzg *{animation:none!important}
   .kzg.auf :is(.innen,.pfote,.kzf,.herz,.deko){opacity:1} .kzg.auf .umr{stroke-dashoffset:0} .kzg.auf .koer{fill-opacity:1}}
-/* ---------- Seite „Bäder“ (js/baeder.js) ----------
+/* ---------- Seite „Auslastung“, Teil „Bäder“ (js/baeder.js) ----------
    Je gewähltem Bad ein Kasten (.bad): Kopf mit „geöffnet“, Hinweise (.bd-hin), Kacheln je Bereich (.bd-b), Verlauf (.bd-chw, .bd-ch),
    Woche (.bd-wo), Öffnungszeiten (.bd-oz). .bd-wahl: Auswahl der Bäder (bleibt auf dem Gerät). */
 .s-bad{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
@@ -1551,6 +1557,16 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .s-bad .bad{display:flex;flex-direction:column;gap:10px}
 .s-bad .bad>*{flex:none}
 .s-bad .h3{margin:0 0 6px} .s-bad .h3 small{font:400 .72rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
+/* Auslastung: Umschalter Bäder | P+R statt des Titels (app.js auslKopf/auslWahl) – zwei Knöpfe als ein Segment, gewählt hell;
+   Tippfläche ≥ 44 px. Steht auf einem verborgenen Teil eine Quelle gelb/rot (Datenstand), trägt sein Knopf einen gelben Punkt
+   (.ds-hin, app.js dsReiter) – die Zeile „Stand …“ des Teils selbst färbt sich erst, wenn er sichtbar ist */
+.ausl-um{display:inline-flex;flex:none;gap:3px;padding:3px;border-radius:14px;background:var(--k2);align-self:center}
+.ausl-um button{all:unset;box-sizing:border-box;position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:64px;min-height:44px;
+  padding:0 16px;border-radius:11px;font:600 1.15rem/1 var(--f);letter-spacing:-.01em;color:var(--mu2);cursor:pointer;touch-action:manipulation}
+.ausl-um button[aria-selected="true"]{background:var(--sel);color:var(--sel-ink)}
+.ausl-um button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.ausl-um button.ds-hin::after{content:"";position:absolute;top:7px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--gelb)}
+.s-bad>h2,.s-pr>h2{align-items:center}
 .bd-knopf{all:unset;box-sizing:border-box;margin-left:auto;display:inline-flex;align-items:center;min-height:34px;padding:0 14px;border-radius:999px;background:var(--k2);color:var(--mu2);font:600 .8rem var(--f);cursor:pointer;touch-action:manipulation}
 .bd-knopf[aria-expanded="true"]{background:var(--sel);color:var(--sel-ink)}
 .bd-knopf:focus-visible,.bd-b:focus-visible,.bd-tg button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
@@ -1617,7 +1633,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .bd-hin p.sp{white-space:normal}   /* schmal: lieber umbrechen als die Sperrung abschneiden */
   .bd-knopf{min-height:38px}
 }
-/* ---------- Seite „P+R“ (js/pr.js) ----------
+/* ---------- Seite „Auslastung“, Teil „P+R“ (js/pr.js) ----------
    Je gewählter Anlage ein Kasten (.pr-a, an der Wand nebeneinander, am Handy untereinander): Kopf mit „frei“, große Prozentzahl
    (aus 2–3 m lesbar, der Rest klein), Balken mit Marke „üblich“, Verlauf (.pr-chw, .pr-ch), „sicher bis · voll ab“ (.pr-sv),
    7 Tage (.pr-wo), 4 Wochen (.pr-aus), Veranstaltungen (.pr-e), auffällige Tage (.pr-auf), Link zum Betreiber (.pr-fuss).
@@ -1778,24 +1794,22 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <symbol id="i-klo" viewBox="0 0 48 48"><circle cx="24" cy="24" r="24" fill="#15353a"/><g clip-path="url(#cl-klo)"><g transform="translate(3.2 4.6) scale(.78)"><path d="M10 9.2c0-1.6 1.8-2.4 3-1.4l7 5.5c2.6-.7 5.4-.7 8 0l7-5.5c1.2-1 3-.2 3 1.4V22c0 8.4-6.3 14-14 14s-14-5.6-14-14z" fill="#d6f6f3"/><path d="M13.2 12.6l4.3 3.3c-1.9.9-3.4 2.3-4.3 4z" fill="#a2e6e0"/><path d="M34.8 12.6l-4.3 3.3c1.9.9 3.4 2.3 4.3 4z" fill="#a2e6e0"/><ellipse cx="18.6" cy="23.6" rx="1.7" ry="2.2" fill="#15353a"/><ellipse cx="29.4" cy="23.6" rx="1.7" ry="2.2" fill="#15353a"/><path d="M22.5 27.2h3c.4 0 .6.5.3.8l-1.5 1.4a.4.4 0 0 1-.6 0l-1.5-1.4c-.3-.3-.1-.8.3-.8z" fill="#2aa39a"/></g><rect x="7.5" y="31.5" width="33" height="15" rx="4" fill="#5ad1c8"/><rect x="5.6" y="29.6" width="36.8" height="4.6" rx="2.3" fill="#a2e6e0"/><g fill="#1f756e"><circle cx="14" cy="38.6" r="1"/><circle cx="20" cy="40.4" r="1"/><circle cx="26.5" cy="38.4" r="1"/><circle cx="33" cy="40.2" r="1"/></g><path d="M39.2 8c.36 2.23 1.01 2.88 3.6 3.6c-2.59 .72-3.24 1.37-3.6 3.6c-.36-2.23-1.01-2.88-3.6-3.6c2.59-.72 3.24-1.37 3.6-3.6z" fill="#d6f6f3"/><path d="M42.6 17.5c.19 1.18 .53 1.52 1.9 1.9c-1.37 .38-1.71 .72-1.9 1.9c-.19-1.18-.53-1.52-1.9-1.9c1.37-.38 1.71-.72 1.9-1.9z" fill="#d6f6f3"/></g></symbol>
 </svg>
 <div class="app">
-  <!-- Symbolleiste: Wappen und die zehn Seiten (am Handy unten fest) -->
+  <!-- Symbolleiste: Wappen und die acht Seiten (am Handy unten fest) -->
   <nav class="nav" id="nav" aria-label="Seiten">
     <button type="button" class="crest" id="crest" aria-label="Zur Übersicht"><img src="img/burg.svg" alt="" width="48" height="48"><svg class="crown" viewBox="0 0 26 18" aria-hidden="true"><defs><linearGradient id="g-crown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#e0a100"/></linearGradient></defs><path d="M2 15 1 4.5l6.2 4.6L13 1.5l5.8 7.6L25 4.5 24 15Z" fill="url(#g-crown)" stroke="#9a6b00" stroke-width="1.2" stroke-linejoin="round"/><circle cx="13" cy="10.5" r="1.7" fill="#d9363e"/><circle cx="6.5" cy="12" r="1.1" fill="#3a7bd5"/><circle cx="19.5" cy="12" r="1.1" fill="#3a7bd5"/></svg></button>
     <a href="#start" data-p="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg>Übersicht</a>
     <a href="#dienst" data-p="dienst"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Dienst</a>
     <a href="#steuern" data-p="steuern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18.5 7H20M4 17h3.5M12.5 17H20"/><circle cx="16.2" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>Steuern<span class="lb" id="nav-licht" hidden></span></a>
-    <a href="#robby" data-p="robby"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="8.4" r="1.7"/><path d="M7.2 14.6h9.6"/></svg>Robby</a>
     <a href="#haushalt" data-p="haushalt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9.5 4.5V3.2h5v1.3"/><path d="m8.6 10.2 1.4 1.4 2.6-2.8M8.6 15.6l1.4 1.4 2.6-2.8M14.6 10.4h1.6M14.6 15.8h1.6"/></svg>Haushalt</a>
     <a href="#freizeit" data-p="freizeit" id="nav-freizeit"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 5v14M16.5 5v14M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4"/></svg>Freizeit</a>
-    <a href="#baeder" data-p="baeder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5c1.5 0 1.5 1.3 3 1.3s1.5-1.3 3-1.3 1.5 1.3 3 1.3 1.5-1.3 3-1.3 1.5 1.3 3 1.3 1.5-1.3 3-1.3M3 20.5c1.5 0 1.5 1.3 3 1.3s1.5-1.3 3-1.3 1.5 1.3 3 1.3 1.5-1.3 3-1.3 1.5 1.3 3 1.3 1.5-1.3 3-1.3"/><path d="M8 13.5V5.2a2.2 2.2 0 0 1 4.4 0M15 13.5V5.2a2.2 2.2 0 0 1 4.4 0M8 8.2h7M8 11.2h7"/></svg>Bäder</a>
+    <a href="#auslastung" data-p="auslastung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17a8.5 8.5 0 0 1 17 0"/><path d="M12 17l4.3-5.4"/><circle cx="12" cy="17" r="1.6"/><path d="M6.8 11.2l1.1.9M12 8.5V9.9"/></svg>Auslastung</a>
     <a href="#wetter" data-p="wetter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.2 9.4 4.5 4.5 0 1 1 17.5 18.5Z"/></svg>Wetter</a>
     <a href="#s4" data-p="s4"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="13" rx="3.5"/><path d="M5 10.5h14M8 20.5l2-3.5M16 20.5l-2-3.5"/><circle cx="9" cy="13.6" r=".6"/><circle cx="15" cy="13.6" r=".6"/></svg>S4</a>
-    <a href="#pr" data-p="pr"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M9.5 17V7h3.3a3 3 0 0 1 0 6H9.5"/></svg>P+R</a>
   </nav>
 
   <main class="haupt" id="haupt">
     <div class="warnung" id="warnung" role="alert" hidden></div>
-    <!-- Saugroboter meldet einen Fehler (Roboter oder Station): Band wie die Störungen, antippen → Seite „Robby“ -->
+    <!-- Saugroboter meldet einen Fehler (Roboter oder Station): Band wie die Störungen, antippen → Saugroboter in „Haushalt“ -->
     <div class="warnung" id="sa-band" role="alert" hidden></div>
     <div id="nz" hidden></div>
 
@@ -1854,7 +1868,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <!-- Räume: je Zeile Name · Ist · Feuchte, darunter klein der Hinweis; antippen → „Steuern“ (dort wird geregelt, app.js raeumeHTML) -->
           <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
           <!-- Saugroboter „Robby“: Kopf (Zustand, Akku, Knöpfe) und eine Zeile zuletzt/Automatik bzw. laufende Reinigung; Modus und Räume
-               wählt man auf „Robby“ (app.js saKarteHTML) -->
+               wählt man in „Haushalt“ (app.js saKarteHTML) -->
           <div id="zuhause-s" hidden></div>
           <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
           <a class="zh" id="zuhause-h" href="#steuern" hidden><span class="breit">Heizung<b>Passwort unter „Steuern“</b></span></a>
@@ -1972,17 +1986,20 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </div>
     </section>
 
-    <!-- BÄDER: Auslastung, Verlauf, üblicher Wert und Prognose, Öffnungszeiten, Hinweise (js/baeder.js zeichnet je gewähltem
+    <!-- AUSLASTUNG: zwei Teile, oben umzuschalten (Bäder | P+R, ersetzt den Titel; app.js auslWahl, die Wahl bleibt auf dem Gerät,
+         ohne Wahl Bäder). Es ist immer nur ein Teil sichtbar, und nur der sichtbare ruft ab (app.js teilOffen). Die Zeile „Stand …“
+         und „Auswahl“ bleiben je Teil; der Umschalter wandert in die Überschrift des sichtbaren Teils (app.js auslKopf).
+         Bäder: Auslastung, Verlauf, üblicher Wert und Prognose, Öffnungszeiten, Hinweise (js/baeder.js zeichnet je gewähltem
          Bad einen Kasten; die Auswahl bleibt auf dem Gerät) -->
-    <section class="seite s-bad" data-seite="baeder" aria-label="Bäder" hidden>
-      <h2>Bäder <small id="bd-stand">Auslastung · Öffnungszeiten · Hinweise</small><button type="button" class="bd-knopf" id="bd-wahl-k" data-bd="wahl" aria-expanded="false" aria-controls="bd-wahl" hidden>Auswahl</button></h2>
+    <section class="seite s-bad" data-seite="auslastung" data-teil="baeder" id="ausl-baeder" aria-label="Auslastung: Bäder" hidden>
+      <h2><span class="ausl-um" id="ausl-um" role="tablist" aria-label="Auslastung"><button type="button" role="tab" id="ausl-t-baeder" data-teil="baeder" aria-controls="ausl-baeder" aria-selected="true">Bäder</button><button type="button" role="tab" id="ausl-t-pr" data-teil="pr" aria-controls="ausl-pr" aria-selected="false" tabindex="-1">P+R</button></span><small id="bd-stand">Auslastung · Öffnungszeiten · Hinweise</small><button type="button" class="bd-knopf" id="bd-wahl-k" data-bd="wahl" aria-expanded="false" aria-controls="bd-wahl" hidden>Auswahl</button></h2>
       <div class="box bd-wahl" id="bd-wahl" hidden></div>
     </section>
 
-    <!-- P+R: Auslastung der gewählten Park-and-Ride-Anlagen jetzt, Verlauf heute, Muster der Woche, Veranstaltungen (js/pr.js
+    <!-- AUSLASTUNG, Teil P+R: Auslastung der gewählten Park-and-Ride-Anlagen jetzt, Verlauf heute, Muster der Woche, Veranstaltungen (js/pr.js
          zeichnet je gewählter Anlage einen Kasten; die Auswahl bleibt auf dem Gerät, ohne Auswahl wird nichts abgerufen) -->
-    <section class="seite s-pr" data-seite="pr" aria-label="P+R" hidden>
-      <h2>P+R <small id="pr-stand">Auslastung der Park-and-Ride-Anlagen</small><button type="button" class="bd-knopf" id="pr-wahl-k" data-pr="wahl" aria-expanded="false" aria-controls="pr-wahl" hidden>Auswahl</button></h2>
+    <section class="seite s-pr" data-seite="auslastung" data-teil="pr" id="ausl-pr" aria-label="Auslastung: P+R" hidden>
+      <h2><small id="pr-stand">Auslastung der Park-and-Ride-Anlagen</small><button type="button" class="bd-knopf" id="pr-wahl-k" data-pr="wahl" aria-expanded="false" aria-controls="pr-wahl" hidden>Auswahl</button></h2>
       <div class="box bd-wahl" id="pr-wahl" hidden></div>
     </section>
 
@@ -2035,37 +2052,11 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </section>
     </section>
 
-    <!-- ROBBY: links Zustand mit Knöpfen, Räume, Modus und Leistung · rechts Automatik, Wartung und das Roborock-Konto
-         (app.js saKasten; ohne Dienst bzw. Licht-Passwort nur ein Hinweis) -->
-    <section class="seite s-robby" data-seite="robby" aria-label="Robby" hidden>
-      <h2>Robby <small>Saugroboter · mit dem Licht-Passwort</small></h2>
-      <div class="spalte">
-        <p class="seite-leer" id="sa-leer" hidden></p>
-        <!-- Saugroboter (Roborock, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (saKasten); ohne Einrichtung nur die leise Zeile -->
-        <button type="button" class="sa-einr" id="sa-einr" data-sa="einr" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="15" r="5" fill="currentColor"/><path d="M12 31h24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Saugroboter einrichten</button>
-        <section class="box sauger" id="sauger" aria-label="Saugroboter" hidden>
-          <div class="kopf"><h3>Saugroboter</h3><span class="muted" id="sa-stamp"></span></div>
-          <form class="sa-form" id="sa-ein" autocomplete="off" novalidate hidden>
-            <p id="sa-ein-h">E-Mail-Adresse des Roborock-Kontos eingeben – Roborock schickt einen Code per Mail. Der Zugang liegt danach nur beim eigenen Dienst (Cloudflare), nicht auf diesem Gerät; die E-Mail-Adresse wird nicht gespeichert.</p>
-            <div class="row" id="sa-ein-1"><input type="email" id="sa-mail" placeholder="E-Mail des Roborock-Kontos" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="E-Mail des Roborock-Kontos"><button class="btn" type="submit" id="sa-ein-los">Code senden</button></div>
-            <div class="row" id="sa-ein-2" hidden><input type="text" id="sa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Code aus der Mail" aria-label="Code aus der Mail"><button class="btn" type="submit" id="sa-ein-ok">Anmelden</button></div>
-            <div class="row"><span class="err" id="sa-ein-err" role="status" aria-live="polite"></span><button type="button" class="be-nein" id="sa-ein-ab">Abbrechen</button></div>
-          </form>
-          <div id="sa-oben" hidden></div>
-          <div id="sa-bed" hidden></div>
-        </section>
-      </div>
-      <div class="spalte">
-        <section class="box sauger" id="sa-au-box" aria-label="Automatik" hidden><div id="sa-au" hidden></div></section>
-        <section class="box sauger" id="sa-wa-box" aria-label="Wartung" hidden><div id="sa-wa" hidden></div></section>
-        <section class="box sauger sa-konto" id="sa-fuss-box" aria-label="Roborock-Konto" hidden><div id="sa-fuss" hidden></div></section>
-      </div>
-    </section>
-
-    <!-- HAUSHALT: links die Aufgaben (Haushalts-Rad) · rechts Futter und Klo, Notiz und Gäste-WLAN, dieses Gerät (Besuch, Abmelden), Datenstand.
-         Kästen ohne sichtbaren Knopf fallen weg (index.html); ohne Licht-Passwort steht oben ein Hinweis (app.js hhKasten) -->
+    <!-- HAUSHALT: links die Aufgaben (Haushalts-Rad) · rechts Futter und Klo, Notiz und Gäste-WLAN, der Saugroboter (Zustand, Räume,
+         Automatik, Wartung, Konto), dieses Gerät (Besuch, Abmelden), Datenstand. An der Wand blättert jede Spalte für sich.
+         Kästen ohne sichtbaren Knopf fallen weg (index.html); ohne Licht-Passwort steht oben ein Hinweis (app.js hhLeerZeigen) -->
     <section class="seite s-haushalt" data-seite="haushalt" aria-label="Haushalt" hidden>
-      <h2>Haushalt <small>Aufgaben, Katzen und Haus</small></h2>
+      <h2>Haushalt <small>Aufgaben, Katzen, Haus und Saugroboter</small></h2>
       <div class="spalte">
         <p class="seite-leer" id="hh-leer" hidden></p>
         <!-- Haushalts-Rad: wiederkehrende Aufgaben (im Lichtdienst, mit dem Licht-Passwort); Inhalt aus app.js (hhKasten) -->
@@ -2089,6 +2080,28 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <button type="button" class="hk pill-wlan" id="pill-wlan" hidden aria-label="WLAN-Zugang für Gäste als QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN<b>QR-Code</b></span></button>
           </div>
         </section>
+        <!-- Saugroboter (früher eigene Seite „Robby“; #robby und #sauger führen hierher, app.js saSprungAus): Zustand mit Knöpfen,
+             Räume, Modus und Leistung, darunter Automatik, Wartung und das Roborock-Konto je als Kasten (app.js saKasten). Ohne Dienst
+             bzw. Licht-Passwort nur ein leiser Hinweis (ohne Licht-Passwort steht er mit dem der Aufgaben oben, app.js hhLeerZeigen) -->
+        <div class="sa-teil" id="sa-teil">
+          <p class="seite-leer" id="sa-leer" hidden></p>
+          <!-- Saugroboter (Roborock, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (saKasten); ohne Einrichtung nur die leise Zeile -->
+          <button type="button" class="sa-einr" id="sa-einr" data-sa="einr" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="15" r="5" fill="currentColor"/><path d="M12 31h24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Saugroboter einrichten</button>
+          <section class="box sauger" id="sauger" aria-label="Saugroboter" hidden>
+            <div class="kopf"><h3>Saugroboter</h3><span class="muted" id="sa-stamp"></span></div>
+            <form class="sa-form" id="sa-ein" autocomplete="off" novalidate hidden>
+              <p id="sa-ein-h">E-Mail-Adresse des Roborock-Kontos eingeben – Roborock schickt einen Code per Mail. Der Zugang liegt danach nur beim eigenen Dienst (Cloudflare), nicht auf diesem Gerät; die E-Mail-Adresse wird nicht gespeichert.</p>
+              <div class="row" id="sa-ein-1"><input type="email" id="sa-mail" placeholder="E-Mail des Roborock-Kontos" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="E-Mail des Roborock-Kontos"><button class="btn" type="submit" id="sa-ein-los">Code senden</button></div>
+              <div class="row" id="sa-ein-2" hidden><input type="text" id="sa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Code aus der Mail" aria-label="Code aus der Mail"><button class="btn" type="submit" id="sa-ein-ok">Anmelden</button></div>
+              <div class="row"><span class="err" id="sa-ein-err" role="status" aria-live="polite"></span><button type="button" class="be-nein" id="sa-ein-ab">Abbrechen</button></div>
+            </form>
+            <div id="sa-oben" hidden></div>
+            <div id="sa-bed" hidden></div>
+          </section>
+          <section class="box sauger" id="sa-au-box" aria-label="Automatik" hidden><div id="sa-au" hidden></div></section>
+          <section class="box sauger" id="sa-wa-box" aria-label="Wartung" hidden><div id="sa-wa" hidden></div></section>
+          <section class="box sauger sa-konto" id="sa-fuss-box" aria-label="Roborock-Konto" hidden><div id="sa-fuss" hidden></div></section>
+        </div>
         <section class="box hb" aria-label="Dieses Gerät">
           <h3>Dieses Gerät</h3>
           <div class="haus">
