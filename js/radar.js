@@ -10,7 +10,7 @@
    nur 1 Stunde Vorhersage – darum fragt die Seite von 15 min vor jetzt bis 2 h nach jetzt. Die Bilder kommen gepackt (zlib)
    und werden mit DecompressionStream entpackt (Safari ab 16.4); fehlt das, bleibt alles wie ohne Radar (Kasten unsichtbar).
    Daten gelten, solange die jüngste Messung höchstens 30 min alt ist.
-   Nutzt aus app.js: $, esc, fmtT, getJSON, seite, isNight, wakeUntil, schneeUm. Stellt bereit: radarAuf, radarRegen. */
+   Nutzt aus app.js: $, esc, fmtT, getJSON, seite, isNight, wakeUntil, schneeUm, dsLive (Abrufzustand für „Datenstand“). Stellt bereit: radarAuf, radarRegen. */
 (()=>{
 "use strict";
 const LAT=48.15, LON=11.41;      // gerundete Lage (wie Wetter und Warnungen)
@@ -29,6 +29,8 @@ const laeuft={g:false,k:false}, versuch={g:0,k:0}, fehler={g:false,k:false};
 let pos=0, timer=null, angehalten=false, los=false;   // Animation: Bild, Zeitgeber, von Hand angehalten, von Hand gestartet
 // gezeigte Seite (app.js; das Skript hier läuft vorher – bis dahin gibt es sie noch nicht)
 const aufWetter=()=>typeof seite!=="undefined"&&seite==="wetter";
+// Abrufzustand für den Kasten „Datenstand“ (app.js dsLive; bleibt im Speicher der Seite)
+const live=(ok,e)=>{try{if(typeof dsLive==="function")dsLive("radar",ok,e);}catch{}};
 
 /* ---------- Daten ---------- */
 const iso=t=>new Date(t).toISOString().slice(0,19)+"Z";
@@ -61,8 +63,8 @@ const gilt=(R,jetzt=Date.now())=>!!R&&jetzt-R.stand<=ALT&&R.bilder[R.bilder.leng
 async function laden(g){
   const k=g?"g":"k";if(!geht||laeuft[k]||typeof getJSON!=="function")return;
   laeuft[k]=true;versuch[k]=Date.now();
-  try{const R=await lesen(await getJSON(adresse(g?30:3,versuch[k])),versuch[k]);if(g)gross=R;else klein=R;fehler[k]=false;}
-  catch(e){fehler[k]=true;console.warn("Radar:",e&&e.message);}
+  try{const R=await lesen(await getJSON(adresse(g?30:3,versuch[k])),versuch[k]);if(g)gross=R;else klein=R;fehler[k]=false;live(true);}
+  catch(e){fehler[k]=true;live(false,e);console.warn("Radar:",e&&e.message);}
   finally{laeuft[k]=false;}
   if(g&&aufWetter()){zeigen();starten();}
 }

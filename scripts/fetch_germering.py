@@ -21,6 +21,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import datenstand
+
 OUT = Path(__file__).resolve().parent.parent / "data" / "kino-germering.json"
 KINO = "https://kntkapi.apps.stroeermb.de/api/cinema/"
 QUELLE = "https://www.kino-zeit.de/kinoprogramm/ort/Germering/tag/von-{von}-bis-{bis}"
@@ -205,27 +207,32 @@ def main():
             return
     except (OSError, ValueError, TypeError, AttributeError):
         pass
-    try:
-        n = kommende(json.loads(get(KINO + "3209/")), jetzt)
-        if n >= MINDESTENS:
-            print(f"Germering: kino.de liefert {n} kommende Vorstellungen – Reserve nicht nötig")
-            return
-        print(f"Germering: kino.de liefert {n} kommende Vorstellungen – Reserve wird geholt")
-    except Exception as e:  # noqa: BLE001 – kino.de nicht erreichbar: dann erst recht die Reserve
-        print(f"Germering: kino.de nicht lesbar ({type(e).__name__}) – Reserve wird geholt")
-    heute = jetzt.astimezone(BERLIN).date()
-    url = QUELLE.format(von=heute.strftime("%d-%m-%Y"), bis=(heute + timedelta(days=6)).strftime("%d-%m-%Y"))
-    vorstellungen = lesen(get(url), heute)
-    try:
-        filme = json.loads(get(KINO + "1081/")).get("movies") or []
-    except Exception:  # noqa: BLE001 – ohne Plakate geht es auch
-        filme = []
-    d = bauen(vorstellungen, filme, "kino-zeit.de", jetzt)
-    if schreiben(OUT, d):
-        print(f"Germering: {len(d['showtimes'])} Vorstellungen, {len(d['movies'])} Filme aus kino-zeit.de geschrieben")
-    else:
-        print(f"::warning::Germering: kino-zeit.de lieferte nur {len(d['showtimes'])} Vorstellungen – nichts geschrieben")
-
+    # Datenstand (data/quellen.json): gilt als gelungen, wenn kino.de genug Vorstellungen hat oder die Reserve geschrieben
+    # wurde; „Reserve ist frisch“ ist kein Abrufversuch und zählt nicht
+    with datenstand.Abruf("kino-germering", jetzt) as abruf:
+        try:
+            n = kommende(json.loads(get(KINO + "3209/")), jetzt)
+            if n >= MINDESTENS:
+                print(f"Germering: kino.de liefert {n} kommende Vorstellungen – Reserve nicht nötig")
+                abruf.ok(anzahl=n, hinweis="Reserve nicht nötig")
+                return
+            print(f"Germering: kino.de liefert {n} kommende Vorstellungen – Reserve wird geholt")
+        except Exception as e:  # noqa: BLE001 – kino.de nicht erreichbar: dann erst recht die Reserve
+            print(f"Germering: kino.de nicht lesbar ({type(e).__name__}) – Reserve wird geholt")
+        heute = jetzt.astimezone(BERLIN).date()
+        url = QUELLE.format(von=heute.strftime("%d-%m-%Y"), bis=(heute + timedelta(days=6)).strftime("%d-%m-%Y"))
+        vorstellungen = lesen(get(url), heute)
+        try:
+            filme = json.loads(get(KINO + "1081/")).get("movies") or []
+        except Exception:  # noqa: BLE001 – ohne Plakate geht es auch
+            filme = []
+        d = bauen(vorstellungen, filme, "kino-zeit.de", jetzt)
+        if schreiben(OUT, d):
+            print(f"Germering: {len(d['showtimes'])} Vorstellungen, {len(d['movies'])} Filme aus kino-zeit.de geschrieben")
+            abruf.ok(anzahl=len(d["showtimes"]), hinweis="aus der Reserve-Quelle")
+        else:
+            print(f"::warning::Germering: kino-zeit.de lieferte nur {len(d['showtimes'])} Vorstellungen – nichts geschrieben")
+            abruf.fehler("leer")
 
 if __name__ == "__main__":
     main()

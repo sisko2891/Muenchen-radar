@@ -717,6 +717,9 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .dn-kopf h3{margin:0}
 .dn-stand{font-size:.78rem;color:var(--mu);margin-left:auto;text-align:right}
 .dn-stand.alt,.prog-stand.alt{color:var(--ba);font-weight:700}
+/* „Stand …“ eines Reiters, dessen Datenquelle laut Datenstand nicht aktuell ist (app.js dsReiter): gelb, dahinter welche */
+.seite>h2 small.ds-alt,.dn-stand.ds-alt{color:var(--gelb)}
+.ds-alt::after{content:" · " attr(data-ds)} .ds-alt:empty::after{content:attr(data-ds)}
 .dn-zu{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:0;background:var(--k2);color:var(--mu);cursor:pointer;padding:0}
 .dn-zu svg{width:11px;height:11px}
 #s4-info[aria-pressed="true"]{background:var(--sel);color:var(--sel-ink)}
@@ -1166,6 +1169,20 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 #sp-besuch[aria-pressed="true"]{background:var(--sel);color:var(--sel-ink)} #sp-besuch[aria-pressed="true"] b,#sp-besuch[aria-pressed="true"] small{color:var(--sel-ink)}
 .nz-neu.an{box-shadow:inset 0 0 0 2px var(--gelb)}
 .nz-neu svg{color:var(--gelb)}
+/* Datenstand (Haushalt, app.js dsKasten): je Quelle Punkt · Name (darunter Grund bzw. Hinweis) · „Stand vor …“. Ruhig: grüne Zeilen
+   gedämpft, Farbe nur am Punkt und bei Problemen; schmal bricht der Name um, die Zeit bleibt rechts stehen */
+.ds-l{display:grid}
+.ds-z{display:grid;grid-template-columns:8px minmax(0,1fr) auto;align-items:baseline;gap:0 10px;padding:5px 0;border-top:1px solid var(--rand);font-size:.84rem;color:var(--mu2)}
+.ds-z:first-child{border-top:0}
+.ds-z i{width:8px;height:8px;border-radius:50%;background:var(--ok);align-self:center}
+.ds-z.gelb i{background:var(--gelb)} .ds-z.rot i{background:var(--ba)} .ds-z.offen i{background:var(--mu);opacity:.6}
+.ds-n{min-width:0;overflow-wrap:anywhere}
+.ds-n small{display:block;font-size:.74rem;color:var(--mu)}
+.ds-z.gelb .ds-n,.ds-z.rot .ds-n{color:var(--ink)}
+.ds-z.gelb small,.ds-z.gelb .ds-t{color:var(--gelb)} .ds-z.rot small,.ds-z.rot .ds-t{color:var(--ba)}
+.ds-t{font-size:.76rem;color:var(--mu);white-space:nowrap;text-align:right}
+.ds-leer{margin:0;color:var(--mu2);font-size:.86rem}
+#ds-live-k{margin-top:14px}
 
 /* ---------- Toast, Gäste-WLAN, verärgerter Hausherr ---------- */
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:59;max-width:calc(100vw - 24px);background:#0f1b2d;color:#fff;padding:10px 12px 10px 16px;border-radius:14px;
@@ -1825,6 +1842,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <button type="button" class="pill" id="pill-fenster" hidden><i></i></button>
           <a class="pill" id="pill-rain" href="#wetter" hidden><i></i></a>
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
+          <!-- Datenstand: nur wenn eine Quelle des Datenabgleichs rot ist (app.js dsPille); antippen nennt die Gründe und öffnet „Haushalt“ -->
+          <button type="button" class="pill" id="pill-daten" hidden><i></i></button>
         </div>
         <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span></h3>
           <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Haushalt“, mit Rückgängig); die Bilder kommen von dort (app.js) -->
@@ -2043,7 +2062,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </div>
     </section>
 
-    <!-- HAUSHALT: links die Aufgaben (Haushalts-Rad) · rechts Futter und Klo, Notiz und Gäste-WLAN, dieses Gerät (Besuch, Abmelden).
+    <!-- HAUSHALT: links die Aufgaben (Haushalts-Rad) · rechts Futter und Klo, Notiz und Gäste-WLAN, dieses Gerät (Besuch, Abmelden), Datenstand.
          Kästen ohne sichtbaren Knopf fallen weg (index.html); ohne Licht-Passwort steht oben ein Hinweis (app.js hhKasten) -->
     <section class="seite s-haushalt" data-seite="haushalt" aria-label="Haushalt" hidden>
       <h2>Haushalt <small>Aufgaben, Katzen und Haus</small></h2>
@@ -2076,6 +2095,15 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <button type="button" class="hk" id="sp-besuch" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.5-6 9-6c1.6 0 3 .5 4.2 1.2M21 12s-3.5 6-9 6c-1.6 0-3-.5-4.2-1.2"/><path d="M4 20 20 4"/></svg><span><b>Besuch</b><small>Privates ausblenden</small></span></button>
             <button type="button" class="hk" id="sp-ab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 16l-4-4 4-4M6 12h10"/></svg><span><b>Gerät abmelden</b><small>PIN und Passwörter entfernen</small></span></button>
           </div>
+        </section>
+        <!-- Datenstand: je Quelle des Datenabgleichs (data/quellen.json) Punkt grün/gelb/rot (grau: noch kein Stand), „Stand vor …“,
+             Grund bzw. Hinweis; darunter, was dieses Gerät selbst live abruft (nur im Speicher der Seite). Nichts Privates – gleich
+             ohne PIN und im Besuchsmodus (app.js dsKasten) -->
+        <section class="box ds" id="datenstand" aria-label="Datenstand">
+          <div class="kopf"><h3>Datenstand</h3><span class="muted" id="ds-sum"></span></div>
+          <div class="ds-l" id="ds-l" role="list" aria-label="Quellen des Datenabgleichs"><p class="ds-leer">Lade …</p></div>
+          <h3 id="ds-live-k" hidden>Live auf diesem Gerät</h3>
+          <div class="ds-l" id="ds-live" role="list" aria-label="Live auf diesem Gerät"></div>
         </section>
       </div>
     </section>

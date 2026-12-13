@@ -27,13 +27,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # scheitert der Abruf, wird trotzdem gespeichert: der Datenstand (data/quellen.json) mit der Fehlerart; rot wird der
+      # Lauf erst im letzten Schritt
       - name: Fahrplan auswerten
+        id: soll
+        continue-on-error: true
+        timeout-minutes: 6
         run: python3 scripts/fetch_soll.py
       - name: Ergebnis speichern
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git add data/s4-soll.json
+          [ -f data/s4-soll.json ] && git add data/s4-soll.json
+          [ -f data/quellen.json ] && git add data/quellen.json
           AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0); echo "::add-mask::$AUTH"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
           werkzeug/git-speichern.sh "Soll-Fahrplan der S4" || { echo "::error::Fahrplan konnte nicht gespeichert werden"; exit 1; }
+      - name: Ergebnis bewerten
+        if: steps.soll.outcome == 'failure'
+        run: |
+          echo "::error::Soll-Fahrplan nicht geholt – der bisherige Stand bleibt (Fehlerart im Datenstand)"
+          exit 1

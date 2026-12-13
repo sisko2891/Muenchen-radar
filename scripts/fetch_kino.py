@@ -9,7 +9,7 @@ Der Filmzuschlag ergibt sich je Film aus dem Abstand der „ab“-Preise zur Pre
 3D-Vorstellungen werden nur gekennzeichnet (die Seite blendet sie aus). Im Dolby Cinema gibt es keine Premium-Sessel (Normalpreis).
 
 Aufruf:  fetch_kino.py                      -> von mathaeser.de laden
-         fetch_kino.py prog.html preise.html [JJJJ-MM-TT]  -> lokale Dateien (Test)
+         fetch_kino.py prog.html preise.html [JJJJ-MM-TT]  -> lokale Dateien (Test; Datenstand nur mit QUELLEN_DATEI)
 """
 import html
 import json
@@ -20,6 +20,8 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import datenstand
 
 BASE = "https://www.mathaeser.de/mm"
 OUT = Path(__file__).resolve().parent.parent / "data" / "kino.json"
@@ -219,41 +221,46 @@ def rechne(vs, p):
 
 
 def main():
-    if len(sys.argv) >= 3:
-        seiten = [Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")]
-        preis_html = Path(sys.argv[2]).read_text(encoding="utf-8", errors="replace")
-        heute = date.fromisoformat(sys.argv[3]) if len(sys.argv) > 3 else date.today()
-    else:
-        heute = datetime.now(ZoneInfo("Europe/Berlin")).date()
-        seiten = [get(BASE + "/programm")]
-        for extra in ("/programm/woche-2",):
+    jetzt = datetime.now(timezone.utc)
+    # Datenstand (data/quellen.json): Programm nicht lesbar oder zu wenige Vorstellungen -> Fehlerart; Preisliste nicht
+    # lesbar -> gelungen, aber mit Hinweis (es gelten die festen Preise)
+    with datenstand.Abruf("kino", jetzt, test=len(sys.argv) >= 3) as abruf:     # lokale Dateien: Test
+        if len(sys.argv) >= 3:
+            seiten = [Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")]
+            preis_html = Path(sys.argv[2]).read_text(encoding="utf-8", errors="replace")
+            heute = date.fromisoformat(sys.argv[3]) if len(sys.argv) > 3 else date.today()
+        else:
+            heute = datetime.now(ZoneInfo("Europe/Berlin")).date()
+            seiten = [get(BASE + "/programm")]
+            for extra in ("/programm/woche-2",):
+                try:
+                    seiten.append(get(BASE + extra))
+                except Exception as e:
+                    print("weitere Woche nicht abrufbar:", type(e).__name__)
             try:
-                seiten.append(get(BASE + extra))
+                preis_html = get(BASE + "/preise")
             except Exception as e:
-                print("weitere Woche nicht abrufbar:", type(e).__name__)
-        try:
-            preis_html = get(BASE + "/preise")
-        except Exception as e:
-            print("Preisliste nicht abrufbar:", type(e).__name__)
-            preis_html = ""
-    p, quelle = preisliste(preis_html)
-    if quelle == "fest" and len(sys.argv) < 3:   # fällt im Lauf auf, statt still mit alten Preisen weiterzurechnen
-        print("::warning::Kino: Preisliste nicht lesbar – es gelten die festen Werte im Skript (Stand prüfen)")
-    vs, seen = [], set()
-    for s in seiten:
-        for x in parse(s, heute):
-            if x["id"] not in seen:
-                seen.add(x["id"])
-                vs.append(x)
-    if len(vs) < 20:
-        raise SystemExit(f"nur {len(vs)} Vorstellungen gelesen – alte Datei bleibt")
-    out, zaehl, zuschlag = rechne(vs, p)
-    out.sort(key=lambda x: (x["d"], x["z"], x["t"]))
-    OUT.write_text(json.dumps({"stand": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "preisliste": quelle,
-                               "zuschlag_premium": p["premium"], "mathaeser": out}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"Mathäser: {len(out)} Vorstellungen, {len({x['t'] for x in out})} Filme, Tage {out[0]['d']} bis {out[-1]['d']} | Preisliste {quelle} |",
-          dict(zaehl), "| Filme mit Zuschlag:", sum(1 for v in zuschlag.values() if v > 0))
-
+                print("Preisliste nicht abrufbar:", type(e).__name__)
+                preis_html = ""
+        p, quelle = preisliste(preis_html)
+        if quelle == "fest" and len(sys.argv) < 3:   # fällt im Lauf auf, statt still mit alten Preisen weiterzurechnen
+            print("::warning::Kino: Preisliste nicht lesbar – es gelten die festen Werte im Skript (Stand prüfen)")
+        vs, seen = [], set()
+        for s in seiten:
+            for x in parse(s, heute):
+                if x["id"] not in seen:
+                    seen.add(x["id"])
+                    vs.append(x)
+        if len(vs) < 20:
+            abruf.fehler("format")
+            raise SystemExit(f"nur {len(vs)} Vorstellungen gelesen – alte Datei bleibt")
+        out, zaehl, zuschlag = rechne(vs, p)
+        out.sort(key=lambda x: (x["d"], x["z"], x["t"]))
+        OUT.write_text(json.dumps({"stand": jetzt.strftime("%Y-%m-%dT%H:%M:%SZ"), "preisliste": quelle,
+                                   "zuschlag_premium": p["premium"], "mathaeser": out}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"Mathäser: {len(out)} Vorstellungen, {len({x['t'] for x in out})} Filme, Tage {out[0]['d']} bis {out[-1]['d']} | Preisliste {quelle} |",
+              dict(zaehl), "| Filme mit Zuschlag:", sum(1 for v in zuschlag.values() if v > 0))
+        abruf.ok(anzahl=len(out), hinweis="Preisliste nicht lesbar – feste Preise" if quelle == "fest" else None)
 
 if __name__ == "__main__":
     main()

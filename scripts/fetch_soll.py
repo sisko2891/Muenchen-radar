@@ -5,13 +5,15 @@ Der S4-Zähler (Dienst daten/) gleicht jede gezählte Fahrt damit ab: Eine Fahrt
 die MVG aber nie angezeigt hat, zählt als ausgefallen („fehlte“) – außer während einer angekündigten Baustelle.
 
 Aufruf:  fetch_soll.py              -> Feed vom MVV laden
-         fetch_soll.py datei.zip    -> lokale Datei verwenden (Test)
+         fetch_soll.py datei.zip    -> lokale Datei verwenden (Test; Datenstand nur mit QUELLEN_DATEI)
 Daten: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY 4.0.
 """
 import csv, io, json, re, sys, urllib.request, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import datenstand
 
 URL = "https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/gesamt_gtfs.zip"
 OUT = Path(__file__).resolve().parent.parent / "data" / "s4-soll.json"
@@ -108,27 +110,31 @@ def auswerten(roh, heute):
 
 
 def main():
-    roh, geaendert = laden()
-    heute = datetime.now(timezone.utc).astimezone(BERLIN).date()
-    d = auswerten(roh, heute)
-    if geaendert:
+    jetzt = datetime.now(timezone.utc)
+    # Datenstand (data/quellen.json): „s4-soll“ – „unverändert“ zählt als gelungen; jeder Abbruch (Netz, HTTP, zu groß,
+    # S4 fehlt, zu wenige Fahrten) mit seiner Fehlerart
+    with datenstand.Abruf("s4-soll", jetzt, test=len(sys.argv) > 1) as abruf:   # lokale Datei: Test
+        roh, geaendert = laden()
+        heute = jetzt.astimezone(BERLIN).date()
+        d = auswerten(roh, heute)
+        if geaendert:
+            try:
+                d["stand"] = datetime.strptime(geaendert, "%a, %d %b %Y %H:%M:%S %Z").strftime("%Y-%m-%d")
+            except ValueError:
+                pass
+        alt = None
         try:
-            d["stand"] = datetime.strptime(geaendert, "%a, %d %b %Y %H:%M:%S %Z").strftime("%Y-%m-%d")
-        except ValueError:
+            alt = json.loads(OUT.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             pass
-    alt = None
-    try:
-        alt = json.loads(OUT.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
-    if alt == d:
-        print("Soll-Fahrplan unverändert")
-        return
-    OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    n = sum(len(v) for v in d["tage"].values())
-    print(f"Soll-Fahrplan gespeichert: {len(d['tage'])} Tage, {n} Fahrten, Version {d['version'] or '?'}")
-
+        n = sum(len(v) for v in d["tage"].values())
+        abruf.ok(anzahl=n)
+        if alt == d:
+            print("Soll-Fahrplan unverändert")
+            return
+        OUT.parent.mkdir(exist_ok=True)
+        OUT.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        print(f"Soll-Fahrplan gespeichert: {len(d['tage'])} Tage, {n} Fahrten, Version {d['version'] or '?'}")
 
 if __name__ == "__main__":
     main()

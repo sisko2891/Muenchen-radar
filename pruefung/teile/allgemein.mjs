@@ -282,7 +282,9 @@ async function dauerbetrieb(p) {
   let ab = s.abrufe.length;
   await s.zeit(STD);
   const h1 = zaehlen(s, ab), jeStunde = { "www.mvg.de/api/bgw-pt/v3/messages?laufend": 30, "api.open-meteo.com/v1/forecast": 4, "air-quality-api.open-meteo.com/v1/air-quality": 2,
-    "api.brightsky.dev/alerts": 6, "api.brightsky.dev/radar": 6, "/": 1, "/data/programm.json": 1, "/data/kino.json": 1, "/data/pollen.json": 1, "/data/ferien.json": 1, "kntkapi.apps.stroeermb.de/api/cinema/3209/": 1, "kntkapi.apps.stroeermb.de/api/cinema/1081/": 1 };
+    "api.brightsky.dev/alerts": 6, "api.brightsky.dev/radar": 6, "/": 1, "/data/programm.json": 1, "/data/kino.json": 1, "/data/pollen.json": 1, "/data/ferien.json": 1, "kntkapi.apps.stroeermb.de/api/cinema/3209/": 1, "kntkapi.apps.stroeermb.de/api/cinema/1081/": 1,
+    // Datenstand alle 15 min: zuerst aus dem Projekt, das hier fehlt (404) – dann die Fassung der Seite
+    "raw.githubusercontent.com/sisko2891/main/data/quellen.json": 4, "/data/quellen.json": 4 };
   p.wahr(`Takt je Stunde: Abfahrten alle 30 s (${h1["www.mvg.de/api/bgw-pt/v3/departures"]} Abrufe)`, [120, 121].includes(h1["www.mvg.de/api/bgw-pt/v3/departures"]));
   for (const [k, n] of Object.entries(jeStunde)) p.eq(`Takt je Stunde: ${k}`, h1[k] || 0, n);
   // alle Meldungen (auch geplante): gedacht alle 30 min, geprüft im 2-min-Takt der laufenden Meldungen – ein oder zwei Abrufe je Stunde
@@ -292,8 +294,8 @@ async function dauerbetrieb(p) {
   const gross1 = await s.js(() => ({ zeitgeber: __uhr.zahl(), knoten: document.querySelectorAll("*").length }));
   await s.zeit(3 * STD);
   const h6 = zaehlen(s, ab);
-  p.eq("Takt in 4 Stunden: laufende Meldungen alle 2 min, Wetter alle 15 min, Luft alle 30 min, Warnungen und Radar (Aubing) alle 10 min, eigene Fassung stündlich",
-    ["www.mvg.de/api/bgw-pt/v3/messages?laufend", "api.open-meteo.com/v1/forecast", "air-quality-api.open-meteo.com/v1/air-quality", "api.brightsky.dev/alerts", "api.brightsky.dev/radar", "/"].map(k => h6[k] || 0), [120, 16, 8, 24, 24, 4]);
+  p.eq("Takt in 4 Stunden: laufende Meldungen alle 2 min, Wetter alle 15 min, Luft alle 30 min, Warnungen und Radar (Aubing) alle 10 min, eigene Fassung stündlich, Datenstand alle 15 min",
+    ["www.mvg.de/api/bgw-pt/v3/messages?laufend", "api.open-meteo.com/v1/forecast", "air-quality-api.open-meteo.com/v1/air-quality", "api.brightsky.dev/alerts", "api.brightsky.dev/radar", "/", "raw.githubusercontent.com/sisko2891/main/data/quellen.json"].map(k => h6[k] || 0), [120, 16, 8, 24, 24, 4, 16]);
   p.wahr("Takt in 4 Stunden: Abfahrten alle 30 s", Math.abs(h6["www.mvg.de/api/bgw-pt/v3/departures"] - 480) <= 2);
   p.eq("Dauerbetrieb: in 4 Stunden kein Abruf bei einem der eigenen Dienste (ohne Passwort)", s.an(/workers\.dev/).length, 0);
   await bis(s, berlin(2027, 1, 14, 0, 7, 20));   // unter Last hält die Uhr während der Abrufe kurz an – auf die volle Minute nachziehen
@@ -332,6 +334,17 @@ async function selbsttestHinweis(p) {
   await s.tippe("#pill-selbst");
   p.eq("Selbsttest: Antippen nennt höchstens 10 und den Rest als Zahl", await s.text("#toast-t"), Array.from({ length: 10 }, (_, i) => "Punkt " + i).join(" · ") + " · und 3 weitere");
   await s.zu();
+  // Datenquellen (daten-…) zeigt der Datenstand selbst, nach der Uhr – der Selbsttest wiederholt sie nicht eine Woche lang
+  s = await mit(selbsttest(u - 2 * TAG, [{ k: "seite", ok: true, text: "Seite erreichbar" }, { k: "daten-baeder", ok: false, text: "Bäder-Auslastung: seit 3 h nicht aktuell" },
+    { k: "daten-pr", ok: false, text: "P+R-Auslastung: Format der Quelle geändert?" }]));
+  p.eq("Selbsttest nur mit nicht aktuellen Datenquellen (daten-…): kein Hinweis", await pille(s), null);
+  await s.zu();
+  s = await mit(selbsttest(u - 2 * TAG, [{ k: "daten-pr", ok: false, text: "P+R-Auslastung: seit 2 h nicht aktuell" }, { k: "heizung", ok: false, text: "Heizung: Anmeldung abgelaufen" },
+    { k: "datenstand", ok: false, text: "Datenstand der Quellen fehlt oder ist nicht lesbar" }]));
+  p.eq("Selbsttest mit Datenquelle und anderen Problemen: zählt nur die anderen (auch „Datenstand fehlt“)", await pille(s), ["Selbsttest: 2 Probleme", "pill bad"]);
+  await s.tippe("#pill-selbst");
+  p.eq("Selbsttest: Antippen nennt die Datenquelle nicht", await s.text("#toast-t"), "Heizung: Anmeldung abgelaufen · Datenstand der Quellen fehlt oder ist nicht lesbar");
+  await s.zu();
   s = await mit(selbsttest(u - 12 * TAG, [{ k: "licht", ok: false, text: "Licht: " + "sehr langer Text ".repeat(20) }]), { breite: 390, hoehe: 844 });
   p.eq("Selbsttest mit einem Problem: Einzahl (geht vor „überfällig“)", await pille(s), ["Selbsttest: 1 Problem", "pill bad"]);
   await s.tippe("#pill-selbst");
@@ -357,7 +370,7 @@ async function selbsttestHinweis(p) {
   }
   // wo Bänder und Hinweise stehen: Unwetter (rot) als Band nur auf der Übersicht, mit Text oben auf „Wetter“, sonst nirgends
   s = await mit(selbsttest(u - 2 * TAG, [{ k: "heizung", ok: false, text: "Heizung: Anmeldung abgelaufen" }]), { welt: { warnungen: [warnung(u)] } });
-  const HINWEISE = ["#warnung", "#wx-hinweis", "#wx-warn", "#pill-selbst", "#sa-band", "#nz", "#lueft", "#pill-fenster", "#toast", "#night", "#grr"];
+  const HINWEISE = ["#warnung", "#wx-hinweis", "#wx-warn", "#pill-selbst", "#pill-daten", "#sa-band", "#nz", "#lueft", "#pill-fenster", "#toast", "#night", "#grr"];
   const sichtbare = async () => { const l = []; for (const h of HINWEISE) if (await s.sichtbar(h)) l.push(h); return l.join(" "); };
   for (const r of REITER) {
     await auf(s, r);
@@ -399,10 +412,12 @@ async function ausfall(p) {
 
   // Quellen antworten, aber unbrauchbar: Die Seite darf an keiner Antwort scheitern (s.zu prüft „keine Fehler in der Seite“)
   const unsinn = { "Fehler 500": { status: 500, text: "Internal Server Error" }, "kein JSON": { text: "<html><body>Wartung</body></html>" }, "leeres Objekt": { json: {} }, "Liste aus Unsinn": { json: [null, 7, "x", {}, []] },
-    "falsche Formen": { json: { url: 7, current: "x", hourly: { time: "x", temperature_2m: 5 }, daily: 3, alerts: {}, kinoevents: "x", bergson: 3, tage: [], punkte: {}, t: 5, z: 3, k: 1, baeder: 5, movies: {}, showtimes: 1, stand: [], mathaeser: 5, ferien: "x", seit: {} } },
+    "falsche Formen": { json: { url: 7, current: "x", hourly: { time: "x", temperature_2m: 5 }, daily: 3, alerts: {}, kinoevents: "x", bergson: 3, tage: [], punkte: {}, t: 5, z: 3, k: 1, baeder: 5, movies: {}, showtimes: 1, stand: [], mathaeser: 5, ferien: "x", seit: {}, quellen: 5 } },
     "halbe Formen": { json: { url: dienstAdresse("daten"), current: {}, hourly: { time: [], temperature_2m: [] }, daily: { time: [null], temperature_2m_max: ["x"], temperature_2m_min: [{}] }, alerts: [null, 5, { severity: "severe" }, { severity: "constructor" }],
       kinoevents: [null, { titel: 5 }, { titel: "Chorprobe", termine: [null, { tag: 5 }, { tag: "2027-01-13", zeiten: "x" }] }],
-      bergson: [null, { titel: "Chorprobe", tag: 3 }, { titel: "Probe", tag: "2027-01-13", rubriken: "x", von: 5, bis: "25:00" }], tage: { "2027-01-13": "x" }, punkte: [null], z: { 7: null, 30: 5, alle: "x" }, wochen: "x", movies: [null], showtimes: [null, {}], baeder: [null, {}], bereiche: [], letzter: 5 } } };
+      bergson: [null, { titel: "Chorprobe", tag: 3 }, { titel: "Probe", tag: "2027-01-13", rubriken: "x", von: 5, bis: "25:00" }], tage: { "2027-01-13": "x" }, punkte: [null], z: { 7: null, 30: 5, alle: "x" }, wochen: "x", movies: [null], showtimes: [null, {}], baeder: [null, {}], bereiche: [], letzter: 5,
+      quellen: { a: null, b: { name: "B", grenze: { tag: "x" } }, c: { name: "C", grenze: { tag: 60, nacht: 5 } }, d: { name: "D", grenze: { tag: 60 }, versuch: 5, erfolg: "gestern", ok: "ja", serie: "x", fehler: {}, reiter: 7, hinweis: [] },
+        e: { name: "E", reiter: "constructor", grenze: { tag: 60 }, versuch: "2027-01-13T09:00:00Z", ok: false, fehler: "__proto__", code: "x" } } } } };
   for (const [name, antwort] of Object.entries(unsinn)) {
     s = await p.seite({ quellen: [[NUR_SEITE, antwort]] });
     await s.zeit(6 * SEK);
@@ -410,6 +425,7 @@ async function ausfall(p) {
     for (const r of REITER) { await auf(s, r); if ((await stand(s)).offen !== r) alle = false; }
     await s.zeit(31 * SEK);
     p.eq(`Unbrauchbare Antworten (${name}): alle Seiten lassen sich öffnen, die Uhr läuft`, [alle, await s.text("#clock")], [true, "10:30"]);
+    p.eq(`Unbrauchbare Antworten (${name}): Datenstand ohne „undefined“, „NaN“ oder „null“`, /undefined|NaN|\bnull\b|\[object/.test(await s.js(() => document.querySelector("#datenstand").textContent)), false);
     await s.zu();
   }
 }

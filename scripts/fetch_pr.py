@@ -28,13 +28,15 @@ Das Protokoll nennt nur Anzahlen und Fehlerarten, keine Anlagen.
 Aufruf:  fetch_pr.py              -> von der Schnittstelle
          fetch_pr.py --test DIR   -> Antworten aus DIR/<Code>.json (Test)
 Umgebung (nur Test): PR_OUT (Zielordner statt data/; dort auch ferien.json und ereignisse.json), PR_JETZT (Zeitpunkt, ISO,
-Ortszeit München)
+Ortszeit München). Datenstand beim Test: QUELLEN_DATEI, sonst PR_OUT/quellen.json, sonst nichts (nie data/quellen.json)
 """
-import bisect, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import bisect, builtins, contextlib, http.client, json, math, os, re, socket, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import datenstand
 
 OUT = Path(os.environ.get("PR_OUT") or Path(__file__).resolve().parent.parent / "data")
 API = "https://statistik.parkundride.de/api/auslastung/"
@@ -256,6 +258,23 @@ def fehlerart(e):
     if isinstance(e, (ValueError, TypeError, KeyError)):
         return "Antwort unlesbar"
     return type(e).__name__
+
+
+def datenstand_fehler(fehler):
+    """{Fehlerart: Anzahl} aus abrufen() -> (Fehlerart, HTTP-Status) für den Datenstand: die häufigste Art ohne die Abbrüche"""
+    arten = sorted(((n, k) for k, n in fehler.items() if not k.startswith("Abbruch")), key=lambda x: (-x[0], x[1]))
+    if not arten:
+        return "intern", None
+    k = arten[0][1]
+    m = re.fullmatch(r"HTTP (\d{3})", k)
+    if m:
+        return "http", int(m.group(1))
+    # sonst Name der Ausnahme – eingebaut (ConnectionResetError) oder aus http.client, ssl, socket (RemoteDisconnected,
+    # IncompleteRead, SSLError): Verbindungsfehler sind „netz“, wie datenstand.fehlerart sie einordnet
+    art = next((x for x in (getattr(mod, k, None) for mod in (builtins, http.client, ssl, socket, urllib.error)) if isinstance(x, type)), None)
+    if k in ("Zeitüberschreitung", "Netz") or (art is not None and issubclass(art, (OSError, http.client.HTTPException))):
+        return "netz", None
+    return ("format", None) if k == "Antwort unlesbar" else ("intern", None)
 
 
 def abrufen():
@@ -843,28 +862,38 @@ def main():
     alt = lesen(OUT / "pr.json", {})
     letzte = letzte_minute(zeit)
     neu = {}
-    if letzte is not None and zeit.hour * 60 + zeit.minute - letzte < ABSTAND:
-        if alt.get("v") == 1:
-            print(f"letzter Wert jünger als {ABSTAND} min – nichts abgefragt, nichts geschrieben")
-            return
-    else:
-        neu, fehler = abrufen()
-        werte = {k: {"wert": a["belegt"] if gueltig(a, zeit) else None, "gesamt": a["gesamt"], "p": a["p"]} for k, a in neu.items()}
-        ok = sum(1 for w in werte.values() if w["wert"] is not None)
-        print(f"P+R: {len(ANLAGEN)} Anlagen – {ok} gültige Werte, {len(neu) - ok} ohne gültigen Wert (zu alt oder unplausibel),",
-              sum(fehler.values()), "Fehler")
-        if fehler:
-            print("Fehlerarten:", ", ".join(f"{k} ×{n}" for k, n in sorted(fehler.items())))
-        if not neu:
-            raise SystemExit("keine Anlage lesbar – alte Daten bleiben")
-        gespeichert = mitschreiben(werte, zeit)
-        print("Rohverlauf:", "Wert gespeichert" if gespeichert else "nichts Gültiges – nichts gespeichert")
-        if not gespeichert and alt.get("v") == 1:
-            print("nichts Neues – nichts geschrieben")
-            return
-    daten = auswerten(zeit, neu, alt)
-    schreiben(OUT / "pr.json", daten)
-    print("gespeichert:", len(daten["anlagen"]), "Anlagen,", len(daten["ereignisse"]), "Ereignisse in den nächsten", VORSCHAU, "Tagen")
+    # Datenstand (data/quellen.json): „pr“ gilt als gelungen ab einer Anlage mit gültigem Wert; nur veraltete Zeiten
+    # -> „zu_alt“, sonst unbrauchbar -> „format“; gar keine Antwort -> die häufigste Fehlerart der Abrufe. Der Versuch bleibt
+    # offen, bis pr.json geschrieben ist – stürzt die Auswertung danach ab, steht dort kein Erfolg, sondern „intern“.
+    with contextlib.ExitStack() as stapel:
+        if letzte is not None and zeit.hour * 60 + zeit.minute - letzte < ABSTAND:
+            if alt.get("v") == 1:
+                print(f"letzter Wert jünger als {ABSTAND} min – nichts abgefragt, nichts geschrieben")
+                return
+        else:
+            abruf = stapel.enter_context(datenstand.Abruf("pr", zeit, OUT, test=TEST is not None))
+            neu, fehler = abrufen()
+            werte = {k: {"wert": a["belegt"] if gueltig(a, zeit) else None, "gesamt": a["gesamt"], "p": a["p"]} for k, a in neu.items()}
+            ok = sum(1 for w in werte.values() if w["wert"] is not None)
+            print(f"P+R: {len(ANLAGEN)} Anlagen – {ok} gültige Werte, {len(neu) - ok} ohne gültigen Wert (zu alt oder unplausibel),",
+                  sum(fehler.values()), "Fehler")
+            if fehler:
+                print("Fehlerarten:", ", ".join(f"{k} ×{n}" for k, n in sorted(fehler.items())))
+            if not neu:
+                abruf.fehler(*datenstand_fehler(fehler))
+                raise SystemExit("keine Anlage lesbar – alte Daten bleiben")
+            if ok:
+                abruf.ok(anzahl=ok, hinweis=f"{ok} von {len(ANLAGEN)} Anlagen mit gültigem Wert" if ok < len(ANLAGEN) else None)
+            else:
+                abruf.fehler("zu_alt" if any(a["zeit"] is not None and seit(zeit, a["zeit"]) > timedelta(minutes=ALT) for a in neu.values()) else "format")
+            gespeichert = mitschreiben(werte, zeit)
+            print("Rohverlauf:", "Wert gespeichert" if gespeichert else "nichts Gültiges – nichts gespeichert")
+            if not gespeichert and alt.get("v") == 1:
+                print("nichts Neues – nichts geschrieben")
+                return
+        daten = auswerten(zeit, neu, alt)
+        schreiben(OUT / "pr.json", daten)
+        print("gespeichert:", len(daten["anlagen"]), "Anlagen,", len(daten["ereignisse"]), "Ereignisse in den nächsten", VORSCHAU, "Tagen")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ Aufbau: {stand, quellen: {kinoevents|bergson: {ok, anzahl | fehler}}, kinoevents
   bergson:    {id, titel, unter, tag "JJJJ-MM-TT", von "HH:MM", bis "HH:MM", ort, rubriken [...], url, karten, hinweis}
 Fällt eine Quelle aus (oder liefert sie plötzlich nichts), bleibt ihr letzter Stand – ohne Vergangenes – stehen.
 """
+import contextlib
 import html
 import json
 import re
@@ -14,6 +15,8 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import datenstand
 
 OUT = Path(__file__).resolve().parent.parent / "data" / "programm.json"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
@@ -204,24 +207,31 @@ def main():
     alt_kino, alt_bg = liste("kinoevents", _gueltig_kino), liste("bergson", _gueltig_bergson)
     ab = heute().isoformat()
     quellen, daten = {}, {}
-    for name, holen, bisher in (("kinoevents", lambda: fetch_kinoevents({e["id"]: e for e in alt_kino}), alt_kino), ("bergson", fetch_bergson, alt_bg)):
-        try:
-            neu = holen()
-            if not neu and bisher:
-                raise RuntimeError("0 Einträge gelesen (Seite geändert?) – der letzte Stand bleibt")
-            quellen[name] = {"ok": True, "anzahl": len(neu)}
-            daten[name] = neu
-        except Exception as e:
-            print(name, "FEHLER", e, file=sys.stderr)
-            quellen[name] = {"ok": False, "fehler": str(e)[:200]}
-            daten[name] = bisher
-    kino = [x for x in (_kommend_kino(e, ab) for e in daten["kinoevents"]) if x]
-    kino.sort(key=lambda e: (e["termine"][0]["tag"] if e["termine"] else "9999", e["titel"]))
-    bergson = sorted((e for e in daten["bergson"] if e["tag"] >= ab), key=lambda e: (e["tag"], e.get("von") or "", e["titel"]))
-    OUT.parent.mkdir(exist_ok=True)
-    # ohne Einrückung: die Seite lädt diese Datei stündlich
-    OUT.write_text(json.dumps({"stand": stand, "quellen": quellen, "kinoevents": kino, "bergson": bergson}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"Programm gespeichert: {len(kino)} Kino-Events, {len(bergson)} Termine im Bergson", quellen)
+    # Datenstand (data/quellen.json): je Quelle Zeitpunkt, Erfolg oder neutrale Fehlerart; die Versuche bleiben offen, bis
+    # programm.json geschrieben ist (stürzt es vorher ab, steht dort kein Erfolg, sondern „intern“)
+    with contextlib.ExitStack() as stapel:
+        for name, schluessel, holen, bisher in (("kinoevents", "kino-events", lambda: fetch_kinoevents({e["id"]: e for e in alt_kino}), alt_kino),
+                                                ("bergson", "bergson", fetch_bergson, alt_bg)):
+            abruf = stapel.enter_context(datenstand.Abruf(schluessel, NOW))
+            try:
+                neu = holen()
+                if not neu and bisher:
+                    raise datenstand.Leer("0 Einträge gelesen (Seite geändert?) – der letzte Stand bleibt")
+                quellen[name] = {"ok": True, "anzahl": len(neu)}
+                daten[name] = neu
+                abruf.ok(anzahl=len(neu))
+            except Exception as e:
+                print(name, "FEHLER", e, file=sys.stderr)
+                quellen[name] = {"ok": False, "fehler": str(e)[:200]}
+                daten[name] = bisher
+                abruf.ausnahme(e)
+        kino = [x for x in (_kommend_kino(e, ab) for e in daten["kinoevents"]) if x]
+        kino.sort(key=lambda e: (e["termine"][0]["tag"] if e["termine"] else "9999", e["titel"]))
+        bergson = sorted((e for e in daten["bergson"] if e["tag"] >= ab), key=lambda e: (e["tag"], e.get("von") or "", e["titel"]))
+        OUT.parent.mkdir(exist_ok=True)
+        # ohne Einrückung: die Seite lädt diese Datei stündlich
+        OUT.write_text(json.dumps({"stand": stand, "quellen": quellen, "kinoevents": kino, "bergson": bergson}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"Programm gespeichert: {len(kino)} Kino-Events, {len(bergson)} Termine im Bergson", quellen)
 
 
 if __name__ == "__main__":
