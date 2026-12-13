@@ -1,6 +1,6 @@
 {"v":1,"quellen":{
 "baeder":
-{"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8},"versuch":"2026-12-13T20:38:22Z","erfolg":"2026-12-13T20:38:22Z","ok":true,"serie":0,"anzahl":26},
+{"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8},"versuch":"2026-12-13T20:53:19Z","erfolg":"2026-12-13T20:53:19Z","ok":true,"serie":0,"anzahl":25},
 "baeder-seiten":
 {"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2026-12-13T20:08:22Z","erfolg":"2026-12-13T20:08:22Z","ok":true,"serie":0,"anzahl":2},
 "bergson":
@@ -26,7 +26,7 @@
 "pollen":
 {"name":"Pollenflug","reiter":"wetter","grenze":{"tag":1440},"versuch":"2026-12-13T20:13:43Z","erfolg":"2026-12-13T20:13:43Z","ok":true,"serie":0,"anzahl":3},
 "pr":
-{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2026-12-13T20:38:24Z","erfolg":"2026-12-13T20:38:24Z","ok":true,"serie":0,"anzahl":11},
+{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2026-12-13T20:53:21Z","erfolg":"2026-12-13T20:53:21Z","ok":true,"serie":0,"anzahl":11},
 "s4-soll":
 {"name":"S4-Sollfahrplan","reiter":"s4","grenze":{"tag":21600}}
 }}
