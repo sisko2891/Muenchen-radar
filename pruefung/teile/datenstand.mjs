@@ -11,7 +11,7 @@ import { datei, wetter } from "../welt.mjs";
 
 const SEK = 1e3, MIN = 60e3, STD = 3600e3, TAG = 864e5;
 const VORLAGE = JSON.parse(readFileSync(join(WURZEL, "pruefung/vorlagen/quellen-beispiel.json"), "utf8"));
-// die Fassung im Projekt: Adresse wie js/app.js (DS_ROH) sie aus der Seitenadresse ableitet
+// die Fassung im Projekt: Adresse wie js/app/datenstand.js (DS_ROH) sie aus der Seitenadresse ableitet
 const ROH = /^https:\/\/raw\.githubusercontent\.com\/sisko2891\/Muenchen-radar\/main\/data\/quellen\.json$/;
 const SEITE = "/Muenchen-radar/data/quellen.json";
 const XSS = '<img src=x onerror="window.__xss=1">';

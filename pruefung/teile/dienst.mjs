@@ -6,7 +6,7 @@ import { datei, dienstAdresse, berlinTag, tagPlus } from "../welt.mjs";
 export const PIN = "pin-0000-erfunden", KAL_PASS = "passwort-1-kalender", WEG_PASS = "passwort-1-weg";
 const RUNDEN = 600_000;
 const merkS = new Map();
-// Zugangsschlüssel (hex): PBKDF2-SHA256 über das Geheimnis, Salz = fester Text je Ablage (zugangKey in js/app.js)
+// Zugangsschlüssel (hex): PBKDF2-SHA256 über das Geheimnis, Salz = fester Text je Ablage (zugangKey in js/app/speicher.js)
 export function zugangSchluessel(geheim, name) {
   const k = name + "\n" + geheim;
   if (!merkS.has(k)) merkS.set(k, pbkdf2Sync(geheim, "katzingers-castle/zugang/v1/" + name, RUNDEN, 32, "sha256").toString("hex"));

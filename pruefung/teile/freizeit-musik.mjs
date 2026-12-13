@@ -73,7 +73,7 @@ const tipp = async (s, wahl, x, y) => {
   if (wahl) ({ x, y } = await s.js((w, fx) => { const b = document.querySelector(w).getBoundingClientRect(); return { x: b.x + b.width * fx, y: b.y + b.height / 2 }; }, wahl, x ?? 0.5));
   await s.cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await s.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 };
-// die Abfrage der Seite ist durch (muLaedt/muBusy/muSBusy sind Merker in app.js – nur zum Abwarten gelesen, es gibt dafür nichts Sichtbares)
+// die Abfrage der Seite ist durch (muLaedt/muBusy/muSBusy sind Merker in app/musik.js – nur zum Abwarten gelesen, es gibt dafür nichts Sichtbares)
 const still = s => s.warte(() => !muLaedt && !muBusy && !muSBusy, { was: "Musik: Abruf fertig" });
 const start = async (s, ms = 3000) => { await s.zeit(ms); await still(s); };     // die erste Abfrage läuft 2,5 s nach dem Laden
 const kasten = s => s.js(() => { const b = document.querySelector("#musik"); return b.hidden ? null : [...b.querySelectorAll("#mu-box > *, #mu-msg:not([hidden])")].map(e => e.textContent.replace(/\s+/g, " ").trim()); });

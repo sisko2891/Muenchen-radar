@@ -4,6 +4,8 @@ node_modules/
 .wrangler/
 .dev.vars
 _site/
+# wird aus js/app/ zusammengefügt (pruefung/app.mjs) – nie ins Projekt
+/js/app.js
 # nie ins öffentliche Projekt: lokale Zugangsdaten, verschlüsselte Ablagen, Berichte und Zwischenstände
 .env*
 *.enc.json

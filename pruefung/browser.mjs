@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, rmSync, readFileSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join, normalize, extname, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appText } from "./app.mjs";
 
 export const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const HERKUNFT = "https://sisko2891.github.io";          // die Seite läuft unter ihrer echten Adresse (CSP, Herkunft)
@@ -155,7 +156,9 @@ async function seiteOeffnen(b, { quellen = [], breite = 1180, hoehe = 820, uhr =
     if (a === undefined && url.href.startsWith(BASIS)) {
       const pfad = decodeURIComponent(url.pathname.slice(new URL(BASIS).pathname.length)) || "index.html";
       const datei = normalize(join(WURZEL, pfad));
-      if (VON_PLATTE.test(pfad) && datei.startsWith(WURZEL) && existsSync(datei) && statSync(datei).isFile())
+      // js/app.js gibt es im Projekt nicht: zusammengefügt aus den Teilen in js/app/, wie beim Veröffentlichen (pruefung/app.mjs)
+      if (pfad === "js/app.js") a = { status: 200, kopf: { "content-type": ARTEN[".js"] }, text: appText() };
+      else if (VON_PLATTE.test(pfad) && datei.startsWith(WURZEL) && existsSync(datei) && statSync(datei).isFile())
         a = { status: 200, kopf: { "content-type": ARTEN[extname(datei)] || "application/octet-stream" }, bytes: readFileSync(datei) };
       else a = { status: 404, text: "fehlt" };
     }

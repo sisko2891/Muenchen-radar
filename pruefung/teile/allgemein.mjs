@@ -46,14 +46,14 @@ const soll = (r, hash = "#" + r) => ({ hash, seite: r, offen: r, aktiv: r });
 const wo = async s => (await stand(s)).seite;
 
 // ---------- nachgestellte Quellen
-// Abfahrt der S4, wie sie die MVG liefert (Form aus js/app.js: loadDeps, renderDeps)
+// Abfahrt der S4, wie sie die MVG liefert (Form aus js/app/s4.js: loadDeps, renderDeps)
 const fahrt = (t, o = {}) => ({ plannedDepartureTime: t, realtime: true, delayInMinutes: 0, realtimeDepartureTime: t, transportType: "SBAHN", label: "S4", network: "ddb", trainType: "",
   destination: "Ebersberg", cancelled: false, sev: false, platform: 2, platformChanged: false, messages: [], infos: [], occupancy: "UNKNOWN", stopPointGlobalId: "de:09162:1710:2:2", ...o });
 // alle 20 min eine S4, nur kommende (wie die MVG) – jetzt = Uhr der Seite
 const abfahrten = jetzt => [0, 1, 2, 3, 4].map(i => fahrt((Math.floor(jetzt / (20 * MIN)) + i) * 20 * MIN + 4 * MIN)).filter(d => d.plannedDepartureTime > jetzt).slice(0, 4);
 const ADRESSEN = ["daten", "heizung", "licht", "weg", "sauger", "musik"].map(n => datei(n, { url: dienstAdresse(n) }));
 const selbsttest = (t, punkte = [], ok = !punkte.some(x => x.ok === false)) => datei("selbsttest", { t: iso(t), ok, punkte });
-// amtliche Warnung, wie Bright Sky sie liefert (Felder aus js/app.js: warnungBerechnen)
+// amtliche Warnung, wie Bright Sky sie liefert (Felder aus js/app/warnung.js: warnungBerechnen)
 const warnung = (uhr, o = {}) => ({ id: 1, alert_id: "erfunden-1", effective: iso(uhr - STD), onset: iso(uhr - STD), expires: iso(uhr + 6 * STD), category: "met", urgency: "immediate", severity: "severe", certainty: "likely",
   event_de: "ORKANBÖEN", headline_de: "Amtliche UNWETTERWARNUNG vor ORKANBÖEN", description_de: "Es treten Orkanböen bis 120 km/h auf.", instruction_de: "Aufenthalt im Freien vermeiden.", ...o });
 // Welt, in der alles antwortet (Adressdateien der Dienste da, aber kein Passwort auf dem Gerät): für Dauerbetrieb und CSP.
@@ -170,7 +170,7 @@ async function auslastung(p) {
   await s.zu();
 }
 
-// ---------- nach 2 min ohne Bedienung zurück zur Übersicht (Takt alle 15 s; Regel: inBedienung in js/app.js)
+// ---------- nach 2 min ohne Bedienung zurück zur Übersicht (Takt alle 15 s; Regel: inBedienung in js/app/wand.js)
 async function ruecksprung(p) {
   let s = await p.seite({ hash: "s4", quellen: [datei("heizung", { url: dienstAdresse("heizung") })] });   // Adresse der Heizung bekannt: das Passwortfeld auf „Steuern“ steht da
   const t0 = await s.jetzt();

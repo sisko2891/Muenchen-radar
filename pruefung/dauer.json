@@ -1,0 +1,22 @@
+{
+  "allgemein": 87,
+  "baeder": 30,
+  "datenstand": 40,
+  "dienst": 26,
+  "freizeit-kino": 21,
+  "freizeit-musik": 24,
+  "freizeit-programm": 34,
+  "haushalt": 23,
+  "katzinger": 62,
+  "katzinger-abend": 23,
+  "katzinger-stoerung": 20,
+  "katzinger-zeit": 36,
+  "notfall": 39,
+  "pr": 37,
+  "radar": 22,
+  "s4": 35,
+  "sauger": 25,
+  "start": 37,
+  "steuern": 22,
+  "wetter": 31
+}

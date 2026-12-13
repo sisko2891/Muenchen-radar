@@ -12,7 +12,7 @@ const txt = (s, wahl) => s.js(w => { const e = document.querySelector(w); return
 const liste = (s, wahl) => s.js(w => [...document.querySelectorAll(w)].map(e => e.innerText.replace(/\s+/g, " ").trim()), wahl);
 // Antwort von Open-Meteo aus der Grundwelt, mit Änderungen (aendern(d) bekommt current, hourly, daily)
 const wx = (uhr, aendern = () => {}, o = {}) => { const d = wetter(uhr, o); aendern(d); return d; };
-// amtliche Warnung des DWD, wie Bright Sky sie liefert (Felder aus js/app.js: warnungBerechnen)
+// amtliche Warnung des DWD, wie Bright Sky sie liefert (Felder aus js/app/warnung.js: warnungBerechnen)
 const warnung = (uhr, o = {}) => ({ id: 1, alert_id: "erfunden-1", effective: iso(uhr - STD), onset: iso(uhr - STD), expires: iso(uhr + 6 * STD), category: "met", urgency: "immediate", severity: "moderate", certainty: "likely",
   event_de: "STURMBÖEN", headline_de: "Amtliche WARNUNG vor STURMBÖEN", description_de: "Es treten Sturmböen mit Geschwindigkeiten um 70 km/h auf.", instruction_de: "Achten Sie auf herabfallende Gegenstände.", ...o });
 // was Übersicht und „Wetter“ an Warnungen zeigen (Warnungen kommen 5 s nach dem Start)

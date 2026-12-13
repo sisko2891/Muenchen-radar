@@ -1,11 +1,12 @@
 // Kaputte Fassung abfangen: Syntaxprüfung vor dem Veröffentlichen (pruefung/syntax.mjs, update.yml) und der Notfall-Wächter
 // in js/skin.js – läuft app.js nicht bis zum Ende durch, sucht er nach einer neuen Fassung und lädt neu. Alle Daten erfunden.
-import { readFileSync, readdirSync, writeFileSync, mkdtempSync, symlinkSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync, symlinkSync, rmSync, existsSync } from "node:fs";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { WURZEL, BASIS } from "../browser.mjs";
 import { syntaxFehler, gemeinsamFehler, seitenSkripte } from "../syntax.mjs";
+import { appText, TEILE } from "../app.mjs";
 
 const SEK = 1e3, MIN = 60e3;
 const HTML = readFileSync(join(WURZEL, "index.html"), "utf8");
@@ -36,16 +37,22 @@ async function neuLaden(s, ms, laeuft) {
 
 export default async function (p) {
   // ---------- Syntaxprüfung
-  const dateien = ["js", "lib"].flatMap(o => readdirSync(join(WURZEL, o)).filter(f => f.endsWith(".js")).map(f => join(WURZEL, o, f)));
-  p.wahr("Syntaxprüfung: Skripte gefunden", dateien.length >= 6);
-  p.eq("Syntaxprüfung: alle Skripte der Seite in Ordnung", dateien.map(d => [d.slice(WURZEL.length + 1), syntaxFehler(d)]).filter(([, f]) => f), []);
+  // js/app.js entsteht aus den Teilen in js/app/ (pruefung/app.mjs): jeder Teil für sich, dann das zusammengefügte Skript
+  const dateien = ["js", "lib", "js/app"].flatMap(o => readdirSync(join(WURZEL, o)).filter(f => f.endsWith(".js")).map(f => join(WURZEL, o, f)));
+  const APP = join(WURZEL, "js", "app.js"), appT = appText(), teil = d => dirname(d) === join(WURZEL, "js", "app");
+  p.wahr("Syntaxprüfung: Skripte gefunden", dateien.filter(d => !teil(d)).length >= 6 && dateien.filter(teil).length === TEILE.length);
+  p.eq("Syntaxprüfung: alle Skripte der Seite in Ordnung (jeder Teil von app.js für sich)", dateien.map(d => [d.slice(WURZEL.length + 1), syntaxFehler(d)]).filter(([, f]) => f), []);
+  p.eq("Syntaxprüfung: das zusammengefügte app.js in Ordnung", syntaxFehler("js/app.js", appT), null);
+  p.eq("app.js: liegt nicht im Projekt (wird zusammengefügt – eine alte Kopie führte nur in die Irre)", existsSync(APP), false);
+  p.eq("app.js: jeder Teil beginnt mit seinem Kopf, in der Reihenfolge von TEILE", TEILE.filter((t, i) => !appT.split("\n").some(z => z.startsWith(`// ---------- js/app.js, Teil „${t}“: `))
+    || appT.indexOf(`Teil „${t}“: `) < (i ? appT.indexOf(`Teil „${TEILE[i - 1]}“: `) : 0)), []);
   p.eq("Syntaxprüfung: Fehler mit Zeile erkannt", syntaxFehler("x.js", "var a = 1;\nfunction x( {\n  return 2;\n}\n")?.zeile, 3);
   p.eq("Syntaxprüfung: geprüft wie im Browser (kein return außerhalb einer Funktion)", !!syntaxFehler("x.js", "return 1;\n"), true);
   const reihe = seitenSkripte(join(WURZEL, "index.html"));
   p.eq("Syntaxprüfung: Skripte der Seite in Ladereihenfolge", reihe.map(d => d.slice(WURZEL.length + 1)), ["js/skin.js", "js/katzinger.js", "js/baeder.js", "js/pr.js", "js/radar.js", "js/app.js"]);
-  const rest = dateien.filter(d => !reihe.includes(d)).sort();
+  const rest = dateien.filter(d => !reihe.includes(d) && !teil(d)).sort();
   p.eq("Syntaxprüfung: alle zusammen (ein Namensraum, dazu die nachgeladenen) in Ordnung",
-    gemeinsamFehler([...reihe, ...rest].map(d => ({ datei: d, text: readFileSync(d, "utf8") }))), null);
+    gemeinsamFehler([...reihe, ...rest].map(d => ({ datei: d, text: d === APP ? appT : readFileSync(d, "utf8") }))), null);
   p.eq("Syntaxprüfung: doppelt vergebener Name in zwei Skripten erkannt (Datei und Zeile)",
     gemeinsamFehler([{ datei: "a.js", text: "var x = 1;\nfunction notfallAus() {}\n" }, { datei: "b.js", text: "// b\nlet y = 2;\nconst notfallAus = 3;\n" }]),
     { datei: "b.js", zeile: 3, text: "Identifier 'notfallAus' has already been declared" });
@@ -74,7 +81,7 @@ export default async function (p) {
     hoch = yml.indexOf("actions/upload-pages-artifact");
   p.wahr("Syntaxprüfung: im Ablauf beim Zusammenstellen der Seite, vor dem Hochladen, ohne Ausnahme bei Fehler", zus > 0 && syn > zus && hoch > syn && !/\n\s+- name:/.test(yml.slice(zus + 5, syn)));
   p.wahr("Syntaxprüfung: im Ablauf mit demselben Node wie bei den Prüfläufen", /\n {6}- uses: actions\/setup-node@[0-9a-f]{40} # v[\d.]+\n {8}continue-on-error: true\n {8}with:\n {10}node-version: "22"\n/.test(yml.slice(0, zus)));
-  p.wahr("app.js: setzt am Ende das Zeichen für den Wächter", readFileSync(join(WURZEL, "js/app.js"), "utf8").trimEnd().split("\n").pop().startsWith("window.castleBereit=true;"));
+  p.wahr("app.js: setzt am Ende das Zeichen für den Wächter", appT.trimEnd().split("\n").pop().startsWith("window.castleBereit=true;"));
 
   // ---------- Normalbetrieb: der Wächter bleibt still
   let s = await p.seite();

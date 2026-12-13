@@ -2,7 +2,9 @@ name: Prüfläufe (Seite und Abgleich-Skripte)
 
 # Prüft bei jeder Änderung an der Seite oder an den Skripten, ob noch alles tut, was es soll – ohne Netz und nur mit
 # erfundenen Daten:
-#  · die Seite im Browser (pruefung/seite.mjs): alle Reiter; Quellen und Dienste sind nachgestellt, die Uhr ist gestellt
+#  · die Seite im Browser (pruefung/seite.mjs): alle Reiter; Quellen und Dienste sind nachgestellt, die Uhr ist gestellt.
+#    In 3 Gruppen gleichzeitig auf eigenen Rechnern (--gruppe i/3, verteilt nach pruefung/dauer.json): zusammen gut 11 min,
+#    so je Gruppe rund 4 min. Jeder Teil läuft in genau einer Gruppe, auch ein neuer ohne Eintrag in dauer.json
 #  · die Abgleich-Skripte (scripts/pruefen.py): Quellen nachgestellt, geschrieben wird nur in Wegwerf-Ordner
 # Die Dienste bei Cloudflare prüfen sich in ihren eigenen Abläufen vor dem Veröffentlichen (<dienst>/pruefen.mjs).
 # Dieser Ablauf hat nur Leserecht und bekommt keine Geheimnisse. Er hält das Veröffentlichen der Seite nicht auf (der
@@ -33,8 +35,13 @@ concurrency:
 jobs:
   seite:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: seite (${{ matrix.gruppe }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12   # je Gruppe rund 4 min
+    strategy:
+      fail-fast: false   # jede Gruppe meldet ihre Fehler, auch wenn eine andere schon rot ist
+      matrix:
+        gruppe: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,7 +51,7 @@ jobs:
           node-version: "22"
       # Chrome ist auf dem Rechner von GitHub schon da; installiert wird nichts (kein npm)
       - name: Seite im Browser prüfen (ohne Netz, nur erfundene Daten)
-        run: node pruefung/seite.mjs
+        run: node pruefung/seite.mjs --gruppe ${{ matrix.gruppe }}/3
         env:
           PRUEFEN_ZEIT: "1"
 

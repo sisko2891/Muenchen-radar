@@ -100,12 +100,12 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
   color:var(--mu);text-decoration:none;font:600 .6rem/1.1 var(--f);letter-spacing:.01em}
 .nav a svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav a[aria-current="page"]{background:var(--nav-an);color:var(--ink)}
-/* Zahl am Symbol (Treffer der Merkliste an „Freizeit“, app.js renderHits): ersetzt die Pille „Merkliste: N“ der Übersicht */
+/* Zahl am Symbol (Treffer der Merkliste an „Freizeit“, app/kino.js renderHits): ersetzt die Pille „Merkliste: N“ der Übersicht */
 .nav a{position:relative}
 .nav a[data-n]::after{content:attr(data-n);position:absolute;top:3px;right:9px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;
   background:var(--wa);color:#1b1300;font:800 .62rem/17px var(--f);text-align:center;letter-spacing:0}
 #nav-freizeit[data-n]::after{background:var(--tag-bg);color:var(--tag-ink)}   /* Zahl der Merkliste-Treffer: Farbe des Etiketts „Merkliste“ */
-/* Licht an: Lampe mit Zahl der Bereiche am Knopf „Steuern“ (app.js zuhauseZeigen) – ersetzt das Feld „Licht N an“ der rechten Spalte */
+/* Licht an: Lampe mit Zahl der Bereiche am Knopf „Steuern“ (app/uebersicht.js zuhauseZeigen) – ersetzt das Feld „Licht N an“ der rechten Spalte */
 .nav a .lb{position:absolute;top:1px;right:3px;display:inline-flex;align-items:center;gap:1px;height:17px;padding:0 6px 0 4px;box-sizing:border-box;border-radius:9px;
   background:var(--gelb);color:#1b1400;font:800 .62rem/17px var(--f);letter-spacing:0}
 .nav a .lb svg{width:10px;height:10px;stroke:none;fill:currentColor}
@@ -132,14 +132,14 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .box{background:var(--k);border-radius:20px;padding:14px 16px;min-width:0;box-shadow:var(--glas)}
 .box.breit{grid-column:1/-1}
 /* Hinweis einer Seite bzw. eines Teils, in dem ohne Passwort bzw. Dienst nichts zu bedienen ist (Haushalt mit Saugroboter;
-   app.js hhLeerZeigen) */
+   app/haushalt.js hhLeerZeigen) */
 .seite-leer{margin:0;padding:12px 16px;border-radius:14px;background:var(--k);box-shadow:var(--glas);color:var(--mu2);font-size:.9rem;line-height:1.4}
 /* Haushalt, rechte Spalte: Katzen · Haus · Dieses Gerät je als Kasten mit zwei Knöpfen nebeneinander; ohne sichtbaren Knopf fällt
    der Kasten weg (z. B. Futter/Klo ohne Licht-Passwort) */
 .hb:not(:has(>.haus>:not([hidden]))){display:none}
 /* Haushalt, rechte Spalte: der Saugroboter als Gruppe (Zustand mit Räumen, Automatik, Wartung, Konto je ein Kasten) – die Kästen
    stehen untereinander wie die übrigen; ist nichts davon sichtbar, fällt die Gruppe ganz weg (kein leerer Abstand). Sprung von
-   #robby/#sauger, dem Fehlerband und der Karte „Robby“ dorthin: app.js saSprungAus (scroll-margin: etwas Luft über dem Kasten) */
+   #robby/#sauger, dem Fehlerband und der Karte „Robby“ dorthin: app/sauger.js saSprungAus (scroll-margin: etwas Luft über dem Kasten) */
 .sa-teil{display:flex;flex-direction:column;gap:14px;flex:none;min-width:0;scroll-margin-top:12px}
 .sa-teil:not(:has(>:not([hidden]))){display:none}
 .hb .petb{min-height:72px}
@@ -159,7 +159,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #fokus .lab:not(.rot,.wa,.mu,.lila){color:var(--lab)}   /* ohne Signalfarbe: Ton des Himmels */
 .lab.rot{color:var(--ba)} .lab.wa{color:var(--wa)} .lab.mu{color:var(--mu)}
 #fokus h1{margin:2px 0;font:300 2.6rem/1.08 var(--f);letter-spacing:-.02em;text-wrap:balance;text-shadow:0 2px 24px rgba(8,6,20,.35)}
-#fokus h1.ein{white-space:nowrap}   /* einzeilig; die Größe passt app.js fokusPassen an */
+#fokus h1.ein{white-space:nowrap}   /* einzeilig; die Größe passt app/uebersicht.js fokusPassen an */
 #fokus h1:not(.ein){overflow-wrap:anywhere;hyphens:auto}   /* umbrochen: ein sehr langes Wort (Termin-Titel) läuft nicht über den Rand */
 #fokus h1 b{font-weight:600}
 #fokus .sub{color:var(--mu)}
@@ -181,7 +181,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .kachel b.lang{font-size:1.45rem;font-size:clamp(1rem,17cqi,1.45rem);line-height:1.6;overflow-wrap:break-word;hyphens:auto}
 .kachel b.late{color:var(--wa)}
 .kachel.kurz small:last-child{color:var(--ba)}
-/* S4-Fahrten unter dem Fokus (app.js fokusZeigen): eine Zeile kleiner Abfahrten – groß die Minuten, daneben Planzeit und
+/* S4-Fahrten unter dem Fokus (app/uebersicht.js fokusZeigen): eine Zeile kleiner Abfahrten – groß die Minuten, daneben Planzeit und
    Abweichung (orange „+2“, rot „fällt aus“/„bis Pasing“); die passende Fahrt grün umrandet; Gleis und Quelle einmal dahinter.
    Steht davor genau eine Kachel (beide müssen los: dein Auto; oder die Musik), rückt die Zeile neben sie. */
 .abf-z{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
@@ -194,7 +194,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .abf.hl.wa{background:color-mix(in srgb,var(--wa) 12%,var(--k2));box-shadow:inset 0 0 0 1px var(--wa)}
 .abf.aus{background:var(--stoer);color:var(--stoer-mu)} .abf.aus b{color:var(--ba)}
 .abf-z>small{min-width:0;margin-left:2px;color:var(--mu2);font-size:.88rem}
-/* „Heute“ (app.js werwoZeigen, zeitleisteZeigen): ein Kasten – links wer heute wo ist (nur mit PIN-Daten), rechts die Liste:
+/* „Heute“ (app/uebersicht.js werwoZeigen, zeitleisteZeigen): ein Kasten – links wer heute wo ist (nur mit PIN-Daten), rechts die Liste:
    Uhrzeit, Eintrag (jeder führt zur passenden Seite). Sind beide den ganzen Tag zu Hause, liegt der grüne Schimmer der Heizung
    auf „Steuern“ über dem Kasten (.gf). Ohne PIN-Daten nimmt die Liste die ganze Breite. */
 .heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px 22px;min-width:0;min-height:0;
@@ -227,7 +227,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl .e small{display:block;color:var(--mu);font-size:.82rem}
 .zl-leer{padding:8px 0;color:var(--mu);font-size:.9rem}
 .zl-tag{font:600 .68rem var(--f);font-style:normal;padding:1px 7px;border-radius:999px;background:var(--tag-bg);color:var(--tag-ink);margin-left:6px;vertical-align:1px}
-/* „Nächste Tage“ (app.js tageskartenZeigen): je Tag eine Zeile – Tag · du · sie · Termine; ohne PIN-Daten Tag · Termine.
+/* „Nächste Tage“ (app/uebersicht.js tageskartenZeigen): je Tag eine Zeile – Tag · du · sie · Termine; ohne PIN-Daten Tag · Termine.
    Beide zu Hause: grüner Schimmer über der Zeile. In schmaler Mitte (Handy, Tablet hochkant) stehen die Termine unter den Personen. */
 .tage-n{flex:none;min-width:0;padding:13px 10px 6px;border-radius:18px;background:var(--k);box-shadow:var(--glas);container-type:inline-size}
 .tn-lab{display:block;padding:0 8px 4px}
@@ -277,21 +277,21 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .status{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .status:not(:has(> :not([hidden]))){display:none}
 .zuhause{display:block;min-width:0}
-/* Wetter jetzt neben der Uhr (app.js wxJetztZeigen): Symbol und Temperatur, antippen → „Wetter“ */
+/* Wetter jetzt neben der Uhr (app/wetter.js wxJetztZeigen): Symbol und Temperatur, antippen → „Wetter“ */
 .wx-jetzt{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end;min-width:0;min-height:52px;padding:2px 6px 2px 2px;border-radius:16px;color:var(--ink);text-decoration:none}
 .wx-jetzt svg{width:48px;height:48px;flex:none;filter:drop-shadow(0 4px 14px rgba(0,0,0,.35))}
 .wx-jetzt b{font:300 2.3rem/1 var(--f);letter-spacing:-.02em}
 .wx-jetzt small{flex-basis:100%;text-align:right;font-size:.72rem}
 .wx-alt{font-weight:600;color:var(--wa);letter-spacing:0;text-transform:none;white-space:nowrap}   /* „Stand 14:05“ bei altem Wetter */
 .uhr-z .wx-jetzt{margin-left:auto}
-/* Wetterhinweis unter der Uhr (app.js warnungZeigen): Glätte bzw. amtliche Warnung Stufe orange – antippen → „Wetter“ */
+/* Wetterhinweis unter der Uhr (app/warnung.js warnungZeigen): Glätte bzw. amtliche Warnung Stufe orange – antippen → „Wetter“ */
 .wx-hinweis{display:flex;align-items:center;gap:9px;min-height:44px;margin-top:8px;padding:8px 12px;border-radius:13px;background:rgba(255,160,80,.17);color:#ffd6ad;
   box-shadow:inset 0 0 0 1px rgba(255,170,100,.38);font:600 .92rem/1.25 var(--f);text-decoration:none}
 .wx-hinweis svg,.wx-warn svg{width:20px;height:20px;flex:none;fill:none;stroke:#ffb070;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .wx-hinweis>span{min-width:0} .wx-hinweis b{display:block;font-weight:600}
 .wx-hinweis small{display:block;font-weight:400;font-size:.8rem;color:#f3c9a3}
 .wx-hinweis>i{margin-left:auto;font-style:normal;opacity:.7}
-/* Handy: Wetter jetzt und Hinweis oben in der Mitte (app.js handyOrt) */
+/* Handy: Wetter jetzt und Hinweis oben in der Mitte (app/wetter.js handyOrt) */
 .handy-kopf{display:none}
 .zh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}   /* ohne Heizungs-Passwort: der Hinweis darauf (breit) */
 .zh span{display:block;min-width:0;background:var(--k2);border-radius:10px;padding:5px 8px;font-size:.7rem;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -334,7 +334,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Saugroboter in „Zuhause“: Kopf der Karte „Robby“ – Symbol, Zustand, Akku, rechts ▶ bzw. ⏸/⌂ (44 px); antippen des Textes →
    Saugroboter in „Haushalt“. Titel und Unterzeile stehen je in genau einer Zeile: bei Platzmangel fällt Entbehrliches weg (.weg) bzw.
-   gilt die Kurzform (.kurz: „in der Station“ statt „Robby · in der Station“; app.js saZeilePassen), zuletzt die Auslassung „…“;
+   gilt die Kurzform (.kurz: „in der Station“ statt „Robby · in der Station“; app/sauger.js saZeilePassen), zuletzt die Auslassung „…“;
    voller Text im title. */
 .sa-z{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:50px}
 .sa-z>a{display:flex;align-items:center;gap:9px;min-width:0;min-height:44px;padding:3px 6px 3px 10px;color:inherit;text-decoration:none}
@@ -357,9 +357,9 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .sa-kz button.go{background:var(--sa);color:#0d1320}
 .sa-kz button:active{transform:scale(.96)} .sa-kz button:disabled{opacity:.45;cursor:default}
 .sa-kz button.go:disabled{background:var(--k3);color:var(--ink)}
-/* Karte „Robby“ (app.js saKarteHTML): Kopf wie die frühere Zeile, darunter zwei Felder (zuletzt | Automatik bzw. bisher | Räume).
+/* Karte „Robby“ (app/sauger.js saKarteHTML): Kopf wie die frühere Zeile, darunter zwei Felder (zuletzt | Automatik bzw. bisher | Räume).
    Türkis = läuft, rot = Fehler, orange = Wartung/Hinweis, lila = Automatik geplant. Wird die rechte Spalte zu hoch, fallen
-   zuerst die Felder weg (.rechts.knapp, app.js rechtsEng). */
+   zuerst die Felder weg (.rechts.knapp, app/uebersicht.js rechtsEng). */
 .sa-k{margin-bottom:6px;padding:6px 8px 8px 10px;border-radius:16px;background:var(--k2);box-shadow:var(--glas)}
 .sa-k .sa-z{min-height:46px;margin:0;padding:0;border-radius:0;background:none}
 .sa-k .sa-z>a{padding-left:0}
@@ -376,7 +376,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .sa-ki>div.auto b{color:var(--lila)}
 .sa-ki>div:only-child{grid-column:1/-1}
 .rechts.knapp .sa-ki{display:none}
-/* Sicherheitsnetz (app.js rechtsEng): Passt die rechte Spalte der Wand trotzdem nicht ohne Blättern (Fenster-Hinweis, Unwetter-
+/* Sicherheitsnetz (app/uebersicht.js rechtsEng): Passt die rechte Spalte der Wand trotzdem nicht ohne Blättern (Fenster-Hinweis, Unwetter-
    oder Notizband, Notizzettel, 6 Räume), rückt sie enger zusammen. Uhr und Wetter bleiben gleich groß, Tippflächen ≥ 40 px. */
 .rechts.eng{gap:4px;padding-top:calc(14px + var(--sy,0px));padding-bottom:8px}
 .rechts.eng :is(.zh-pet,.zh-r,.zh-f){margin-bottom:4px}
@@ -404,7 +404,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zl .e.st b{color:var(--stoer-ink)} .zl .e.st small{color:var(--stoer-mu)}
 .zl .e.aus b{color:var(--ba);text-decoration:line-through} .zl .e.aus .u{color:var(--ba);text-decoration:line-through} .zl .e.aus small{color:var(--ba)}
 .zl .e.lila b{color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
-/* Musik (Sonos; app.js mu…): große Ansicht über allem (unter Dialogen und der Nachtanzeige), Kachel in der Kachelreihe, Kasten auf „Freizeit“ */
+/* Musik (Sonos; app/musik.js mu…): große Ansicht über allem (unter Dialogen und der Nachtanzeige), Kachel in der Kachelreihe, Kasten auf „Freizeit“ */
 .mu-g{position:fixed;inset:0;z-index:48;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;color:#fff;font-family:var(--f);overflow:hidden;background:#090b16;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 .mu-g .hg{position:absolute;inset:-80px;background:center/cover no-repeat;filter:blur(70px) saturate(1.3);opacity:.75}
 .mu-g .hg2{position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,8,18,.6),rgba(6,8,18,.4) 40%,rgba(6,8,18,.8))}
@@ -498,7 +498,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .mu-rl b{min-width:5.4ch;text-align:center;font:600 .95rem var(--f);font-variant-numeric:tabular-nums}
 .mu-s-meld{font:600 .86rem var(--f);color:var(--wa)}
 @media (max-width:480px){.mu-s{padding:10px} .mu-s-k{padding:12px} .mu-raum{gap:4px;padding:6px 4px} .mu-rl b{min-width:4.6ch;font-size:.86rem} .mu-link{padding:0 6px}}
-/* Haushalts-Rad (app.js hh…): fällige Aufgaben oben in der Zeitleiste (✓ hakt ab), Kasten „Aufgaben“ auf „Haushalt“, Fenster „Aufgabe“ */
+/* Haushalts-Rad (app/haushalt.js hh…): fällige Aufgaben oben in der Zeitleiste (✓ hakt ab), Kasten „Aufgaben“ auf „Haushalt“, Fenster „Aufgabe“ */
 .hh-ring{width:22px;height:22px;flex:none;transform:rotate(-90deg)}
 .hh-ring circle{fill:none;stroke-width:3.2}
 .hh-ring .g{stroke:color-mix(in srgb,var(--ink) 16%,transparent)} .hh-ring .v{stroke:var(--ok);stroke-linecap:round}
@@ -580,8 +580,8 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 /* Lüftungsband (Übersicht, über dem Fokus in der Mitte): Aufbau wie das Unwetterband – orange ab 65 %, rot ab 70 % Luftfeuchte;
    antippen → „Steuern“. Eine Zeile: Räume und Werte, daneben klein der Hinweis (bricht am Handy darunter um). Titel und Hinweis auf
    derselben Grundlinie: <b> richtet seinen Text an der Grundlinie aus, der Tropfen steht mittig daneben und zählt dafür nicht mit.
-   Wird es an der Wand unten zu eng für „Heute“ und „Nächste Tage“ (app.js lueftKnapp), steht nur der Titel da (.knapp, einzeilig). */
-.mitte>.lueft,.mitte>#sa-band,.mitte>#warnung{margin:0}   /* Fehlerband des Saugroboters und Unwetterband stehen auf der Übersicht ebenfalls in der Mitte (app.js saBand, warnungOrt) */
+   Wird es an der Wand unten zu eng für „Heute“ und „Nächste Tage“ (app/uebersicht.js lueftKnapp), steht nur der Titel da (.knapp, einzeilig). */
+.mitte>.lueft,.mitte>#sa-band,.mitte>#warnung{margin:0}   /* Fehlerband des Saugroboters und Unwetterband stehen auf der Übersicht ebenfalls in der Mitte (app/sauger.js saBand, app/warnung.js warnungOrt) */
 .warnung a{grid-template-columns:minmax(0,1fr)} .warnung a>span{min-width:0}   /* lange Wörter/Zeilen verbreitern die Seite nicht */
 /* Wand: Titel und Text einer Warnung laufen als ein Absatz hintereinander (statt Titel und Text je in eigenen Zeilen) – das spart
    Höhe, ohne etwas abzuschneiden: der ganze Text (höchstens 160 Zeichen, kurz()) bleibt zu sehen. Am Handy wie bisher untereinander. */
@@ -590,7 +590,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
   .mitte>:is(#warnung,#sa-band) a>span>b{display:inline;margin-right:10px}
   .mitte>:is(#warnung,#sa-band) small{display:inline;line-height:1.3}
 }
-/* Wand, unten wenig Platz (.mitte.knapp, app.js lueftKnapp): Abstände, Fokus und Kacheln etwas kleiner – „Heute“ und
+/* Wand, unten wenig Platz (.mitte.knapp, app/uebersicht.js lueftKnapp): Abstände, Fokus und Kacheln etwas kleiner – „Heute“ und
    „Nächste Tage“ behalten Platz. Gekürzt wird kein Text. */
 .mitte.knapp{gap:10px}
 .mitte.knapp>:is(#warnung,#sa-band) a{gap:3px}
@@ -723,7 +723,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .dn-kopf h3{margin:0}
 .dn-stand{font-size:.78rem;color:var(--mu);margin-left:auto;text-align:right}
 .dn-stand.alt,.prog-stand.alt{color:var(--ba);font-weight:700}
-/* „Stand …“ eines Reiters, dessen Datenquelle laut Datenstand nicht aktuell ist (app.js dsReiter): gelb, dahinter welche */
+/* „Stand …“ eines Reiters, dessen Datenquelle laut Datenstand nicht aktuell ist (app/datenstand.js dsReiter): gelb, dahinter welche */
 .seite>h2 small.ds-alt,.dn-stand.ds-alt{color:var(--gelb)}
 .ds-alt::after{content:" · " attr(data-ds)} .ds-alt:empty::after{content:attr(data-ds)}
 .dn-zu{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:0;background:var(--k2);color:var(--mu);cursor:pointer;padding:0}
@@ -953,7 +953,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .li small{display:block;color:var(--mu);font-size:.8rem}
 
 /* ---------- Wetter (Seite „Wetter“) ---------- */
-/* Hinweis oben (app.js warnungZeigen): Glätte bzw. amtliche Warnung – Stufe orange hier, rot (.rot) wie das Band der Übersicht */
+/* Hinweis oben (app/warnung.js warnungZeigen): Glätte bzw. amtliche Warnung – Stufe orange hier, rot (.rot) wie das Band der Übersicht */
 .wx-warn{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:11px 16px;border-radius:14px;background:rgba(255,160,80,.17);color:#ffd6ad;
   box-shadow:inset 0 0 0 1px rgba(255,170,100,.38);font:600 1rem/1.35 var(--f)}
 .wx-warn svg{width:22px;height:22px}
@@ -961,7 +961,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .wx-warn em{flex:none;font:500 .76rem var(--f);font-style:normal;color:var(--mu)}
 .wx-warn.fehl{background:var(--k2);color:var(--mu)} .wx-warn.fehl small{color:var(--mu)} .wx-warn.fehl svg{stroke:var(--mu)}   /* nur „nicht abrufbar“: ruhig, nicht orange */
 .wx-warn.rot{background:var(--stoer);color:var(--stoer-ink);box-shadow:inset 3px 0 0 var(--ba)} .wx-warn.rot small{color:var(--stoer-mu)} .wx-warn.rot svg{stroke:var(--ba)}   /* Unwetter (rot): wie das Band der Übersicht */
-/* vier Kacheln: jetzt (groß) · Wind · Sonne · Luft & Pollen (app.js wxSeiteZeigen, showSun, showLuft) */
+/* vier Kacheln: jetzt (groß) · Wind · Sonne · Luft & Pollen (app/wetter.js wxSeiteZeigen, showSun, showLuft) */
 .wx-s{grid-column:1/-1;display:flex;flex-direction:column;gap:14px;min-width:0}
 .wk4{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.1fr);gap:12px}
 .wk{min-width:0;padding:12px 16px;border-radius:18px;background:var(--k);box-shadow:var(--glas)}
@@ -996,7 +996,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .wk-std .w{display:flex;align-items:center;justify-content:center;gap:2px;font:600 .88rem var(--f)} .wk-std .w .wpf{width:14px;height:14px}
 .wk-std .g{font:500 .82rem var(--f);color:var(--mu)} .wk-std .g.wa{color:var(--wa);font-weight:700}
 .wk-std .sep{grid-column:1/-1;height:1px;background:rgba(255,255,255,.06);margin:2px 0}
-/* 7 Tage (app.js showWeek) */
+/* 7 Tage (app/wetter.js showWeek) */
 .tage{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
 .tg{display:grid;justify-items:center;gap:3px;background:var(--k2);border-radius:14px;padding:9px 4px;text-align:center;font-size:.76rem;color:var(--mu);min-width:0}
 .tg .wd{font-weight:600;font-size:.88rem;color:var(--mu2)}
@@ -1075,7 +1075,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .lamp:not(:has(select)) input[type=range]{grid-column:3/5}
 .lamp:not(.on) input[type=range]{opacity:.45}
 .lamp select{grid-column:4;grid-row:1/3;width:6.6rem;min-height:40px;font:600 .74rem var(--f);border:0;border-radius:9px;background:var(--k3);color:var(--ink);padding:3px 6px}
-/* Saugroboter (in „Haushalt“, app.js saKasten): Zustand mit Knöpfen, Räume (Liste des Roboters, keine Karte), Modus und
+/* Saugroboter (in „Haushalt“, app/sauger.js saKasten): Zustand mit Knöpfen, Räume (Liste des Roboters, keine Karte), Modus und
    Saugleistung, Wartung, Automatik; Tippflächen ≥ 44 px. Ohne Einrichtung nur die leise Zeile „Saugroboter einrichten“. */
 .sauger{container-type:inline-size}
 .sa-oben{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px}
@@ -1084,7 +1084,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .sa-z1>b{display:block;font:600 1.4rem/1.15 var(--f);overflow-wrap:anywhere}
 .sa-z1>small{display:block;margin-top:2px;color:var(--mu);font-size:.82rem}
 .sa-z1>small b{color:var(--wa);font-weight:700}   /* „Filter fällig“ (wie auf der Übersicht) */
-/* Angaben in Gruppen (app.js saGr): Umbruch nur zwischen den Gruppen („zuletzt gestern 07:27“ | „38 min · 46 m²“); der Trenner steht im
+/* Angaben in Gruppen (app/sauger.js saGr): Umbruch nur zwischen den Gruppen („zuletzt gestern 07:27“ | „38 min · 46 m²“); der Trenner steht im
    Rand vor der Gruppe – am Zeilenanfang liegt dieser Rand links außerhalb und wird abgeschnitten (kein „·“ am Zeilenende oder -anfang).
    Große Zeile, Angaben und Automatik-Hinweis; nur waagrecht abschneiden (clip), Unterlängen bleiben sichtbar */
 .sa-gr{overflow-x:clip;text-wrap:pretty;--sp:.8em}
@@ -1175,7 +1175,7 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 #sp-besuch[aria-pressed="true"]{background:var(--sel);color:var(--sel-ink)} #sp-besuch[aria-pressed="true"] b,#sp-besuch[aria-pressed="true"] small{color:var(--sel-ink)}
 .nz-neu.an{box-shadow:inset 0 0 0 2px var(--gelb)}
 .nz-neu svg{color:var(--gelb)}
-/* Datenstand (Haushalt, app.js dsKasten): je Quelle Punkt · Name (darunter Grund bzw. Hinweis) · „Stand vor …“. Ruhig: grüne Zeilen
+/* Datenstand (Haushalt, app/datenstand.js dsKasten): je Quelle Punkt · Name (darunter Grund bzw. Hinweis) · „Stand vor …“. Ruhig: grüne Zeilen
    gedämpft, Farbe nur am Punkt und bei Problemen; schmal bricht der Name um, die Zeit bleibt rechts stehen */
 .ds-l{display:grid}
 .ds-z{display:grid;grid-template-columns:8px minmax(0,1fr) auto;align-items:baseline;gap:0 10px;padding:5px 0;border-top:1px solid var(--rand);font-size:.84rem;color:var(--mu2)}
@@ -1206,7 +1206,7 @@ body:has(.be:not([hidden])) .toast{display:none}
 .wlan-z{font:600 .85rem var(--f);color:#1f4fd1;background:#eef2f8;border:0;border-radius:999px;min-height:40px;padding:0 14px;cursor:pointer}
 .wlan-pw{font:700 1.15rem var(--f-mono);letter-spacing:.04em;word-break:break-all}
 .wlan small{color:#5b6778;font-size:.8rem}
-/* Besuch beenden: PIN-Feld über der Seite (app.js besuchEndeAuf / besuchBeenden) */
+/* Besuch beenden: PIN-Feld über der Seite (app/geraet.js besuchEndeAuf / besuchBeenden) */
 .be{position:fixed;inset:0;z-index:57;display:grid;place-items:center;padding:20px;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .be-in{display:grid;gap:12px;width:min(100%,400px);background:var(--fest2);color:var(--ink);border-radius:20px;padding:20px 20px 16px;box-shadow:0 20px 60px rgba(0,0,0,.5),inset 0 0 0 1px var(--rand);animation:grrIn .3s cubic-bezier(.3,1.4,.5,1)}
 .be-t{font:800 1.3rem/1.15 var(--f)}
@@ -1231,7 +1231,7 @@ body:has(.be:not([hidden])) .toast{display:none}
 html.abgemeldet body>*:not(.abgemeldet){display:none!important}
 .abgemeldet{padding:48px 16px;text-align:center;color:var(--mu);font:600 1rem var(--f)}
 
-/* ---------- Nachtanzeige (Zeiten: Regeln, siehe js/app.js): dunkle Abdeckung, Antippen hebt sie kurz auf ---------- */
+/* ---------- Nachtanzeige (Zeiten: Regeln, siehe js/app/grund.js): dunkle Abdeckung, Antippen hebt sie kurz auf ---------- */
 #night{position:fixed;inset:0;background:#000;z-index:50;display:grid;place-items:center;padding:24px;color:#5f6a7a;font-family:var(--f);cursor:pointer}
 .nt{display:grid;justify-items:center;gap:6px;text-align:center;transform:translate(calc(var(--sx,0px)*6),calc(var(--sy,0px)*6 - 15px))}
 .nt-clock{font:500 min(26vw,10rem)/1 var(--f-mono);letter-spacing:-.03em;color:#5a6474}
@@ -1389,7 +1389,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .s-start{grid-template-rows:minmax(0,1fr)!important}
   .mitte{min-height:0;overflow:hidden}
   /* „Heute“ nimmt, was unter Fokus und Kacheln frei ist (mindestens 150 px), „Nächste Tage“ seine Höhe; reicht es nicht, blättern
-     beide im eigenen Kasten. Läuft einer über (app.js setzt .mehr, solange unten noch etwas kommt), blendet er unten weich aus,
+     beide im eigenen Kasten. Läuft einer über (app/uebersicht.js setzt .mehr, solange unten noch etwas kommt), blendet er unten weich aus,
      statt den letzten Eintrag mitten in der Zeile abzuschneiden – ganz nach unten geblättert ist alles klar zu sehen */
   #heute{flex:0 1 auto;min-height:150px}
   #heute .zl,#heute .h-wer{overflow:auto;overscroll-behavior:contain}
@@ -1443,7 +1443,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .seite{padding:14px 12px 18px;gap:12px}
   .seite>h2{font-size:1.3rem}
   .mitte{padding:14px 12px}
-  /* Wetter jetzt und Hinweis oben in der Mitte (app.js handyOrt verschiebt sie dorthin) */
+  /* Wetter jetzt und Hinweis oben in der Mitte (app/wetter.js handyOrt verschiebt sie dorthin) */
   .handy-kopf{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .handy-kopf:not(:has(>:not([hidden]))){display:none}
   .handy-kopf .wx-jetzt{min-height:44px;padding-left:0} .handy-kopf .wx-jetzt svg{width:40px;height:40px} .handy-kopf .wx-jetzt b{font-size:2rem}
@@ -1539,6 +1539,13 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .kz .duft path{animation:kz-dampf 2.4s ease-in-out infinite} .kz .duft path:nth-child(2){animation-delay:-.8s} .kz .duft path:nth-child(3){animation-delay:-1.6s}
 .kz .flimmer{animation:kz-dampf 1.8s ease-in-out infinite} .kz .funken{animation:kz-puls .8s ease-in-out infinite}
 .kz .blitz{animation:kz-puls 1.6s ease-in-out infinite} .kz .zitter{animation:kz-wind .5s linear infinite}
+/* Störung: die Kelle schwingt leicht um die Pfote · Robby-Fehler: die Pfote kratzt, die Fragezeichen pulsen · Aufgaben: der Staubwedel
+   wedelt um die Pfote, Staubwölkchen atmen (eigene Gruppen um Pfote und Beiwerk: .pfote trägt den Auftritt) */
+.kz .kelle{transform-box:view-box;transform-origin:183px 82px;animation:kz-kelle 1.8s ease-in-out infinite} @keyframes kz-kelle{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(5deg)}}
+.kz .kratz{animation:kz-kratz .45s ease-in-out infinite} @keyframes kz-kratz{50%{transform:translate(-2px,3px)}}
+.kz .frage text{animation:kz-puls 1.6s ease-in-out infinite} .kz .frage text:nth-child(2){animation-delay:-.8s}
+.kz .wedel{transform-box:view-box;transform-origin:177px 84px;animation:kz-wedel 1.1s ease-in-out infinite} @keyframes kz-wedel{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(5deg)}}
+.kz .staub circle{animation:kz-dampf 2.2s ease-in-out infinite} .kz .staub circle:nth-child(2){animation-delay:-.7s} .kz .staub circle:nth-child(3){animation-delay:-1.4s}
 .kzg.fahrt{animation:kz-fahrt var(--dauer,9s) linear infinite}
 @keyframes kz-fahrt{0%{transform:translateX(0) scaleX(1)}47%{transform:translateX(var(--weg)) scaleX(1)}50%{transform:translateX(var(--weg)) scaleX(-1)}97%{transform:translateX(0) scaleX(-1)}100%{transform:translateX(0) scaleX(1)}}
 /* Auftritt: Umriss zeichnet sich, dann erscheinen Gesicht, Pfoten und die Füllung */
@@ -1562,9 +1569,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .s-bad .bad{display:flex;flex-direction:column;gap:10px}
 .s-bad .bad>*{flex:none}
 .s-bad .h3{margin:0 0 6px} .s-bad .h3 small{font:400 .72rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
-/* Auslastung: Umschalter Bäder | P+R statt des Titels (app.js auslKopf/auslWahl) – zwei Knöpfe als ein Segment, gewählt hell;
+/* Auslastung: Umschalter Bäder | P+R statt des Titels (app/seiten.js auslKopf/auslWahl) – zwei Knöpfe als ein Segment, gewählt hell;
    Tippfläche ≥ 44 px. Steht auf einem verborgenen Teil eine Quelle gelb/rot (Datenstand), trägt sein Knopf einen gelben Punkt
-   (.ds-hin, app.js dsReiter) – die Zeile „Stand …“ des Teils selbst färbt sich erst, wenn er sichtbar ist */
+   (.ds-hin, app/datenstand.js dsReiter) – die Zeile „Stand …“ des Teils selbst färbt sich erst, wenn er sichtbar ist */
 .ausl-um{display:inline-flex;flex:none;gap:3px;padding:3px;border-radius:14px;background:var(--k2);align-self:center}
 .ausl-um button{all:unset;box-sizing:border-box;position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:64px;min-height:44px;
   padding:0 16px;border-radius:11px;font:600 1.15rem/1 var(--f);letter-spacing:-.01em;color:var(--mu2);cursor:pointer;touch-action:manipulation}
@@ -1714,7 +1721,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <span class="be-err" id="be-err" role="status" aria-live="polite"></span>
   <div class="be-kn"><button type="button" class="be-nein" id="be-nein">Abbrechen</button><button type="submit" class="btn" id="be-ok">Beenden</button></div>
 </form></div>
-<!-- Saugroboter: Rückfrage vor Start, Wartung zurücksetzen und Zugang löschen (app.js saFragen) -->
+<!-- Saugroboter: Rückfrage vor Start, Wartung zurücksetzen und Zugang löschen (app/sauger.js saFragen) -->
 <div class="be" id="sa-frage" role="dialog" aria-modal="true" aria-labelledby="sa-frage-t" hidden><div class="be-in">
   <div class="be-t" id="sa-frage-t"></div>
   <p class="be-h" id="sa-frage-h"></p>
@@ -1746,7 +1753,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <div class="be-err" id="hh-ed-err" role="status" aria-live="polite"></div>
   <div class="be-kn"><button type="button" class="be-nein hh-li hh-weg" id="hh-ed-weg" hidden>Löschen</button><button type="button" class="be-nein" id="hh-ed-ab">Abbrechen</button><button type="submit" class="btn" id="hh-ed-ok">Speichern</button></div>
 </form></div>
-<!-- Musik (Sonos): große Ansicht über allem; Inhalt aus app.js (mu…). Ein Tipp irgendwo (außer auf die Knöpfe) macht sie klein -->
+<!-- Musik (Sonos): große Ansicht über allem; Inhalt aus app/musik.js (mu…). Ein Tipp irgendwo (außer auf die Knöpfe) macht sie klein -->
 <div class="mu-g" id="mu-g" role="dialog" aria-label="Musik" hidden>
   <div class="hg" id="mu-hg"></div><div class="hg2"></div>
   <div class="mu-kopf"><span class="uhr" id="mu-uhr"></span><span class="info" id="mu-info"></span><button type="button" class="zu" data-mu="zu">Übersicht ›</button></div>
@@ -1825,33 +1832,33 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         <!-- Lüftungsband: ein Raum ab 65 % Luftfeuchte (weg erst unter 63 %), ab 70 % rot; Aufbau wie das Unwetterband. Steht über dem
              Fokus der Mitte: dort blättert „Heute“ – die rechte Spalte (ohne Blättern) verliert keine Höhe -->
         <div class="warnung lueft" id="lueft" role="status" hidden></div>
-        <!-- Handy: hierher verschiebt app.js handyOrt Wetter jetzt und den Wetterhinweis (sonst neben bzw. unter der Uhr) -->
+        <!-- Handy: hierher verschiebt app/wetter.js handyOrt Wetter jetzt und den Wetterhinweis (sonst neben bzw. unter der Uhr) -->
         <div class="handy-kopf" id="handy-kopf"></div>
         <div id="fokus"><div class="lab mu">Katzingers Castle</div><h1>Lade …</h1><div class="sub"></div></div>
         <div class="kacheln" id="fokus-kacheln"></div>
-        <!-- Heute: links wer wo ist (nur mit PIN-Daten, app.js werwoZeigen), rechts Termine und was heute läuft (app.js zeitleisteZeigen).
+        <!-- Heute: links wer wo ist (nur mit PIN-Daten, app/uebersicht.js werwoZeigen), rechts Termine und was heute läuft (app/uebersicht.js zeitleisteZeigen).
              Sind beide den ganzen Tag zu Hause, liegt ein grüner Schimmer über dem Kasten (.gf) -->
         <section class="heute" id="heute" aria-label="Heute">
           <div class="h-kopf"><span class="h-lab">Heute</span><span class="h-dat" id="heute-dat"></span><span class="h-ft" id="heute-ft" hidden></span></div>
           <div class="h-wer" id="werwo" hidden></div>
           <div class="zl" id="zeitleiste" aria-label="Heute: Termine und was läuft"></div>
         </section>
-        <!-- Nächste Tage: je Tag eine Zeile – wer wo ist (mit PIN-Daten) und Termine bzw. Merkliste (app.js tageskartenZeigen) -->
+        <!-- Nächste Tage: je Tag eine Zeile – wer wo ist (mit PIN-Daten) und Termine bzw. Merkliste (app/uebersicht.js tageskartenZeigen) -->
         <section class="tage-n" id="tageskarten" aria-label="Nächste Tage" hidden></section>
       </div>
       <aside class="rechts" aria-label="Uhr und Zuhause">
         <div>
-          <!-- neben der Uhr: Wetter jetzt (Symbol und Temperatur, antippen → „Wetter“, app.js wxJetztZeigen) -->
+          <!-- neben der Uhr: Wetter jetzt (Symbol und Temperatur, antippen → „Wetter“, app/wetter.js wxJetztZeigen) -->
           <div class="uhr-z"><div class="uhr" id="clock">--:--</div>
             <a class="wx-jetzt" id="wx-jetzt" href="#wetter" hidden></a></div>
-          <!-- Wetterhinweis (Glätte, amtliche Warnung Stufe orange): antippen → „Wetter“; rote Warnungen stehen als Band in der Mitte (app.js warnungZeigen) -->
+          <!-- Wetterhinweis (Glätte, amtliche Warnung Stufe orange): antippen → „Wetter“; rote Warnungen stehen als Band in der Mitte (app/warnung.js warnungZeigen) -->
           <a class="wx-hinweis" id="wx-hinweis" href="#wetter" hidden></a>
           <div class="lage" id="lage">
-            <!-- Gäste-WLAN, solange Besuch im Kalender steht oder der Besuchsmodus an ist (app.js gastWlanZeigen): öffnet den QR-Code -->
+            <!-- Gäste-WLAN, solange Besuch im Kalender steht oder der Besuchsmodus an ist (app/zuhause.js gastWlanZeigen): öffnet den QR-Code -->
             <button type="button" class="gast-wlan" id="gast-wlan" hidden aria-label="Gäste-WLAN: QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN</span></button>
             <button type="button" class="pill duty lock" id="pill-duty" hidden><i></i>Privat</button>
             <button type="button" class="pill dd" id="duty-days" aria-label="Hinweis zu den Diensten – antippen für die Dienstseite" hidden><i></i><span class="pt"></span></button>
-            <!-- Besuchsmodus an: dezenter Hinweis, antippen → PIN-Feld zum Beenden (app.js besuchEndeAuf) -->
+            <!-- Besuchsmodus an: dezenter Hinweis, antippen → PIN-Feld zum Beenden (app/geraet.js besuchEndeAuf) -->
             <button type="button" class="pill besuch-chip" id="pill-besuch" aria-label="Besuchsmodus an – antippen zum Beenden mit der Dienst-PIN" hidden><i></i><span class="pt">Besuch · beenden</span></button>
           </div>
         </div>
@@ -1861,19 +1868,19 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <button type="button" class="pill" id="pill-fenster" hidden><i></i></button>
           <a class="pill" id="pill-rain" href="#wetter" hidden><i></i></a>
           <button type="button" class="pill" id="pill-selbst" hidden><i></i></button>
-          <!-- Datenstand: nur wenn eine Quelle des Datenabgleichs rot ist (app.js dsPille); antippen nennt die Gründe und öffnet „Haushalt“ -->
+          <!-- Datenstand: nur wenn eine Quelle des Datenabgleichs rot ist (app/datenstand.js dsPille); antippen nennt die Gründe und öffnet „Haushalt“ -->
           <button type="button" class="pill" id="pill-daten" hidden><i></i></button>
         </div>
         <div class="zuhause" id="zuhause" hidden><h3>Zuhause<span class="zh-ab" id="zuhause-ab" hidden></span></h3>
-          <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Haushalt“, mit Rückgängig); die Bilder kommen von dort (app.js) -->
+          <!-- Futter und Klo: antippen stellt direkt zurück (wie auf „Haushalt“, mit Rückgängig); die Bilder kommen von dort (app/zuhause.js) -->
           <div class="zh-pet" id="zuhause-pet" hidden>
             <button type="button" class="pk" data-art="futter" aria-label="Futter – antippen: jetzt gefüttert"><span>Futter<b>–</b></span></button>
             <button type="button" class="pk" data-art="klo" aria-label="Katzenklo – antippen: jetzt gereinigt"><span>Klo<b>–</b></span></button>
           </div>
-          <!-- Räume: je Zeile Name · Ist · Feuchte, darunter klein der Hinweis; antippen → „Steuern“ (dort wird geregelt, app.js raeumeHTML) -->
+          <!-- Räume: je Zeile Name · Ist · Feuchte, darunter klein der Hinweis; antippen → „Steuern“ (dort wird geregelt, app/uebersicht.js raeumeHTML) -->
           <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
           <!-- Saugroboter „Robby“: Kopf (Zustand, Akku, Knöpfe) und eine Zeile zuletzt/Automatik bzw. laufende Reinigung; Modus und Räume
-               wählt man in „Haushalt“ (app.js saKarteHTML) -->
+               wählt man in „Haushalt“ (app/sauger.js saKarteHTML) -->
           <div id="zuhause-s" hidden></div>
           <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
           <a class="zh" id="zuhause-h" href="#steuern" hidden><span class="breit">Heizung<b>Passwort unter „Steuern“</b></span></a>
@@ -1885,7 +1892,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <section class="seite s-dienst" data-seite="dienst" aria-label="Dienst" hidden>
       <h2>Dienst <small>nur mit PIN</small></h2>
       <!-- links die Dienste (Wochenliste, Stundenkonto, Abrufpause, Arbeitsweg), Namen und – nur wenn nötig – der Kalender
-           (Passwort, Hinweis; app.js renderCal) · rechts die Homeoffice-Auswahl. Die Termine stehen auf der Übersicht. Schmal (Handy,
+           (Passwort, Hinweis; app/termine.js renderCal) · rechts die Homeoffice-Auswahl. Die Termine stehen auf der Übersicht. Schmal (Handy,
            Hochformat) steht alles untereinander, die Homeoffice-Auswahl zuerst (index.html .s-dienst) -->
       <div class="spalte dn-l">
         <div class="box dienste" id="dienste"><div class="dn-in" id="dn-in">
@@ -1906,7 +1913,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <span class="err" id="weg-err"></span>
           </form>
         </div></div>
-        <!-- Vornamen statt „du“/„sie“ (app.js namenFormZeigen): nur mit PIN, nie im Besuchsmodus; verschlüsselt mit der Homeoffice-Auswahl -->
+        <!-- Vornamen statt „du“/„sie“ (app/homeoffice.js namenFormZeigen): nur mit PIN, nie im Besuchsmodus; verschlüsselt mit der Homeoffice-Auswahl -->
         <details class="box namen" id="namen" hidden>
           <summary><span>Namen</span><small id="namen-st"></small></summary>
           <form id="namen-form" autocomplete="off">
@@ -1971,7 +1978,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         <div id="films"><div class="empty">Lade Programm…</div></div>
       </div>
       <div class="spalte">
-        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort; steht über der Merkliste): Inhalt aus app.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
+        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort; steht über der Merkliste): Inhalt aus app/musik.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
         <section class="box" id="musik" aria-label="Musik" hidden>
           <div class="kopf"><h3>Musik</h3><span class="muted">Sonos</span></div>
           <div class="mu-box" id="mu-box"></div>
@@ -1991,9 +1998,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       </div>
     </section>
 
-    <!-- AUSLASTUNG: zwei Teile, oben umzuschalten (Bäder | P+R, ersetzt den Titel; app.js auslWahl, die Wahl bleibt auf dem Gerät,
-         ohne Wahl Bäder). Es ist immer nur ein Teil sichtbar, und nur der sichtbare ruft ab (app.js teilOffen). Die Zeile „Stand …“
-         und „Auswahl“ bleiben je Teil; der Umschalter wandert in die Überschrift des sichtbaren Teils (app.js auslKopf).
+    <!-- AUSLASTUNG: zwei Teile, oben umzuschalten (Bäder | P+R, ersetzt den Titel; app/seiten.js auslWahl, die Wahl bleibt auf dem Gerät,
+         ohne Wahl Bäder). Es ist immer nur ein Teil sichtbar, und nur der sichtbare ruft ab (app/seiten.js teilOffen). Die Zeile „Stand …“
+         und „Auswahl“ bleiben je Teil; der Umschalter wandert in die Überschrift des sichtbaren Teils (app/seiten.js auslKopf).
          Bäder: Auslastung, Verlauf, üblicher Wert und Prognose, Öffnungszeiten, Hinweise (js/baeder.js zeichnet je gewähltem
          Bad einen Kasten; die Auswahl bleibt auf dem Gerät) -->
     <section class="seite s-bad" data-seite="auslastung" data-teil="baeder" id="ausl-baeder" aria-label="Auslastung: Bäder" hidden>
@@ -2009,7 +2016,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     </section>
 
     <!-- WETTER: Hinweis (Glätte, Warnung orange), jetzt · Wind · Sonne · Luft & Pollen, 12 Stunden, Regenradar, 7 Tage
-         (app.js wxSeiteZeigen, showWeek; js/radar.js) -->
+         (app/wetter.js wxSeiteZeigen, showWeek; js/radar.js) -->
     <section class="seite s-wetter" data-seite="wetter" aria-label="Wetter" hidden>
       <h2>Wetter Aubing <small>Open-Meteo · Radar und Pollen DWD</small></h2>
       <div class="wx-warn" id="wx-warn" role="status" hidden></div>
@@ -2059,12 +2066,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 
     <!-- HAUSHALT: links die Aufgaben (Haushalts-Rad) · rechts Futter und Klo, Notiz und Gäste-WLAN, der Saugroboter (Zustand, Räume,
          Automatik, Wartung, Konto), dieses Gerät (Besuch, Abmelden), Datenstand. An der Wand blättert jede Spalte für sich.
-         Kästen ohne sichtbaren Knopf fallen weg (index.html); ohne Licht-Passwort steht oben ein Hinweis (app.js hhLeerZeigen) -->
+         Kästen ohne sichtbaren Knopf fallen weg (index.html); ohne Licht-Passwort steht oben ein Hinweis (app/haushalt.js hhLeerZeigen) -->
     <section class="seite s-haushalt" data-seite="haushalt" aria-label="Haushalt" hidden>
       <h2>Haushalt <small>Aufgaben, Katzen, Haus und Saugroboter</small></h2>
       <div class="spalte">
         <p class="seite-leer" id="hh-leer" hidden></p>
-        <!-- Haushalts-Rad: wiederkehrende Aufgaben (im Lichtdienst, mit dem Licht-Passwort); Inhalt aus app.js (hhKasten) -->
+        <!-- Haushalts-Rad: wiederkehrende Aufgaben (im Lichtdienst, mit dem Licht-Passwort); Inhalt aus app/haushalt.js (hhKasten) -->
         <section class="box hh-box" id="haushalt" aria-label="Aufgaben" hidden>
           <div class="kopf"><h3>Aufgaben</h3><span class="muted" id="hh-zahl"></span></div>
           <div class="hh-l" id="hh-l"></div>
@@ -2085,12 +2092,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <button type="button" class="hk pill-wlan" id="pill-wlan" hidden aria-label="WLAN-Zugang für Gäste als QR-Code zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.2a14 14 0 0 1 19 0M5.8 12.7a9.2 9.2 0 0 1 12.4 0M9 16.1a4.5 4.5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor"/></svg><span>Gäste-WLAN<b>QR-Code</b></span></button>
           </div>
         </section>
-        <!-- Saugroboter (früher eigene Seite „Robby“; #robby und #sauger führen hierher, app.js saSprungAus): Zustand mit Knöpfen,
-             Räume, Modus und Leistung, darunter Automatik, Wartung und das Roborock-Konto je als Kasten (app.js saKasten). Ohne Dienst
-             bzw. Licht-Passwort nur ein leiser Hinweis (ohne Licht-Passwort steht er mit dem der Aufgaben oben, app.js hhLeerZeigen) -->
+        <!-- Saugroboter (früher eigene Seite „Robby“; #robby und #sauger führen hierher, app/sauger.js saSprungAus): Zustand mit Knöpfen,
+             Räume, Modus und Leistung, darunter Automatik, Wartung und das Roborock-Konto je als Kasten (app/sauger.js saKasten). Ohne Dienst
+             bzw. Licht-Passwort nur ein leiser Hinweis (ohne Licht-Passwort steht er mit dem der Aufgaben oben, app/haushalt.js hhLeerZeigen) -->
         <div class="sa-teil" id="sa-teil">
           <p class="seite-leer" id="sa-leer" hidden></p>
-          <!-- Saugroboter (Roborock, eigener Dienst mit dem Licht-Passwort): Inhalt aus app.js (saKasten); ohne Einrichtung nur die leise Zeile -->
+          <!-- Saugroboter (Roborock, eigener Dienst mit dem Licht-Passwort): Inhalt aus app/sauger.js (saKasten); ohne Einrichtung nur die leise Zeile -->
           <button type="button" class="sa-einr" id="sa-einr" data-sa="einr" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="15" r="5" fill="currentColor"/><path d="M12 31h24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Saugroboter einrichten</button>
           <section class="box sauger" id="sauger" aria-label="Saugroboter" hidden>
             <div class="kopf"><h3>Saugroboter</h3><span class="muted" id="sa-stamp"></span></div>
@@ -2116,7 +2123,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         </section>
         <!-- Datenstand: je Quelle des Datenabgleichs (data/quellen.json) Punkt grün/gelb/rot (grau: noch kein Stand), „Stand vor …“,
              Grund bzw. Hinweis; darunter, was dieses Gerät selbst live abruft (nur im Speicher der Seite). Nichts Privates – gleich
-             ohne PIN und im Besuchsmodus (app.js dsKasten) -->
+             ohne PIN und im Besuchsmodus (app/datenstand.js dsKasten) -->
         <section class="box ds" id="datenstand" aria-label="Datenstand">
           <div class="kopf"><h3>Datenstand</h3><span class="muted" id="ds-sum"></span></div>
           <div class="ds-l" id="ds-l" role="list" aria-label="Quellen des Datenabgleichs"><p class="ds-leer">Lade …</p></div>

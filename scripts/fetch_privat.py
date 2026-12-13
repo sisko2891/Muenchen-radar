@@ -601,7 +601,7 @@ def _ort_text(v, n):
 def _ort_liste(liste):
     """Geprüfte Einträge [{id, linie, halt, nur?, nicht?}] oder None, wenn die Liste als Ganzes unbrauchbar ist
     (keine Liste, mehr als ORT_MAX Einträge, oder kein einziger gültiger in einer nicht leeren Liste). Einzelne
-    ungültige Einträge fallen weg. Die Seite prüft genauso (js/app.js, busHalte)."""
+    ungültige Einträge fallen weg. Die Seite prüft genauso (js/app/bus.js, busHalte)."""
     if not isinstance(liste, list) or len(liste) > ORT_MAX:
         return None
     out = []
@@ -665,7 +665,7 @@ _REGEL_ZAHL = {"wegVorlauf": (0, 180), "wegSchaetz": (5, 240), "nachtVorLos": (0
 
 def _regeln_pruefen(r):
     """Geprüfte Regeln – nur bekannte Schlüssel mit gültigen Werten – oder None, wenn r kein Objekt ist.
-    Die Seite prüft genauso (js/app.js, regelnPruefen)."""
+    Die Seite prüft genauso (js/app/grund.js, regelnPruefen)."""
     if not isinstance(r, dict):
         return None
     out = {}

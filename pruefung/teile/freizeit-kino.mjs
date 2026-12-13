@@ -1,5 +1,5 @@
 // Reiter „Freizeit“, Teil Kino: Programm beider Kinos (kino.de), Tage, Preise, Plakate, Reserve-Programm, Ausfälle, „Neu im Kino“ – alle Daten erfunden.
-// Die Filme, Säle und Preise gibt es nicht. Die Antworten haben die Form, die js/app.js erwartet (kinoOk, renderFilms, kinoPreis) bzw. die
+// Die Filme, Säle und Preise gibt es nicht. Die Antworten haben die Form, die js/app/kino.js erwartet (kinoOk, renderFilms, kinoPreis) bzw. die
 // scripts/fetch_kino.py (data/kino.json) und scripts/fetch_germering.py (data/kino-germering.json) schreiben.
 import { datei } from "../welt.mjs";
 import { BASIS } from "../browser.mjs";
