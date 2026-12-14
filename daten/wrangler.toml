@@ -11,7 +11,8 @@ class_name = "DatenState"
 tag = "v1"
 new_sqlite_classes = ["DatenState"]
 
-# Zeitgeber, siehe scheduled() in index.js: stündlich um :23 (Weltzeit 04–22 Uhr) den Datenabgleich anstoßen, in den
+# Zeitgeber, siehe scheduled() in index.js: stündlich um :23 (Weltzeit 04–22 Uhr) den Datenabgleich anstoßen (montags um
+# 4:23 auch den Soll-Fahrplan der S4, um 9:23 den Selbsttest), in den
 # Viertelstunden dazwischen (:08, :38, :53) nur die Zählung der Bäder; alle 5 Minuten die S4-Abfahrten für den Zähler lesen
 [triggers]
 crons = ["8,23,38,53 4-22 * * *", "*/5 * * * *"]
