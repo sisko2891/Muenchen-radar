@@ -41,17 +41,84 @@ function dienst(adresse, pass, wege) {
   return d;
 }
 
-// Heizungsdienst (worker/index.js): /status, /set, /off, /auto, /login/start, /login/poll, /plan, /plan/ende
+// Heizungsdienst (worker/index.js): /status, /set, /off, /auto, /login/start, /login/poll, /plan, /plan/ende – mit o.automatik
+// (neuer Dienst) dazu /automatik, /nacht/pause, /nacht/frueh und automatik im Stand; ohne: ein alter Dienst, der sie nicht kennt.
+// Die Automatik ist nur so weit nachgestellt, wie die Seite sie sieht: Prüfung der Eingaben (strikt, deutsche Fehler), der
+// gespeicherte Stand, Abwesenheit/Pause/„Wir sind da“ verschieben absenkung bzw. laeuft; welche Nacht läuft, setzt die Prüfung.
+// h.fehlerWeg[pfad] = [status, json]: dieser Weg scheitert
 const raum = (id, name, o = {}) => ({ id, name, ist: 21.3, feuchte: 48, an: true, soll: 21, leistung: 0, fenster: false, manuell: false, fensterOffen: false, fensterSeit: null, feuchtSeit: null, pause: null, ab: false, ...o });
-function heizung(raeume) {
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/, TAG = 864e5;
+const nurSchluessel = (b, erlaubt, was) => { if (!b || typeof b !== "object" || Array.isArray(b)) throw fehler(400, was + " fehlt"); for (const k of Object.keys(b)) if (!erlaubt.includes(k)) throw fehler(400, "unbekannter Schlüssel: " + k); };
+function heizung(raeume, o = {}) {
   const h = dienst(H, HP, (pfad, b, a, now) => {
+    if (h.fehlerWeg[pfad]) return h.fehlerWeg[pfad];
     const zone = () => { const z = typeof b.zone === "number" ? b.zone : NaN; if (!Number.isSafeInteger(z) || z < 0) throw fehler(400, "Raum fehlt"); const r = h.raeume.find(x => x.id === z); if (!r) throw fehler(502, "tado-Fehler 404"); return r; };
+    const auto = () => { const x = h.automatik; return { nacht: x.nacht, sommer: x.sommer, weg: x.weg, pause: x.pause, laeuft: x.laeuft, naechste: x.naechste }; };
     const status = () => {
       if (!h.verbunden) throw fehler(409, "tado nicht verbunden", { grund: h.grund });
-      return (h.gesendet = { stand: iso(now), zuhause: h.zuhause, raeume: h.raeume.map(r => ({ ...r })), absenkung: h.absenkung, naechste: h.naechste, ...(h.gedrosselt ? { gedrosselt: true } : {}) });
+      return (h.gesendet = { stand: iso(now), zuhause: h.zuhause, raeume: h.raeume.map(r => ({ ...r })), absenkung: h.absenkung, naechste: h.naechste, ...(h.gedrosselt ? { gedrosselt: true } : {}), ...(h.automatik ? { automatik: auto() } : {}) });
     };
     const nurPost = () => { if (a.methode !== "POST") throw fehler(405, "nur POST"); };
+    const neu = pfad === "/automatik" || pfad.startsWith("/nacht/");
+    if (neu && !h.automatik) return undefined;                          // alter Dienst: unbekannter Weg (404)
+    if (neu) { nurPost(); h.rufe.push([pfad, b]); }
     switch (pfad) {
+      case "/automatik": {
+        nurSchluessel(b, ["nacht", "sommer", "weg"], "Änderung");
+        if (!Object.keys(b).length) throw fehler(400, "nichts zu tun");
+        const x = h.automatik, z = {};
+        if ("nacht" in b) {
+          const n = b.nacht;
+          if (n !== null) {
+            nurSchluessel(n, ["ab", "bis", "ohne", "vorlauf"], "Nacht");
+            if (!HHMM.test(n.ab) || !HHMM.test(n.bis)) throw fehler(400, "Nacht: Uhrzeit HH:MM");
+            const m = t => +t.slice(0, 2) * 60 + +t.slice(3), lang = (m(n.bis) - m(n.ab) + 1440) % 1440;
+            if (!lang || lang < 60 || lang > 720) throw fehler(400, "Nacht: 1 bis 12 Stunden");
+            if (!Array.isArray(n.ohne) || n.ohne.length > 30 || n.ohne.some(i => !Number.isSafeInteger(i) || i < 0) || new Set(n.ohne).size !== n.ohne.length) throw fehler(400, "Nacht: ohne ungültig");
+            if (n.vorlauf !== null && !(Number.isInteger(n.vorlauf) && n.vorlauf >= 15 && n.vorlauf <= 240)) throw fehler(400, "Nacht: Vorlauf 15–240 min");
+          }
+          z.nacht = n && { ab: n.ab, bis: n.bis, ohne: [...n.ohne], vorlauf: n.vorlauf };
+        }
+        if ("sommer" in b) { if (typeof b.sommer !== "boolean") throw fehler(400, "Sommer: an oder aus"); z.sommer = b.sommer; }
+        if ("weg" in b) {
+          const w = b.weg;
+          if (w !== null) {
+            nurSchluessel(w, ["von", "bis"], "Abwesenheit");
+            if (!Number.isFinite(w.von) || !Number.isFinite(w.bis)) throw fehler(400, "Abwesenheit: von und bis");
+            if (w.bis <= now || w.bis <= w.von) throw fehler(400, "Abwesenheit: Ende muss in der Zukunft und nach dem Beginn liegen");
+            if (w.bis - Math.max(w.von, now) > 60 * TAG) throw fehler(400, "Abwesenheit: höchstens 60 Tage");
+          }
+          z.weg = w && { von: w.von, bis: w.bis };
+        }
+        Object.assign(x, z);
+        if ("nacht" in z && !z.nacht) x.pause = null;
+        // Abwesenheit: läuft sie schon, sind jetzt alle Räume abgesenkt; gelöscht endet sie (Räume zurück)
+        if ("weg" in z) {
+          if (abArt(h.absenkung) === "abwesend") { h.absenkung = null; x.laeuft = null; }
+          if (abArt(h.naechste) === "abwesend") { h.naechste = null; x.naechste = null; }
+          if (z.weg && z.weg.von <= now) { h.absenkung = { ...z.weg, art: "abwesend" }; x.laeuft = { art: "abwesend", bis: z.weg.bis }; }
+          else if (z.weg) { h.naechste = { ...z.weg, art: "abwesend" }; x.naechste = { ...z.weg, art: "abwesend" }; }
+        }
+        if (x.sommer) { h.absenkung = null; h.naechste = null; x.laeuft = null; x.naechste = null; }
+        return { ok: true, automatik: auto() };
+      }
+      case "/nacht/pause": {
+        nurSchluessel(b, ["an"], "Pause");
+        if (typeof b.an !== "boolean") throw fehler(400, "Pause: an oder aus");
+        const x = h.automatik;
+        if (b.an && !x.nacht) throw fehler(400, "keine Nachtabsenkung eingestellt");
+        if (!b.an) x.pause = null;
+        else if (abArt(h.absenkung) === "nacht") { x.pause = { von: h.absenkung.von, bis: h.absenkung.bis }; h.absenkung = null; x.laeuft = null; }
+        else x.pause = h.naechsteNacht;
+        return { ok: true, automatik: auto() };
+      }
+      case "/nacht/frueh": {
+        nurSchluessel(b, ["zeiten"], "Zeiten");
+        if (!Array.isArray(b.zeiten) || b.zeiten.length > 16) throw fehler(400, "höchstens 16 Zeiten");
+        if (b.zeiten.some(t => !Number.isFinite(t) || t <= now - 12 * 3600e3 || t > now + 8 * TAG)) throw fehler(400, "Zeit außerhalb");
+        h.frueh = [...b.zeiten];
+        return { ok: true };
+      }
       case "/status": return h.rohStatus ?? status();
       case "/set": { const r = zone(), t = Math.round(Number(b.temp) * 2) / 2; if (!(t >= 5 && t <= 25)) throw fehler(400, "Temperatur 5–25 °C"); Object.assign(r, { an: true, soll: t, manuell: true, ab: false }); return status(); }
       case "/off": Object.assign(zone(), { an: false, soll: null, manuell: true, leistung: 0, ab: false }); return status();
@@ -63,14 +130,22 @@ function heizung(raeume) {
         if (h.bestaetigt) { h.verbunden = true; h.anmeldung = null; return { fertig: true }; }
         return { fertig: false };
       }
-      case "/plan/ende": nurPost(); h.absenkung = null; return { ok: true };
+      case "/plan/ende": {
+        nurPost(); h.absenkung = null;
+        const x = h.automatik;                                          // neu: beendet auch eine laufende Abwesenheit (eine Nacht nicht)
+        if (x?.weg && x.weg.von <= now && x.weg.bis > now) { x.weg = { von: x.weg.von, bis: now }; if (x.laeuft?.art === "abwesend") x.laeuft = null; }
+        return { ok: true };
+      }
+      case "/plan": if (!h.mitPlan) return undefined; nurPost(); h.plaene.push(b); return { ok: true, fenster: b.fenster || [], aktiv: null };
       default: return undefined;
     }
   });
   Object.assign(h, { raeume, zuhause: true, absenkung: null, naechste: null, gedrosselt: false, verbunden: true, grund: null, anmeldung: null, bestaetigt: false,
-    link: "https://login.tado.com/oauth2/device?user_code=ABC123", rohStatus: null, gesendet: null });
+    link: "https://login.tado.com/oauth2/device?user_code=ABC123", rohStatus: null, gesendet: null, fehlerWeg: {}, rufe: [], frueh: null, naechsteNacht: null, mitPlan: false, plaene: [],
+    automatik: o.automatik ? { nacht: null, sommer: false, weg: null, pause: null, laeuft: null, naechste: null, ...(o.automatik === true ? {} : o.automatik) } : null });
   return h;
 }
+const abArt = x => x && (x.art === "nacht" || x.art === "abwesend") ? x.art : "aussen";
 
 // Lichtdienst (licht/index.js): /status, /set, /szene, /allesaus, /login/start – und /kater (die Seite holt Futter/Klo mit dem Licht-Passwort)
 const kennung = n => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, "0")}`, szId = n => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -159,6 +234,9 @@ const bild = s => s.js(() => {
   }
   return { quer: document.documentElement.scrollWidth > w || document.body.scrollWidth > w, raus };
 });
+
+// für weitere Teile (heizung-automatik.mjs): der nachgestellte Heizungsdienst und die Helfer
+export { heizung, raum, H, HP, MIN, sp, uhrzeit, tippe, warten, gesendet, koerper, meldung, kachel, bild };
 
 export default async function (p) {
   const U = p.UHR;                                   // Mittwoch, 13.1.2027, 10:30 Uhr

@@ -22,7 +22,7 @@ binde("#sp-ab","click",()=>{
 // erreichbar ist – offline stünde sonst eine Fehlerseite an der Wand. Gilt auch für weitere offene Tabs dieses Browsers.
 function abgemeldetZeigen(){
   if(abgemeldet)return;abgemeldet=true;
-  try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);namenRaeumen();}catch{}
+  try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);clearTimeout(frTimer);namenRaeumen();}catch{}
   // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN – vor dem Neuzeichnen
   // (renderDuty zeichnet die Übersicht neu; mit noch vorhandenen Daten stünden die Räume sonst wieder da)
   try{heatData=null;lichtData=null;petData=null;nzListe=[];hhListe=[];hhImport=null;hhInfoZu();hhEdZu();wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();saData=null;saEin=null;saFrageZu();muData=null;muBild={h:"",url:"",laedt:""};muRaum=null;muBlattZu();muVerbStop();muAlles();}catch{}
@@ -73,7 +73,7 @@ function besuchRaeumen(){
   for(const k of BESUCH_PRIV)try{localStorage.removeItem(k);}catch{}
   try{const z=store.get("zugang",{});if(z&&typeof z==="object"&&BESUCH_ZUGANG.some(i=>i in z)){for(const i of BESUCH_ZUGANG)delete z[i];localStorage.setItem("zugang",JSON.stringify(z));}}catch{}
   for(const i of BESUCH_ZUGANG)delete zugangNeu[i];
-  privData=null;privHolen.t=0;privFrisch=0;dnPause=undefined;dnWahl=null;dnFehler="";abGesendet=null;
+  privData=null;privHolen.t=0;privFrisch=0;dnPause=undefined;dnWahl=null;dnFehler="";abGesendet=null;frGesendet=null;clearTimeout(frTimer);
   hoGen++;hoDaten=null;hoGeladen=false;hoStand=null;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;hoFrisch=0;hoNeu=false;hoHinweis="";hoStatus="";hoFehler="";encMerk=null;
   namenRaeumen();   // Vornamen: aus Seite, Feldern und Zustand
   wegInfo=null;wegShift=null;wegFehler=null;wegStatus="";
@@ -82,6 +82,7 @@ function besuchRaeumen(){
   document.getElementById("heute")?.classList.remove("gf");
   const kn=$("#duty-days");if(kn){delete kn.dataset.today;delete kn.dataset.label;const pt=kn.querySelector(".pt");if(pt)pt.textContent="";}
   const pi=$("#pin-input");if(pi)pi.value="";setzT("#pin-err","");
+  try{haForm=null;haMerk=null;haZeigen();}catch{}   // Kasten „Automatik“ (absenkung.js): weg, samt der gemerkten Nacht
 }
 function besuchZeichnen(){
   besuchKnopf();

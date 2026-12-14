@@ -17,6 +17,7 @@ function heatGut(d){
   if(!d||!Array.isArray(d.raeume))throw new Error("unerwartete Antwort");
   d.raeume=d.raeume.filter(r=>r&&typeof r==="object"&&r.id!=null);
   if(isNaN(Date.parse(d.stand)))d.stand=new Date().toISOString();
+  d.automatik=haSauber(d.automatik);   // Automatik (Nacht, Abwesenheit, Sommer) – null: Dienst ohne Automatik, der Kasten fehlt
   return d;
 }
 function heatFail(e){
@@ -75,6 +76,7 @@ function renderHeat(){
   showFenster();
   if(uebBereit)zuhauseZeigen();   // kompakte Anzeige „Zuhause“ auf der Übersicht
   try{absenkBand();}catch{}   // laufende/nächste Absenkung mit „Wir sind da“
+  try{haZeigen();}catch(e){console.warn("Automatik:",e&&e.message);}   // Kasten „Automatik“ unter den Räumen (absenkung.js)
   const box=$("#heat");if(!box||!$("#heat-rooms"))return;
   if(!heatUrl){box.hidden=true;return;}
   box.hidden=false;
@@ -91,7 +93,7 @@ function renderHeat(){
     return `<div class="room ${heating?"heating":""} ${r.an||pend?"":"off"} ${pend?.busy?"busy":""} ${feucht?"feucht":""} ${fs?"fe-"+fs:""}" data-z="${esc(r.id)}" title="${esc(r.name)}${heating?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · ${feuchtTitel(r)}`:""}">
       <span class="nm">${esc(r.name)}</span><span class="tp">${f1(r.ist)}°</span>
       <span class="sub">${fw!=null?fw+" % Feuchte":""}</span>
-      ${r.ab?`<span class="badge ab" title="${besuch?"Absenkung":"Ihr seid beide außer Haus"}: 18 °C, danach die vorige Einstellung">Absenkung 18°</span>`:pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
+      ${r.ab?`<span class="badge ab" title="${esc(abMarke()[1])}">${esc(abMarke()[0])}</span>`:pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
         :r.fenster?'<span class="badge">Fenster offen</span>':r.fensterOffen?'<span class="badge frage">Fenster offen?</span>':feucht?'<span class="badge lueften">lüften</span>':""}
       <div class="rc"><div class="ctl tmp"><button class="rb" data-a="minus" aria-label="${esc(r.name)} kälter">−</button><span class="sv">${soll!=null?f1(soll)+"°":"aus"}</span><button class="rb" data-a="plus" aria-label="${esc(r.name)} wärmer">+</button></div>
       <div class="ctl">${r.an?'<button class="rb sm" data-a="off">Aus</button>':""}${r.manuell?'<button class="rb sm" data-a="auto">Zeitplan</button>':""}</div></div>
@@ -139,7 +141,8 @@ function heatTipp(id,a){
 let heatGesetzt={};   // Raum → Zeitpunkt, zu dem der Heizungsdienst eine Eingabe bestätigt hat (Übersicht: kurz „gesetzt“)
 async function heatAct(path,body,zone,p){
   heatSeq++;
-  try{const d=heatGut(await heatCall(path,body));if(!p||heatPending[zone]===p){heatData=d;heatMsg("");if(zone!=null)heatGesetzt[zone]=Date.now();}}catch(e){heatFail(e);}
+  try{const d=heatGut(await heatCall(path,body));if(!p||heatPending[zone]===p){if(!d.automatik&&heatData?.automatik)d.automatik=heatData.automatik;   // Antwort ohne Automatik: den bekannten Stand behalten
+      heatData=d;heatMsg("");if(zone!=null)heatGesetzt[zone]=Date.now();}}catch(e){heatFail(e);}
   heatSeq++;
   if(zone!=null&&(!p||heatPending[zone]===p))delete heatPending[zone];   // nur die eigene Eingabe abräumen, nicht eine neuere
   renderHeat();

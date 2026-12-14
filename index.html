@@ -570,6 +570,30 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .abb{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--ac) 12%,var(--k2));box-shadow:inset 3px 0 0 var(--ac)}
 .abb>span{flex:1 1 200px;min-width:0} .abb b{display:block} .abb small{display:block;color:var(--mu2);font-size:.8rem}
 .room .badge.ab{background:var(--ac);color:var(--sel-ink)}
+.abb.nacht{background:color-mix(in srgb,var(--lila) 12%,var(--k2));box-shadow:inset 3px 0 0 var(--lila)}
+.abb.aus{background:var(--k2);box-shadow:inset 3px 0 0 var(--mu)}
+/* Automatik der Heizung (app/absenkung.js haZeigen): Nacht, Pause, Abwesenheit, Sommermodus; Schalter wie beim Saugroboter (.sa-tog) */
+.ha{margin-top:14px;border-top:1px solid var(--rand);padding-top:2px}
+.ha-h{margin:12px 0 4px;font:700 .68rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3)}
+.ha-h small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
+.ha-sw{display:flex;align-items:center;gap:12px;min-height:48px}
+.ha-sw>span{flex:1;min-width:0;font-size:.9rem;text-wrap:pretty} .ha-sw small{display:block;color:var(--mu);font-size:.76rem}
+.ha .ha-tog[aria-checked="true"]::before{background:var(--ac)}
+.ha-f{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin:2px 0 8px}
+.ha-f>label{display:grid;gap:4px;flex:1 1 130px;min-width:0;font-size:.78rem;color:var(--mu)}
+.ha-f.weg>label{flex-basis:210px}
+.ha-f input:not([type=checkbox]){font:inherit;font-size:.9rem;width:100%;min-width:0;min-height:40px;box-sizing:border-box;padding:6px 10px;border:1px solid var(--rand);border-radius:10px;background:var(--k2);color:var(--ink)}
+.ha-f>.ha-vl{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.ha-f>.ha-vl input{flex:0 0 5.5rem;width:5.5rem;text-align:center} .ha-vl span{white-space:nowrap}
+.ha-rl{flex:1 1 100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-size:.78rem;color:var(--mu)}
+.ha-raeume{display:flex;flex-wrap:wrap;gap:6px}
+.ha-r{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:40px;box-sizing:border-box;padding:0 14px 0 10px;border-radius:20px;background:var(--k2);color:var(--ink);font-size:.86rem;cursor:pointer}
+.ha-r input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--ac)} .ha-r span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ha-f>.btn,.ha-z .btn{flex:none} .ha .btn:disabled{opacity:.5;cursor:default} .ha .btn.leise{background:var(--k3);color:var(--ink)}
+.ha-z{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:2px 0 8px}
+.ha-z:has(>span){padding:9px 12px;border-radius:12px;background:var(--k2)}
+.ha-z>span{flex:1 1 200px;min-width:0} .ha-z b{display:block;font-size:.9rem} .ha-z small{display:block;color:var(--mu);font-size:.78rem}
+.ha-m:empty{display:none} .ha-m{margin:-2px 0 8px}
 /* Unwetter (DWD) und Glätte: Band oben – orange = markant, rot = Unwetter */
 .warnung a{display:grid;gap:8px;color:inherit;text-decoration:none}
 .warnung a>span{display:block}
@@ -2051,6 +2075,31 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <span class="err" id="heat-err"></span>
         </form>
         <div class="heat-grid" id="heat-rooms"></div>
+        <!-- Automatik (app/absenkung.js haZeigen): Nachtabsenkung, Pause, Abwesenheit, Sommermodus – gespeichert im Heizungsdienst;
+             nur, wenn der Dienst sie kennt, nie im Besuchsmodus -->
+        <div class="ha" id="ha" hidden>
+          <h4 class="ha-h">Automatik</h4>
+          <div class="ha-sw"><span>Nachtabsenkung<small>jede Nacht 18° in den Räumen mit Haken</small></span><button type="button" class="sa-tog ha-tog" id="ha-nacht" role="switch" aria-checked="false" aria-label="Nachtabsenkung"></button></div>
+          <div class="ha-f" id="ha-nacht-f" hidden>
+            <label>von<input type="time" id="ha-ab"></label>
+            <label>bis<input type="time" id="ha-bis"></label>
+            <label class="ha-vl"><span id="ha-vl-t"></span><input type="text" id="ha-vorlauf" inputmode="decimal" placeholder="h:mm" autocomplete="off"><span>vor Dienstbeginn <small>(leer = aus)</small></span></label>
+            <div class="ha-rl"><span>nachts absenken</span><div class="ha-raeume" id="ha-raeume"></div></div>
+            <button type="button" class="btn" id="ha-nacht-sp" disabled>Speichern</button>
+          </div>
+          <div class="err ha-m" id="ha-nacht-err" role="status"></div>
+          <div class="ha-z" id="ha-pause" hidden></div>
+          <h4 class="ha-h">Abwesenheit <small>alle Räume 18°</small></h4>
+          <div class="ha-z" id="ha-weg-z" hidden></div>
+          <div class="ha-f weg" id="ha-weg-f">
+            <label>von (leer = ab sofort)<input type="datetime-local" id="ha-weg-von"></label>
+            <label>bis (Ankunft)<input type="datetime-local" id="ha-weg-bis"></label>
+            <button type="button" class="btn" id="ha-weg-sp">Speichern</button>
+          </div>
+          <div class="err ha-m" id="ha-weg-err" role="status"></div>
+          <div class="ha-sw"><span>Sommermodus<small>keine Absenkung, auch nicht außer Haus – tado regelt wie eingestellt</small></span><button type="button" class="sa-tog ha-tog" id="ha-sommer" role="switch" aria-checked="false" aria-label="Sommermodus"></button></div>
+          <div class="err ha-m" id="ha-err" role="status"></div>
+        </div>
       </section>
       <section class="box licht" id="licht" aria-label="Licht" hidden>
         <div class="kopf" id="licht-head"><h3>Licht</h3><span class="row" style="gap:8px;flex-wrap:nowrap"><button class="rb sm" type="button" id="licht-aus" hidden>Alles aus</button><span class="muted" id="licht-stamp"></span></span></div>
