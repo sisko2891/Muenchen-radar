@@ -46,8 +46,9 @@ function welt({ pass = PASS } = {}) {
     delete: async k => { for (const y of [].concat(k)) m.delete(y); },
     setAlarm: async t => { sp.wecker = Number(t); }, deleteAlarm: async () => { sp.wecker = null; } };
   const t = { heim: 4711, anwesend: "HOME", nr: 0, codes: 0, code: null, login: "offen", gueltigS: 300, refresh: null, gueltig: new Set(), neu: true, alt: true, timerOk: true, blockOk: true, blockEnde: uhr + 6 * STD,
-    zonen: [{ id: 0, name: "Warmwasser", type: "HOT_WATER" }, { id: 1, name: "Wohnzimmer", type: "HEATING" }, { id: 2, name: "Bad", type: "HEATING" }, { id: 3, name: "Schlafzimmer", type: "HEATING" }, { id: 4, name: "Küche", type: "HEATING" }],
+    zonen: [{ id: 0, name: "Warmwasser", type: "HOT_WATER" }, { id: 1, name: "Wohnzimmer", type: "HEATING" }, { id: 2, name: "Bad", type: "HEATING" }, { id: 3, name: "Gästezimmer", type: "HEATING" }, { id: 4, name: "Küche", type: "HEATING" }],
     // plan: Temperatur laut Zeitplan (null: aus) · ov: Einstellung von Hand · erkannt: tado meldet ein offenes Fenster · modus: tados eigener Fenstermodus (seit)
+    // · wechsel {t, c}: nächster Wechsel im Zeitplan (tado meldet ihn; ab t gilt c)
     raum: { 1: { plan: 21, ist: 20.4, feuchte: 48.2, leistung: 35 }, 2: { plan: 23, ist: 22.1, feuchte: 57.6, leistung: 60 }, 3: { plan: null, ist: 17.3, feuchte: 51, leistung: 0 }, 4: { plan: 18, ist: 18.2, feuchte: 44, leistung: 0 } } };
   const x = { nr: ++weltNr, sp, t, anfragen: [], befehle: [], stoer: [], tore: [], geweckt: 0, namen: [], beiErneuern: null };
   x.env = { HEIZUNG_PASS: pass, TADO: { idFromName: n => { x.namen.push(n); return { n }; }, get: () => { x.geweckt++; return { fetch: req => x.objekt.fetch(req) }; } } };
@@ -66,6 +67,7 @@ function welt({ pass = PASS } = {}) {
     const setting = r.ov ? r.ov.setting : r.plan == null ? { type: "HEATING", power: "OFF", temperature: null } : AN(r.plan);
     return { tadoMode: t.anwesend || "HOME", setting, overlayType: r.ov ? "MANUAL" : null, overlay: r.ov ? { type: "MANUAL", setting: r.ov.setting, termination: r.ov.termination } : null,
       openWindow: r.modus ? { detectedTime: iso(r.modus), durationInSeconds: 900 } : null, ...(r.erkannt ? { openWindowDetected: true } : {}),
+      ...(r.wechsel ? { nextScheduleChange: { start: iso(r.wechsel.t), setting: r.wechsel.c == null ? { type: "HEATING", power: "OFF", temperature: null } : AN(r.wechsel.c) } } : {}),
       activityDataPoints: r.ohne ? {} : { heatingPower: { type: "PERCENTAGE", percentage: r.leistung } },
       sensorDataPoints: r.ohne ? {} : { insideTemperature: { type: "TEMPERATURE", celsius: r.ist }, humidity: { type: "PERCENTAGE", percentage: r.feuchte } } };
   };
@@ -95,7 +97,10 @@ function welt({ pass = PASS } = {}) {
     if (!(o.signal instanceof AbortSignal)) ohneFrist++;
     if (!login && !api) fremd();
     x.anfragen.push(key);
-    for (const r of Object.values(t.raum)) if (r.ov && r.ov.bis != null && r.ov.bis <= uhr) r.ov = null;   // abgelaufene Timer und Zeitblöcke
+    for (const r of Object.values(t.raum)) {   // abgelaufene Timer und Zeitblöcke; Wechsel im Zeitplan
+      if (r.ov && r.ov.bis != null && r.ov.bis <= uhr) r.ov = null;
+      if (r.wechsel && r.wechsel.t <= uhr) { r.plan = r.wechsel.c; delete r.wechsel; }
+    }
     const bearbeiten = () => {
       if (login) {
         if (meth !== "POST" || !q.get("client_id")) return antwort(400, { error: "invalid_request" });
@@ -385,11 +390,11 @@ await teil("Anmeldung", async () => {
   x = await verbunden();
   const von = uhr + 3 * STD, bis = uhr + 6 * STD;
   await ruf("/plan", { v: 1, fenster: [{ von, bis }] });
-  eq("altes Konto", (await ruf("/status")).raeume.map(r => r.name), ["Wohnzimmer", "Bad", "Schlafzimmer", "Küche"]);
+  eq("altes Konto", (await ruf("/status")).raeume.map(r => r.name), ["Wohnzimmer", "Bad", "Gästezimmer", "Küche"]);
   x.t.heim = 4712; x.t.zonen = [{ id: 7, name: "Arbeitszimmer", type: "HEATING" }]; x.t.raum = { 7: { plan: 20, ist: 19.5, feuchte: 40, leistung: 10 } };
   await ruf("/login/start", {}); x.t.login = "ok"; await ruf("/login/poll", {});
   const s = await ruf("/status");
-  eq("neues Konto: sofort dessen Räume, der Plan bleibt", [s.raeume.map(r => r.id + " " + r.name), s.naechste], [["7 Arbeitszimmer"], { von, bis }]);
+  eq("neues Konto: sofort dessen Räume, der Plan bleibt", [s.raeume.map(r => r.id + " " + r.name), s.naechste], [["7 Arbeitszimmer"], { von, bis, art: "aussen" }]);
 });
 
 // ---------- Schlüssel erneuern, Fehler von tado
@@ -454,8 +459,8 @@ await teil("Stand", async () => {
   x.t.raum[2].ov = hand(24); x.t.raum[4].ohne = true;
   let s = await ruf("/status");
   eq("erster Abruf: Zuhause, Räume, Zustände, Anwesenheit", n().sort(), ["GET /homes/4711/state", "GET /homes/4711/zoneStates", "GET /homes/4711/zones", "GET /me"]);
-  eq("Stand: Felder", [Object.keys(s), s.stand, s.zuhause, s.absenkung, s.naechste], [["stand", "zuhause", "raeume", "absenkung", "naechste"], iso(uhr), true, null, null]);
-  eq("nur Heizungsräume (kein Warmwasser)", s.raeume.map(r => r.id + " " + r.name), ["1 Wohnzimmer", "2 Bad", "3 Schlafzimmer", "4 Küche"]);
+  eq("Stand: Felder", [Object.keys(s), s.stand, s.zuhause, s.absenkung, s.naechste], [["stand", "zuhause", "raeume", "absenkung", "naechste", "automatik"], iso(uhr), true, null, null]);
+  eq("nur Heizungsräume (kein Warmwasser)", s.raeume.map(r => r.id + " " + r.name), ["1 Wohnzimmer", "2 Bad", "3 Gästezimmer", "4 Küche"]);
   eq("Raum nach Zeitplan", raum(s, 1), { id: 1, name: "Wohnzimmer", ist: 20.4, feuchte: 48.2, an: true, soll: 21, leistung: 35, fenster: false, manuell: false, fensterOffen: false, fensterSeit: null, feuchtSeit: null, pause: null, ab: false });
   eq("Raum von Hand eingestellt", [raum(s, 2).soll, raum(s, 2).manuell, raum(s, 2).an], [24, true, true]);
   eq("Raum aus", [raum(s, 3).an, raum(s, 3).soll, raum(s, 3).manuell], [false, null, false]);
@@ -766,7 +771,7 @@ await teil("Absenkung: Plan prüfen", async () => {
     ["nicht sortiert", { v: 1, fenster: [f(5 * STD, 8 * STD), f(STD, 4 * STD)] }, "Fenster überlappen oder sind nicht sortiert"], ["überlappend", { v: 1, fenster: [f(STD, 4 * STD), f(3 * STD, 6 * STD)] }, "Fenster überlappen oder sind nicht sortiert"]])
     await wirft("Plan abgelehnt: " + name, () => ruf("/plan", k), e => e.code === 400 && e.message === text);
   const kontakt = n("alle"), s = await ruf("/status");
-  eq("abgelehnte Pläne ändern nichts: der gültige Plan steht weiter, kein Kontakt zu tado", [s.naechste, s.absenkung, x.sp.wecker, kontakt], [{ von, bis }, null, von, []]);
+  eq("abgelehnte Pläne ändern nichts: der gültige Plan steht weiter, kein Kontakt zu tado", [s.naechste, s.absenkung, x.sp.wecker, kontakt], [{ von, bis, art: "aussen" }, null, von, []]);
   n = x.seit();
   for (const [name, fenster] of [["genau 90 min und genau 10 h, nahtlos", [f(STD, STD + 90 * MIN), f(STD + 90 * MIN, 11 * STD + 90 * MIN)]], ["Ende genau 8 Tage voraus", [f(8 * TAG - 2 * STD, 8 * TAG)]],
     ["14 Fenster", Array.from({ length: 14 }, (_, i) => f((i + 1) * 3 * STD, (i + 1) * 3 * STD + 2 * STD))], ["leere Liste", []]])
@@ -781,11 +786,11 @@ await teil("Absenkung: Ablauf", async () => {
     let n = x.seit();
     eq(zeit + ": Plan angenommen, Fenster in der Zukunft – kein Kontakt zu tado, Wecker auf den Beginn", [await ruf("/plan", plan), n("alle"), x.sp.wecker], [{ ok: true, fenster: plan.fenster, aktiv: null }, [], von]);
     let s = await ruf("/status");
-    eq(zeit + ": Stand nennt das nächste Fenster", [s.absenkung, s.naechste, s.raeume.map(r => r.ab)], [null, { von, bis }, [false, false, false, false]]);
+    eq(zeit + ": Stand nennt das nächste Fenster", [s.absenkung, s.naechste, s.raeume.map(r => r.ab)], [null, { von, bis, art: "aussen" }, [false, false, false, false]]);
     await x.bis(von);
     eq(zeit + ": Beginn – heizende Räume über 18 °C auf 18 °C, als tado-Timer bis Fensterende + 15 min", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 22500", "2 18 TIMER 22500"], bis]);
     s = await ruf("/status");
-    eq(zeit + ": Stand während der Absenkung (Raum aus und Raum mit 18 °C bleiben unberührt)", [s.absenkung, s.naechste, s.raeume.map(r => r.ab), s.raeume.map(r => r.soll)], [{ von, bis }, null, [true, true, false, false], [18, 18, null, 18]]);
+    eq(zeit + ": Stand während der Absenkung (Raum aus und Raum mit 18 °C bleiben unberührt)", [s.absenkung, s.naechste, s.raeume.map(r => r.ab), s.raeume.map(r => r.soll)], [{ von, bis, art: "aussen" }, null, [true, true, false, false], [18, 18, null, 18]]);
     await x.bis(bis - MIN);
     eq(zeit + ": bis zum Ende geschieht nichts", [x.befehle, x.sp.wecker], [[], bis]);
     await x.bis(bis);
@@ -809,7 +814,7 @@ await teil("Absenkung: Ablauf", async () => {
   // Wecker verpasst: der nächste Abruf holt den Beginn nach – außer das Fenster ist fast vorbei
   ({ x, von, bis, plan } = await abWelt()); await ruf("/plan", plan);
   uhr = von + STD; let s = await ruf("/status");
-  eq("Wecker verpasst: der Abruf holt den Beginn nach und zeigt ihn", [x.befehle.splice(0), s.absenkung, raum(s, 1).ab, raum(s, 1).soll], [["1 18 TIMER 18900", "2 18 TIMER 18900"], { von, bis }, true, 18]);
+  eq("Wecker verpasst: der Abruf holt den Beginn nach und zeigt ihn", [x.befehle.splice(0), s.absenkung, raum(s, 1).ab, raum(s, 1).soll], [["1 18 TIMER 18900", "2 18 TIMER 18900"], { von, bis, art: "aussen" }, true, 18]);
   ({ x, von, bis, plan } = await abWelt()); await ruf("/plan", plan);
   uhr = bis - 10 * MIN; s = await ruf("/status");
   eq("Wecker verpasst, Fenster fast vorbei: ausgelassen", [x.befehle, s.absenkung, s.naechste], [[], null, null]);
@@ -821,7 +826,7 @@ await teil("Absenkung: Ablauf", async () => {
   ({ x, von, bis, plan } = await abLaeuft());
   uhr += STD; x.t.raum[1].ov = hand(20);
   s = await ruf("/set", { zone: 2, temp: 18 });
-  eq("Eingriff an der Wand (selbst auf 18 °C) bzw. in der tado-App: Räume gelten nicht mehr als abgesenkt", [x.befehle.splice(0), s.raeume.map(r => r.ab), s.absenkung], [["2 18 BLOCK"], [false, false, false, false], { von, bis }]);
+  eq("Eingriff an der Wand (selbst auf 18 °C) bzw. in der tado-App: Räume gelten nicht mehr als abgesenkt", [x.befehle.splice(0), s.raeume.map(r => r.ab), s.absenkung], [["2 18 BLOCK"], [false, false, false, false], { von, bis, art: "aussen" }]);
   await ruf("/plan", plan);
   eq("derselbe Plan noch einmal: der freigegebene Raum wird nicht erneut gesenkt", x.befehle, []);
   await x.bis(bis);
@@ -832,11 +837,11 @@ await teil("Absenkung: Ablauf", async () => {
   const von2 = von + TAG, bis2 = bis + TAG, beide = { v: 1, fenster: [{ von, bis }, { von: von2, bis: bis2 }] };
   eq("„Wir sind da“ ohne Plan", [await ruf("/plan/ende", {}), x.befehle], [{ ok: true }, []]);
   await ruf("/plan", beide);
-  eq("„Wir sind da“ vor dem Fenster: nichts geschieht, der Plan bleibt", [await ruf("/plan/ende", {}), (await ruf("/status")).naechste, x.sp.wecker], [{ ok: true }, { von, bis }, von]);
+  eq("„Wir sind da“ vor dem Fenster: nichts geschieht, der Plan bleibt", [await ruf("/plan/ende", {}), (await ruf("/status")).naechste, x.sp.wecker], [{ ok: true }, { von, bis, art: "aussen" }, von]);
   await x.bis(von); x.befehle.splice(0); uhr += STD;
   eq("„Wir sind da“ im Fenster: sofort zurückgestellt", [await ruf("/plan/ende", {}), x.befehle.splice(0)], [{ ok: true }, ["1 frei", "2 24 MANUAL"]]);
   s = await ruf("/status");
-  eq("… das laufende Fenster ist weg, das nächste bleibt (Wecker darauf)", [s.absenkung, s.naechste, x.sp.wecker], [null, { von: von2, bis: bis2 }, von2]);
+  eq("… das laufende Fenster ist weg, das nächste bleibt (Wecker darauf)", [s.absenkung, s.naechste, x.sp.wecker], [null, { von: von2, bis: bis2, art: "aussen" }, von2]);
   p = await ruf("/plan", beide);
   eq("anderes Gerät schickt das beendete Fenster erneut: beginnt nicht wieder", [p.aktiv, x.befehle, (await ruf("/status")).absenkung], [null, [], null]);
   await x.bis(bis + STD);
@@ -962,7 +967,613 @@ await teil("Absenkung: Störungen", async () => {
   const t9 = uhr, lf = { von: t9 - STD, bis: t9 + 3 * STD };
   eq("Speicher gestört, während ein Plan mit laufendem Fenster kommt: der Plan ist angenommen, Wecker in 5 min", [await ruf("/plan", { v: 1, fenster: [lf] }), x.befehle, x.sp.wecker], [{ ok: true, fenster: [lf], aktiv: null }, [], t9 + 5 * MIN]);
   await x.bis(t9 + 5 * MIN);
-  eq("… dann gesenkt", [x.befehle.splice(0), (await ruf("/status")).absenkung], [["1 18 TIMER 11400", "2 18 TIMER 11400"], lf]);
+  eq("… dann gesenkt", [x.befehle.splice(0), (await ruf("/status")).absenkung], [["1 18 TIMER 11400", "2 18 TIMER 11400"], { ...lf, art: "aussen" }]);
+});
+
+// ---------- Automatik: Nachtabsenkung, Abwesenheit, Sommermodus – alle Zeiten erfunden
+// Nacht 22:10–06:20 Ortszeit (im Dezember 21:10–05:20 UTC), Vorlauf 80 min. Raum 3 heizt hier (20 °C) und ist nachts
+// ausgenommen; Raum 4 steht auf 18 °C (unberührt), Raum 2 von Hand auf 24 °C
+const NACHT = { ab: "22:10", bis: "06:20", ohne: [3], vorlauf: 80 };
+const N1 = T("2026-12-08T21:10:00Z"), E1 = T("2026-12-09T05:20:00Z"), N2 = N1 + TAG, E2 = E1 + TAG;
+const nachtWelt = async (beginn = "2026-12-08T12:00:00Z", vor) => {
+  uhr = T(beginn);
+  const x = await verbunden(); x.t.raum[2].ov = hand(24); x.t.raum[3].plan = 20; if (vor) vor(x);
+  await ruf("/status");
+  return x;
+};
+const nachtLaeuft = async vor => { const x = await nachtWelt(undefined, vor); await ruf("/automatik", { nacht: NACHT }); await x.bis(N1); x.befehle.splice(0); return x; };
+const automatik = async () => (await ruf("/status")).automatik;
+
+await teil("Automatik: Eingaben prüfen", async () => {
+  const x = await nachtWelt(), t = uhr;
+  let n = x.seit(), s = await ruf("/status");
+  eq("ohne Eingabe keine Nachtabsenkung (keine Voreinstellung)", s.automatik, { nacht: null, sommer: false, weg: null, pause: null, laeuft: null, naechste: null });
+  for (const pfad of ["/automatik", "/nacht/pause", "/nacht/frueh"]) {
+    const g = await anfrage(pfad), p = await anfrage(pfad, { k: {}, pass: null }), gross = await anfrage(pfad, { roh: JSON.stringify({ x: "a".repeat(4100) }) });
+    eq(pfad + ": nur POST, nur mit Passwort, Körper höchstens 4096 Byte", [g.status, g.d, p.status, p.d, gross.status], [405, { error: "nur POST" }, 401, { error: "Passwort fehlt" }, 413]);
+  }
+  n = x.seit();
+  const N = o => ({ nacht: { ...NACHT, ...o } });
+  for (const [name, k, text] of [
+    ["Liste", [], "Automatik ungültig"], ["Text", "nacht", "Automatik ungültig"], ["null", null, "Automatik ungültig"], ["unbekannter Schlüssel (etwa ein Grund)", { nacht: null, grund: "Dienst" }, "Automatik ungültig"],
+    ["Nacht als Text", { nacht: "22:10-06:20" }, "Nachtabsenkung ungültig"], ["Nacht als Liste", { nacht: [] }, "Nachtabsenkung ungültig"], ["Nacht wahr", { nacht: true }, "Nachtabsenkung ungültig"],
+    ["Nacht ohne Vorlauf", { nacht: { ab: "22:10", bis: "06:20", ohne: [] } }, "Nachtabsenkung ungültig"], ["Nacht mit Zusatzfeld", N({ wer: "x" }), "Nachtabsenkung ungültig"],
+    ["Uhrzeit ohne Doppelpunkt", N({ ab: "2210" }), "Nachtabsenkung ungültig"], ["24:00", N({ bis: "24:00" }), "Nachtabsenkung ungültig"], ["einstellige Stunde", N({ ab: "7:05" }), "Nachtabsenkung ungültig"],
+    ["Minute 60", N({ ab: "22:60" }), "Nachtabsenkung ungültig"], ["Uhrzeit als Zahl", N({ ab: 2210 }), "Nachtabsenkung ungültig"], ["Uhrzeit mit Sekunden", N({ bis: "06:20:00" }), "Nachtabsenkung ungültig"],
+    ["von = bis", N({ bis: "22:10" }), "Nachtfenster 1–12 h"], ["59 min", N({ bis: "23:09" }), "Nachtfenster 1–12 h"], ["12 h 1 min über Mitternacht", N({ ab: "18:10", bis: "06:11" }), "Nachtfenster 1–12 h"],
+    ["13 h am selben Tag", N({ ab: "07:10", bis: "20:10" }), "Nachtfenster 1–12 h"],
+    ["Räume kein Feld", N({ ohne: "3" }), "Räume ungültig"], ["Räume null", N({ ohne: null }), "Räume ungültig"], ["31 Räume", N({ ohne: Array.from({ length: 31 }, (_, i) => i + 1) }), "Räume ungültig"],
+    ["Raum doppelt (auch als Ziffernfolge)", N({ ohne: [3, "3"] }), "Räume ungültig"], ["Raum negativ", N({ ohne: [-1] }), "Räume ungültig"], ["Raum mit Bruchteil", N({ ohne: [1.5] }), "Räume ungültig"],
+    ["Raum mit 10 Ziffern", N({ ohne: ["1234567890"] }), "Räume ungültig"], ["Raum zu groß", N({ ohne: [1e9] }), "Räume ungültig"], ["Raum mit Zeichen", N({ ohne: ["1a"] }), "Räume ungültig"], ["Raum wahr", N({ ohne: [true] }), "Räume ungültig"],
+    ["Raum leer", N({ ohne: [null] }), "Räume ungültig"], ["Raum als Objekt", N({ ohne: [{ id: 3 }] }), "Räume ungültig"],
+    ["Vorlauf 14", N({ vorlauf: 14 }), "Vorlauf 15–240 min"], ["Vorlauf 241", N({ vorlauf: 241 }), "Vorlauf 15–240 min"], ["Vorlauf mit Bruchteil", N({ vorlauf: 80.5 }), "Vorlauf 15–240 min"], ["Vorlauf als Text", N({ vorlauf: "80" }), "Vorlauf 15–240 min"],
+    ["Sommer als Text", { sommer: "ja" }, "Sommermodus ungültig"], ["Sommer als Zahl", { sommer: 1 }, "Sommermodus ungültig"], ["Sommer null", { sommer: null }, "Sommermodus ungültig"],
+    ["Abwesenheit als Text", { weg: "morgen" }, "Abwesenheit ungültig"], ["Abwesenheit als Liste", { weg: [t, t + STD] }, "Abwesenheit ungültig"], ["Abwesenheit ohne Ende", { weg: { von: t } }, "Abwesenheit ungültig"],
+    ["Abwesenheit mit Zusatzfeld", { weg: { von: t, bis: t + STD, wohin: "x" } }, "Abwesenheit ungültig"], ["Zeit als Text", { weg: { von: String(t), bis: t + STD } }, "Abwesenheit ungültig"],
+    ["Zeit mit Bruchteil", { weg: { von: t + 0.5, bis: t + STD } }, "Abwesenheit ungültig"],
+    ["Ende vorbei", { weg: { von: t - 2 * STD, bis: t - MIN } }, "Abwesenheit außerhalb des Zeitraums"], ["Ende genau jetzt", { weg: { von: t - STD, bis: t } }, "Abwesenheit außerhalb des Zeitraums"],
+    ["Ende vor Beginn", { weg: { von: t + 3 * STD, bis: t + 2 * STD } }, "Abwesenheit außerhalb des Zeitraums"], ["länger als 60 Tage", { weg: { von: t, bis: t + 60 * TAG + 1 } }, "Abwesenheit außerhalb des Zeitraums"],
+    ["Beginn in 10 Tagen, länger als 60 Tage", { weg: { von: t + 10 * TAG, bis: t + 70 * TAG + 1 } }, "Abwesenheit außerhalb des Zeitraums"],
+    ["Teil gültig, Teil nicht: nichts übernommen", { sommer: true, weg: "x" }, "Abwesenheit ungültig"]])
+    await wirft("Automatik abgelehnt: " + name, () => ruf("/automatik", k), e => e.code === 400 && e.message === text);
+  for (const roh of ["{kaputt", "", "5"]) { const r = await anfrage("/automatik", { m: "POST", roh }); eq("unlesbarer Körper " + JSON.stringify(roh), [r.status, r.d], [400, { error: "Automatik ungültig" }]); }
+  for (const [name, k, text] of [["leer", {}, "Pause ungültig"], ["Liste", [], "Pause ungültig"], ["an als Zahl", { an: 1 }, "Pause ungültig"], ["an als Text", { an: "ja" }, "Pause ungültig"],
+    ["Zusatzfeld", { an: true, nacht: "heute" }, "Pause ungültig"], ["keine Nacht eingestellt", { an: true }, "keine Nachtabsenkung eingestellt"]])
+    await wirft("Pause abgelehnt: " + name, () => ruf("/nacht/pause", k), e => e.code === 400 && e.message === text);
+  for (const [name, k, text] of [["leer", {}, "Zeiten ungültig"], ["Liste", [], "Zeiten ungültig"], ["Zeiten als Text", { zeiten: "x" }, "Zeiten ungültig"], ["Zusatzfeld", { zeiten: [], dienst: "F" }, "Zeiten ungültig"],
+    ["Zeit mit Bruchteil", { zeiten: [t + 0.5] }, "Zeiten ungültig"], ["Zeit als Text", { zeiten: [String(t + STD)] }, "Zeiten ungültig"], ["Zeit null", { zeiten: [null] }, "Zeiten ungültig"],
+    ["17 Zeiten", { zeiten: Array.from({ length: 17 }, (_, i) => t + i * STD) }, "zu viele Zeiten"], ["genau 12 h zurück", { zeiten: [t - 12 * STD] }, "Zeit außerhalb des Zeitraums"],
+    ["mehr als 8 Tage voraus", { zeiten: [t + 8 * TAG + 1] }, "Zeit außerhalb des Zeitraums"]])
+    await wirft("Frühdienst-Zeiten abgelehnt: " + name, () => ruf("/nacht/frueh", k), e => e.code === 400 && e.message === text);
+  eq("abgelehnte Eingaben ändern nichts und gehen nicht an tado", [n("alle"), x.sp.m.has("auto"), (await ruf("/status")).automatik], [[], false, { nacht: null, sommer: false, weg: null, pause: null, laeuft: null, naechste: null }]);
+  // angenommen: Grenzen, Teil-Änderungen, Raum als Ziffernfolge; Pause aufheben geht immer
+  n = x.seit();
+  eq("Pause aufheben ohne Nacht: in Ordnung", await ruf("/nacht/pause", { an: false }), { ok: true, automatik: { nacht: null, sommer: false, weg: null, pause: null, laeuft: null, naechste: null } });
+  eq("Frühdienst-Zeiten an den Grenzen (knapp 12 h zurück, genau 8 Tage voraus, 16 Stück)", [await ruf("/nacht/frueh", { zeiten: [t - 12 * STD + 1, t + 8 * TAG] }), await ruf("/nacht/frueh", { zeiten: Array.from({ length: 16 }, (_, i) => t + i * STD) }), await ruf("/nacht/frueh", { zeiten: [] })], [{ ok: true }, { ok: true }, { ok: true }]);
+  let a = await ruf("/automatik", N({ ab: "23:10", bis: "00:10", ohne: ["4", 2], vorlauf: 15 }));
+  eq("genau 1 h, Vorlauf 15, Räume als Zahl oder Ziffernfolge (sortiert gespeichert)", [a.ok, a.automatik.nacht, a.automatik.naechste], [true, { ab: "23:10", bis: "00:10", ohne: [2, 4], vorlauf: 15 }, { art: "nacht", von: T("2026-12-08T22:10:00Z"), bis: T("2026-12-08T23:10:00Z") }]);
+  a = await ruf("/automatik", N({ ab: "18:10", bis: "06:10", vorlauf: 240, ohne: Array.from({ length: 30 }, (_, i) => i + 1) }));
+  eq("genau 12 h über Mitternacht, Vorlauf 240, 30 Räume", [a.automatik.nacht.vorlauf, a.automatik.nacht.ohne.length, a.automatik.naechste], [240, 30, { art: "nacht", von: T("2026-12-08T17:10:00Z"), bis: T("2026-12-09T05:10:00Z") }]);
+  a = await ruf("/automatik", N({ ab: "13:10", bis: "15:20", vorlauf: null }));
+  eq("Fenster am selben Tag (bis nach von), ohne Vorlauf", [a.automatik.nacht.vorlauf, a.automatik.naechste], [null, { art: "nacht", von: T("2026-12-08T12:10:00Z"), bis: T("2026-12-08T14:20:00Z") }]);
+  a = await ruf("/automatik", { sommer: true });
+  eq("Teil-Änderung: nur der Sommermodus (die Nacht bleibt, ruht aber)", [a.automatik.sommer, a.automatik.nacht.ab, a.automatik.naechste], [true, "13:10", null]);
+  a = await ruf("/automatik", {});
+  eq("leere Änderung: nur der Stand", [a.ok, a.automatik.sommer], [true, true]);
+  a = await ruf("/automatik", { nacht: null, sommer: false });
+  eq("Nacht aus", a.automatik, { nacht: null, sommer: false, weg: null, pause: null, laeuft: null, naechste: null });
+  a = await ruf("/automatik", { weg: { von: t + 2 * TAG, bis: t + 62 * TAG } });
+  eq("Abwesenheit genau 60 Tage (in der Zukunft): nächste Absenkung", [a.automatik.weg, a.automatik.naechste], [{ von: t + 2 * TAG, bis: t + 62 * TAG }, { art: "abwesend", von: t + 2 * TAG, bis: t + 62 * TAG }]);
+  eq("… bis hier nichts an tado (keine Absenkung lief)", [n("alle"), x.befehle], [[], []]);
+  a = await ruf("/automatik", { weg: null });
+  eq("Abwesenheit gelöscht", [a.automatik.weg, a.automatik.naechste], [null, null]);
+});
+
+await teil("Nachtabsenkung: Ablauf", async () => {
+  let x = await nachtWelt(), n = x.seit();
+  await x.bis(N1 + STD);
+  eq("ohne Einstellung geschieht nachts nichts", [x.befehle, n("alle").filter(a => !a.startsWith("GET")), x.sp.wecker], [[], [], null]);
+  x = await nachtWelt(); n = x.seit();
+  let a = await ruf("/automatik", { nacht: NACHT });
+  eq("Nacht eingestellt: Antwort mit den Einstellungen und der nächsten Nacht", a, { ok: true, automatik: { nacht: NACHT, sommer: false, weg: null, pause: null, laeuft: null, naechste: { art: "nacht", von: N1, bis: E1 } } });
+  eq("… kein Kontakt zu tado, Wecker auf den Beginn", [n("alle"), x.sp.wecker], [[], N1]);
+  let s = await ruf("/status");
+  eq("Stand: nächste Absenkung ist die Nacht (samt Art)", [s.absenkung, s.naechste, s.automatik.laeuft, s.automatik.naechste], [null, { von: N1, bis: E1, art: "nacht" }, null, { art: "nacht", von: N1, bis: E1 }]);
+  await x.bis(N1 - MIN);
+  eq("bis zum Beginn geschieht nichts", x.befehle, []);
+  await x.bis(N1);
+  eq("Beginn: heizende Räume über 18 °C als tado-Timer bis Ende + 15 min; ausgenommener Raum und Raum mit 18 °C unberührt", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 30300", "2 18 TIMER 30300"], E1]);
+  s = await ruf("/status");
+  eq("Stand in der Nacht", [s.absenkung, s.naechste, s.automatik.laeuft, s.automatik.naechste, s.raeume.map(r => r.ab), s.raeume.map(r => r.soll)],
+    [{ von: N1, bis: E1, art: "nacht" }, { von: N2, bis: E2, art: "nacht" }, { art: "nacht", bis: E1 }, { art: "nacht", von: N2, bis: E2 }, [true, true, false, false], [18, 18, 20, 18]]);
+  n = x.seit(); uhr += 2 * STD; await ruf("/status");
+  eq("Abruf mitten in der Nacht: keine zusätzliche Abfrage bei tado, nichts geschrieben", [n().sort(), x.befehle], [["GET /homes/4711/state", "GET /homes/4711/zoneStates"], []]);
+  await x.bis(E1 - MIN);
+  eq("bis zum Ende geschieht nichts", [x.befehle, x.sp.wecker], [[], E1]);
+  await x.bis(E1);
+  eq("Ende: Zeitplan-Raum auf den Zeitplan, von Hand gesetzte Temperatur wiederhergestellt; Wecker auf die nächste Nacht", [x.befehle.splice(0), x.sp.wecker], [["1 frei", "2 24 MANUAL"], N2]);
+  s = await ruf("/status");
+  eq("Stand danach", [s.absenkung, s.naechste, s.raeume.map(r => r.ab), s.raeume.map(r => r.soll), s.raeume.map(r => r.manuell)], [null, { von: N2, bis: E2, art: "nacht" }, [false, false, false, false], [21, 24, 20, 18], [false, true, false, false]]);
+  await x.bis(N2);
+  eq("jede Nacht wieder", x.befehle.splice(0), ["1 18 TIMER 30300", "2 18 TIMER 30300"]);
+  await x.bis(E2);
+  eq("… und am Morgen zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+
+  // Rückkehr wie bisher: vorige Einstellung samt Ende – abgelaufen: Zeitplan; bis zum Zeitblock: wieder bis zum Zeitblock
+  x = await nachtWelt(undefined, x => { x.t.raum[1].ov = mitTimer(22.5, N1 + 3 * STD); x.t.raum[4].ov = bisBlock(22, E1 + STD); });
+  await ruf("/automatik", { nacht: NACHT }); await x.bis(N1);
+  eq("Beginn mit Einstellungen von Hand (Timer, bis zum Zeitblock)", x.befehle.splice(0), ["1 18 TIMER 30300", "2 18 TIMER 30300", "4 18 TIMER 30300"]);
+  await x.bis(E1);
+  eq("Ende: abgelaufener Timer → Zeitplan, dauerhaft → dauerhaft, Zeitblock → bis zum Zeitblock", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "4 22 BLOCK"]);
+  // ausgeschaltete Räume (Zeitplan aus oder von Hand aus) und Räume mit höchstens 18 °C bleiben unberührt – auch ohne Ausnahme
+  x = await nachtWelt(undefined, x => { x.t.raum[3].plan = null; x.t.raum[1].ov = hand(null); x.t.raum[4].ov = hand(17.5); });
+  await ruf("/automatik", { nacht: { ...NACHT, ohne: [] } }); await x.bis(N1);
+  eq("ausgeschaltet oder ≤ 18 °C: unberührt, nur Raum 2 gesenkt", [x.befehle.splice(0), (await ruf("/status")).raeume.map(r => r.ab)], [["2 18 TIMER 30300"], [false, true, false, false]]);
+  await x.bis(E1);
+  eq("… am Ende nur Raum 2 zurück", x.befehle.splice(0), ["2 24 MANUAL"]);
+  // Raum mit 18 °C, dessen Zeitplan noch in der Nacht steigt (tado meldet den Wechsel): zum Wechsel abgesenkt
+  x = await nachtWelt(undefined, x => { x.t.raum[4].wechsel = { t: E1 - 50 * MIN, c: 21 }; });
+  await ruf("/automatik", { nacht: NACHT }); await x.bis(N1);
+  eq("Raum mit 18 °C: unberührt, Wecker 2 min nach dem Wechsel seines Zeitplans", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 30300", "2 18 TIMER 30300"], E1 - 48 * MIN]);
+  await x.bis(E1 - 48 * MIN);
+  eq("… sein Zeitplan steigt vor dem Nachtende: abgesenkt bis Ende + 15 min", [x.befehle.splice(0), x.sp.wecker], [["4 18 TIMER 3780"], E1]);
+  await x.bis(E1);
+  eq("… am Ende mit den übrigen zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "4 frei"]);
+
+  // ausgenommene Räume: auch als Ziffernfolge; ändert sich die Auswahl mitten in der Nacht, kommt der Raum dazu bzw. geht zurück
+  x = await nachtLaeuft(); uhr = N1 + STD;
+  a = await ruf("/automatik", { nacht: { ...NACHT, ohne: [] } });
+  eq("Auswahl geändert, Raum 3 nicht mehr ausgenommen: kommt sofort dazu (nur er)", [x.befehle.splice(0), a.automatik.nacht.ohne], [["3 18 TIMER 26700"], []]);
+  uhr += STD; await ruf("/automatik", { nacht: { ...NACHT, ohne: ["1", 3] } });
+  eq("Räume 1 und 3 nun ausgenommen: nur diese zurück", x.befehle.splice(0), ["1 frei", "3 frei"]);
+  await x.bis(E1);
+  eq("… am Ende nur noch Raum 2", x.befehle.splice(0), ["2 24 MANUAL"]);
+
+  // Nacht fast vorbei, wenn sie (wieder) gilt: nicht mehr anfassen; Nacht ausgeschaltet: sofort zurück
+  x = await nachtWelt(); uhr = E1 - 10 * MIN; await ruf("/automatik", { nacht: NACHT });
+  eq("Nacht eingestellt, als nur noch 10 min bleiben: nichts geschrieben", [x.befehle, (await ruf("/status")).automatik.laeuft], [[], { art: "nacht", bis: E1 }]);
+  await x.bis(E1);
+  eq("… und am Ende nichts zurückzustellen", x.befehle, []);
+  x = await nachtLaeuft(); uhr = N1 + STD;
+  a = await ruf("/automatik", { nacht: null });
+  eq("Nacht ausgeschaltet: sofort zurück, kein Wecker mehr", [x.befehle.splice(0), a.automatik, x.sp.wecker], [["1 frei", "2 24 MANUAL"], { nacht: null, sommer: false, weg: null, pause: null, laeuft: null, naechste: null }, null]);
+  x = await nachtLaeuft(); uhr = N1 + STD;
+  a = await ruf("/automatik", { nacht: { ...NACHT, bis: "07:50" } });
+  eq("Nacht verlängert: tado-Timer bis zum neuen Ende", [x.befehle.splice(0), a.automatik.laeuft, x.sp.wecker], [["1 18 TIMER 32100", "2 18 TIMER 32100"], { art: "nacht", bis: E1 + 90 * MIN }, E1 + 90 * MIN]);
+  a = await ruf("/automatik", { nacht: { ...NACHT, bis: "03:20" } });
+  eq("Nacht gekürzt: nichts an tado, Wecker auf das neue Ende", [x.befehle, a.automatik.laeuft, x.sp.wecker], [[], { art: "nacht", bis: E1 - 3 * STD }, E1 - 3 * STD]);
+  a = await ruf("/automatik", { nacht: { ...NACHT, ab: "23:40" } });
+  eq("Beginn später gelegt (die Nacht hätte noch nicht begonnen): sofort zurück", [x.befehle.splice(0), a.automatik.laeuft, a.automatik.naechste], [["1 frei", "2 24 MANUAL"], null, { art: "nacht", von: N1 + 90 * MIN, bis: E1 }]);
+});
+
+await teil("Nachtabsenkung: Sommer- und Winterzeit", async () => {
+  for (const [name, tag, von, ende, d] of [["Umstellung auf Sommerzeit (Nacht 1 h kürzer)", "2027-03-27", "2027-03-27T21:10:00Z", "2027-03-28T04:20:00Z", 26700],
+    ["Umstellung auf Winterzeit (Nacht 1 h länger)", "2027-10-30", "2027-10-30T20:10:00Z", "2027-10-31T05:20:00Z", 33900], ["Sommer", "2027-07-06", "2027-07-06T20:10:00Z", "2027-07-07T04:20:00Z", 30300]]) {
+    const x = await nachtWelt(tag + "T12:00:00Z"); await ruf("/automatik", { nacht: NACHT });
+    eq(name + ": Wecker auf 22:10 Ortszeit", x.sp.wecker, T(von));
+    await x.bis(T(von));
+    eq(name + ": Timer über die echte Dauer + 15 min, Wecker auf 06:20 Ortszeit", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER " + d, "2 18 TIMER " + d], T(ende)]);
+    await x.bis(T(ende));
+    eq(name + ": Ende", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+  }
+  // Uhrzeiten, die es an diesem Tag nicht gibt (nach vorn geschoben) bzw. zweimal gibt (die erste)
+  await nachtWelt("2027-03-27T12:00:00Z");
+  const nx = async n => (await ruf("/automatik", { nacht: { ...n, ohne: [], vorlauf: null } })).automatik.naechste;
+  eq("Ende in der Lücke (02:35 gibt es nicht): 03:35 Sommerzeit", await nx({ ab: "22:10", bis: "02:35" }), { art: "nacht", von: T("2027-03-27T21:10:00Z"), bis: T("2027-03-28T01:35:00Z") });
+  eq("Beginn in der Lücke (02:15): 03:15 Sommerzeit", await nx({ ab: "02:15", bis: "06:20" }), { art: "nacht", von: T("2027-03-28T01:15:00Z"), bis: T("2027-03-28T04:20:00Z") });
+  await nachtWelt("2027-10-30T12:00:00Z");
+  eq("Ende doppelt (02:35 zweimal): das erste", await nx({ ab: "22:10", bis: "02:35" }), { art: "nacht", von: T("2027-10-30T20:10:00Z"), bis: T("2027-10-31T00:35:00Z") });
+  eq("Beginn doppelt (02:15 zweimal): das erste", await nx({ ab: "02:15", bis: "06:20" }), { art: "nacht", von: T("2027-10-31T00:15:00Z"), bis: T("2027-10-31T05:20:00Z") });
+});
+
+await teil("Nachtabsenkung: Frühdienst", async () => {
+  const F = T("2026-12-09T03:40:00Z");   // erfundener Dienstbeginn 06:00 Ortszeit − 80 min
+  let x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  eq("Frühdienst-Zeiten gemerkt", await ruf("/nacht/frueh", { zeiten: [F + TAG + 5 * MIN, F] }), { ok: true });
+  let s = await ruf("/status");
+  eq("nächste Nacht endet früher (frueh)", [s.naechste, s.automatik.naechste], [{ von: N1, bis: F, art: "nacht" }, { art: "nacht", von: N1, bis: F, frueh: true }]);
+  await x.bis(N1);
+  eq("Beginn: Timer bis zur Frühdienst-Zeit + 15 min", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 24300", "2 18 TIMER 24300"], F]);
+  eq("Stand in der Nacht: Ende vorgezogen", [(await ruf("/status")).automatik.laeuft], [{ art: "nacht", bis: F, frueh: true }]);
+  await x.bis(F);
+  eq("Ende an der Frühdienst-Zeit", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+  s = await ruf("/status");
+  eq("die nächste Nacht hat ihre eigene Zeit", [s.absenkung, s.automatik.naechste], [null, { art: "nacht", von: N2, bis: F + TAG + 5 * MIN, frueh: true }]);
+  // nur Zeiten IM Fenster zählen; bleiben weniger als 30 min, entfällt die Nacht
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  await ruf("/nacht/frueh", { zeiten: [N1 - 30 * MIN, N1, E1] });
+  eq("Zeiten vor dem Beginn, genau am Beginn oder am Ende: zählen nicht", (await automatik()).naechste, { art: "nacht", von: N1, bis: E1 });
+  await ruf("/nacht/frueh", { zeiten: [N1 + 29 * MIN] });
+  eq("Zeit 29 min nach dem Beginn: diese Nacht entfällt", (await automatik()).naechste, { art: "nacht", von: N2, bis: E2 });
+  await x.bis(N1 + STD);
+  eq("… es geschieht nichts, Wecker auf die nächste Nacht", [x.befehle, x.sp.wecker], [[], N2]);
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  await ruf("/nacht/frueh", { zeiten: [N1 + 30 * MIN] });
+  await x.bis(N1);
+  eq("genau 30 min: die Nacht findet statt (Timer 45 min)", [x.befehle.splice(0), (await automatik()).laeuft], [["1 18 TIMER 2700", "2 18 TIMER 2700"], { art: "nacht", bis: N1 + 30 * MIN, frueh: true }]);
+  await x.bis(N1 + 30 * MIN);
+  eq("… und endet nach 30 min", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+  // ohne Vorlauf zählen die Zeiten nicht
+  x = await nachtWelt(); await ruf("/automatik", { nacht: { ...NACHT, vorlauf: null } }); await ruf("/nacht/frueh", { zeiten: [F] });
+  eq("ohne Vorlauf („früher hoch“ aus): Zeiten zählen nicht", (await automatik()).naechste, { art: "nacht", von: N1, bis: E1 });
+  // mitten in der Nacht: neue Zeit, die schon vorbei ist → Ende sofort; eine spätere Liste ohne sie lässt die Nacht nicht wieder beginnen
+  x = await nachtLaeuft(); uhr = N1 + 5 * STD;
+  await ruf("/nacht/frueh", { zeiten: [N1 + 4 * STD] });
+  eq("Frühdienst-Zeit liegt schon hinter uns: Nacht endet sofort", [x.befehle.splice(0), (await automatik()).laeuft], [["1 frei", "2 24 MANUAL"], null]);
+  uhr += 5 * MIN; await ruf("/nacht/frueh", { zeiten: [] });
+  eq("… spätere Liste ohne diese Zeit: die Nacht beginnt nicht wieder", [x.befehle, (await automatik()).laeuft], [[], null]);
+  await x.bis(N2);
+  eq("… die nächste Nacht wie gewohnt", x.befehle.splice(0), ["1 18 TIMER 30300", "2 18 TIMER 30300"]);
+  // Zeit fällt weg, bevor sie erreicht ist: die Nacht läuft bis zum Fensterende (Timer verlängert)
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT }); await ruf("/nacht/frueh", { zeiten: [F] }); await x.bis(N1); x.befehle.splice(0);
+  uhr = N1 + 2 * STD; await ruf("/nacht/frueh", { zeiten: [] });
+  eq("Frühdienst entfällt: Timer bis Fensterende + 15 min", [x.befehle.splice(0), (await automatik()).laeuft, x.sp.wecker], [["1 18 TIMER 23100", "2 18 TIMER 23100"], { art: "nacht", bis: E1 }, E1]);
+  eq("dieselbe Liste noch einmal: nichts geschieht", [await ruf("/nacht/frueh", { zeiten: [] }), x.befehle], [{ ok: true }, []]);
+});
+
+await teil("Nachtabsenkung: Pause", async () => {
+  let x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  let a = await ruf("/nacht/pause", { an: true });
+  eq("Pause vor der Nacht: gilt für die nächste Nacht", [a.automatik.pause, a.automatik.naechste, x.sp.wecker], [{ von: N1, bis: E1 }, { art: "nacht", von: N2, bis: E2 }, N2]);
+  eq("noch einmal: dieselbe Nacht", (await ruf("/nacht/pause", { an: true })).automatik.pause, { von: N1, bis: E1 });
+  await x.bis(N2 - MIN);
+  eq("die ausgelassene Nacht: nichts geschieht", x.befehle, []);
+  eq("… danach verfällt die Pause von selbst", (await automatik()).pause, null);
+  await x.bis(N2);
+  eq("die Nacht darauf wie gewohnt", x.befehle.splice(0), ["1 18 TIMER 30300", "2 18 TIMER 30300"]);
+  // laufende Nacht: endet sofort; Pause aufheben: setzt sofort wieder ein
+  x = await nachtLaeuft(); uhr = N1 + STD;
+  a = await ruf("/nacht/pause", { an: true });
+  eq("Pause in der laufenden Nacht: sie endet sofort", [x.befehle.splice(0), a.automatik.pause, a.automatik.laeuft, a.automatik.naechste], [["1 frei", "2 24 MANUAL"], { von: N1, bis: E1 }, null, { art: "nacht", von: N2, bis: E2 }]);
+  uhr += STD; a = await ruf("/nacht/pause", { an: true });
+  eq("noch einmal in derselben Nacht: bleibt bei dieser Nacht", [x.befehle, a.automatik.pause], [[], { von: N1, bis: E1 }]);
+  uhr += STD; a = await ruf("/nacht/pause", { an: false });
+  eq("Pause aufgehoben mitten in der Nacht: sofort wieder 18 °C bis zum Ende", [x.befehle.splice(0), a.automatik.pause, a.automatik.laeuft], [["1 18 TIMER 19500", "2 18 TIMER 19500"], null, { art: "nacht", bis: E1 }]);
+  await x.bis(E1);
+  eq("… und am Ende zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+  // Pause und geänderte Nacht: bleibt nur, wenn die Nacht noch denselben Beginn hat
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT }); await ruf("/nacht/pause", { an: true });
+  a = await ruf("/automatik", { nacht: { ...NACHT, ohne: [], bis: "07:10" } });
+  eq("andere Räume, anderes Ende: Pause bleibt (bis zum neuen Ende)", a.automatik.pause, { von: N1, bis: E1 + 50 * MIN });
+  a = await ruf("/automatik", { nacht: { ...NACHT, ab: "22:40" } });
+  eq("anderer Beginn: Pause verworfen", [a.automatik.pause, a.automatik.naechste], [null, { art: "nacht", von: N1 + 30 * MIN, bis: E1 }]);
+  await ruf("/nacht/pause", { an: true });
+  a = await ruf("/automatik", { nacht: null });
+  eq("Nacht aus: Pause verworfen", a.automatik.pause, null);
+  await wirft("… und keine neue Pause ohne Nacht", () => ruf("/nacht/pause", { an: true }), e => e.code === 400 && e.message === "keine Nachtabsenkung eingestellt");
+  eq("… alles ohne Befehl an tado", x.befehle, []);
+});
+
+await teil("Sommermodus", async () => {
+  const x = await nachtLaeuft(); uhr = N1 + STD;
+  let a = await ruf("/automatik", { sommer: true });
+  eq("Sommermodus an in der Nacht: sofort alles zurück, nichts mehr geplant", [x.befehle.splice(0), a.automatik.sommer, a.automatik.laeuft, a.automatik.naechste, x.sp.wecker], [["1 frei", "2 24 MANUAL"], true, null, null, null]);
+  let s = await ruf("/status");
+  eq("Stand: keine Absenkung", [s.absenkung, s.naechste, s.raeume.map(r => r.ab)], [null, null, [false, false, false, false]]);
+  uhr = N1 + 14 * STD;
+  await ruf("/plan", { v: 1, fenster: [{ von: uhr + STD, bis: uhr + 4 * STD }] });
+  a = await ruf("/automatik", { weg: { von: uhr + 5 * STD, bis: uhr + 2 * TAG } });
+  eq("Fenster „außer Haus“ und Abwesenheit im Sommermodus: angenommen, aber nicht geplant", [a.automatik.weg, a.automatik.naechste, (await ruf("/status")).naechste, x.sp.wecker], [{ von: uhr + 5 * STD, bis: uhr + 2 * TAG }, null, null, null]);
+  await x.bis(N2 + STD);
+  eq("… es geschieht nichts (auch nicht in der Nacht)", x.befehle, []);
+  a = await ruf("/automatik", { sommer: false });
+  eq("Sommermodus aus mitten in Nacht und Abwesenheit: setzt sofort ein (alle Räume)", [x.befehle.splice(0), a.automatik.laeuft], [["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 43200"], { art: "abwesend", bis: N1 + 14 * STD + 2 * TAG }]);
+});
+
+await teil("Abwesenheit", async () => {
+  // mehrere Tage, mit Nächten: alle Räume (auch der nachts ausgenommene), Timer höchstens 12 h, rechtzeitig erneuert
+  const W0 = T("2026-12-09T08:00:00Z"), W1 = T("2026-12-11T15:30:00Z");
+  let x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  let a = await ruf("/automatik", { weg: { von: W0, bis: W1 } });
+  eq("Abwesenheit eingetragen: nächste Absenkung bleibt die Nacht davor", [a.automatik.weg, a.automatik.naechste], [{ von: W0, bis: W1 }, { art: "nacht", von: N1, bis: E1 }]);
+  await x.bis(E1); x.befehle.splice(0);
+  await x.bis(W0);
+  eq("Beginn der Abwesenheit: alle heizenden Räume, Timer 12 h", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 43200"], W0 + 11 * STD]);
+  let s = await ruf("/status");
+  eq("Stand: abwesend (Vorrang vor der Nacht)", [s.absenkung, s.automatik.laeuft, s.raeume.map(r => r.ab)], [{ von: W0, bis: W1, art: "abwesend" }, { art: "abwesend", bis: W1 }, [true, true, true, false]]);
+  await x.bis(W0 + 11 * STD);
+  eq("1 h vor Ablauf: Timer erneuert", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 43200"], N2]);
+  await x.bis(N2 + STD); s = await ruf("/status");
+  eq("Stand in der Nacht während der Abwesenheit: abwesend", [s.absenkung.art, s.naechste], ["abwesend", { von: N2 + 2 * TAG, bis: E2 + 2 * TAG, art: "nacht" }]);
+  // ältere Seite: hält die gemeldete Abwesenheit für ein laufendes Fenster „außer Haus“ und schickt es mit deren Beginn (hier schon
+  // vorbei, da auf 10 h gekürzt) – nicht übernommen, statt den ganzen Plan abzulehnen
+  const alt = await anfrage("/plan", { k: { v: 1, fenster: [{ von: W0, bis: W0 + 10 * STD }] } });
+  eq("ältere Seite schickt die Abwesenheit als Fenster: nicht übernommen (keine 400)", [alt.status, alt.d, x.befehle], [200, { ok: true, fenster: [], aktiv: null }, []]);
+  await x.bis(W1 - MIN);
+  eq("weitere Erneuerungen, zuletzt nur bis zum Ende + 15 min; Nächte dazwischen ohne Befehl", x.befehle.splice(0), [...Array(2).fill(["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 43200"]).flat(), "1 18 TIMER 42300", "2 18 TIMER 42300", "3 18 TIMER 42300"]);
+  await x.bis(W1);
+  eq("Ende der Abwesenheit (Ankunft): alle zurück, Wecker auf die nächste Nacht", [x.befehle.splice(0), x.sp.wecker, (await automatik()).weg], [["1 frei", "2 24 MANUAL", "3 frei"], N1 + 3 * TAG, null]);
+  eq("jeder Timer höchstens 12 h", hinaus.filter(h => h.koerper && h.koerper.includes("TIMER")).every(h => JSON.parse(h.koerper).termination.durationInSeconds <= 43200), true);
+
+  // Räume aus oder mit 18 °C bei Beginn: im Blick – steigt ihr Zeitplan (tado meldet den Wechsel), werden sie dann abgesenkt
+  const V0 = W0, V1 = W0 + 3 * TAG;
+  x = await nachtWelt(undefined, x => { x.t.raum[3].plan = null; x.t.raum[3].wechsel = { t: V0 + 6 * STD, c: 20 }; x.t.raum[4].wechsel = { t: V0 + 6 * STD + 20 * MIN, c: 21 }; });
+  await ruf("/automatik", { weg: { von: V0, bis: V1 } }); await x.bis(V0);
+  eq("Abwesenheit: Raum aus und Raum mit 18 °C unberührt, Wecker auf den nächsten Wechsel ihres Zeitplans", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 43200", "2 18 TIMER 43200"], V0 + 6 * STD + 2 * MIN]);
+  await x.bis(V0 + 6 * STD + 22 * MIN);
+  eq("… ihr Zeitplan steigt: jeweils zum Wechsel abgesenkt", x.befehle.splice(0), ["3 18 TIMER 43200", "4 18 TIMER 43200"]);
+  await x.bis(V1 - MIN); x.befehle.splice(0);
+  eq("… bis zur Ankunft alle auf 18 °C", (await ruf("/status")).raeume.map(r => r.ab), [true, true, true, true]);
+  await x.bis(V1);
+  eq("… bei Ankunft alle vier zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "3 frei", "4 frei"]);
+  // ohne gemeldeten Wechsel, nichts abgesenkt (alle Räume ≤ 18 °C bei Beginn): bei langer Absenkung spätestens nach 12 h wieder angesehen
+  x = await nachtWelt(undefined, x => { x.t.raum[1].plan = 17; x.t.raum[2].ov = null; x.t.raum[2].plan = 18; x.t.raum[3].plan = null; });
+  await ruf("/automatik", { weg: { von: V0, bis: V1 } }); await x.bis(V0);
+  eq("Abwesenheit, alle Räume ≤ 18 °C: nichts gesenkt, Wecker in 12 h", [x.befehle.splice(0), x.sp.wecker], [[], V0 + 12 * STD]);
+  uhr = V0 + 3 * STD; x.t.raum[1].plan = 21;
+  await x.bis(V0 + 12 * STD);
+  eq("… Zeitplan ohne Meldung gestiegen: nach 12 h abgesenkt", x.befehle.splice(0), ["1 18 TIMER 43200"]);
+  uhr = V0 + 14 * STD; x.t.raum[2].ov = hand(22);
+  await x.bis(V0 + 23 * STD + MIN);
+  eq("… Raum im Blick in der tado-App über 18 °C gestellt: in Ruhe (wie eine fremde Änderung)", [x.befehle.splice(0), raum(await ruf("/status"), 2).soll], [["1 18 TIMER 43200"], 22]);
+
+  // Ende mitten in der Nacht: nur der ausgenommene Raum zurück, die übrigen bleiben nahtlos abgesenkt
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  await ruf("/automatik", { weg: { von: N1 - 190 * MIN, bis: N1 + 90 * MIN } });
+  await x.bis(N1 - 190 * MIN);
+  eq("Abwesenheit bis in die Nacht: Timer bis Nachtende bzw. (Raum 3) bis Ankunft + 15 min", x.befehle.splice(0), ["1 18 TIMER 41700", "2 18 TIMER 41700", "3 18 TIMER 17700"]);
+  await x.bis(N1);
+  eq("Beginn der Nacht während der Abwesenheit: nichts zu tun", x.befehle, []);
+  await x.bis(N1 + 90 * MIN);
+  s = await ruf("/status");
+  eq("Ankunft in der Nacht: nur Raum 3 zurück; Stand nun Nacht", [x.befehle.splice(0), s.absenkung, s.raeume.map(r => r.ab)], [["3 frei"], { von: N1, bis: E1, art: "nacht" }, [true, true, false, false]]);
+  await x.bis(E1);
+  eq("… am Morgen die übrigen", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+
+  // Beginn mitten in der Nacht: Raum 3 kommt dazu, die übrigen bleiben (Timer bis zum neuen Ende)
+  x = await nachtLaeuft(); uhr = N1 + 140 * MIN;
+  a = await ruf("/automatik", { weg: { von: N1 + 140 * MIN, bis: E1 + 280 * MIN } });
+  eq("Abwesenheit ab jetzt mitten in der Nacht: Raum 3 kommt dazu, Timer der übrigen bis zum neuen Ende", [x.befehle.splice(0), a.automatik.laeuft], [["1 18 TIMER 38700", "2 18 TIMER 38700", "3 18 TIMER 38700"], { art: "abwesend", bis: E1 + 280 * MIN }]);
+  await x.bis(E1 + 280 * MIN - MIN);
+  eq("… Nachtende ohne Befehl", x.befehle, []);
+  await x.bis(E1 + 280 * MIN);
+  eq("… Ankunft: alle zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "3 frei"]);
+
+  // „Wir sind da“ beendet eine laufende Abwesenheit (eine künftige bleibt), aber keine Nacht
+  x = await nachtWelt(); uhr = T("2026-12-08T13:00:00Z");
+  a = await ruf("/automatik", { weg: { von: uhr - 2 * STD, bis: uhr + 2 * TAG } });
+  eq("Beginn in der Vergangenheit: gilt ab sofort", [x.befehle.splice(0), a.automatik.laeuft], [["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 43200"], { art: "abwesend", bis: uhr + 2 * TAG }]);
+  uhr += STD;
+  eq("„Wir sind da“ in der Abwesenheit: sofort alle zurück, Abwesenheit gelöscht", [await ruf("/plan/ende", {}), x.befehle.splice(0), (await automatik()).weg], [{ ok: true }, ["1 frei", "2 24 MANUAL", "3 frei"], null]);
+  await ruf("/automatik", { weg: { von: uhr + TAG, bis: uhr + 2 * TAG } });
+  eq("„Wir sind da“ vor einer künftigen Abwesenheit: sie bleibt", [await ruf("/plan/ende", {}), (await automatik()).weg], [{ ok: true }, { von: uhr + TAG, bis: uhr + 2 * TAG }]);
+  a = await ruf("/automatik", { weg: null, nacht: NACHT });
+  x.befehle.splice(0); await x.bis(N1); x.befehle.splice(0); uhr = N1 + STD;
+  eq("„Wir sind da“ in der Nacht: die Nacht läuft weiter", [await ruf("/plan/ende", {}), x.befehle, (await automatik()).laeuft], [{ ok: true }, [], { art: "nacht", bis: E1 }]);
+  // Abwesenheit gelöscht, während sie läuft
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: uhr, bis: uhr + 5 * STD } }); x.befehle.splice(0);
+  uhr += STD; a = await ruf("/automatik", { weg: null });
+  eq("laufende Abwesenheit gelöscht: sofort zurück", [x.befehle.splice(0), a.automatik.weg, a.automatik.laeuft], [["1 frei", "2 24 MANUAL", "3 frei"], null, null]);
+});
+
+await teil("Vorrang und Übergänge mit „außer Haus“", async () => {
+  // Nacht, danach nahtlos ein Fenster „außer Haus“ (05:55–09:35 Ortszeit): Raum 3 kommt dazu, die übrigen bleiben
+  const A0 = T("2026-12-09T04:55:00Z"), A1 = T("2026-12-09T08:35:00Z");
+  let x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  let p = await ruf("/plan", { v: 1, fenster: [{ von: A0, bis: A1 }] });
+  eq("Plan wie bisher beantwortet (ohne art)", p, { ok: true, fenster: [{ von: A0, bis: A1 }], aktiv: null });
+  await x.bis(N1);
+  eq("Beginn der Nacht: Timer reicht bis zum Ende des anschließenden Fensters + 15 min", x.befehle.splice(0), ["1 18 TIMER 42000", "2 18 TIMER 42000"]);
+  await x.bis(A0);
+  eq("Fenster beginnt in der Nacht: nur Raum 3 kommt dazu", x.befehle.splice(0), ["3 18 TIMER 14100"]);
+  uhr = A0 + 10 * MIN; let s = await ruf("/status");
+  eq("Überlappung: außer Haus vor Nacht", [s.absenkung, s.automatik.laeuft, s.raeume.map(r => r.ab)], [{ von: A0, bis: A1, art: "aussen" }, { art: "aussen", bis: A1 }, [true, true, true, false]]);
+  await x.bis(E1);
+  eq("Ende der Nacht im Fenster: nichts geschieht", x.befehle, []);
+  await x.bis(A1);
+  eq("Ende des Fensters: alle zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "3 frei"]);
+  // „Wir sind da“ in der Überlappung: Fenster endet, die Nacht läuft weiter – nur Raum 3 zurück
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT }); await ruf("/plan", { v: 1, fenster: [{ von: A0, bis: A1 }] });
+  await x.bis(A0); x.befehle.splice(0); uhr = A0 + 10 * MIN;
+  await ruf("/plan/ende", {});
+  s = await ruf("/status");
+  eq("„Wir sind da“ in der Überlappung: nur Raum 3 zurück, die Nacht läuft weiter", [x.befehle.splice(0), s.absenkung, s.raeume.map(r => r.ab)], [["3 frei"], { von: N1, bis: E1, art: "nacht" }, [true, true, false, false]]);
+  // ältere Seite: hält die gemeldete Nacht für das laufende Fenster und schickt es mit deren Beginn (auf 10 h gekürzt)
+  p = await ruf("/plan", { v: 1, fenster: [{ von: N1, bis: N1 + 10 * STD }, { von: A0 + TAG, bis: A1 + TAG }] }); s = await ruf("/status");
+  eq("… ältere Seite schickt die Nacht als laufendes Fenster: nicht übernommen (Raum 3 bleibt oben), spätere Fenster schon",
+    [p, x.befehle, s.absenkung, s.raeume.map(r => r.ab)], [{ ok: true, fenster: [{ von: A0 + TAG, bis: A1 + TAG }], aktiv: null }, [], { von: N1, bis: E1, art: "nacht" }, [true, true, false, false]]);
+  await x.bis(E1);
+  eq("… am Ende der Nacht die übrigen", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+  // Fenster „außer Haus“ bis 22:10, dann die Nacht: nahtlos; Raum 3 geht zurück
+  const B0 = T("2026-12-08T14:00:00Z");
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT }); await ruf("/plan", { v: 1, fenster: [{ von: B0, bis: N1 }] });
+  await x.bis(B0);
+  eq("Fenster vor der Nacht: Timer 12 h (Nacht schließt an), Raum 3 nur bis zum Fensterende + 15 min", x.befehle.splice(0), ["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 26700"]);
+  uhr = B0 + 6 * STD; s = await ruf("/status");
+  eq("Stand: außer Haus, als nächste die Nacht", [s.absenkung, s.naechste], [{ von: B0, bis: N1, art: "aussen" }, { von: N1, bis: E1, art: "nacht" }]);
+  await x.bis(N1);
+  eq("Übergang zur Nacht: nur Raum 3 zurück, die übrigen ohne Befehl", [x.befehle.splice(0), x.sp.wecker], [["3 frei"], B0 + 11 * STD]);
+  await x.bis(B0 + 11 * STD);
+  eq("Timer 1 h vor Ablauf bis Nachtende + 15 min erneuert", x.befehle.splice(0), ["1 18 TIMER 16500", "2 18 TIMER 16500"]);
+  await x.bis(E1);
+  eq("… Ende der Nacht", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+  // Plan geleert in der Nacht: die Nacht bleibt
+  x = await nachtLaeuft(); uhr = N1 + STD;
+  eq("Plan geleert während der Nacht: kein Zurückstellen", [await ruf("/plan", { v: 1, fenster: [] }), x.befehle], [{ ok: true, fenster: [], aktiv: null }, []]);
+});
+
+await teil("Automatik: Wand, Fenster, fremde Änderung", async () => {
+  // Eingriff an der Wand: Raum frei bis zum Ende seiner Absenkung – eine Abwesenheit, die dazukommt, senkt aber ALLE Räume
+  let x = await nachtLaeuft(); uhr = N1 + STD;
+  let s = await ruf("/set", { zone: 1, temp: 21.5 });
+  eq("Eingriff an der Wand in der Nacht: der Raum ist frei", [x.befehle.splice(0), raum(s, 1).ab, raum(s, 2).ab], [["1 21.5 BLOCK"], false, true]);
+  uhr += STD; await ruf("/automatik", { weg: { von: uhr, bis: uhr + STD } });
+  eq("Abwesenheit kommt dazu: Raum 3 und der freigegebene Raum 1 (bis Nachtende) gesenkt", [x.befehle.splice(0), x.sp.m.get("ab").frei], [["1 18 TIMER 23100", "3 18 TIMER 4500"], undefined]);
+  // Eingriff an der Wand WÄHREND der Abwesenheit: gilt (frei bis zum Ende der Absenkung)
+  uhr += 10 * MIN; s = await ruf("/set", { zone: 3, temp: 20 });
+  eq("… Eingriff an der Wand in der Abwesenheit: der Raum ist frei", [x.befehle.splice(0), raum(s, 3).ab, x.sp.m.get("ab").frei], [["3 20 BLOCK"], false, ["3"]]);
+  await x.bis(uhr + 50 * MIN);
+  eq("… Ende der Abwesenheit: Raum 3 frei, nichts zurückzustellen", x.befehle.splice(0), []);
+  await x.bis(E1);
+  eq("… Ende der Nacht: Raum 1 (Zeitblock inzwischen vorbei: Zeitplan) und Raum 2 zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+  await x.bis(N2);
+  eq("die nächste Nacht senkt beide Räume wieder (frei galt nur bis zum Ende der Absenkung)", x.befehle.splice(0), ["1 18 TIMER 30300", "2 18 TIMER 30300"]);
+  // Änderung in der tado-App: Raum bleibt in Ruhe (kein Zurückstellen, kein neuer Timer, nicht erneut)
+  x = await nachtLaeuft(); uhr = N1 + STD; x.t.raum[2].ov = hand(22);
+  await x.bis(N1 + 2 * STD); const n0 = x.seit(); await x.objekt.inKette(() => x.objekt.abSenken(uhr));   // ein Durchgang
+  eq("fremde Änderung in der Nacht: Raum 2 in Ruhe (nicht erneut, nicht zurück)", [x.befehle.splice(0), x.sp.m.get("ab").r[2].nie, n0().some(a => a.startsWith("PUT"))], [[], 1, false]);
+  // … beginnt danach eine Abwesenheit, gilt die Änderung nicht weiter: ALLE Räume auf 18 °C, die Einstellung aus der App kommt bei Ankunft zurück
+  const g0 = uhr + MIN, g1 = g0 + 20 * STD;
+  await ruf("/automatik", { weg: { von: g0, bis: g1 } }); await x.bis(g0);
+  eq("fremde Änderung, dann Abwesenheit: alle Räume gesenkt (Raum 1 Timer verlängert)", x.befehle.splice(0), ["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 43200"]);
+  await x.bis(g0 + 11 * STD);
+  eq("… Erneuerung aller Räume (Raum 1 schon beim Eintragen verlängert, daher 1 min früher)", x.befehle.splice(0), ["1 18 TIMER 33360", "2 18 TIMER 33300", "3 18 TIMER 33300"]);
+  await x.bis(g1);
+  eq("… bei Ankunft Raum 2 wie in der App eingestellt", [x.befehle.splice(0), raum(await ruf("/status"), 2).soll], [["1 frei", "2 22 MANUAL", "3 frei"], 22]);
+  // Fenster-Pause hat Vorrang
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  uhr = N1 - 5 * MIN; x.t.raum[1].erkannt = true; await ruf("/status");
+  eq("Fenster kurz vor der Nacht: Pause", x.befehle.splice(0), ["1 aus TIMER 1200"]);
+  await x.bis(N1);
+  eq("Beginn während der Pause: der Raum wartet", [x.befehle.splice(0), x.sp.wecker], [["2 18 TIMER 30300"], N1 + 15 * MIN]);
+  await x.bis(N1 + 15 * MIN);
+  eq("… nach der Pause gesenkt", x.befehle.splice(0), ["1 18 TIMER 29400"]);
+  await x.bis(E1);
+  eq("… am Ende zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+  x = await nachtLaeuft(); uhr = N1 + STD; x.t.raum[1].erkannt = true;
+  s = await ruf("/status");
+  eq("Fenster mitten in der Nacht: aus (die Pause merkt sich unsere 18 °C)", [x.befehle.splice(0), raum(s, 1).pause], [["1 aus MANUAL"], { bis: uhr + 20 * MIN, danach: 18, plan: false, soll: 18 }]);
+  await x.bis(uhr + 20 * MIN);
+  eq("… nach der Pause 18 °C für den Rest der Nacht", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 25500"], E1]);
+  await x.bis(E1);
+  eq("… am Ende zurück", x.befehle.splice(0), ["1 frei", "2 24 MANUAL"]);
+});
+
+await teil("Automatik: Störungen und Neuanmeldung", async () => {
+  // Abfragegrenze beim Beginn: neuer Versuch in 30 min
+  let x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT });
+  x.stoere(/zoneStates/, { status: 429 }, 1); await x.bis(N1);
+  eq("Abfragegrenze zu Beginn der Nacht: nichts gesenkt, neuer Versuch in 30 min", [x.befehle, x.sp.wecker], [[], N1 + 30 * MIN]);
+  await x.bis(N1 + 30 * MIN);
+  eq("… dann gesenkt", x.befehle.splice(0), ["1 18 TIMER 28500", "2 18 TIMER 28500"]);
+  // Abfragegrenze beim Erneuern eines Timers: dieser Raum in 30 min erneut
+  const W0 = T("2026-12-09T08:00:00Z");
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 20 * STD } });
+  await x.bis(W0); x.befehle.splice(0);
+  x.stoere(/^PUT .*zones\/1\/overlay/, { status: 429 }, 1); await x.bis(W0 + 11 * STD);
+  eq("Abfragegrenze beim Erneuern: die übrigen erneuert, neuer Versuch in 30 min", [x.befehle.splice(0), x.sp.wecker], [["2 18 TIMER 33300", "3 18 TIMER 33300"], W0 + 11 * STD + 30 * MIN]);
+  await x.bis(W0 + 11 * STD + 30 * MIN);
+  eq("… dann auch Raum 1", [x.befehle.splice(0), x.sp.wecker], [["1 18 TIMER 31500"], W0 + 20 * STD]);
+  await x.bis(W0 + 20 * STD);
+  eq("… Ende", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "3 frei"]);
+  // tados eigener Fenstermodus, wenn die Erneuerung fällig ist: wie wartende Räume alle 15 min nachsehen (nicht jede Minute)
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 2 * TAG } });
+  await x.bis(W0 + 11 * STD - MIN); x.befehle.splice(0); x.t.raum[1].modus = uhr;
+  const n = x.seit(); await x.bis(W0 + 11 * STD + 40 * MIN);
+  eq("Fenstermodus zur Erneuerung: die übrigen erneuert, Raum 1 nur alle 15 min nachgesehen", [x.befehle.splice(0), n().filter(a => a.endsWith("zoneStates")).length, x.sp.wecker], [["2 18 TIMER 43200", "3 18 TIMER 43200"], 3, W0 + 11 * STD + 45 * MIN]);
+  delete x.t.raum[1].modus; await x.bis(W0 + 11 * STD + 45 * MIN);
+  eq("… nach dem Fenstermodus erneuert", x.befehle.splice(0), ["1 18 TIMER 43200"]);
+  // Ankunft nach mehrtägiger Abwesenheit, tado einmal gestört: neuer Versuch in 5 min (die 2 Tage zählen ab der Fälligkeit)
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 3 * TAG - MIN); x.befehle.splice(0); const p0 = protokoll.length;
+  x.stoere(/zoneStates/, { status: 502 }, 1); await x.bis(W0 + 3 * TAG);
+  eq("Ankunft nach 3 Tagen, tado gestört: nicht aufgegeben, neuer Versuch in 5 min", [x.befehle, x.sp.wecker, protokoll.slice(p0).some(z => z.includes("aufgegeben"))], [[], W0 + 3 * TAG + 5 * MIN, false]);
+  await x.bis(W0 + 3 * TAG + 5 * MIN);
+  eq("… dann alle zurück (von Hand gesetzte Temperatur wiederhergestellt)", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "3 frei"]);
+  // Abfragegrenze rund um die Erneuerung, bis tados Timer abläuft: letzter Versuch 2 min vor Ablauf; danach ist der Raum nicht
+  // „fremd geändert“, sondern wird wieder gesenkt – die gemerkte Einstellung bleibt und kommt bei Ankunft zurück
+  const grenze = () => x.stoere(/^(GET|PUT) \/homes/, { status: 429 });
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 11 * STD - MIN); x.befehle.splice(0); grenze();
+  await x.bis(W0 + 11 * STD);
+  eq("Abfragegrenze bei der Erneuerung: neuer Versuch in 30 min", [x.befehle, x.sp.wecker], [[], W0 + 11 * STD + 30 * MIN]);
+  await x.bis(W0 + 11 * STD + 30 * MIN);
+  eq("… noch einmal 2 min vor Ablauf des Timers", x.sp.wecker, W0 + 12 * STD - 2 * MIN);
+  await x.bis(W0 + 12 * STD - 2 * MIN);
+  eq("… danach wieder in 30 min", x.sp.wecker, W0 + 12 * STD + 28 * MIN);
+  x.heil(); await x.bis(W0 + 12 * STD + 28 * MIN);
+  eq("Timer abgelaufen, tado wieder da: alle Räume wieder gesenkt (keine „fremde Änderung“)", [x.befehle.splice(0), Object.values(x.sp.m.get("ab").r).filter(y => y.nie).length], [["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 43200"], 0]);
+  await x.bis(W0 + 3 * TAG);
+  eq("… bei Ankunft zurück, von Hand gesetzte Temperatur wiederhergestellt", x.befehle.splice(0).slice(-3), ["1 frei", "2 24 MANUAL", "3 frei"]);
+  // nur das Erneuern scheitert (Lesen geht): ebenso ein letzter Versuch 2 min vor Ablauf, danach wieder gesenkt
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 11 * STD - MIN); x.befehle.splice(0); x.stoere(/^PUT .*zones\/1\/overlay/, { status: 429 });
+  await x.bis(W0 + 11 * STD + 30 * MIN);
+  eq("Erneuern von Raum 1 scheitert zweimal: die übrigen erneuert, letzter Versuch 2 min vor Ablauf", [x.befehle.splice(0), x.sp.wecker], [["2 18 TIMER 43200", "3 18 TIMER 43200"], W0 + 12 * STD - 2 * MIN]);
+  await x.bis(W0 + 12 * STD - 2 * MIN); x.heil();
+  eq("… danach in 30 min", x.sp.wecker, W0 + 12 * STD + 28 * MIN);
+  await x.bis(W0 + 12 * STD + 28 * MIN);
+  eq("… Raum 1 wieder gesenkt", x.befehle.splice(0), ["1 18 TIMER 43200"]);
+  // abgelaufen, und der Zeitplan steht gerade nicht über 18 °C: ruht bis zum nächsten Wechsel des Zeitplans, dann gesenkt
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 11 * STD - MIN); x.befehle.splice(0); grenze();
+  await x.bis(W0 + 12 * STD); x.t.raum[1].plan = 17; x.t.raum[1].wechsel = { t: W0 + 16 * STD, c: 21 };
+  x.t.raum[2].plan = 17;   // Raum 2 (vorher von Hand 24 °C) nach Ablauf nach Zeitplan 17 °C, ohne Wechsel
+  x.heil(); await x.bis(W0 + 12 * STD + 28 * MIN);
+  eq("abgelaufen, Zeitplan 17 °C: Raum 1 und 2 ruhen (Raum 1 bis zum Wechsel, Raum 2 höchstens 12 h), Raum 3 gesenkt",
+    [x.befehle.splice(0), x.sp.m.get("ab").r[1].ruht, x.sp.m.get("ab").r[2].ruht, x.sp.wecker], [["3 18 TIMER 43200"], W0 + 16 * STD + 2 * MIN, W0 + 24 * STD + 28 * MIN, W0 + 16 * STD + 2 * MIN]);
+  let ab = x.seit(); await x.bis(W0 + 16 * STD + 2 * MIN);
+  eq("… Raum 1 zum Wechsel gesenkt (dazwischen keine Abfrage)", [x.befehle.splice(0), x.sp.m.get("ab").r[1].ruht, ab().filter(q => q.endsWith("zoneStates")).length], [["1 18 TIMER 43200"], undefined, 1]);
+  await x.bis(W0 + 3 * TAG);
+  eq("… bei Ankunft: Raum 2 bekommt seine 24 °C (ruhte nach Zeitplan)", x.befehle.splice(0).slice(-3), ["1 frei", "2 24 MANUAL", "3 frei"]);
+  // ruhender Raum, dann in der tado-App gestellt: in Ruhe, ruht entfällt (kein Durchgang jede Minute)
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 11 * STD - MIN); grenze(); await x.bis(W0 + 12 * STD); x.t.raum[1].plan = 17; x.t.raum[1].wechsel = { t: W0 + 16 * STD, c: 21 };
+  x.heil(); await x.bis(W0 + 14 * STD); x.befehle.splice(0); x.t.raum[1].ov = hand(25);
+  ab = x.seit(); await x.bis(W0 + 18 * STD);
+  eq("ruhender Raum in der tado-App gestellt: in Ruhe, ruht weg, nur eine Abfrage in 4 h", [x.befehle, x.sp.m.get("ab").r[1].nie, x.sp.m.get("ab").r[1].ruht, ab().filter(q => q.endsWith("zoneStates")).length], [[], 1, undefined, 1]);
+  // Wiederabsenken kommt an, die Antwort nicht: ruht entfällt, der nächste Durchgang erneuert den Timer (kein Durchgang jede Minute)
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 11 * STD - MIN); grenze(); await x.bis(W0 + 12 * STD); x.t.raum[1].plan = 17; x.t.raum[1].wechsel = { t: W0 + 16 * STD, c: 21 };
+  x.heil(); await x.bis(W0 + 14 * STD); x.befehle.splice(0); x.stoere(/^PUT .*zones\/1\/overlay/, { danach: true }, 1);
+  ab = x.seit(); await x.bis(W0 + 18 * STD);
+  eq("Wiederabsenken ohne Antwort: in 5 min tados Timer übernommen (kein zweites Mal gestellt), danach Ruhe",
+    [x.befehle, x.sp.m.get("ab").r[1].ruht, x.sp.m.get("ab").r[1].ende, ab().filter(q => q.endsWith("zoneStates")).length, x.sp.wecker], [["1 18 TIMER 43200"], undefined, W0 + 28 * STD + 2 * MIN, 2, W0 + 23 * STD + 28 * MIN]);
+  // Wiederabsenken an der Abfragegrenze gescheitert, Ankunft vor dem nächsten Versuch: die gemerkte Einstellung kommt trotzdem
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 16 * STD + 20 * MIN } });
+  await x.bis(W0 + 11 * STD - MIN); grenze(); await x.bis(W0 + 12 * STD); x.t.raum[2].plan = 17; x.t.raum[2].wechsel = { t: W0 + 16 * STD, c: 23 };
+  x.heil(); await x.bis(W0 + 14 * STD); x.befehle.splice(0); x.stoere(/^PUT .*zones\/2\/overlay/, { status: 429 }, 1);
+  await x.bis(W0 + 16 * STD + 2 * MIN);
+  eq("Wiederabsenken scheitert (Abfragegrenze): ruht bleibt", [x.befehle.splice(0), x.sp.m.get("ab").r[2].ruht], [[], W0 + 16 * STD + 2 * MIN]);
+  await x.bis(W0 + 16 * STD + 20 * MIN);
+  eq("… Ankunft vor dem nächsten Versuch: Raum 2 bekommt seine 24 °C", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "3 frei"]);
+  // Ankunft, nachdem tados Timer abgelaufen ist, ohne dass ein Durchgang es sah: die gemerkte Einstellung kommt trotzdem
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 12 * STD + 10 * MIN } });
+  await x.bis(W0 + 11 * STD - MIN); grenze(); await x.bis(W0 + 12 * STD + 5 * MIN); x.heil(); x.befehle.splice(0);
+  await x.bis(W0 + 12 * STD + 10 * MIN);
+  eq("Ankunft nach abgelaufenem Timer: von Hand gesetzte Temperatur wiederhergestellt", x.befehle.splice(0), ["2 24 MANUAL"]);
+  // tados Fenstermodus zum Zeitpunkt, an dem der Raum ruht: alle 15 min nachsehen (nicht jede Minute)
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 11 * STD - MIN); grenze(); await x.bis(W0 + 12 * STD); x.t.raum[1].plan = 17; x.t.raum[1].wechsel = { t: W0 + 16 * STD, c: 21 };
+  x.heil(); await x.bis(W0 + 16 * STD - 5 * MIN); x.befehle.splice(0); x.t.raum[1].modus = uhr;
+  ab = x.seit(); await x.bis(W0 + 16 * STD + 40 * MIN);
+  eq("Fenstermodus, als der Raum ruhen sollte: nur alle 15 min nachgesehen", [x.befehle, ab().filter(q => q.endsWith("zoneStates")).length], [[], 3]);
+  delete x.t.raum[1].modus; await x.bis(W0 + 16 * STD + 50 * MIN);
+  eq("… danach gesenkt", x.befehle.splice(0), ["1 18 TIMER 43200"]);
+  // in der tado-App „zurück auf Zeitplan“, lange vor Ablauf des Timers: der Abruf der Seite merkt es – auch eine gescheiterte
+  // Erneuerung senkt dann nicht wieder ab
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 2 * STD); x.befehle.splice(0); x.t.raum[1].ov = null; await ruf("/status");
+  eq("Abruf sieht den fehlenden Timer: als fremde Änderung gemerkt", x.sp.m.get("ab").r[1].nie, 1);
+  await x.bis(W0 + 11 * STD - MIN); grenze(); await x.bis(W0 + 12 * STD); x.heil(); await x.bis(W0 + 12 * STD + 30 * MIN);
+  eq("… nach gescheiterter Erneuerung nicht wieder abgesenkt", x.befehle.splice(0), ["2 18 TIMER 43200", "3 18 TIMER 43200"]);
+  // zeigt tado einen eben gesetzten Timer noch nicht, gilt das in den ersten 2 min nicht als fremde Änderung
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0); x.t.raum[1].ov = null; uhr = W0 + MIN; await ruf("/status");
+  eq("tado zieht nach: kurz nach dem Schreiben nicht fremd", x.sp.m.get("ab").r[1].nie, undefined);
+  uhr = W0 + 4 * MIN; await ruf("/status");
+  eq("… fehlt er später, gilt es als fremde Änderung", x.sp.m.get("ab").r[1].nie, 1);
+  // ein eben gesetzter Timer gilt nicht als fremd, nur weil der Abruf älter ist (Stand vor dem Schreiben)
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 - MIN); const tor = x.halte(/zoneStates/); const st = anfrage("/status"); await tor.da;
+  uhr = W0; await x.objekt.alarm(); tor.los(); await st;
+  eq("Abruf, der vor dem Absenken las: nichts als fremd gemerkt", [x.befehle.splice(0), Object.values(x.sp.m.get("ab").r).filter(y => y.nie).length], [["1 18 TIMER 43200", "2 18 TIMER 43200", "3 18 TIMER 43200"], 0]);
+  // abgelaufen, und inzwischen in der tado-App gestellt: das gilt als fremde Änderung (in Ruhe lassen)
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0 + 11 * STD - MIN); x.befehle.splice(0); grenze();
+  await x.bis(W0 + 12 * STD + 10 * MIN); x.t.raum[1].ov = hand(25);
+  x.heil(); await x.bis(W0 + 12 * STD + 28 * MIN);
+  eq("abgelaufen, in der tado-App auf 25 °C: Raum 1 in Ruhe", [x.befehle.splice(0), x.sp.m.get("ab").r[1].nie], [["2 18 TIMER 43200", "3 18 TIMER 43200"], 1]);
+  await x.bis(W0 + 3 * TAG);
+  eq("… bei Ankunft bleibt Raum 1, wie er gestellt wurde", [x.befehle.splice(0).slice(-2), raum(await ruf("/status"), 1).soll], [["2 24 MANUAL", "3 frei"], 25]);
+  // Neuanmeldung: dasselbe Zuhause behält ausgenommene Räume und Frühdienst-Zeiten, ein anderes verwirft sie
+  const F = T("2026-12-09T03:40:00Z"), neu = async () => { await ruf("/login/start", {}); x.t.login = "ok"; if (!(await ruf("/login/poll", {})).fertig) throw new Error("Neuverbinden gescheitert"); };
+  x = await nachtWelt(); await ruf("/automatik", { nacht: NACHT }); await ruf("/nacht/frueh", { zeiten: [F] });
+  await neu(); let a = await automatik();
+  eq("neu angemeldet, dasselbe Zuhause: alles bleibt", [a.nacht, a.naechste], [NACHT, { art: "nacht", von: N1, bis: F, frueh: true }]);
+  x.t.heim = 4712; x.t.zonen = [{ id: 7, name: "Arbeitszimmer", type: "HEATING" }]; x.t.raum = { 7: { plan: 20, ist: 19.5, feuchte: 40, leistung: 10 } };
+  await ruf("/automatik", { weg: { von: N2, bis: N2 + STD } });
+  await neu(); a = await automatik();
+  eq("anderes Zuhause: ausgenommene Räume und Frühdienst-Zeiten verworfen, der Rest bleibt", [a.nacht, a.naechste, a.weg], [{ ...NACHT, ohne: [] }, { art: "nacht", von: N1, bis: E1 }, { von: N2, bis: N2 + STD }]);
+  await x.bis(N1);
+  eq("… die Nacht im neuen Zuhause", x.befehle.splice(0), ["7 18 TIMER 30300"]);
+  // Zugang verloren und neu verbunden (dasselbe Zuhause) mitten in einer Abwesenheit: der Absenk-Stand bleibt
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0); x.befehle.splice(0);
+  x.t.refresh = "ungueltig"; uhr = W0 + STD;
+  eq("Zugang verloren in der Abwesenheit", (await anfrage("/status")).status, 409);
+  uhr = W0 + 3 * STD; await neu();
+  eq("… neu verbunden, dasselbe Zuhause: die Räume gelten weiter als abgesenkt", (await ruf("/status")).raeume.map(r => r.ab), [true, true, true, false]);
+  await x.bis(W0 + 3 * TAG - MIN); x.befehle.splice(0);
+  eq("… und bleiben es bis zur Ankunft (Timer weiter erneuert)", (await ruf("/status")).raeume.map(r => r.ab), [true, true, true, false]);
+  await x.bis(W0 + 3 * TAG);
+  eq("… bei Ankunft zurück, von Hand gesetzte Temperatur wiederhergestellt", x.befehle.splice(0), ["1 frei", "2 24 MANUAL", "3 frei"]);
+  // anderes Zuhause mitten in einer Abwesenheit: der alte Absenk-Stand ist verworfen, das neue Zuhause wird gesenkt
+  x = await nachtWelt(); await ruf("/automatik", { weg: { von: W0, bis: W0 + 3 * TAG } });
+  await x.bis(W0); x.befehle.splice(0); uhr = W0 + STD;
+  x.t.heim = 4712; x.t.zonen = [{ id: 7, name: "Arbeitszimmer", type: "HEATING" }]; x.t.raum = { 7: { plan: 20, ist: 19.5, feuchte: 40, leistung: 10 } };
+  await neu(); await ruf("/status");
+  eq("anderes Zuhause in der Abwesenheit: alter Stand verworfen, der Raum des neuen Zuhauses gesenkt", [x.befehle.splice(0), Object.keys(x.sp.m.get("ab").r)], [["7 18 TIMER 43200"], ["7"]]);
 });
 
 // ---------- Datenschutz und Schluss: was über alle Abschnitte hinweg gelten muss
@@ -971,6 +1582,7 @@ await teil("Datenschutz", async () => {
   eq("Schlüssel wurden ausgegeben und Antworten gesammelt (die Prüfung unten ist nicht leer)", [geheim.size > 100, antworten.length > 1000, hinaus.length > 1000, protokoll.length > 0], [true, true, true, true]);
   eq("keine Antwort enthält Passwort, Schlüssel, Gerätecode oder Kontodaten", drin(antworten, geheim), false);
   eq("keine Meldung des Dienstes enthält Passwort, Schlüssel, Gerätecode oder Kontodaten", drin(protokoll, geheim), false);
+  eq("keine Meldung des Dienstes enthält eine Uhrzeit oder ein Datum", protokoll.filter(z => /\b\d{1,2}:\d{2}\b|\d{4}-\d{2}-\d{2}/.test(z)), []);
   eq("keine Meldung des Dienstes enthält eine Adresse", protokoll.some(z => /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|2001:db8/i.test(z)), false);
   eq("Anfragen nach außen nur an tado, nur über https", [...new Set(hinaus.map(h => new URL(h.url).origin))].sort(), ["https://login.tado.com", "https://my.tado.com"]);
   eq("nach außen gehen nur Zugangsschlüssel und Inhaltstyp als Kopfzeilen", [...new Set(hinaus.flatMap(h => Object.keys(h.kopf)))].sort(), ["Authorization", "Content-Type"]);

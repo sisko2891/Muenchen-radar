@@ -11,8 +11,11 @@ const FENSTER_PAUSE = 20 * 60e3, FENSTER_FRISCH = 15 * 60e3;
 // Absenkung „beide außer Haus“: in den Zeitfenstern der Seite alle heizenden Räume auf 18 °C, danach die vorige Einstellung.
 // Fenster 90 min bis 10 h, höchstens 14, Ende höchstens 8 Tage voraus; tado-Timer bis Fensterende + 15 min (Selbstschutz)
 const ABSENK_C = 18, AB_MIN = 90 * 60e3, AB_MAX = 10 * 3600e3, AB_FENSTER = 14, AB_VORAUS = 8 * 864e5, AB_ZURUECK = 3600e3, AB_NACHLAUF = 15 * 60e3;
+// Automatik (Nachtabsenkung, Abwesenheit, Sommermodus): eine Nacht unter 30 min entfällt; Abwesenheit höchstens 60 Tage voraus;
+// höchstens 16 Frühdienst-Zeiten. tado-Timer einer Absenkung höchstens 12 h – der Wecker erneuert ihn 1 h vor Ablauf
+const NACHT_MIN = 30 * 60e3, WEG_MAX = 60 * 864e5, FRUEH_MAX = 16, AB_TIMER = 12 * 3600e3, AB_ERNEUERN = 3600e3;
 const MAX_KOERPER = 4096;   // Obergrenze für den Körper einer Anfrage (Byte)
-const NUR_POST = new Set(["/set", "/off", "/auto", "/login/start", "/login/poll"]);   // schaltende Wege (/plan prüft selbst)
+const NUR_POST = new Set(["/set", "/off", "/auto", "/login/start", "/login/poll", "/automatik", "/nacht/pause", "/nacht/frueh"]);   // schaltende Wege (/plan prüft selbst)
 // Zeitlimit je tado-Aufruf (samt Antwort): Ein Aufruf ohne Antwort hielte sonst die gemeinsame Kette (Wand, Fenster-Pause,
 // Absenkung) und die Abrufe ohne Ende auf. Ein Abbruch zählt wie ein Netzfehler (kann angekommen sein, später erneut prüfen).
 const TADO_ZEIT = 15e3;
@@ -47,6 +50,25 @@ function cors(req) {
 }
 const json = (req, status, body) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...cors(req) } });
+const falsch = t => { throw Object.assign(new Error(t), { code: 400 }); };
+
+// Ortszeit Berlin (Sommer-/Winterzeit über Intl): Tag eines Zeitpunkts und Zeitpunkt einer Uhrzeit an einem Tag
+const BERLIN = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function berlinTeile(t) { const p = {}; for (const x of BERLIN.formatToParts(t)) if (x.type !== "literal") p[x.type] = Number(x.value); return p; }
+const berlinVersatz = t => { const p = berlinTeile(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000; };
+const berlinTag = t => { const p = berlinTeile(t); return p.year + "-" + String(p.month).padStart(2, "0") + "-" + String(p.day).padStart(2, "0"); };
+const tagPlus = (tag, n) => new Date(Date.UTC(+tag.slice(0, 4), +tag.slice(5, 7) - 1, +tag.slice(8, 10) + n)).toISOString().slice(0, 10);
+// „HH:MM“ am Tag (JJJJ-MM-TT) → Zeitpunkt. Gibt es die Uhrzeit nicht (Umstellung auf Sommerzeit): um die Lücke nach vorn
+// geschoben; gibt es sie zweimal (Umstellung auf Winterzeit): die erste
+function berlinMs(tag, hhmm) {
+  const lokal = Date.UTC(+tag.slice(0, 4), +tag.slice(5, 7) - 1, +tag.slice(8, 10), +hhmm.slice(0, 2), +hhmm.slice(3, 5));
+  const vor = berlinVersatz(lokal - 6 * 3600e3), echt = [vor, berlinVersatz(lokal + 6 * 3600e3)].map(v => lokal - v).filter(t => berlinVersatz(t) === lokal - t);
+  return echt.length ? Math.min(...echt) : lokal - vor;
+}
+// Menge der Räume, die gerade auf 18 °C gehören, als Kürzel: "" keine · "a" alle Heizräume · "n:<Räume>" alle außer diesen (Nacht)
+const abMit = (alle, nacht, ohne) => (alle ? "a" : nacht ? "n:" + (ohne || []).map(String).sort().join(",") : "");
+const imSoll = (mit, z) => mit === "a" || (!!mit && !mit.slice(2).split(",").includes(String(z)));
+const teilmenge = (neu, alt) => !neu || alt === "a" || (neu !== "a" && !!alt && alt.slice(2).split(",").filter(Boolean).every(z => neu.slice(2).split(",").includes(z)));
 
 export default {
   async fetch(req, env) {
@@ -259,6 +281,10 @@ export class TadoState {
         // Absenkung: Plan der Seite übernehmen bzw. „Wir sind da“ (laufendes Fenster sofort beenden)
         case "/plan": return req.method === "POST" ? json(req, 200, await this.planSetzen(roh)) : json(req, 405, { error: "nur POST" });
         case "/plan/ende": return req.method === "POST" ? json(req, 200, await this.planEnde()) : json(req, 405, { error: "nur POST" });
+        // Automatik: Nachtabsenkung, Sommermodus, Abwesenheit; Pause der Nacht; Frühdienst-Zeiten der Seite
+        case "/automatik": return json(req, 200, await this.autoSetzen(roh));
+        case "/nacht/pause": return json(req, 200, await this.nachtPause(roh));
+        case "/nacht/frueh": return json(req, 200, await this.nachtFrueh(roh));
         default: return json(req, 404, { error: "unbekannt" });
       }
     } catch (e) {
@@ -296,10 +322,17 @@ export class TadoState {
     // nach dem Neuverbinden das Zuhause (fpHome) und verwirft sie bei einem anderen (Raum-Nummern wären nicht vergleichbar)
     const altH = await this.s.get("home"), fpAlt = await this.s.get("fp");
     if (altH && fpAlt && Object.keys(fpAlt).length) await this.s.put("fpHome", altH); else await this.s.delete(["fp", "fpHome"]);
+    // ebenso die ausgenommenen Räume der Nacht und die Frühdienst-Zeiten: home() vergleicht das Zuhause (autoHome)
+    const au = await this.s.get("auto");
+    if (au?.nacht?.ohne?.length || au?.frueh?.length) { const ah = altH ?? (await this.s.get("autoHome")); if (ah != null) await this.s.put("autoHome", ah); else await this.autoVergessen(); }
+    // ebenso der Absenk-Stand (abgesenkte Räume samt ihrer Einstellung von vorher, ausstehende Rückstellungen) – sonst heizten die
+    // Räume einer langen Abwesenheit nach Ablauf von tados Timer wieder: home() vergleicht das Zuhause (abHome)
+    const abAlt = await this.s.get("ab"), bh = altH ?? (await this.s.get("abHome"));
+    if (abAlt && Object.keys(abAlt).length && bh != null) await this.s.put("abHome", bh); else await this.s.delete(["ab", "abHome"]);
     await this.s.delete("home");
     await this.s.delete("lostReason");
     // neues Konto/Zuhause: nichts Altes behalten (der Absenk-Plan bleibt – er enthält nur Zeiten, keine Räume)
-    this.cache = null; await this.s.delete(["z", "letzter", "zones", "overlayOk", "overlayOk:MANUAL", "overlayOk:BLOCK", "ab"]);
+    this.cache = null; await this.s.delete(["z", "letzter", "zones", "overlayOk", "overlayOk:MANUAL", "overlayOk:BLOCK"]);
     return { fertig: true };
   }
 
@@ -353,7 +386,7 @@ export class TadoState {
         method, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(TADO_ZEIT),
       });
-    } finally { if (zw) (this.geschrieben ||= {})[zw[1]] = this.schreibNr = (this.schreibNr || 0) + 1; }
+    } finally { if (zw) { (this.geschrieben ||= {})[zw[1]] = this.schreibNr = (this.schreibNr || 0) + 1; (this.geschriebenAm ||= {})[zw[1]] = Date.now(); } }
     // tado lehnt das gemerkte Token ab (z. B. vorzeitig ungültig): verwerfen und einmal mit frischem Token wiederholen –
     // die Erneuerung liefert bei abgelaufener Anmeldung selbst „neu verbinden“ (409)
     if (r.status === 401 && nochmal) {
@@ -372,7 +405,15 @@ export class TadoState {
   }
   async home() {
     let h = await this.s.get("home");
-    if (!h) { const me = await this.api("GET", "/me"); h = me.homes[0].id; await this.s.put("home", h); }
+    if (!h) {
+      const me = await this.api("GET", "/me"); h = me.homes[0].id; await this.s.put("home", h);
+      // erstes Zuhause nach dem Neuverbinden: ein anderes → ausgenommene Räume und Frühdienst-Zeiten verwerfen (Raum-Nummern
+      // wären nicht vergleichbar)
+      const ah = await this.s.get("autoHome");
+      if (ah != null) { await this.s.delete("autoHome"); if (String(ah) !== String(h)) await this.autoVergessen(); }
+      const bh = await this.s.get("abHome");   // … und den Absenk-Stand (eine Absenkung beginnt dort neu)
+      if (bh != null) { await this.s.delete("abHome"); if (String(bh) !== String(h)) { await this.s.delete("ab"); this.cache = null; } }
+    }
     return h;
   }
   async zones(h) {
@@ -402,7 +443,8 @@ export class TadoState {
     const nr0 = this.schreibNr || 0;   // was bis hier in einen Raum geschrieben wurde, steht schon im Stand unten
     const z = (await this.s.get("z")) || {};
     // Abfragegrenze erreicht: bis zu 30 Minuten den letzten Stand zeigen statt tado weiter zu bedrängen
-    const letzter = async () => { const l = await this.s.get("letzter"); return l ? { ...l.v, gedrosselt: true } : null; };
+    // (Absenkung und Automatik stehen im eigenen Speicher: immer der aktuelle Stand)
+    const letzter = async () => { const l = await this.s.get("letzter"); return l ? { ...l.v, ...this.abBericht(await this.s.get("plan"), (await this.s.get("auto")) || {}, (await this.s.get("ab")) || {}, now), gedrosselt: true } : null; };
     if (!frisch && z.limitBis > now) { const l = await letzter(); if (l) return l; throw Object.assign(new Error("tado-Abfragegrenze erreicht"), { code: 429 }); }
     const h = await this.home();
     const pres = !frisch && z.pres && now - z.pres.at < 10 * 60e3 ? z.pres.v : null;   // Anwesenheit wechselt selten: 10 min merken
@@ -467,21 +509,28 @@ export class TadoState {
     }
     // Absenkung: Beginn, Ende, Prüfung oder Rückstellung überfällig (Wecker verpasst, etwa nach einer neuen Fassung): jetzt nachholen.
     // Einmal je Abruf – der neue Stand danach holt nicht noch einmal nach.
-    let ab = (await this.s.get("ab")) || {}, plan = await this.s.get("plan");
-    if (!nachgeholt && this.abTermine(ab, plan, now).some(t => t <= now)) {
+    let ab = (await this.s.get("ab")) || {}, plan = await this.s.get("plan"), auto = (await this.s.get("auto")) || {};
+    if (!nachgeholt && this.abTermine(ab, plan, auto, now).some(t => t <= now)) {
       try { await this.absenkungTakt(); gemacht = true; } catch (e) { console.log("Absenkung: Nachholen gestört (" + (e.message || e) + ")"); }
-      ab = (await this.s.get("ab")) || {}; plan = await this.s.get("plan");
+      ab = (await this.s.get("ab")) || {}; plan = await this.s.get("plan"); auto = (await this.s.get("auto")) || {};
     }
     // Pause nur melden, wenn der Raum wirklich aus ist (jemand hat ihn in der tado-App geändert, tados Timer ist schon abgelaufen:
     // keine Kachel „Fenster · aus bis …“ an einem heizenden Raum) – außer in der ersten Minute, solange tados Stand nachzieht
     for (const r of raeume) { const x = fp[r.id]; r.pause = x && x.bis > now && (!r.an || (!x.offen && now - x.start < 60e3)) ? { bis: x.bis, danach: x.vorher ? x.soll ?? null : null, plan: !x.vorher, soll: x.soll ?? null } : null; }
     // Absenkung je Raum nur melden, solange er wirklich auf 18 °C steht (nicht in einer Fenster-Pause, nicht anders eingestellt)
     for (const r of raeume) r.ab = !!ab.r?.[r.id] && r.an && r.manuell && Math.abs(r.soll - ABSENK_C) < 0.05;
-    // Plan nach außen nur sparsam: das laufende und das nächste Fenster (keine Gründe, nicht die ganze Woche)
-    const naechste = (plan?.fenster || []).find(f => f.von > now);
+    // Fehlt unser 18-°C-Timer vor seinem Ablauf (tado-App, Thermostat), gleich als fremde Änderung merken – sonst sähe der nächste
+    // Durchgang nach einer gescheiterten Erneuerung nur „Timer abgelaufen“ und senkte wieder ab. Über die Kette, und nur, wenn seit
+    // diesem Abruf und in den 2 min davor nichts in den Raum geschrieben wurde (der Stand wäre veraltet, tado zieht ggf. nach)
+    const fremd = Object.entries(ab.r || {}).filter(([k, x]) => { const s = states[k]; return s && x.art === "TIMER" && !x.offen && !x.nie && x.ruht == null && !fp[k] && !s.openWindow && Number.isFinite(x.ende) && now < x.ende - 60e3 && !this.abUnsere(s, x); }).map(([k]) => k);
+    if (fremd.length) {
+      try { await this.inKette(() => this.abAendern(a => { let neu = false; for (const k of fremd) { const y = a.r?.[k]; if (y && !y.nie && y.ruht == null && (this.geschrieben?.[k] || 0) <= nr0 && !(Date.now() - (this.geschriebenAm?.[k] || 0) < 2 * 60e3)) { y.nie = 1; neu = true; } } return neu; })); }
+      catch (e) { console.log("Absenkung: Änderung nicht gemerkt (" + (e.message || e) + ")"); }
+    }
+    // Plan nach außen nur sparsam: die laufende und die nächste Absenkung samt Art, dazu die Einstellungen der Automatik (keine
+    // Gründe, nicht die ganze Woche)
     if (now - (z.mt || 0) > 10 * 60e3) schreiben = true;      // Zeitpunkt des letzten Abrufs höchstens alle 10 min sichern
-    const v = { stand: new Date().toISOString(), zuhause: st.presence ? st.presence === "HOME" : null, raeume,
-      absenkung: ab.win && ab.win.bis > now ? { von: ab.win.von, bis: ab.win.bis } : null, naechste: naechste ? { von: naechste.von, bis: naechste.bis } : null };
+    const v = { stand: new Date().toISOString(), zuhause: st.presence ? st.presence === "HOME" : null, raeume, ...this.abBericht(plan, auto, ab, now) };
     if (!this.cache || this.cache.at <= now) this.cache = { at: now, v };   // eine früher begonnene, langsamere Runde überschreibt keinen neueren Stand
     if (schreiben) {   // gebündelt: Merker, Anwesenheit und der letzte Stand (Rückfall für die Abfragegrenze)
       z.mt = now;
@@ -534,15 +583,15 @@ export class TadoState {
   // Fenster-Pause den Absenk-Plan still).
   async weckerStellen(fp) {
     fp = fp || (await this.s.get("fp")) || {};
-    const now = Date.now(), ab = (await this.s.get("ab")) || {}, plan = await this.s.get("plan");
-    const t = Math.min(...Object.values(fp).map(x => x.bis).filter(Number.isFinite), ...this.abTermine(ab, plan, now));
+    const now = Date.now(), ab = (await this.s.get("ab")) || {}, plan = await this.s.get("plan"), auto = (await this.s.get("auto")) || {};
+    const t = Math.min(...Object.values(fp).map(x => x.bis).filter(Number.isFinite), ...this.abTermine(ab, plan, auto, now));
     if (Number.isFinite(t)) await this.s.setAlarm(Math.max(now + 1000, t));
     else if (this.s.deleteAlarm) await this.s.deleteAlarm();
   }
   // nach einem Fehler: neuer Versuch in 5 min (Abfragegrenze: 30 min) – früher, wenn vorher anderes ansteht
   async weckerNachFehler(e) {
-    const now = Date.now(), fp = (await this.s.get("fp")) || {}, ab = (await this.s.get("ab")) || {}, plan = await this.s.get("plan");
-    const spaeter = [...Object.values(fp).map(x => x.bis), ...this.abTermine(ab, plan, now)].filter(t => t > now + 1000);
+    const now = Date.now(), fp = (await this.s.get("fp")) || {}, ab = (await this.s.get("ab")) || {}, plan = await this.s.get("plan"), auto = (await this.s.get("auto")) || {};
+    const spaeter = [...Object.values(fp).map(x => x.bis), ...this.abTermine(ab, plan, auto, now)].filter(t => t > now + 1000);
     await this.s.setAlarm(Math.min(now + (e && e.code === 429 ? 30 : 5) * 60e3, ...spaeter));
   }
   async alarm() {   // Wecker des Speicher-Dienstes: erst Fenster-Pausen zurückstellen, dann die Absenkung (ein Fehler hält den anderen nicht auf)
@@ -611,34 +660,50 @@ export class TadoState {
     await this.weckerStellen(fp);
   }
 
-  // ---------- Absenkung auf 18 °C, wenn beide außer Haus sind
-  // Die Seite (mit PIN) rechnet die Fenster aus Diensten, Homeoffice-Auswahl und Urlaub und schickt NUR Zeitpunkte (POST /plan),
-  // keinen Grund. Der Dienst führt den Plan selbst per Wecker aus – die Wand muss dazu nicht wach sein.
-  // - Beginn: je heizendem Raum mit Soll über 18 °C die Einstellung merken (Zeitplan bzw. Overlay samt Ende) und 18 °C als
-  //   tado-Timer bis Fensterende + 15 min setzen (vorher vormerken wie bei der Fenster-Pause). Fällt dieser Dienst aus, stellt
-  //   tado damit selbst auf den Zeitplan zurück. Räume aus oder schon ≤ 18 °C bleiben unberührt – ebenso ein Raum, für den
-  //   tado den Timer ablehnt (kein dauerhaftes 18 °C als Ersatz).
-  // - Ende (auch „Wir sind da“, leerer oder geänderter Plan): die gemerkte Einstellung wiederherstellen – nur wenn noch unsere
-  //   18 °C stehen. Ein mit „Wir sind da“ beendetes Fenster gilt als ausgelassen (schickt ein anderes Gerät es erneut, beginnt
-  //   es nicht wieder). Eingriffe an der Wand (/set, /off, /auto) geben den Raum sofort frei – sie laufen über dieselbe Kette
-  //   wie die Absenk-Durchgänge und die Schreibwege der Fenster-Pause (Aus, Zurückstellen) und können sich deshalb nicht mit
-  //   deren tado-Aufrufen überholen. Änderungen in der tado-App oder am Thermostat erkennt das Zurückstellen (dann bleibt
-  //   alles, wie es ist).
-  // - Fenster-Pause hat Vorrang: Läuft sie beim Beginn, wartet der Raum und wird nach ihrem Ende abgesenkt – nur solange das
-  //   Fenster noch läuft (ebenso bei tados eigenem Fenstermodus und einer noch ausstehenden Rückstellung). Öffnet jemand während
+  // ---------- Absenkung auf 18 °C: „beide außer Haus“, Nachtabsenkung und Abwesenheit
+  // Quellen: die Zeitfenster der Seite („außer Haus“: sie rechnet sie aus Diensten, Homeoffice-Auswahl und Urlaub und schickt NUR
+  // Zeitpunkte, POST /plan, keinen Grund), die Nacht (Uhrzeiten von–bis, jeden Berliner Kalendertag; ausgenommene Räume behalten
+  // ihre Einstellung; endet früher an einer Frühdienst-Zeit der Seite) und die Abwesenheit (alle Räume). Der Dienst gleicht ab,
+  // welche Räume gerade auf 18 °C gehören (Vereinigung der laufenden Quellen; Sommermodus: keine), und führt das selbst per
+  // Wecker aus – die Wand muss dazu nicht wach sein.
+  // - Ein Raum kommt hinzu (Beginn, Abwesenheit mitten in der Nacht …): heizt er mit Soll über 18 °C, die Einstellung merken
+  //   (Zeitplan bzw. Overlay samt Ende) und 18 °C als tado-Timer bis zum Ende seiner Absenkung + 15 min setzen, höchstens 12 h –
+  //   reicht das nicht, erneuert der Wecker ihn 1 h vor Ablauf (vorher vormerken wie bei der Fenster-Pause). Fällt dieser Dienst
+  //   aus, stellt tado damit selbst auf den Zeitplan zurück. Räume aus oder schon ≤ 18 °C bleiben unberührt, solange sie das
+  //   sind (der Dienst sieht sie bei jedem Durchgang wieder an und zum nächsten Wechsel ihres Zeitplans, siehe abBlick) – ein
+  //   Raum, für den tado den Timer ablehnt, ganz (kein dauerhaftes 18 °C als Ersatz).
+  // - Bleibt ein Raum in der Menge (außer Haus → Nacht, Abwesenheit → Nacht), geht es nahtlos weiter. Verlässt er sie (Ende,
+  //   „Wir sind da“, Pause, Sommermodus, geänderter Plan, Ende der Abwesenheit für einen ausgenommenen Raum …), wird nur er
+  //   zurückgestellt: die gemerkte Einstellung wiederherstellen – nur wenn noch unsere 18 °C stehen. Ein mit „Wir sind da“
+  //   beendetes Fenster gilt als ausgelassen (schickt ein anderes Gerät es erneut, beginnt es nicht wieder). Eingriffe an der Wand
+  //   (/set, /off, /auto) geben den Raum frei, bis er die Menge verlässt – sie laufen über dieselbe Kette wie die Absenk-Durchgänge
+  //   und die Schreibwege der Fenster-Pause (Aus, Zurückstellen) und können sich deshalb nicht mit deren tado-Aufrufen überholen.
+  //   Änderungen in der tado-App oder am Thermostat erkennt der Dienst daran, dass unsere 18 °C fehlen: Der Raum bleibt dann in
+  //   Ruhe (kein neuer Timer, kein Zurückstellen, in dieser Absenkung nicht erneut).
+  // - Fenster-Pause hat Vorrang: Läuft sie, wenn ein Raum hinzukommt, wartet er und wird nach ihrem Ende abgesenkt – nur solange
+  //   er noch dazugehört (ebenso bei tados eigenem Fenstermodus und einer noch ausstehenden Rückstellung). Öffnet jemand während
   //   der Absenkung ein Fenster, schaltet die Pause von 18 °C aus und stellt danach 18 °C wieder her. Endet die Absenkung während
   //   einer Pause, übernimmt die Pause die Einstellung von VOR der Absenkung und stellt nach ihrem Ende genau diese her.
-  // Speicher „plan“: {fenster:[{von,bis}], t}. Speicher „ab“ (getrennt von „fp“):
-  //   win {von,bis} laufendes Fenster · r {Raum:{start,soll,vorher,art,offen?}} abgesenkte Räume · warten [Raum] später erneut
-  //   prüfen · frei [Raum] im laufenden Fenster nicht mehr anfassen · alle: beim Beginn noch alle Räume prüfen · lang: Timer
-  //   verlängern · pruefen: nächster Durchgang · zu {Raum:{…, bis, versuche}} ausstehende Rückstellungen · aus: ausgelassenes Fenster
-  planPruefen(b, now) {
-    const falsch = t => { throw Object.assign(new Error(t), { code: 400 }); };
+  // Speicher „plan“: {fenster:[{von,bis}], t}. Speicher „auto“ (nur, was jemand eingestellt hat – ohne Eingabe keine Nacht):
+  //   nacht {ab,bis,ohne,vorlauf} | null · sommer · weg {von,bis} | null · pause {von,bis} ausgelassene Nacht (bis: Fensterende) ·
+  //   frueh [Zeitpunkte] Frühdienst-Zeiten der Seite. Speicher „autoHome“: Zuhause vor dem Neuverbinden (wie fpHome).
+  // Speicher „ab“ (getrennt von „fp“): win {von,bis} laufendes Fenster „außer Haus“ · aus: ausgelassenes Fenster · mit: Menge der
+  //   Räume (abMit) · seit: Beginn dieser Absenkung · weg: Beginn der laufenden Abwesenheit ·
+  //   r {Raum:{start,soll,vorher,art,offen?,ende,fuer,nie?,ruht?}} abgesenkte Räume
+  //   (ende: Ablauf von tados Timer · fuer: Ende der Absenkung, bis zu dem er reicht, null: auf 12 h gekürzt · nie: nicht mehr
+  //   erneuern · ruht: Timer abgelaufen, Raum gerade ≤ 18 °C – zu diesem Zeitpunkt wieder ansehen, 0: bei den übrigen
+  //   Durchgängen) · warten [Raum] später erneut prüfen · blick {Raum: Zeitpunkt} aus oder ≤ 18 °C – bei jedem Durchgang und zu
+  //   diesem Zeitpunkt (0: keiner) wieder ansehen · frei [Raum] nicht mehr anfassen, bis er die Menge verlässt · alle: alle
+  //   Räume der Menge prüfen · pruefen: nächster Durchgang · zu {Raum:{…, seit, bis, versuche}} ausstehende Rückstellungen
+  //   (seit: fällig seit). Speicher „abHome“: Zuhause vor dem Neuverbinden (wie fpHome)
+  // echo(von): Beginn, mit dem eine ältere Seite eine Nacht bzw. Abwesenheit für ein laufendes Fenster hält (siehe planSetzen)
+  planPruefen(b, now, echo = () => false) {
     if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).sort().join() !== "fenster,v" || b.v !== 1 || !Array.isArray(b.fenster)) falsch("Plan ungültig");
     if (b.fenster.length > AB_FENSTER) falsch("zu viele Fenster");
     let vor = -Infinity;
     return b.fenster.map(f => {
       if (!f || typeof f !== "object" || Array.isArray(f) || Object.keys(f).sort().join() !== "bis,von" || !Number.isSafeInteger(f.von) || !Number.isSafeInteger(f.bis)) falsch("Fenster ungültig");
+      if (f.von <= now && echo(f.von)) return null;   // nicht übernommen (auch keine 400, wenn es schon vorbei ist)
       if (!(f.bis - f.von >= AB_MIN && f.bis - f.von <= AB_MAX)) falsch("Fenster 90 min bis 10 h");
       // Beginn höchstens 1 h zurück – ein laufendes Fenster darf mit seinem ursprünglichen Beginn kommen; Ende höchstens 8 Tage voraus
       const laeuft = f.von <= now && f.bis > now;
@@ -646,16 +711,24 @@ export class TadoState {
       if (f.von < vor) falsch("Fenster überlappen oder sind nicht sortiert");
       vor = f.bis;
       return { von: f.von, bis: f.bis };
-    });
+    }).filter(Boolean);
   }
   async planSetzen(b) {   // ersetzt den ganzen Plan; leere Liste = Plan löschen (ein laufendes Fenster endet sofort)
-    const fenster = this.planPruefen(b, Date.now());
+    // Eine ältere Seite hält jede gemeldete Absenkung für „außer Haus“ und schickt ein laufendes Fenster mit deren Beginn. Ist das
+    // der Beginn einer Nacht oder Abwesenheit, und führt der Dienst kein Fenster mit diesem Beginn, gilt es nicht (sonst begänne
+    // ein mit „Wir sind da“ beendetes Fenster neu – auch für die nachts ausgenommenen Räume)
+    const now = Date.now(), a0 = (await this.s.get("ab")) || {}, auto = (await this.s.get("auto")) || {};
+    const kennt = new Set([a0.win?.von, ...((await this.s.get("plan"))?.fenster || []).map(f => f.von)]), echo = new Set([auto.weg?.von]);
+    for (const n of this.naechte(auto, now - AB_MAX)) { if (n.von > now) break; echo.add(n.von); }
+    const fenster = this.planPruefen(b, now, v => echo.has(v) && !kennt.has(v));
     await this.s.put("plan", { fenster, t: Date.now() });
     await this.abSofort();
     const ab = (await this.s.get("ab")) || {};
     return { ok: true, fenster, aktiv: ab.win && ab.win.bis > Date.now() ? { von: ab.win.von, bis: ab.win.bis } : null };
   }
-  async planEnde() {   // „Wir sind da“: laufendes Fenster aus dem Plan nehmen und sofort zurückstellen (spätere Fenster bleiben)
+  // „Wir sind da“: laufendes Fenster aus dem Plan nehmen und sofort zurückstellen (spätere Fenster bleiben); ebenso eine laufende
+  // Abwesenheit (eine Nacht läuft weiter, eine künftige Abwesenheit bleibt)
+  async planEnde() {
     const now = Date.now(), plan = (await this.s.get("plan")) || { fenster: [] };
     const lf = plan.fenster.find(f => f.von <= now && f.bis > now);
     const rest = plan.fenster.filter(f => f !== lf);
@@ -663,6 +736,7 @@ export class TadoState {
     // Stand das laufende Fenster erneut, beginnt es nicht wieder – ein späteres Fenster hat einen anderen Beginn
     await this.abAendern(a => { const von = a.win && a.win.bis > now ? a.win.von : lf?.von; if (von == null || a.aus === von) return false; a.aus = von; });
     if (rest.length !== plan.fenster.length) await this.s.put("plan", { ...plan, fenster: rest });
+    await this.autoAendern(a => { if (!(a.weg && a.weg.von <= now && a.weg.bis > now)) return false; a.weg = { ...a.weg, bis: now }; });   // abgelaufen: beim Abgleich gelöscht
     await this.abSofort();
     return { ok: true };
   }
@@ -673,13 +747,175 @@ export class TadoState {
   // Absenk-Zustand ändern: frisch lesen, ändern, schreiben (fn liefert false → nichts zu schreiben). Ohne tado-Aufruf
   // dazwischen – andere Anfragen können sich hier nicht dazwischenschieben.
   async abAendern(fn) { const a = (await this.s.get("ab")) || {}; if (fn(a) === false) return null; await this.s.put("ab", a); return a; }
-  // Termine der Absenkung für den Wecker (≤ jetzt: fällig): Fensterbeginn, -ende, nächste Prüfung, Rückstellungen
-  abTermine(ab, plan, now) {
-    const t = Object.values(ab.zu || {}).map(x => x.bis), fenster = plan?.fenster || [];
-    if (ab.win) t.push(ab.win.bis, ab.pruefen);
+
+  // ---------- Automatik: Einstellungen der Seite (nur Uhrzeiten, Zeitpunkte und Raum-Nummern – keine Gründe)
+  async autoAendern(fn) { const a = (await this.s.get("auto")) || {}; if (fn(a) === false) return a; await this.s.put("auto", a); return a; }
+  autoVergessen() { return this.autoAendern(a => { if (!a.nacht?.ohne?.length && !a.frueh) return false; if (a.nacht) a.nacht = { ...a.nacht, ohne: [] }; delete a.frueh; }); }
+  // POST /automatik: jede Teilmenge von {nacht, sommer, weg}; streng geprüft (unbekannte Schlüssel → 400)
+  autoPruefen(b, now) {
+    if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).some(k => !["nacht", "sommer", "weg"].includes(k))) falsch("Automatik ungültig");
+    const neu = {}, uhrzeit = s => typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s), min = s => s.slice(0, 2) * 60 + +s.slice(3);
+    if ("nacht" in b) {
+      const n = b.nacht;
+      if (n !== null && (!n || typeof n !== "object" || Array.isArray(n) || Object.keys(n).sort().join() !== "ab,bis,ohne,vorlauf" || !uhrzeit(n.ab) || !uhrzeit(n.bis))) falsch("Nachtabsenkung ungültig");
+      if (n) {
+        const lang = (min(n.bis) - min(n.ab) + 1440) % 1440;   // bis ≤ ab: über Mitternacht
+        if (!(lang >= 60 && lang <= 720)) falsch("Nachtfenster 1–12 h");
+        // Raum-Nummern wie bei /set: ganze Zahl oder Ziffernfolge, höchstens 9 Stellen
+        const ohne = Array.isArray(n.ohne) ? n.ohne.map(z => (typeof z === "number" || (typeof z === "string" && /^\d{1,9}$/.test(z)) ? Number(z) : NaN)) : null;
+        if (!ohne || ohne.length > 30 || ohne.some(z => !Number.isInteger(z) || z < 0 || z > 999999999) || new Set(ohne).size !== ohne.length) falsch("Räume ungültig");
+        if (!(n.vorlauf === null || (Number.isInteger(n.vorlauf) && n.vorlauf >= 15 && n.vorlauf <= 240))) falsch("Vorlauf 15–240 min");
+        neu.nacht = { ab: n.ab, bis: n.bis, ohne: ohne.sort((x, y) => x - y), vorlauf: n.vorlauf };
+      } else neu.nacht = null;
+    }
+    if ("sommer" in b) { if (typeof b.sommer !== "boolean") falsch("Sommermodus ungültig"); neu.sommer = b.sommer; }
+    if ("weg" in b) {
+      const g = b.weg;
+      if (g !== null && (!g || typeof g !== "object" || Array.isArray(g) || Object.keys(g).sort().join() !== "bis,von" || !Number.isSafeInteger(g.von) || !Number.isSafeInteger(g.bis))) falsch("Abwesenheit ungültig");
+      // Beginn darf vorbei sein (gilt dann ab sofort); Ende in der Zukunft, höchstens 60 Tage ab Beginn bzw. jetzt
+      if (g && !(g.bis > now && g.bis > g.von && g.bis - Math.max(g.von, now) <= WEG_MAX)) falsch("Abwesenheit außerhalb des Zeitraums");
+      neu.weg = g && { von: g.von, bis: g.bis };
+    }
+    return neu;
+  }
+  async autoSetzen(b) {
+    const neu = this.autoPruefen(b, Date.now());
+    await this.autoAendern(a => {
+      Object.assign(a, neu);
+      // eine ausgelassene Nacht bleibt nur, wenn es sie mit den neuen Zeiten noch gibt (gleicher Beginn)
+      if (a.pause) { const f = a.nacht && this.nachtFenster(a.nacht, berlinTag(a.pause.von)); if (f && f.von === a.pause.von) a.pause = { von: f.von, bis: f.ende }; else delete a.pause; }
+    });
+    await this.abSofort();
+    return { ok: true, automatik: await this.autoStand() };
+  }
+  // POST /nacht/pause: an – die laufende Nacht auslassen (sie endet sofort), sonst die nächste; aus – Pause weg (mitten in der
+  // Nacht setzt die Absenkung gleich wieder ein). Die Pause verfällt mit dem Ende ihrer Nacht.
+  async nachtPause(b) {
+    if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).join() !== "an" || typeof b.an !== "boolean") falsch("Pause ungültig");
+    const now = Date.now();
+    await this.autoAendern(a => {
+      if (!b.an) { if (!a.pause) return false; delete a.pause; return; }
+      if (!a.nacht) falsch("keine Nachtabsenkung eingestellt");
+      const n = this.naechte(a, now).next().value;   // die laufende, sonst die nächste
+      if (!n) falsch("keine Nacht geplant");
+      if (a.pause?.von === n.von) return false;
+      a.pause = { von: n.von, bis: n.ende };
+    });
+    await this.abSofort();
+    return { ok: true, automatik: await this.autoStand() };
+  }
+  // POST /nacht/frueh: früheste Rückkehr-Zeitpunkte (Dienstbeginn − Vorlauf), von der Seite gerechnet; ersetzt die gemerkten.
+  // Hat eine davon die laufende Nacht schon beendet, bleibt sie (die Nacht beginnt nicht wieder, weil eine neue Liste sie nicht
+  // mehr nennt)
+  async nachtFrueh(b) {
+    const now = Date.now();
+    if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).join() !== "zeiten" || !Array.isArray(b.zeiten)) falsch("Zeiten ungültig");
+    if (b.zeiten.length > FRUEH_MAX) falsch("zu viele Zeiten");
+    if (b.zeiten.some(t => !Number.isSafeInteger(t))) falsch("Zeiten ungültig");
+    if (b.zeiten.some(t => !(t > now - 12 * 3600e3 && t <= now + 8 * 864e5))) falsch("Zeit außerhalb des Zeitraums");
+    let neu = false;
+    await this.autoAendern(a => {
+      const f = a.nacht && [berlinTag(now - 864e5), berlinTag(now)].map(t => this.nachtFenster(a.nacht, t)).find(f => f.von <= now && f.ende > now);
+      const z = [...new Set([...b.zeiten, ...(a.frueh || []).filter(t => f && t > f.von && t <= now)])].sort((x, y) => x - y);
+      if (JSON.stringify(a.frueh || []) === JSON.stringify(z)) return false;
+      if (z.length) a.frueh = z; else delete a.frueh;
+      neu = true;
+    });
+    if (neu) await this.abSofort();
+    return { ok: true };
+  }
+  async autoStand() { return this.abBericht(await this.s.get("plan"), (await this.s.get("auto")) || {}, (await this.s.get("ab")) || {}, Date.now()).automatik; }
+  async autoAufraeumen(now) {   // abgelaufene Abwesenheit und Pause, alte Frühdienst-Zeiten vergessen
+    return this.autoAendern(a => {
+      let neu = false;
+      if (a.weg && !(a.weg.bis > now)) { a.weg = null; neu = true; }
+      if (a.pause && !(a.pause.bis > now)) { delete a.pause; neu = true; }
+      if (a.frueh?.some(t => !(t > now - 864e5))) { a.frueh = a.frueh.filter(t => t > now - 864e5); if (!a.frueh.length) delete a.frueh; neu = true; }
+      if (!neu) return false;
+    });
+  }
+  nachtFenster(n, tag) { return { von: berlinMs(tag, n.ab), ende: berlinMs(n.bis <= n.ab ? tagPlus(tag, 1) : tag, n.bis) }; }   // Nacht, die am Tag beginnt
+  // wirksame Nächte, die nach t enden, der Reihe nach: {von, bis (wirksames Ende), ende (Fensterende), frueh}. Ende früher an der
+  // ersten Frühdienst-Zeit IM Fenster (nur mit Vorlauf); bleiben weniger als 30 min, entfällt die Nacht. Pausen zählen hier nicht.
+  *naechte(auto, t) {
+    const n = auto.nacht, f = n?.vorlauf != null ? auto.frueh || [] : [];
+    if (!n) return;
+    for (let i = 0, tag = berlinTag(t - 864e5); i < 400; i++, tag = tagPlus(tag, 1)) {
+      const { von, ende } = this.nachtFenster(n, tag), bis = Math.min(ende, ...f.filter(x => x > von && x < ende));
+      if (bis - von < NACHT_MIN || bis <= t) continue;
+      yield { von, bis, ende, frueh: bis < ende };
+    }
+  }
+  // Abwesenheit und Nacht jetzt (nacht: die laufende, nicht ausgelassene) samt ihren nächsten Wechseln (für den Wecker)
+  autoLage(auto, now) {
+    const r = { weg: false, nacht: null, wechsel: [] }, g = auto.weg;
+    if (auto.sommer) return r;
+    if (g && g.bis > now) { r.weg = g.von <= now; r.wechsel.push(...[g.von, g.bis].filter(t => t > now)); }
+    for (const n of this.naechte(auto, now)) {
+      if (auto.pause?.von === n.von) continue;
+      if (n.von <= now) { r.nacht = n; r.wechsel.push(n.bis); continue; }
+      r.wechsel.push(n.von); break;
+    }
+    return r;
+  }
+  // Ende der Absenkung je Raum: die laufenden Quellen samt allem, was nahtlos anschließt (höchstens 13 h voraus – weiter reicht
+  // kein tado-Timer); ausgenommene Räume ohne die Nächte
+  abBis(plan, auto, ab, now) {
+    const H = now + AB_TIMER + AB_ERNEUERN, alle = [], nacht = [];
+    if (!auto.sommer) {
+      if (ab.win) alle.push(ab.win);
+      for (const f of plan?.fenster || []) if (f.von > now) alle.push(f);
+      if (auto.weg) alle.push(auto.weg);
+      for (const n of this.naechte(auto, now)) { if (n.von > H) break; if (auto.pause?.von !== n.von) nacht.push(n); }
+    }
+    const kette = l => { let e = now; for (let x; e < H && (x = l.find(y => y.von <= e && y.bis > e));) e = x.bis; return Math.min(e, H); };
+    const eA = kette(alle), eN = kette([...alle, ...nacht]), ohne = new Set((auto.nacht?.ohne || []).map(String));
+    return z => (ohne.has(String(z)) ? eA : eN);
+  }
+  // tado-Timer für eine Absenkung bis e: bis e + 15 min, höchstens 12 h (fuer: null – gekürzt)
+  abTimer(e, jetzt = Date.now()) {
+    const d = Math.max(60, Math.round((Math.min(e + AB_NACHLAUF, jetzt + AB_TIMER) - jetzt) / 1000));
+    return { varianten: [{ typeSkillBasedApp: "TIMER", durationInSeconds: d }, { type: "TIMER", durationInSeconds: d }], ende: jetzt + d * 1000, fuer: e + AB_NACHLAUF <= jetzt + AB_TIMER ? e : null };
+  }
+  // Reicht tados Timer eines abgesenkten Raums bis zum Ende e seiner Absenkung (+15 min)? 0: ja · 1: nein, später erneuern
+  // (1 h vor Ablauf) · 2: jetzt erneuern (die Absenkung wurde verlängert, oder der Timer läuft bald ab)
+  abTimerLage(x, e, now) {
+    if (x.art !== "TIMER" || x.nie || x.ruht != null || !Number.isFinite(x.ende) || !(x.ende < e + AB_NACHLAUF - 60e3)) return 0;
+    return Math.min(e + AB_NACHLAUF, now + AB_TIMER) > x.ende + 60e3 && (x.ende - now <= AB_ERNEUERN || (x.fuer != null && e > x.fuer)) ? 2 : 1;
+  }
+  // Stand nach außen: laufende und nächste Absenkung über alle Quellen (Vorrang bei Überlappung: abwesend > außer Haus > Nacht;
+  // als nächste die früheste, die nicht ganz in der laufenden liegt) und die Einstellungen der Automatik
+  abBericht(plan, auto, ab, now) {
+    const q = [], RANG = { abwesend: 3, aussen: 2, nacht: 1 };
+    if (!auto.sommer) {
+      if (auto.weg && auto.weg.bis > now) q.push({ von: auto.weg.von, bis: auto.weg.bis, art: "abwesend" });
+      if (ab.win && ab.win.bis > now) q.push({ von: ab.win.von, bis: ab.win.bis, art: "aussen" });
+      for (const f of plan?.fenster || []) if (f.von > now) q.push({ von: f.von, bis: f.bis, art: "aussen" });
+      for (const n of this.naechte(auto, now)) { if (n.von > now + AB_VORAUS) break; if (auto.pause?.von !== n.von) q.push({ von: n.von, bis: n.bis, art: "nacht", frueh: n.frueh }); }
+    }
+    const l = q.filter(x => x.von <= now && x.bis > now).sort((x, y) => RANG[y.art] - RANG[x.art])[0] || null;
+    const n = q.filter(x => x.von > now && !(l && x.bis <= l.bis)).sort((x, y) => x.von - y.von || RANG[y.art] - RANG[x.art])[0] || null;
+    const fr = x => (x.frueh ? { frueh: true } : {});
+    return {
+      absenkung: l && { von: l.von, bis: l.bis, art: l.art }, naechste: n && { von: n.von, bis: n.bis, art: n.art },
+      automatik: { nacht: auto.nacht || null, sommer: !!auto.sommer, weg: auto.weg && auto.weg.bis > now ? { von: auto.weg.von, bis: auto.weg.bis } : null,
+        pause: auto.nacht && auto.pause && auto.pause.bis > now ? { von: auto.pause.von, bis: auto.pause.bis } : null,
+        laeuft: l && { art: l.art, bis: l.bis, ...fr(l) }, naechste: n && { art: n.art, von: n.von, bis: n.bis, ...fr(n) } },
+    };
+  }
+
+  // Termine der Absenkung für den Wecker (≤ jetzt: fällig): Fensterbeginn, -ende, Wechsel von Nacht und Abwesenheit, nächste
+  // Prüfung, Rückstellungen
+  abTermine(ab, plan, auto, now) {
+    const t = Object.values(ab.zu || {}).map(x => x.bis), fenster = auto.sommer ? [] : plan?.fenster || [];
+    if (ab.win) t.push(ab.win.bis);
+    if (ab.mit) t.push(ab.pruefen);
     for (const f of fenster) if (f.von > now) t.push(f.von);
     const w = fenster.find(f => f.von <= now && f.bis > now);
     if (ab.win ? !(w && w.von <= ab.win.bis) || w.bis !== ab.win.bis : w && ab.aus !== w.von) t.push(now);   // Fenster beginnt, endet oder hat sich geändert
+    const l = this.autoLage(auto, now);
+    t.push(...l.wechsel);
+    if (abMit(!!ab.win || l.weg, !!l.nacht, auto.nacht?.ohne) !== (ab.mit ?? (ab.win ? "a" : ""))) t.push(now);   // andere Räume gehören auf 18 °C
     return t.filter(Number.isFinite);
   }
   // immer nur EIN Durchgang zugleich: Wecker, Statusabruf und neuer Plan können sich sonst an den tado-Aufrufen überholen
@@ -691,21 +927,51 @@ export class TadoState {
     const now = Date.now();
     let plan = (await this.s.get("plan")) || { fenster: [] };
     if (plan.fenster.some(f => !(f.bis > now))) { plan = { ...plan, fenster: plan.fenster.filter(f => f.bis > now) }; await this.s.put("plan", plan); }   // Vergangenes vergessen
-    const w = plan.fenster.find(f => f.von <= now);   // laufendes Fenster laut Plan (sortiert, ohne Überlappung)
-    let ab = (await this.s.get("ab")) || {};
-    // Ein Fenster, das spätestens zum Ende des laufenden beginnt (dasselbe, verlängert, gekürzt, nahtlos folgend), setzt die
-    // Absenkung fort; sonst endet sie (Ende erreicht, Plan geändert oder gelöscht, „Wir sind da“).
-    if (ab.win && !(w && w.von <= ab.win.bis)) { await this.abEnde(now); ab = (await this.s.get("ab")) || {}; }
-    else if (ab.win && w.bis !== ab.win.bis) ab = (await this.abAendern(a => { if (!a.win) return false; if (w.bis > a.win.bis) { a.lang = 1; a.pruefen = now; } a.win.bis = w.bis; })) || ab;
+    const auto = await this.autoAufraeumen(now), lage = this.autoLage(auto, now);
+    const w = (auto.sommer ? [] : plan.fenster).find(f => f.von <= now);   // laufendes Fenster laut Plan (sortiert, ohne Überlappung)
+    let ab = (await this.abAendern(a => {
+      const vor = JSON.stringify(a), alt = a.mit ?? (a.win ? "a" : "");
+      for (const x of Object.values(a.r || {})) if (!Number.isFinite(x.ende) && a.win) { x.ende = a.win.bis + AB_NACHLAUF; x.fuer = a.lang ? 0 : a.win.bis; }   // Stand der früheren Fassung
+      delete a.lang;
+      // „außer Haus“: Ein Fenster, das spätestens zum Ende des laufenden beginnt (dasselbe, verlängert, gekürzt, nahtlos folgend),
+      // setzt es fort; sonst endet es (Ende erreicht, Plan geändert oder gelöscht, „Wir sind da“, Sommermodus). Beginn – Wecker
+      // verpasst und das Fenster ist fast vorbei: dieses Fenster auslassen
+      if (a.win && !(w && w.von <= a.win.bis)) delete a.win;
+      else if (a.win && w.bis !== a.win.bis) a.win.bis = w.bis;
+      if (!a.win && w && a.aus !== w.von) { if (now < w.bis - AB_NACHLAUF) a.win = { von: w.von, bis: w.bis }; else a.aus = w.von; }
+      // Soll: Welche Räume gehören jetzt auf 18 °C? Wer die Menge verlässt, wird zurückgestellt (nur dieser Raum; tados Timer
+      // läuft spätestens zu ende ab – danach ließe sich eine Einstellung von Hand nicht mehr erkennen); kommt jemand hinzu, prüft
+      // gleich ein Durchgang alle Räume der Menge
+      const mit = abMit(!!a.win || lage.weg, !!lage.nacht, auto.nacht?.ohne);
+      for (const [z, x] of Object.entries(a.r || {})) if (!imSoll(mit, z)) {
+        const { ende, ...y } = x;
+        if (!a.zu?.[z]) (a.zu ||= {})[z] = { ...y, seit: now, bis: now, ...(x.art !== "MANUAL" && Number.isFinite(ende) ? { ende } : {}) };
+        delete a.r[z];
+      }
+      // Beginn einer Abwesenheit: ALLE Räume auf 18 °C – Eingriffe von vorher (Wand, tado-App in der laufenden Nacht oder im
+      // Fenster) gelten nicht weiter: freigegebene und in Ruhe gelassene Räume neu prüfen (Eingriffe währenddessen gelten)
+      if (!lage.weg) delete a.weg;
+      else if (a.weg !== auto.weg.von) {
+        a.weg = auto.weg.von;
+        delete a.frei;
+        for (const [z, x] of Object.entries(a.r || {})) if (x.nie) delete a.r[z];
+        a.alle = 1; a.pruefen = now;
+      }
+      if (!mit) for (const k of ["mit", "seit", "r", "warten", "blick", "frei", "alle", "pruefen"]) delete a[k];
+      else {
+        if (!alt || a.seit == null) a.seit = now;
+        for (const k of ["frei", "warten"]) if (a[k]) { a[k] = a[k].filter(z => imSoll(mit, z)); if (!a[k].length) delete a[k]; }
+        if (a.blick) { for (const z of Object.keys(a.blick)) if (!imSoll(mit, z)) delete a.blick[z]; if (!Object.keys(a.blick).length) delete a.blick; }
+        if (!teilmenge(mit, alt)) { a.alle = 1; a.pruefen = now; }
+        a.mit = mit;
+        // reicht tados Timer eines Raums nicht mehr (Fenster verlängert, Abwesenheit schließt an …): gleich neu stellen
+        const e = this.abBis(plan, auto, a, now);
+        if (Object.entries(a.r || {}).some(([z, x]) => this.abTimerLage(x, e(z), now) === 2)) a.pruefen = Math.min(a.pruefen ?? now, now);
+      }
+      if (JSON.stringify(a) === vor) return false;
+    })) || (await this.s.get("ab")) || {};
     if (Object.values(ab.zu || {}).some(x => !(x.bis > now))) { await this.abZurueck(now); ab = (await this.s.get("ab")) || {}; }
-    if (!ab.win && w && ab.aus !== w.von) {
-      // Beginn (alle Räume prüft abSenken). Wecker verpasst und das Fenster ist fast vorbei: dieses Fenster auslassen
-      ab = (await this.abAendern(a => {
-        if (now < w.bis - AB_NACHLAUF) { a.win = { von: w.von, bis: w.bis }; a.r = {}; a.alle = 1; a.pruefen = now; for (const k of ["warten", "frei", "lang"]) delete a[k]; }
-        else a.aus = w.von;
-      })) || ab;
-    }
-    if (ab.win && ab.pruefen <= now) await this.abSenken(now);
+    if (ab.mit && ab.pruefen <= now) await this.abSenken(now);
     this.cache = null;
     await this.weckerStellen();
   }
@@ -714,59 +980,107 @@ export class TadoState {
     const ov = s && s.overlay, c = Number(ov?.setting?.temperature?.celsius);
     return !!ov && ov.setting?.power === "ON" && Math.abs(c - ABSENK_C) < 0.05 && (!x.art || ov.termination?.type === (x.art === "TIMER" ? "TIMER" : "MANUAL"));
   }
-  // Räume absenken: beim Beginn alle, danach die wartenden; dazu offene Vormerkungen klären und nach einer Verlängerung des
-  // Fensters die tado-Timer neu stellen. Fehler: neuer Durchgang in 5 min (Abfragegrenze, nicht verbunden: 30 min).
+  // Wann einen Raum wieder ansehen, der aus ist oder höchstens 18 °C hat (bis e gehört er auf 18 °C)? Steigen kann er beim
+  // nächsten Wechsel im tado-Zeitplan bzw. am Ende einer Einstellung von Hand; reicht die Absenkung weiter als 13 h, spätestens in
+  // 12 h; sonst nur bei den übrigen Durchgängen (0). Keine zusätzliche Abfrage bei tado: der Zeitpunkt steht im selben Abruf.
+  abBlick(s, e, now) {
+    const ov = s.overlay, t = Date.parse((ov ? ov.termination?.projectedExpiry || ov.termination?.expiry : s.nextScheduleChange?.start) || "");
+    if (t > now - 10 * 60e3 && t < e - AB_NACHLAUF) return Math.max(t, now) + 2 * 60e3;   // 2 min danach – tado wechselt ggf. etwas später
+    return e >= now + AB_TIMER + AB_ERNEUERN ? now + AB_TIMER : 0;
+  }
+  // Nach einem Fehler kommt der nächste Durchgang erst in 5 bzw. 30 min – für einen Timer, der binnen der nächsten Stunde abläuft
+  // und erneuert werden muss (lage), noch ein letzter Versuch 2 min vor seinem Ablauf (Infinity: keiner)
+  abKnapp(a, now, lage = () => true) {
+    return Math.min(...Object.entries(a.r || {}).filter(([z, x]) => x.art === "TIMER" && !x.nie && x.ruht == null && Number.isFinite(x.ende) && x.ende - now <= AB_ERNEUERN + 5 * 60e3 && lage(z, x))
+      .map(([, x]) => x.ende - 2 * 60e3).filter(t => t > now + 60e3));
+  }
+  // Räume absenken: wer hinzukam, alle Räume der Menge, sonst die wartenden und die im Blick; dazu offene Vormerkungen klären und tados Timer neu
+  // stellen, wo er nicht mehr bis zum Ende reicht. Fehler: neuer Durchgang in 5 min (Abfragegrenze, nicht verbunden: 30 min).
   async abSenken(now) {
-    const ab = (await this.s.get("ab")) || {}, w = ab.win;
-    if (!w) return;
-    const dieses = a => !!a.win && a.win.von === w.von;   // noch dasselbe Fenster? (der Plan kann sich inzwischen geändert haben)
+    const ab = (await this.s.get("ab")) || {}, seit = ab.seit;
+    if (!ab.mit) return;
+    const dieses = a => !!a.mit && a.seit === seit;   // noch dieselbe Absenkung?
     const pause = e => (e.code === 429 || e.code === 409 ? 30 : 5);
     let h, zones, states;
     try { h = await this.home(); const [zl, zs] = await Promise.all([this.zones(h), this.api("GET", `/homes/${h}/zoneStates`)]); zones = zl; states = zs.zoneStates || {}; }
     catch (e) {
       console.log("Absenkung: tado gerade nicht erreichbar (" + (e.message || e) + ")");
-      await this.abAendern(a => { if (!dieses(a)) return false; a.pruefen = now + pause(e) * 60e3; });
+      await this.abAendern(a => { if (!dieses(a)) return false; a.pruefen = Math.min(now + pause(e) * 60e3, this.abKnapp(a, now)); });
       return;
     }
-    const fp = (await this.s.get("fp")) || {};
+    if (!dieses((await this.s.get("ab")) || {})) return;   // inzwischen verworfen (neu verbunden, anderes Zuhause) oder beendet
+    const fp = (await this.s.get("fp")) || {}, ende = this.abBis(await this.s.get("plan"), (await this.s.get("auto")) || {}, ab, now);
     const C = { type: "HEATING", power: "ON", temperature: { celsius: ABSENK_C } };
-    const timer = () => { const d = Math.max(60, Math.round((w.bis + AB_NACHLAUF - Date.now()) / 1000)); return [{ typeSkillBasedApp: "TIMER", durationInSeconds: d }, { type: "TIMER", durationInSeconds: d }]; };
-    let warte = 0, langOk = true;
+    let warte = 0;
     const nochmal = new Set();
-    // 1) eigene Räume: Kam ein „18 °C“ ohne Antwort an? (nein → neu prüfen) – Fenster verlängert: Timer bis zum neuen Ende
+    // 1) eigene Räume: Kam ein „18 °C“ ohne Antwort an? (nein → neu prüfen) – Timer reicht nicht mehr: bis zum neuen Ende –
+    //    unsere 18 °C fehlen (tado-App, Thermostat): Raum in Ruhe lassen
     for (const [z, x] of Object.entries(ab.r || {})) {
-      const s = states[z];
+      const s = states[z], mein = (fn) => this.abAendern(a => { const y = a.r?.[z]; if (!dieses(a) || y?.start !== x.start) return false; return fn(a, y); });
       if (x.offen) {
         const da = this.abUnsere(s, x);
-        await this.abAendern(a => { const y = a.r?.[z]; if (!dieses(a) || y?.start !== x.start) return false; if (da) { delete y.offen; y.art = s.overlay.termination?.type === "TIMER" ? "TIMER" : "MANUAL"; } else delete a.r[z]; });
+        await mein((a, y) => { if (da) { delete y.offen; y.art = s.overlay.termination?.type === "TIMER" ? "TIMER" : "MANUAL"; } else delete a.r[z]; });
         if (!da) nochmal.add(z);
-      } else if (ab.lang && x.art === "TIMER" && !fp[z] && this.abUnsere(s, x)) {
-        try { await this.overlaySetzen(h, z, C, timer()); }
-        catch (e) { if (!(e.status >= 400 && e.status < 500)) { langOk = false; warte = Math.max(warte, pause(e)); } }
+      } else if (fp[z] || s?.openWindow) continue;
+      else if (!this.abUnsere(s, x)) {
+        // tados Timer ist abgelaufen, weil die Erneuerung scheiterte (Abfragegrenze, Störung, Zugang weg) – kein Overlay, keine
+        // fremde Änderung: wieder absenken (die gemerkte Einstellung bleibt). Heizt er gerade nicht über 18 °C: ruht bis zum
+        // nächsten Wechsel seines Zeitplans (abBlick)
+        const set = s?.setting || {}, c = Number(set.temperature?.celsius);
+        if (!(x.art === "TIMER" && !x.nie && s && !s.overlay && Number.isFinite(x.ende) && now >= x.ende - 60e3)) { if (!x.nie) await mein((a, y) => { y.nie = 1; delete y.ruht; }); }
+        else if (ende(z) - now < AB_NACHLAUF) continue;                         // Absenkung fast vorbei: nicht mehr anfassen
+        else if (!(set.power === "ON" && c > ABSENK_C)) { const t = this.abBlick(s, ende(z), now); if (x.ruht !== t) await mein((a, y) => { y.ruht = t; }); }
+        else {
+          const t = this.abTimer(ende(z));
+          try { await this.overlaySetzen(h, z, C, t.varianten); await mein((a, y) => { y.ende = t.ende; y.fuer = t.fuer; delete y.ruht; }); }
+          catch (e) {
+            // ruht bleibt (bei Ankunft gilt dann weiter die gemerkte Einstellung); kam „18 °C“ doch an, übernimmt der nächste
+            // Durchgang tados Timer (unten). Abgelehnt: in Ruhe lassen
+            if (e.status >= 400 && e.status < 500) await mein((a, y) => { y.nie = 1; delete y.ruht; });
+            else warte = Math.max(warte, pause(e));
+            console.log("Absenkung: Raum nicht wieder abgesenkt (" + (e.message || e) + ")");
+          }
+        }
+      }
+      else if (x.ruht != null) {   // Wiederabsenken kam an, die Antwort nicht: tados Timer übernehmen (unbekanntes Ende: gleich erneuern)
+        const t = Date.parse(s.overlay.termination?.expiry || s.overlay.termination?.projectedExpiry || "");
+        await mein((a, y) => { delete y.ruht; y.ende = t > now ? t : now; y.fuer = null; });
+      }
+      else if (this.abTimerLage(x, ende(z), now) === 2) {
+        const t = this.abTimer(ende(z));
+        try { await this.overlaySetzen(h, z, C, t.varianten); await mein((a, y) => { y.ende = t.ende; y.fuer = t.fuer; }); }
+        catch (e) {
+          if (e.status >= 400 && e.status < 500) await mein((a, y) => { y.nie = 1; });   // tado lehnt ab: nicht weiter versuchen
+          else warte = Math.max(warte, pause(e));
+          console.log("Absenkung: Timer nicht verlängert (" + (e.message || e) + ")");
+        }
       }
     }
-    // 2) Kandidaten: beim Beginn alle heizenden Räume, sonst die wartenden (und die eben ungeklärten)
+    // 2) Kandidaten: wer hinzukam, alle heizenden Räume der Menge, sonst die wartenden, die im Blick (und die eben ungeklärten)
     const a0 = (await this.s.get("ab")) || {};
     if (!dieses(a0)) return;
-    const frei = new Set(a0.frei || []), alt = new Set(a0.warten || []), warten = [], senken = [];
+    const frei = new Set(a0.frei || []), alt = new Set(a0.warten || []), warten = [], senken = [], blick = {};
     for (const zz of zones) {
       const z = String(zz.id), s = states[z];
-      if (zz.typ !== "HEATING" || !s || a0.r?.[z] || frei.has(z) || !(a0.alle || alt.has(z) || nochmal.has(z))) continue;
+      if (zz.typ !== "HEATING" || !s || !imSoll(a0.mit, z) || a0.r?.[z] || frei.has(z) || !(a0.alle || alt.has(z) || nochmal.has(z) || a0.blick?.[z] != null)) continue;
       if (fp[z] || a0.zu?.[z] || s.openWindow) { warten.push(z); continue; }   // Fenster-Pause/Fenstermodus/Rückstellung zuerst
-      const set = s.setting || {}, c = Number(set.temperature?.celsius);
-      if (set.power !== "ON" || !(c > ABSENK_C)) continue;                    // aus oder schon ≤ 18 °C: unberührt
+      // aus oder schon ≤ 18 °C: unberührt, im Blick. Nur im Blick und inzwischen von Hand (tado-App) über 18 °C gestellt: wie eine
+      // fremde Änderung in Ruhe lassen, bis diese Einstellung endet (abgesenkt wird, was der Zeitplan hebt)
+      const set = s.setting || {}, c = Number(set.temperature?.celsius), nurBlick = !(a0.alle || alt.has(z) || nochmal.has(z));
+      if (set.power !== "ON" || !(c > ABSENK_C) || (nurBlick && s.overlay)) { blick[z] = this.abBlick(s, ende(z), now); continue; }
+      if (ende(z) - now < AB_NACHLAUF) continue;                               // Absenkung fast vorbei: nicht mehr anfassen
       senken.push([z, s, c]);
     }
     for (const [z, s, c] of senken) {
       if (warte >= 30) { warten.push(z); continue; }   // Abfragegrenze: die übrigen Räume beim nächsten Durchgang
-      const start = Date.now(), ov = s.overlay;
+      const start = Date.now(), ov = s.overlay, t = this.abTimer(ende(z), start);
       const vorher = ov && ov.setting ? { setting: ov.setting, term: ov.termination || {} } : null;   // null: Zeitplan
       // Vormerken, BEVOR tado schaltet: Kommt „18 °C“ an, die Antwort aber nicht, wird trotzdem zurückgestellt
-      const ok = await this.abAendern(a => { if (!dieses(a) || a.r?.[z] || a.frei?.includes(z)) return false; (a.r ||= {})[z] = { start, soll: c, vorher, art: null, offen: 1 }; });
+      const ok = await this.abAendern(a => { if (!dieses(a) || a.r?.[z] || a.frei?.includes(z) || !imSoll(a.mit, z)) return false; (a.r ||= {})[z] = { start, soll: c, vorher, art: null, offen: 1, ende: t.ende, fuer: t.fuer }; });
       if (!ok) continue;
       try {
         // nur als tado-Timer (Selbstschutz) – nimmt tado keinen an, bleibt der Raum unberührt (nie 18 °C ohne Ende)
-        const term = await this.overlaySetzen(h, z, C, timer());
+        const term = await this.overlaySetzen(h, z, C, t.varianten);
         await this.abAendern(a => { const y = a.r?.[z]; if (y?.start !== start) return false; delete y.offen; y.art = /TIMER/.test(JSON.stringify(term)) ? "TIMER" : "MANUAL"; });
       } catch (e) {
         // eindeutig abgelehnt (4xx, Abfragegrenze, nicht verbunden): nichts geschaltet → Vormerkung weg. Netzfehler/Störung:
@@ -779,31 +1093,33 @@ export class TadoState {
       }
     }
     // 3) nächster Durchgang: nach einem Fehler in 5 bzw. 30 min (offene Vormerkung, Timer, übrige Räume), sonst wartende Räume
-    //    spätestens alle 15 min ansehen, nach einer Fenster-Pause oder Rückstellung gleich zu deren Ende
+    //    spätestens alle 15 min ansehen, nach einer Fenster-Pause oder Rückstellung gleich zu deren Ende; Räume im Blick zu ihrem
+    //    Zeitpunkt; Timer 1 h vor Ablauf – ist die Erneuerung fällig, aber ausgelassen (tados Fenstermodus), wie wartende Räume in
+    //    15 min erneut, zuletzt kurz bevor tados Timer abläuft
     await this.abAendern(a => {
       if (!dieses(a)) return false;
       a.warten = [...new Set(warten)].filter(z => !a.r?.[z] && !(a.frei || []).includes(z));
       if (!a.warten.length) delete a.warten;
-      delete a.alle; if (langOk) delete a.lang;
+      a.blick = Object.fromEntries(Object.entries(blick).filter(([z]) => imSoll(a.mit, z) && !a.r?.[z] && !(a.frei || []).includes(z)));
+      if (!Object.keys(a.blick).length) delete a.blick;
+      delete a.alle;
       const t = [];
-      if (warte) t.push(now + warte * 60e3);
-      else for (const z of a.warten || []) t.push(now + 15 * 60e3, fp[z]?.bis, a.zu?.[z]?.bis);
+      if (warte) t.push(now + warte * 60e3, this.abKnapp(a, now, (z, x) => this.abTimerLage(x, ende(z), now) === 2));
+      else {
+        for (const z of a.warten || []) t.push(now + 15 * 60e3, fp[z]?.bis, a.zu?.[z]?.bis);
+        t.push(...Object.values(a.blick || {}).filter(Boolean));
+        for (const [z, x] of Object.entries(a.r || {})) if (x.ruht && !x.nie) t.push(x.ruht > now ? x.ruht : fp[z]?.bis > now ? fp[z].bis : now + 15 * 60e3);   // verpasst (Fenster): wie wartende
+        for (const [z, x] of Object.entries(a.r || {})) if (this.abTimerLage(x, ende(z), now)) {
+          const f = x.ende - AB_ERNEUERN, l = x.ende - 2 * 60e3;
+          t.push(fp[z] ? fp[z].bis : f > now ? f : Math.min(now + 15 * 60e3, l > now + 60e3 ? l : Infinity));
+        }
+      }
       const n = Math.min(...t.filter(Number.isFinite));
       if (Number.isFinite(n)) a.pruefen = Math.max(now + 60e3, n); else delete a.pruefen;
     });
   }
-  // Fenster zu Ende: eigene Räume zur Rückstellung vormerken und gleich zurückstellen
-  // (ende: spätestens dann läuft tados Timer ab – danach ließe sich eine Einstellung von Hand nicht mehr erkennen)
-  async abEnde(now) {
-    const a = await this.abAendern(a => {
-      if (!a.win) return false;
-      for (const [z, x] of Object.entries(a.r || {})) if (!a.zu?.[z]) (a.zu ||= {})[z] = { ...x, bis: now, ...(x.art !== "MANUAL" ? { ende: a.win.bis + AB_NACHLAUF } : {}) };
-      for (const k of ["win", "r", "warten", "frei", "alle", "lang", "pruefen"]) delete a[k];
-    });
-    if (a) await this.abZurueck(now);
-  }
   // Rückstellung (wie fensterZurueck): nur wo noch unsere 18 °C stehen; Fehler → neuer Versuch in 5 min (Abfragegrenze oder
-  // nach 12 Versuchen: 30 min), nach 2 Tagen aufgeben; tado nicht mehr verbunden → aufgeben
+  // nach 12 Versuchen: 30 min), 2 Tage nach Fälligkeit aufgeben; tado nicht mehr verbunden → aufgeben
   async abZurueck(now) {
     const ab = (await this.s.get("ab")) || {};
     const faellig = Object.entries(ab.zu || {}).filter(([, x]) => !(x.bis > now));
@@ -826,15 +1142,18 @@ export class TadoState {
         const pAus = states[z]?.setting?.power === "OFF";
         if (fp[z]?.offen && !pAus && x.ende - 60e3 > now + 60e3) throw Object.assign(new Error("Fenster-Pause noch ungeklärt"), { code: 503 });
         if (fp[z] && (!fp[z].offen || pAus)) { fp[z].vorher = x.vorher; fp[z].soll = x.soll; await this.s.put("fp", fp); weg.add(z); continue; }
-        if (this.abUnsere(states[z], x)) {
-          if (!x.vorher) await this.api("DELETE", `/homes/${h}/zones/${z}/overlay`);
-          else await this.wiederherstellen(h, z, x.vorher, Date.now());
+        // unser Timer abgelaufen (ruhend oder noch nicht wieder angesehen), Raum läuft nach Zeitplan: die gemerkte Einstellung gilt
+        const ruhte = !x.nie && !!states[z] && !states[z].overlay && (x.ruht != null || (x.art === "TIMER" && Number.isFinite(x.ende) && now >= x.ende - 60e3));
+        if (this.abUnsere(states[z], x) || ruhte) {
+          if (x.vorher) await this.wiederherstellen(h, z, x.vorher, Date.now());
+          else if (!ruhte) await this.api("DELETE", `/homes/${h}/zones/${z}/overlay`);
         }
         weg.add(z);   // sonst: jemand hat eingegriffen oder tados Timer ist schon abgelaufen – nichts zurückstellen
       } catch (e) {
         if (e.code === 409) { weg.add(z); continue; }
         x.versuche = (x.versuche || 0) + 1;
-        if (now - (x.start || now) > 48 * 3600e3) { weg.add(z); console.log("Absenkung: Zurückstellen nach 2 Tagen aufgegeben"); }
+        // 2 Tage ab Fälligkeit (nicht ab Beginn der Absenkung – eine Abwesenheit dauert länger)
+        if (now - (x.seit ?? x.start ?? now) > 48 * 3600e3) { weg.add(z); console.log("Absenkung: Zurückstellen nach 2 Tagen aufgegeben"); }
         else {
           x.bis = now + (e.code === 429 || x.versuche > 12 ? 30 : 5) * 60e3;
           if (x.ende - 60e3 > now + 60e3) x.bis = Math.min(x.bis, x.ende - 60e3);   // noch einmal kurz bevor tados Timer abläuft
@@ -848,7 +1167,7 @@ export class TadoState {
     });
     this.cache = null;
   }
-  // eigener Eingriff in einen Raum (Wand): die Absenkung lässt ihn los – kein Zurückstellen, im laufenden Fenster nicht erneut
+  // eigener Eingriff in einen Raum (Wand): die Absenkung lässt ihn los – kein Zurückstellen, nicht erneut, bis er die Menge verlässt
   async abAbbrechen(zone) {
     const z = String(this.zone(zone));
     const a = await this.abAendern(a => {
@@ -856,7 +1175,8 @@ export class TadoState {
       if (a.r?.[z]) { delete a.r[z]; neu = true; }
       if (a.zu?.[z]) { delete a.zu[z]; if (!Object.keys(a.zu).length) delete a.zu; neu = true; }
       if (a.warten?.includes(z)) { a.warten = a.warten.filter(x => x !== z); neu = true; }
-      if (a.win && !a.frei?.includes(z)) { (a.frei ||= []).push(z); neu = true; }
+      if (a.blick?.[z] != null) { delete a.blick[z]; if (!Object.keys(a.blick).length) delete a.blick; neu = true; }
+      if (imSoll(a.mit, z) && !a.frei?.includes(z)) { (a.frei ||= []).push(z); neu = true; }
       return neu;
     });
     if (a) await this.weckerStellen();

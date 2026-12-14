@@ -170,7 +170,7 @@ function raeumeHTML(){
     const ok=!pend&&jetzt-(heatGesetzt[r.id]||0)<ZH_OK_MS;if(ok)bald=Math.min(bald,heatGesetzt[r.id]+ZH_OK_MS-jetzt);
     const sv=soll!=null?f1(soll)+"°":"aus";
     // Hinweis unter dem Namen: zuerst die eigene Eingabe, sonst wie die Hinweise auf „Steuern“
-    const [st,stk]=pend?[`stellt auf ${sv} …`,"neu"]:ok?["✓ gesetzt","ok"]:r.ab?["Absenkung 18°","ab"]:pause?[`Fenster · bis ${fmtT(pause.bis)}`,"fe"]
+    const [st,stk]=pend?[`stellt auf ${sv} …`,"neu"]:ok?["✓ gesetzt","ok"]:r.ab?[abMarke()[0],"ab"]:pause?[`Fenster · bis ${fmtT(pause.bis)}`,"fe"]
       :r.fenster?["Fenster offen","fe"]:r.fensterOffen?["Fenster offen?","fr"]:feucht?["lüften","lu"]:["",""];
     const fe=fw!=null?fw+" %":"";
     const kl=["zr",heizt?"heizt":"",feucht?"feucht":"",fs?"fe-"+fs:"",r.an||pend?"":"aus",pend?"neu":"",pend?.busy?"busy":"",ok?"ok":""].filter(Boolean).join(" ");
@@ -216,8 +216,11 @@ function zuhauseZeigen(){
     if((nl.getAttribute("title")||"")!==lt){if(lt)nl.title=lt;else nl.removeAttribute("title");}
     if((na.getAttribute("aria-label")||"")!==la){if(la)na.setAttribute("aria-label",la);else na.removeAttribute("aria-label");}
   }
-  // laufende Absenkung (beide außer Haus) – mit PIN und im Besuchsmodus (der gesendete Plan läuft weiter) – klein neben der Überschrift
-  const ab=besuch||privData?absenkAnzeige():null, abEl=$("#zuhause-ab"), abT=ab?.aktiv?`abgesenkt 18° bis ${fmtT(ab.aktiv.bis)}`:"";
+  // laufende Absenkung klein neben der Überschrift: „außer Haus“ mit PIN und im Besuchsmodus (der gesendete Plan läuft weiter),
+  // Nacht und Abwesenheit mit dem Heizungs-Passwort; im Besuchsmodus ohne Grund
+  const ab=absenkAnzeige()?.aktiv, abEl=$("#zuhause-ab");
+  const abT=!ab||ab.art==="aussen"&&!besuch&&!privData?"":besuch?`abgesenkt 18° bis ${abWann(ab.bis)}`:ab.art==="nacht"?`Nachtabsenkung bis ${fmtT(ab.bis)}${ab.frueh?" (Frühdienst)":""}`
+    :ab.art==="abwesend"?`Abwesend – 18° bis ${abWann(ab.bis)}`:`abgesenkt 18° bis ${fmtT(ab.bis)}`;
   if(abEl){abEl.hidden=!abT;if(abEl.textContent!==abT)abEl.textContent=abT;}
   box.hidden=!petOk&&!rh&&!fehler&&!ohnePw&&!sh;
   lueftZeigen();gastWlanZeigen();

@@ -430,10 +430,14 @@ function lageBerechnen(jetzt,q){
       zm.length?"morgen "+zm.slice(0,2).join(", ")+(zm.length>2?" …":""):"",zu.length?WT_KURZ[wTag(dnPlus(heute,2))]+" "+zu.slice(0,2).join(", ")+(zu.length>2?" …":""):""].filter(Boolean).join(" · "),ziel:"freizeit"});}
   // Bergson nur als Treffer der eigenen Merkliste – das ganze Programm steht unter „Freizeit“
   for(const e of evs.slice(0,2))add(e.t&&e.t>jetzt?e.t:jetzt+6,e.t?(e.t>jetzt?fmtT(e.t):"läuft"):"heute",rein(e.titel),{tag:"Merkliste",s:rein(e.ort),ziel:"freizeit"});
-  // Heizungs-Absenkung (mit PIN-Daten; im Besuchsmodus der zuletzt gesendete Plan – er läuft beim Heizungsdienst weiter)
-  if((mitPriv||q.besuch)&&q.abs){
-    if(q.abs.aktiv&&q.abs.aktiv.bis>jetzt)add(jetzt+2,"läuft",`Heizung 18° bis ${fmtT(q.abs.aktiv.bis)}`,{s:q.besuch?"„Wir sind da“ unter Steuern":"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
-    const n=q.abs.naechste;if(n&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`Heizung 18° bis ${fmtT(n.bis)}`,{s:q.besuch?"":"beide außer Haus",ziel:"steuern"});
+  // Heizungs-Absenkung: „außer Haus“ mit PIN-Daten (im Besuchsmodus der zuletzt gesendete Plan – er läuft beim Heizungsdienst
+  // weiter), eine Abwesenheit mit dem Heizungs-Passwort; die Nachtabsenkung nicht (jede Nacht – Rauschen). Im Besuchsmodus ohne Grund
+  if(q.abs){
+    const zeigen=x=>x&&x.art!=="nacht"&&(x.art==="abwesend"||mitPriv||q.besuch), weg=x=>x.art==="abwesend"&&!q.besuch;
+    const bisT=x=>x.art==="abwesend"?abWann(x.bis,jetzt):fmtT(x.bis);
+    const x=q.abs.aktiv, n=q.abs.naechste?.art==="nacht"?q.abs.aussen:q.abs.naechste;   // statt einer Nacht das Fenster „außer Haus“ dahinter
+    if(zeigen(x)&&x.bis>jetzt)add(jetzt+2,"läuft",`${weg(x)?"Abwesend – ":""}Heizung 18° bis ${bisT(x)}`,{s:q.besuch?"„Wir sind da“ unter Steuern":weg(x)?"alle Räume · „Wir sind da“ unter Steuern":"beide außer Haus · „Wir sind da“ unter Steuern",ziel:"steuern"});
+    if(zeigen(n)&&n.von>jetzt&&n.von<endeHeute)add(n.von,fmtT(n.von),`${weg(n)?"Abwesend – ":""}Heizung 18° bis ${bisT(n)}`,{s:q.besuch?"":weg(n)?"alle Räume":"beide außer Haus",ziel:"steuern"});
   }
   // Saugroboter-Automatik (lila): laufende Reinigung bzw. geplanter Start heute – nur mit PIN-Daten (die Zeiten verraten, wann ihr weg seid)
   if(mitPriv&&q.sauger){
