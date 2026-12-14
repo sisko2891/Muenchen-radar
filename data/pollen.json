@@ -1,37 +1,37 @@
 {
- "stand": "2026-12-14T09:24:38Z",
- "ausgabe": "2026-12-13 11:00 Uhr",
+ "stand": "2026-12-14T12:24:39Z",
+ "ausgabe": "2026-12-14 11:00 Uhr",
  "region": "Allgäu/Oberbayern/Bay. Wald",
  "tage": {
-  "2026-12-13": {
-   "Beifuß": 0,
-   "Erle": 0,
-   "Gräser": 0,
-   "Roggen": 0,
-   "Ambrosia": 0,
-   "Esche": 0,
-   "Birke": 0,
-   "Hasel": 0
-  },
   "2026-12-14": {
-   "Beifuß": 0,
-   "Erle": 0,
-   "Gräser": 0,
-   "Roggen": 0,
    "Ambrosia": 0,
+   "Roggen": 0,
+   "Beifuß": 0,
    "Esche": 0,
+   "Gräser": 0,
    "Birke": 0,
-   "Hasel": 0
+   "Hasel": 0,
+   "Erle": 0
   },
   "2026-12-15": {
-   "Beifuß": 0,
-   "Erle": 0,
-   "Gräser": 0,
-   "Roggen": 0,
    "Ambrosia": 0,
+   "Roggen": 0,
+   "Beifuß": 0,
    "Esche": 0,
+   "Gräser": 0,
    "Birke": 0,
-   "Hasel": 0
+   "Hasel": 0,
+   "Erle": 0
+  },
+  "2026-12-16": {
+   "Ambrosia": 0,
+   "Roggen": 0,
+   "Beifuß": 0,
+   "Esche": 0,
+   "Gräser": 0,
+   "Birke": 0,
+   "Hasel": 0,
+   "Erle": 0
   }
  }
 }
