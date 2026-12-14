@@ -1,6 +1,6 @@
 {"v":1,"quellen":{
 "baeder":
-{"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8},"versuch":"2026-12-14T08:38:19Z","erfolg":"2026-12-14T08:38:19Z","ok":true,"serie":0,"anzahl":29},
+{"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8},"versuch":"2026-12-14T08:47:09Z","erfolg":"2026-12-14T08:47:09Z","ok":true,"serie":0,"anzahl":31},
 "baeder-seiten":
 {"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2026-12-14T06:38:25Z","erfolg":"2026-12-14T06:38:25Z","ok":true,"serie":0,"anzahl":19},
 "bergson":
