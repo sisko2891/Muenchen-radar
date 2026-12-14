@@ -530,6 +530,19 @@ await teil("Zeitgeber", async () => {
   eq("erste und letzte Stunde des Zeitplans", [(await lauf("2026-12-10T04:08:00Z")).kurz, (await lauf("2026-12-10T04:23:00Z")).kurz, (await lauf("2026-12-10T22:23:00Z")).kurz, (await lauf("2026-12-10T22:53:00Z")).kurz],
     ["update.yml:zaehlen", "update.yml:zeitplan", "update.yml:zeitplan", "update.yml:zaehlen"]);
   eq("Start etwas nach :23 gilt als :23", [(await lauf("2026-12-10T10:23:40Z")).kurz, (await lauf("2026-12-10T10:25:10Z")).kurz], ["update.yml:zeitplan", "update.yml:zeitplan"]);
+  // montags 4:23 Weltzeit zusätzlich der Soll-Fahrplan der S4
+  const fr = await lauf("2026-12-14T04:23:00Z");
+  eq("Montag 4:23: Fahrplan und Datenabgleich", [fr.kurz, fr.log], ["fahrplan.yml:zeitplan update.yml:zeitplan", ["Fahrplan angestoßen", "Datenabgleich angestoßen"]]);
+  eq("Fahrplan: gleiches Projekt, gleicher Zweig", [fr.rufe[0].url, JSON.parse(fr.rufe[0].body).ref], ["https://api.github.com/repos/jemand/projekt/actions/workflows/fahrplan.yml/dispatches", "main"]);
+  const keinF = [];
+  for (const zeit of ["2026-12-14T04:08:00Z", "2026-12-14T04:38:00Z", "2026-12-14T05:23:00Z", "2026-12-13T04:23:00Z", "2026-12-15T04:23:00Z", "2026-12-14T09:23:00Z"]) keinF.push((await lauf(zeit)).kurz);
+  eq("sonst kein Fahrplan (Montag andere Zeiten, Sonntag, Dienstag)", keinF, ["update.yml:zaehlen", "update.yml:zaehlen", "update.yml:zeitplan", "update.yml:zeitplan", "update.yml:zeitplan", "selbsttest.yml:zeitplan update.yml:zeitplan"]);
+  {
+    const zone = process.env.TZ, inZone = [];
+    try { for (const tz of ["Pacific/Auckland", "America/Los_Angeles"]) { process.env.TZ = tz; inZone.push((await lauf("2026-12-14T04:23:00Z")).kurz); } }
+    finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+    eq("Fahrplan: Zeitzone des Rechners egal", inZone, Array(2).fill("fahrplan.yml:zeitplan update.yml:zeitplan"));
+  }
   // montags 9:23 Weltzeit zusätzlich der Selbsttest
   const mo = await lauf("2026-12-14T09:23:00Z");
   eq("Montag 9:23: Selbsttest und Datenabgleich", [mo.kurz, mo.log], ["selbsttest.yml:zeitplan update.yml:zeitplan", ["Selbsttest angestoßen", "Datenabgleich angestoßen"]]);
@@ -564,6 +577,12 @@ await teil("Zeitgeber", async () => {
   status = y => { if (y.url.includes("selbsttest")) throw new Error("kein Netz"); return 204; };
   const s2 = await lauf("2026-12-14T09:23:00Z");
   eq("Selbsttest ohne Netz: Abgleich läuft trotzdem", [s2.kurz, s2.fehler, s2.log], ["selbsttest.yml:zeitplan update.yml:zeitplan", null, ["Selbsttest-Anstoß gescheitert", "Datenabgleich angestoßen"]]);
+  status = y => (y.url.includes("fahrplan") ? 422 : 204);
+  const s3 = await lauf("2026-12-14T04:23:00Z");
+  eq("Fahrplan abgelehnt: Abgleich läuft trotzdem", [s3.kurz, s3.fehler, s3.log], ["fahrplan.yml:zeitplan update.yml:zeitplan", null, ["Fahrplan-Anstoß gescheitert (422)", "Datenabgleich angestoßen"]]);
+  status = y => { if (y.url.includes("fahrplan")) throw new Error("kein Netz"); return 204; };
+  const s4 = await lauf("2026-12-14T04:23:00Z");
+  eq("Fahrplan ohne Netz: Abgleich läuft trotzdem", [s4.kurz, s4.fehler, s4.log], ["fahrplan.yml:zeitplan update.yml:zeitplan", null, ["Fahrplan-Anstoß gescheitert", "Datenabgleich angestoßen"]]);
   status = () => { throw new Error("kein Netz"); };
   eq("Abgleich ohne Netz: Lauf endet als Fehler", (await lauf("2026-12-10T13:23:00Z")).fehler, "kein Netz");
   status = () => 204;
@@ -575,7 +594,7 @@ await teil("Zeitgeber", async () => {
   eq("ohne Schlüssel oder ohne brauchbares Projekt: kein Anstoß, kein Fehler", ohne, Array(24).fill("0|null|Anstoß nicht eingerichtet"));
   // Ziel ist immer nur GitHub, das eingestellte Projekt; der Zeitgeber braucht den Speicher nicht
   const alle = netz.anfragen.filter(y => y.url.includes("/dispatches"));
-  eq("alle Anstöße: nur api.github.com, nur das eingestellte Projekt, nur diese zwei Abläufe", alle.every(y => /^https:\/\/api\.github\.com\/repos\/jemand\/projekt\/actions\/workflows\/(update|selbsttest)\.yml\/dispatches$/.test(y.url) && y.methode === "POST"), true);
+  eq("alle Anstöße: nur api.github.com, nur das eingestellte Projekt, nur diese drei Abläufe", alle.every(y => /^https:\/\/api\.github\.com\/repos\/jemand\/projekt\/actions\/workflows\/(update|selbsttest|fahrplan)\.yml\/dispatches$/.test(y.url) && y.methode === "POST"), true);
   eq("der Schlüssel steht nur in der Kopfzeile für GitHub", alle.every(y => !y.url.includes(TOKEN) && !y.body.includes(TOKEN) && y.kopf.authorization === "Bearer " + TOKEN), true);
   eq("der Zeitgeber weckt den Speicher-Dienst nicht", [w.rufe, w.m.size], [0, 0]);
   netz.github = null;

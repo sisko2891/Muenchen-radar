@@ -9,7 +9,8 @@
 //
 // Außerdem Zeitgeber für den Datenabgleich: GitHub startet seine geplanten Läufe unzuverlässig (teils stundenlang gar
 // nicht). Deshalb stößt dieser Dienst den Ablauf „Daten aktualisieren & veröffentlichen“ stündlich von außen an und in
-// den Viertelstunden dazwischen dessen kleinen Auftrag, der nur die Auslastung der Bäder mitschreibt.
+// den Viertelstunden dazwischen dessen kleinen Auftrag, der nur die Auslastung der Bäder mitschreibt; montags früh den
+// Soll-Fahrplan der S4 und vormittags den Selbsttest.
 // Secret dafür: ANSTOSS_TOKEN (GitHub-Zugangsschlüssel, der nur Abläufe dieses einen Projekts starten darf).
 
 const ORIGINS = ["https://sisko2891.github.io"];
@@ -203,6 +204,12 @@ export default {
       if (!z.ok) throw new Error(`Anstoß der Zählung gescheitert (${z.status})`);
       console.log("Zählung angestoßen");
       return;
+    }
+    // montags (Weltzeit 4:23) zusätzlich den Soll-Fahrplan der S4 – GitHubs eigener Zeitplan startete ihn oft erst Stunden
+    // später, nach dem Selbsttest; er ist nur die Reserve. Ein Fehler hier hält den Datenabgleich nicht auf.
+    if (jetzt.getUTCDay() === 1 && jetzt.getUTCHours() === 4) {
+      try { const t = await anstossen("fahrplan.yml"); console.log(t.ok ? "Fahrplan angestoßen" : `Fahrplan-Anstoß gescheitert (${t.status})`); }
+      catch { console.log("Fahrplan-Anstoß gescheitert"); }
     }
     // montags (Weltzeit 9:23) zusätzlich den wöchentlichen Selbsttest – GitHubs eigener Zeitplan dafür ist nur die Reserve.
     // Ein Fehler hier hält den Datenabgleich nicht auf (die Seite meldet einen überfälligen Selbsttest ohnehin).
