@@ -1,8 +1,8 @@
 {"v":1,"quellen":{
 "baeder":
-{"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8},"versuch":"2026-12-20T21:08:28Z","erfolg":"2026-12-20T21:08:28Z","ok":true,"serie":0,"anzahl":25},
+{"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8},"versuch":"2026-12-20T21:10:54Z","erfolg":"2026-12-20T21:10:54Z","ok":true,"serie":0,"anzahl":25},
 "baeder-seiten":
-{"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2026-12-20T20:08:42Z","erfolg":"2026-12-20T20:08:42Z","ok":true,"serie":0,"anzahl":18},
+{"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2026-12-20T21:10:54Z","erfolg":"2026-12-20T21:10:54Z","ok":true,"serie":0,"anzahl":1},
 "bergson":
 {"name":"Bergson-Programm","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-20T19:24:21Z","erfolg":"2026-12-20T19:24:21Z","ok":true,"serie":0,"anzahl":231},
 "ereignisse-eishockey":
