@@ -26,7 +26,7 @@
 "pollen":
 {"name":"Pollenflug","reiter":"wetter","grenze":{"tag":1440},"versuch":"2026-12-20T22:24:53Z","erfolg":"2026-12-20T22:24:53Z","ok":true,"serie":0,"anzahl":3},
 "pr":
-{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2026-12-20T22:25:42Z","erfolg":"2026-12-20T22:25:42Z","ok":true,"serie":0,"anzahl":11},
+{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2026-12-20T22:39:15Z","erfolg":"2026-12-20T22:39:15Z","ok":true,"serie":0,"anzahl":11},
 "s4-soll":
 {"name":"S4-Sollfahrplan","reiter":"s4","grenze":{"tag":21600},"versuch":"2026-12-14T19:59:31Z","erfolg":"2026-12-14T19:59:31Z","ok":true,"serie":0,"anzahl":1366}
 }}
