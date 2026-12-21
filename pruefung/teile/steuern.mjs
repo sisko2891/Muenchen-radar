@@ -56,7 +56,7 @@ function heizung(raeume, o = {}) {
     const auto = () => { const x = h.automatik; return { nacht: x.nacht, sommer: x.sommer, weg: x.weg, pause: x.pause, laeuft: x.laeuft, naechste: x.naechste }; };
     const status = () => {
       if (!h.verbunden) throw fehler(409, "tado nicht verbunden", { grund: h.grund });
-      return (h.gesendet = { stand: iso(now), zuhause: h.zuhause, raeume: h.raeume.map(r => ({ ...r })), absenkung: h.absenkung, naechste: h.naechste, ...(h.gedrosselt ? { gedrosselt: true } : {}), ...(h.automatik ? { automatik: auto() } : {}) });
+      return (h.gesendet = { stand: iso(h.stand ?? now), zuhause: h.zuhause, raeume: h.raeume.map(r => ({ ...r })), absenkung: h.absenkung, naechste: h.naechste, ...(h.gedrosselt ? { gedrosselt: true } : {}), ...(h.automatik ? { automatik: auto() } : {}) });
     };
     const nurPost = () => { if (a.methode !== "POST") throw fehler(405, "nur POST"); };
     const neu = pfad === "/automatik" || pfad.startsWith("/nacht/");
@@ -181,6 +181,7 @@ function licht(bereiche) {
 
 // Seite „Steuern“ mit beiden Diensten öffnen (die Dienste lesen die Uhr der Seite)
 async function auf(p, h, l, o = {}) {
+  h.t ||= p.UHR; l.t ||= p.UHR;                       // bis die Seite steht, gilt die Uhr des Prüfgerüsts (sonst wäre der erste Stand uralt)
   const s = await p.seite({ hash: "steuern", ...o, quellen: [datei("heizung", { url: H }), datei("licht", { url: L }), h.quelle, l.quelle, ...(o.quellen || [])] });
   h.s = l.s = s;
   return s;
@@ -443,10 +444,17 @@ export default async function (p) {
     await tipp(s, knopf(4, "plus"), 2);
     p.eq("vor dem Fehler: Anzeige schon geändert", await soll(s, 4), "6,0°");
     await s.zeit(1300);
-    p.eq("Stellen gescheitert: Anzeige wieder wie vorher, Meldung", [await soll(s, 4), await meldung(s, "#heat-msg"), (await kachel(s, 4)).art], ["5,0°", "tado gerade nicht erreichbar – neuer Versuch gleich.", "fe-ok"]);
+    p.eq("Stellen gescheitert: Anzeige wieder wie vorher, Meldung", [await soll(s, 4), await meldung(s, "#heat-msg"), (await kachel(s, 4)).art], ["5,0°", "Bad nicht geändert: tado gerade nicht erreichbar. Bitte noch einmal tippen.", "fe-ok"]);
+    p.eq("… der Toast sagt es im Bild, der Raum trägt eine Marke", [await s.sichtbar("#toast"), await s.text("#toast-t"), (await kachel(s, 4)).marke], [true, "Bad nicht geändert: tado gerade nicht erreichbar", "nicht geändert"]);
+    h.stoerung = null;
+    await s.zeit(61e3);
+    p.eq("… die Marke geht nach einer Minute von selbst", (await kachel(s, 4)).marke, null);
+    h.stoerung = [502, { error: "tado gerade nicht erreichbar" }];
+    await tippe(s, knopf(4, "plus")); await s.zeit(1300);
+    p.eq("erneut gescheitert: Marke wieder da", (await kachel(s, 4)).marke, "nicht geändert");
     h.stoerung = null;
     await tippe(s, knopf(4, "off"));
-    p.eq("nächste geglückte Eingabe nimmt die Meldung weg", [await meldung(s, "#heat-msg"), await soll(s, 4)], ["", "aus"]);
+    p.eq("nächste geglückte Eingabe nimmt Meldung und Marke weg", [await meldung(s, "#heat-msg"), await soll(s, 4), (await kachel(s, 4)).marke], ["", "aus", null]);
     p.eq("beim Bedienen keine Fehler in der Seite", s.fehler, []);
     await s.zu();
   }
@@ -483,6 +491,55 @@ export default async function (p) {
     p.eq("Dienst antwortet nicht: nach 20 s „Zeitüberschreitung“, Räume bleiben", [await meldung(s, "#heat-msg"), (await kachel(s, 1))?.ist], ["Zeitüberschreitung – neuer Versuch gleich.", "21,3°"]);
     los(); await s.ruhe();
     p.eq("keine Fehler in der Seite (nur das Gerüst meldet den abgebrochenen Abruf)", s.fehler.filter(f => !f.startsWith("Prüfgerüst:")), []);
+    await s.zu();
+  }
+
+  // ---------- Alte Raumwerte: ab 20 min grau mit Stand statt „live“, auch auf der Übersicht; große Schrift rechts, solange Platz ist
+  {
+    const h = heizung([raum(1, "Wohnzimmer", { leistung: 35 }), raum(2, "Küche", { fensterOffen: true }), raum(3, "Bad", { feuchte: 72, feuchtSeit: U - 25 * MIN })]), l = licht([]);
+    const s = await auf(p, h, l, { speicher: beide });
+    await da(s, 3, 0);
+    const kopf = () => s.js(() => [document.querySelector("#heat-stamp").textContent, document.querySelector("#heat-rooms").classList.contains("alt")]);
+    const start = () => s.js(() => ({ zeilen: [...document.querySelectorAll("#zuhause-r .zr")].map(z => [z.className, z.querySelector(".zr-st")?.textContent || ""].join("|")), fuss: document.querySelector("#zuhause-f").hidden ? null : document.querySelector("#zuhause-f").textContent }));
+    p.eq("frischer Stand: live, nicht grau", await kopf(), ["live · 10:30", false]);
+    h.stand = U - 15 * MIN; await warten(s, 2);
+    p.eq("Stand unter 20 min: noch live", await kopf(), ["live · 10:15", false]);
+    h.stand = U - 40 * MIN; await warten(s, 2);
+    p.eq("Stand über 20 min: „nicht aktuell“ und grau", await kopf(), ["nicht aktuell · Stand 09:50", true]);
+    await s.js(() => { location.hash = "start"; }); await s.ruhe();
+    p.eq("Übersicht: graue Zeilen ohne Hinweise, der Stand steht darunter", await start(), { zeilen: ["zr alt|", "zr alt|", "zr alt|"], fuss: "Heizung: Stand 09:50" });
+    h.stand = U - 26 * 60 * MIN; await warten(s, 7);
+    p.eq("Stand von gestern: mit Tag", (await start()).fuss, "Heizung: Stand Di., 12.1. 08:30");
+    h.stand = null; h.stoerung = [502, { error: "tado gerade nicht erreichbar" }]; await warten(s, 7);
+    p.eq("dazu eine Störung: Stand und Grund", (await start()).fuss, "Heizung: Stand Di., 12.1. 08:30 · tado gerade nicht erreichbar");
+    h.stoerung = null; await warten(s, 7);
+    p.eq("wieder frisch: Farben und Hinweise zurück, Zeile weg", await start(), { zeilen: ["zr heizt fe-ok|", "zr fe-ok|Fenster offen?", "zr feucht fe-ba|lüften"], fuss: null });
+
+    const spalte = () => s.js(() => { const r = document.querySelector(".rechts"); return { weit: r.classList.contains("weit"), eng: r.classList.contains("eng"), ueber: r.scrollHeight > r.clientHeight + 1, quer: r.scrollWidth > r.clientWidth + 1, px: Math.round(parseFloat(getComputedStyle(r.querySelector(".zr-i")).fontSize)) }; });
+    for (const [b, ho] of [[1180, 820], [1280, 800]]) {
+      await s.groesse(b, ho); await s.ruhe();
+      const x = await spalte();
+      p.eq(`Wand ${b}×${ho}, drei Räume: große Schrift, nichts läuft über`, [x.weit, x.eng, x.ueber, x.quer, x.px > 20], [true, false, false, false, true]);
+    }
+    h.raeume = Array.from({ length: 6 }, (_, i) => raum(i + 1, "Raum mit langem Namen " + i, { feuchte: 72, feuchtSeit: U - 25 * MIN }));
+    await s.groesse(1024, 620); await warten(s, 7);
+    await s.js(() => { const e = document.createElement("div"); e.style.height = "160px"; e.style.flex = "none"; document.querySelector(".rechts").append(e); rechtsEng(); });   // Platz knapp machen
+    const x = await spalte();
+    p.eq("viele Räume, niedriger Schirm: normale Schrift, kein Querrollen", [x.weit, x.quer, x.px < 21], [false, false, true]);
+    p.eq("alte Werte: keine Fehler in der Seite", s.fehler, []);
+    await s.zu();
+  }
+
+  // ---------- Handy: das Licht steht über der Heizung, an der Wand daneben
+  {
+    const h = heizung([raum(1, "Wohnzimmer")]), l = licht([bereich(1, "Wohnzimmer", { an: true })]);
+    const s = await auf(p, h, l, { speicher: beide });
+    await da(s, 1, 1);
+    const lage = () => s.js(() => { const o = q => Math.round(document.querySelector(q).getBoundingClientRect().top); return [o("#licht-list"), o("#heat-rooms"), o(".s-steuern>h2")]; });
+    await s.groesse(390, 844);
+    const [li, he, ue] = await lage();
+    p.eq("Handy: Überschrift, Licht, Heizung", ue < li && li < he, true);
+    await s.groesse(1180, 820);
     await s.zu();
   }
 

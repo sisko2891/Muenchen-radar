@@ -330,12 +330,20 @@ function haFormVomDienst(n){
   const ids=haRaeume().map(r=>r.id);
   return n?{an:true,ab:n.ab,bis:n.bis,vorlauf:haVorlaufTxt(n.vorlauf),mit:ids.filter(id=>!n.ohne.includes(id))}:{an:false,ab:"",bis:"",vorlauf:"",mit:ids};
 }
+// Zustand in Kurzform für die zugeklappte Kopfzeile am Handy
+function haKurz(a,jetzt){
+  if(a.weg&&a.weg.bis>jetzt)return (a.weg.von>jetzt?"abwesend ab "+abWann(a.weg.von,jetzt,true):"abwesend bis "+abWann(a.weg.bis,jetzt,true));
+  if(a.sommer)return "Sommermodus";
+  if(!a.nacht)return "aus";
+  return a.pause&&a.pause.bis>jetzt?"nächste Nacht ausgesetzt":`nachts ${a.nacht.ab}–${a.nacht.bis} Uhr`;
+}
 function haZeigen(){
   const box=$("#ha");if(!box)return;
   const a=heatData&&store.get(HEAT_KEY,"")&&!besuch?heatData.automatik:null;
   // die Beschriftung nennt den Dienst – nur, solange der Kasten zu sehen ist (im Besuchsmodus steht nichts davon in der Seite)
   box.hidden=!a;setzT("#ha-vl-t",a?"Früher hoch vor Frühdienst:":"");if(!a){haForm=null;return;}
   if(a.nacht)haMerk=a.nacht;
+  setzT("#ha-kurz",haKurz(a,Date.now()));
   const jetzt=Date.now(), an=haForm?haForm.an:!!a.nacht;
   const sw=(id,on)=>{const e=$(id);if(e){e.setAttribute("aria-checked",String(on));e.disabled=!!haBusy;}};
   sw("#ha-nacht",an);sw("#ha-sommer",a.sommer);
@@ -387,6 +395,7 @@ async function haNachtSpeichern(){
 binde(document,"click",e=>{
   const b=e.target.closest?.("#ha button");if(!b||b.disabled||!heatData?.automatik)return;
   const a=heatData.automatik;
+  if(b.id==="ha-kopf"){const auf=$("#ha").classList.toggle("auf");b.setAttribute("aria-expanded",String(auf));return;}   // nur am Handy zu sehen
   if(b.id==="ha-nacht"){
     const an=haForm?haForm.an:!!a.nacht;haFehler.nacht="";
     if(an){haForm=null;if(a.nacht)haRuf("nacht","/automatik",{nacht:null},"Nicht gespeichert").then(ok=>{if(ok)absenkPruefen();});else haZeigen();}

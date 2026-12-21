@@ -331,6 +331,9 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .zr.heizt .zr-i{color:var(--wa)}
 .zr.aus .zr-i,.zr.aus .zr-n{color:var(--mu)}
 .zr.busy{opacity:.6}
+/* Werte zu alt (js/app/heizung.js HEAT_ALT): grau, der Stand steht in der Zeile darunter */
+.zr.alt .zr-i,.zr.alt .zr-n,.zr.alt .zr-h{color:var(--mu)} .zr.alt .zr-i,.zr.alt .zr-h{opacity:.7}
+.zr-st.nicht{color:var(--ba)}
 .zh-f{display:block;margin-bottom:6px;font-size:.74rem;color:var(--ba);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Saugroboter in „Zuhause“: Kopf der Karte „Robby“ – Symbol, Zustand, Akku, rechts ▶ bzw. ⏸/⌂ (44 px); antippen des Textes →
    Saugroboter in „Haushalt“. Titel und Unterzeile stehen je in genau einer Zeile: bei Platzmangel fällt Entbehrliches weg (.weg) bzw.
@@ -576,6 +579,11 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .ha{margin-top:14px;border-top:1px solid var(--rand);padding-top:2px}
 .ha-h{margin:12px 0 4px;font:700 .68rem/1.3 var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--h3)}
 .ha-h small{font:400 .74rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu);margin-left:6px}
+/* Kopfzeile zum Auf- und Zuklappen: nur am Handy (dort steht der Kasten anfangs zu, siehe unten) */
+.ha-kopf{display:none;align-items:center;gap:10px;width:100%;min-height:48px;padding:0;border:0;background:none;color:var(--ink);font:600 .95rem var(--f);text-align:left;cursor:pointer}
+.ha-kopf small{flex:1;min-width:0;font:400 .82rem var(--f);color:var(--mu);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ha-kopf svg{width:20px;height:20px;margin-right:5px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.ha.auf .ha-kopf svg{transform:rotate(180deg)}
 .ha-sw{display:flex;align-items:center;gap:12px;min-height:48px}
 .ha-sw>span{flex:1;min-width:0;font-size:.9rem;text-wrap:pretty} .ha-sw small{display:block;color:var(--mu);font-size:.76rem}
 .ha .ha-tog[aria-checked="true"]::before{background:var(--ac)}
@@ -1073,6 +1081,9 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .room .badge .nw{white-space:nowrap}
 .room .badge.frage{background:#5f7189} .room .badge.lueften{background:var(--wa);color:#2a1500} .room.fe-ba .badge.lueften{background:var(--ba);color:#1b0508}
 .room.busy{opacity:.6}
+.room .badge.nicht{background:var(--ba);color:#1b0508}
+.heat-grid.alt :is(.tp,.sub,.sv){color:var(--mu)} .heat-grid.alt .badge:not(.nicht),.heat-grid.alt .bar{display:none}
+.heat-grid.alt .room{background:var(--k2);box-shadow:none}
 .room .bar{position:absolute;left:0;bottom:0;height:3px;border-radius:0 3px 3px 0;background:linear-gradient(90deg,#ff9a3c,#ff5a36)}
 .room .ctl{display:flex;gap:4px;align-items:center}
 .room .ctl:empty{display:none}
@@ -1420,6 +1431,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   #tageskarten{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
   .zl.mehr,.tage-n.mehr{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent)}
   .rechts{overflow:auto}
+  /* rechte Spalte mit Platz (app/uebersicht.js rechtsEng, Klasse „weit“): größere Schrift, aus der Entfernung lesbar */
+  .rechts.weit .zr-a{min-height:46px;grid-template-columns:minmax(0,1fr) 4rem 4rem}
+  .rechts.weit .zr-n{font-size:1.02rem} .rechts.weit .zr-i{font-size:1.4rem} .rechts.weit .zr-h{font-size:.98rem} .rechts.weit .zr-h svg{width:9px;height:12px}
+  .rechts.weit .zr-st{font-size:.82rem;margin-top:0} .rechts.weit .zh-f{font-size:.86rem}
+  .rechts.weit .pk{font-size:.86rem;min-height:56px} .rechts.weit .pk b{font-size:1.2rem}
+  .nav a{width:68px;font-size:.72rem;letter-spacing:-.01em}
   .s-wetter{overflow:auto;grid-template-rows:auto!important}
   .haupt>.s-wetter>.box{overflow:visible}
   .s-wetter>.wx-s .box{overflow:visible}
@@ -1430,6 +1447,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   /* Dienst: untereinander – die Homeoffice-Auswahl zuerst, dann Dienste, Namen, Kalender */
   .s-dienst>h2{order:-2} .s-dienst>.dn-r{order:-1}
   .s-dienst>.dn-r:not(:has(>:not([hidden]))){display:none}   /* ohne Auswahl keine leere Lücke */
+  .s-steuern>h2{order:-2} .s-steuern>.licht{order:-1}   /* untereinander: das Licht zuerst (öfter gebraucht als die Heizung) */
   .s-start{grid-template-columns:minmax(0,1fr) 300px;min-height:100vh;min-height:100dvh}
   .uhr{font-size:3.4rem}
   .wk4{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1493,6 +1511,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .wx-warn{flex-wrap:wrap;padding:10px 12px} .wx-warn em{flex:1 1 100%;padding-left:34px}
   .tage{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
   .room .tp{font-size:1.7rem}
+  .ha-kopf{display:flex} .ha>.ha-gross{display:none} .ha:not(.auf)>:not(.ha-kopf){display:none!important}
   .lamp{grid-template-columns:40px minmax(4rem,1fr) minmax(56px,1fr) auto;gap:0 8px}
   .lamp select{width:5.4rem}
   .room .sv{min-width:46px}
@@ -1903,10 +1922,10 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           </div>
           <!-- Räume: je Zeile Name · Ist · Feuchte, darunter klein der Hinweis; antippen → „Steuern“ (dort wird geregelt, app/uebersicht.js raeumeHTML) -->
           <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
+          <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
           <!-- Saugroboter „Robby“: Kopf (Zustand, Akku, Knöpfe) und eine Zeile zuletzt/Automatik bzw. laufende Reinigung; Modus und Räume
                wählt man in „Haushalt“ (app/sauger.js saKarteHTML) -->
           <div id="zuhause-s" hidden></div>
-          <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
           <a class="zh" id="zuhause-h" href="#steuern" hidden><span class="breit">Heizung<b>Passwort unter „Steuern“</b></span></a>
         </div>
       </aside>
@@ -2078,7 +2097,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         <!-- Automatik (app/absenkung.js haZeigen): Nachtabsenkung, Pause, Abwesenheit, Sommermodus – gespeichert im Heizungsdienst;
              nur, wenn der Dienst sie kennt, nie im Besuchsmodus -->
         <div class="ha" id="ha" hidden>
-          <h4 class="ha-h">Automatik</h4>
+          <button type="button" class="ha-kopf" id="ha-kopf" aria-expanded="false"><b>Automatik</b><small id="ha-kurz"></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <h4 class="ha-h ha-gross">Automatik</h4>
           <div class="ha-sw"><span>Nachtabsenkung<small>jede Nacht 18° in den Räumen mit Haken</small></span><button type="button" class="sa-tog ha-tog" id="ha-nacht" role="switch" aria-checked="false" aria-label="Nachtabsenkung"></button></div>
           <div class="ha-f" id="ha-nacht-f" hidden>
             <label>von<input type="time" id="ha-ab"></label>

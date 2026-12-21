@@ -239,6 +239,16 @@ export default async function (p) {
       { form: true, raeume: "✓Wohnzimmer Küche ✓Bad Arbeitszimmer ✓" + LANG, wegForm: true });
     for (const [b, ho] of [[1180, 820], [820, 1180], [390, 844]]) {
       await s.groesse(b, ho);
+      if (b < 700) {
+        const klappe = () => s.js(() => [document.querySelector("#ha-kopf").getAttribute("aria-expanded"), [...document.querySelectorAll("#ha > *")].filter(x => x.getClientRects().length).length]);
+        p.eq("Handy: der Kasten steht anfangs zu, die Kopfzeile nennt den Zustand", [await klappe(), await s.text("#ha-kurz")], [["false", 1], "nächste Nacht ausgesetzt"]);
+        await tippe(s, "#ha-kopf");
+        const [auf, n] = await klappe();
+        p.eq("Handy: Antippen klappt auf", [auf, n > 5], ["true", true]);
+        await tippe(s, "#ha-kopf");
+        p.eq("Handy: nochmal antippen klappt zu", await klappe(), ["false", 1]);
+        await tippe(s, "#ha-kopf");
+      } else p.eq(`${b} px: Kasten offen, keine Klappzeile`, await s.sichtbar("#ha-kopf"), false);
       p.eq(`Kasten bei ${b}×${ho}: nichts ragt hinaus, kein Querrollen, Tippflächen ≥ 40 px`, await passt(s), { quer: false, breit: true, raus: [], klein: [] });
     }
     p.eq("390 px: langer Raumname gekürzt", await s.js(() => { const x = document.querySelector('#ha-raeume input[data-z="5"] + span'); return x.scrollWidth > x.clientWidth; }), true);

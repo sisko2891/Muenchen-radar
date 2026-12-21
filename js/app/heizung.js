@@ -20,15 +20,20 @@ function heatGut(d){
   d.automatik=haSauber(d.automatik);   // Automatik (Nacht, Abwesenheit, Sommer) – null: Dienst ohne Automatik, der Kasten fehlt
   return d;
 }
-function heatFail(e){
+// eingabe: Name des Raums, dessen Einstellung gerade scheiterte – sie wird nicht wiederholt (nur das Lesen läuft von selbst weiter)
+function heatFail(e,eingabe){
   if(e.status===401){store.set(HEAT_KEY,"");heatData=null;$("#heat-form").hidden=false;$("#heat-err").textContent=`Passwort falsch${e.data?.rest!=null?` (noch ${e.data.rest} Versuche)`:""}`;renderHeat();return;}
   if(e.status===429&&e.data?.bis){heatMsg(`Zu viele Fehlversuche, gesperrt bis ${fmtT(e.data.bis)}.`);return;}
   if(e.status===409){heatData=null;renderHeat();
     if(heatLogin)return;   // Anmeldung läuft gerade: Hinweis mit dem Link stehen lassen
     const g=e.data?.grund;const why=g?` (Verbindung getrennt am ${new Date(g.at).toLocaleString("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}, tado meldet: ${esc(g.why)})`:"";
     heatMsg(`tado ist nicht verbunden${why}. <button class="btn" type="button" id="heat-connect">tado verbinden</button>`);$("#heat-connect").onclick=heatConnect;return;}
-  heatMsg(esc(errTxt(e))+" – neuer Versuch gleich.");
+  heatMsg(eingabe?`${esc(eingabe)} nicht geändert: ${esc(errTxt(e))}. Bitte noch einmal tippen.`:esc(errTxt(e))+" – neuer Versuch gleich.");
 }
+// Raumwerte älter als HEAT_ALT: Steuern und Übersicht zeigen sie grau und nennen den Stand (statt „live“ bzw. gar nichts)
+const HEAT_ALT=20*60000;
+const heatAlt=()=>!!heatData&&Date.now()-Date.parse(heatData.stand)>HEAT_ALT;
+const heatStandTxt=()=>{const t=Date.parse(heatData.stand);return (bTag(t)===bTag(Date.now())?"":new Date(t).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin",weekday:"short",day:"numeric",month:"numeric"})+" ")+fmtT(t);};
 const heatLoginStop=()=>{clearInterval(heatLogin);heatLogin=null;};
 async function heatConnect(){
   try{const d=await heatCall("/login/start",{});
@@ -84,8 +89,10 @@ function renderHeat(){
   if(!pass){$("#heat-form").hidden=false;$("#heat-stamp").textContent="";$("#heat-rooms").innerHTML='<div class="empty">Die Heizung ist mit einem eigenen Passwort geschützt.</div>';return;}
   $("#heat-form").hidden=true;
   if(!heatData){$("#heat-rooms").innerHTML="";return;}
+  const alt=heatAlt();
   // Anwesenheit wird in der tado-App umgestellt; hier nur der Hinweis, falls tado auf „abwesend“ steht
-  $("#heat-stamp").textContent=(heatData.zuhause===false?"abwesend · ":"")+(heatData.gedrosselt?"tado-Limit · Stand ":"live · ")+fmtT(heatData.stand);
+  $("#heat-stamp").textContent=(heatData.zuhause===false?"abwesend · ":"")+(heatData.gedrosselt?"tado-Limit · Stand ":alt?"nicht aktuell · Stand ":"live · ")+heatStandTxt();
+  $("#heat-rooms").classList.toggle("alt",alt);
   $("#heat-rooms").innerHTML=heatData.raeume.map(r=>{
     const pend=heatPending[r.id];const soll=pend!=null?pend.t:r.soll;
     const heating=(r.leistung||0)>0;
@@ -93,7 +100,7 @@ function renderHeat(){
     return `<div class="room ${heating?"heating":""} ${r.an||pend?"":"off"} ${pend?.busy?"busy":""} ${feucht?"feucht":""} ${fs?"fe-"+fs:""}" data-z="${esc(r.id)}" title="${esc(r.name)}${heating?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · ${feuchtTitel(r)}`:""}">
       <span class="nm">${esc(r.name)}</span><span class="tp">${f1(r.ist)}°</span>
       <span class="sub">${fw!=null?fw+" % Feuchte":""}</span>
-      ${r.ab?`<span class="badge ab" title="${esc(abMarke()[1])}">${esc(abMarke()[0])}</span>`:pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
+      ${heatNicht[r.id]?'<span class="badge nicht">nicht geändert</span>':r.ab?`<span class="badge ab" title="${esc(abMarke()[1])}">${esc(abMarke()[0])}</span>`:pause?`<span class="badge" title="Fenster offen: Heizung bis ${fmtT(pause.bis)} aus, danach ${pause.danach!=null?"wieder "+f1(pause.danach)+"°":"wieder nach Zeitplan"}">Fenster · bis <span class="nw">${fmtT(pause.bis)}</span></span>`
         :r.fenster?'<span class="badge">Fenster offen</span>':r.fensterOffen?'<span class="badge frage">Fenster offen?</span>':feucht?'<span class="badge lueften">lüften</span>':""}
       <div class="rc"><div class="ctl tmp"><button class="rb" data-a="minus" aria-label="${esc(r.name)} kälter">−</button><span class="sv">${soll!=null?f1(soll)+"°":"aus"}</span><button class="rb" data-a="plus" aria-label="${esc(r.name)} wärmer">+</button></div>
       <div class="ctl">${r.an?'<button class="rb sm" data-a="off">Aus</button>':""}${r.manuell?'<button class="rb sm" data-a="auto">Zeitplan</button>':""}</div></div>
@@ -128,7 +135,7 @@ const raumPause=r=>r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()
 // „Zeitplan“ sofort. Jeder Eingriff an der Wand gibt den Raum aus einer laufenden Absenkung frei (Heizungsdienst).
 function heatTipp(id,a){
   const r=heatData?.raeume?.find(x=>x.id===id);if(!r||!store.get(HEAT_KEY,""))return;
-  clearTimeout(heatPending[id]?.timer);
+  clearTimeout(heatPending[id]?.timer);delete heatNicht[id];
   if(a==="off"||a==="auto"){const p=heatPending[id]={t:a==="off"?null:r.soll,busy:true};renderHeat();return heatAct("/"+a,{zone:id},id,p);}
   if(a!=="plus"&&a!=="minus")return;
   const ps=r.pause&&Number.isFinite(r.pause.bis)&&r.pause.bis>Date.now()?(Number.isFinite(r.pause.soll)?r.pause.soll:Number.isFinite(r.pause.danach)?r.pause.danach:null):null;   // Einstellung von vor der Fenster-Pause
@@ -139,10 +146,17 @@ function heatTipp(id,a){
   renderHeat();
 }
 let heatGesetzt={};   // Raum → Zeitpunkt, zu dem der Heizungsdienst eine Eingabe bestätigt hat (Übersicht: kurz „gesetzt“)
+let heatNicht={};     // Raum → Zeitpunkt einer gescheiterten Eingabe (1 min lang Marke „nicht geändert“ am Raum)
 async function heatAct(path,body,zone,p){
   heatSeq++;
   try{const d=heatGut(await heatCall(path,body));if(!p||heatPending[zone]===p){if(!d.automatik&&heatData?.automatik)d.automatik=heatData.automatik;   // Antwort ohne Automatik: den bekannten Stand behalten
-      heatData=d;heatMsg("");if(zone!=null)heatGesetzt[zone]=Date.now();}}catch(e){heatFail(e);}
+      heatData=d;heatMsg("");if(zone!=null)heatGesetzt[zone]=Date.now();}}
+  catch(e){
+    // Meldung immer im Bild (der Platz über den Räumen kann am Handy weggeblättert sein), dazu die Marke am Raum
+    const name=String(heatData?.raeume?.find(r=>r.id===zone)?.name||"Heizung"), neuer=p&&heatPending[zone]!==p;   // neuer: schon weitergetippt
+    heatFail(e,name);
+    if(!neuer){toast(`${name} nicht geändert: ${errTxt(e)}`);heatNicht[zone]=Date.now();
+      setTimeout(()=>{if(Date.now()-(heatNicht[zone]||0)>=59e3){delete heatNicht[zone];renderHeat();}},60e3);}}
   heatSeq++;
   if(zone!=null&&(!p||heatPending[zone]===p))delete heatPending[zone];   // nur die eigene Eingabe abräumen, nicht eine neuere
   renderHeat();

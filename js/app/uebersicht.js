@@ -165,15 +165,16 @@ const ZH_TROPFEN='<svg viewBox="0 0 10 13" aria-hidden="true"><path d="M5 .6C3.6
 let zhTimer=null;
 function raeumeHTML(){
   const jetzt=Date.now();let bald=Infinity;
+  const alt=heatAlt();   // Werte zu alt: grau, ohne Hinweise (lüften, Fenster …) – der Stand steht darunter (zuhauseZeigen)
   const h=(Array.isArray(heatData?.raeume)?heatData.raeume:[]).slice(0,ZH_RAEUME).map(r=>{
     const pend=heatPending[r.id], soll=pend?pend.t:r.soll, heizt=(r.leistung||0)>0, feucht=raumFeucht(r), pause=raumPause(r), fs=feuchteStufe(r), fw=feuchteWert(r);
     const ok=!pend&&jetzt-(heatGesetzt[r.id]||0)<ZH_OK_MS;if(ok)bald=Math.min(bald,heatGesetzt[r.id]+ZH_OK_MS-jetzt);
     const sv=soll!=null?f1(soll)+"°":"aus";
     // Hinweis unter dem Namen: zuerst die eigene Eingabe, sonst wie die Hinweise auf „Steuern“
-    const [st,stk]=pend?[`stellt auf ${sv} …`,"neu"]:ok?["✓ gesetzt","ok"]:r.ab?[abMarke()[0],"ab"]:pause?[`Fenster · bis ${fmtT(pause.bis)}`,"fe"]
+    const [st,stk]=pend?[`stellt auf ${sv} …`,"neu"]:ok?["✓ gesetzt","ok"]:heatNicht[r.id]?["nicht geändert","nicht"]:alt?["",""]:r.ab?[abMarke()[0],"ab"]:pause?[`Fenster · bis ${fmtT(pause.bis)}`,"fe"]
       :r.fenster?["Fenster offen","fe"]:r.fensterOffen?["Fenster offen?","fr"]:feucht?["lüften","lu"]:["",""];
     const fe=fw!=null?fw+" %":"";
-    const kl=["zr",heizt?"heizt":"",feucht?"feucht":"",fs?"fe-"+fs:"",r.an||pend?"":"aus",pend?"neu":"",pend?.busy?"busy":"",ok?"ok":""].filter(Boolean).join(" ");
+    const kl=["zr",alt?"alt":"",heizt&&!alt?"heizt":"",feucht&&!alt?"feucht":"",fs&&!alt?"fe-"+fs:"",r.an||pend?"":"aus",pend?"neu":"",pend?.busy?"busy":"",ok?"ok":""].filter(Boolean).join(" ");
     const tit=`${r.name}${heizt?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · ${feuchtTitel(r)}`:""}`;
     return `<div class="${kl}" data-z="${esc(r.id)}" title="${esc(tit+" · eingestellt "+sv)}"><a class="zr-a" href="#steuern" aria-label="${esc(`${r.name}: ${f1(r.ist)} Grad${fe?", Luftfeuchte "+fe:""}, eingestellt ${sv}${st?", "+st:""} – antippen für Steuern`)}">`
       +`<span class="zr-n">${esc(r.name)}</span><span class="zr-i">${f1(r.ist)}°</span><span class="zr-h">${fe?ZH_TROPFEN+esc(fe):""}</span>${st?`<small class="zr-st ${stk}">${esc(st)}</small>`:""}</a></div>`;
@@ -198,8 +199,10 @@ function zuhauseZeigen(){
   const rh=raeumeHTML(), hp=$("#zuhause-h"), ohnePw=!rh&&!!heatUrl&&!heizPw;
   rz.hidden=!rh;if(rz._html!==rh){rz.innerHTML=rh;rz._html=rh;}
   if(hp)hp.hidden=!ohnePw;
-  // Störung der Heizung (wie auf „Steuern“ im Hinweis über den Räumen): kurz, antippen → „Steuern“
-  const hm=$("#heat-msg"), hf=$("#zuhause-f"), fehler=heizPw&&hm&&!hm.hidden?hm.textContent.replace(/\s+/g," ").trim():"";
+  // Störung der Heizung (wie auf „Steuern“ im Hinweis über den Räumen) direkt unter den Räumen: kurz, antippen → „Steuern“;
+  // bei alten Werten mit ihrem Stand
+  const hm=$("#heat-msg"), hf=$("#zuhause-f"), meld=heizPw&&hm&&!hm.hidden?hm.textContent.replace(/\s+/g," ").trim():"";
+  const fehler=heizPw&&rh&&heatAlt()?`Heizung: Stand ${heatStandTxt()}${meld?" · "+meld.replace(/ – neuer Versuch gleich\.$/,""):""}`:meld?"Heizung: "+meld:"";
   if(hf){hf.hidden=!fehler;if(hf.textContent!==fehler)hf.textContent=fehler;}
   // Saugroboter: Karte unter den Räumen (auch im Besuchsmodus)
   const sz=$("#zuhause-s");let sh="";try{sh=saKarteHTML();}catch(e){console.warn("Saugroboter:",e&&e.message);}
@@ -248,12 +251,13 @@ function lueftZeigen(){
   if(el.hidden!==!h)el.hidden=!h;
   if(neu&&uebBereit)zlRand();   // Band kam, ging oder wurde länger: Platz unten neu prüfen
 }
-// Sicherheitsnetz Wand: Die rechte Spalte soll ohne Blättern passen. Erst ohne Hilfen messen; läuft sie über, zuerst „knapp“
+// Sicherheitsnetz Wand: Die rechte Spalte soll ohne Blättern passen. Zuerst „weit“ (große Schrift), dann ohne Hilfen messen; läuft sie über, zuerst „knapp“
 // (die Felder der Robby-Karte fallen weg), reicht das nicht, zusätzlich „eng“ (alles rückt zusammen) – im selben Durchlauf,
 // also ohne Flackern. Unsichtbar (andere Seite): nichts ändern.
 function rechtsEng(){
   const re=$(".rechts");if(!re||!re.clientHeight)return;
-  re.classList.remove("knapp","eng");
+  re.classList.remove("knapp","eng");re.classList.add("weit");      // größere Schrift, solange sie ohne Blättern passt (nur an der Wand, index.html)
+  if(re.scrollHeight>re.clientHeight+1)re.classList.remove("weit");
   if(re.scrollHeight>re.clientHeight+1)re.classList.add("knapp");   // 1. Stufe: Felder der Robby-Karte (zuletzt, Automatik) weglassen
   if(re.scrollHeight>re.clientHeight+1)re.classList.add("eng");
   saZeilePassen();   // „eng“ ändert die Breite für den Text der Saugroboter-Zeile (kleineres Symbol)
