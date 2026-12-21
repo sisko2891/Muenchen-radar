@@ -306,6 +306,44 @@ export default async function (p) {
     p.eq("Sommerzeit: gleiche Anzeige um 10:30 Uhr", [k.pille, k.balken], ["geöffnet · bis 23 Uhr", "aaaj"]);
   }
 
+  // ---------- Feiertage: Sonderzeiten der SWM (Liste SONDER in js/baeder.js), Feiertage ohne Eintrag
+  {
+    const zeit = (j, mo, t, h, m) => Date.UTC(j, mo - 1, t, h - 1, m);     // Berliner Winterzeit
+    const lauf = async (uhr, o = {}, k = "musterbad") => {
+      const s = await p.seite({ hash: "baeder", uhr, speicher: wahl(k), quellen: [[ROH, () => daten(uhr, { wochen: 5, ...o })]] });
+      await s.warte(() => document.querySelector(".bad"), { was: "Bad gezeichnet" });
+      const r = await kasten(s, k); r.fett = await s.js(() => [...document.querySelectorAll(".bd-oz .jetzt")].map(x => x.textContent)); await s.zu(); return r;
+    };
+    const drei = "heute bis 14 Uhr · Fr 1.1. 12–20 Uhr";
+    let k = await lauf(zeit(2026, 12, 21, 10, 30));
+    p.eq("21.12.: gewöhnlicher Tag, die Sonderzeiten stehen schon da (10 Tage voraus)", [k.pille, k.zeiten.slice(0, 2)], ["geöffnet · bis 23 Uhr", ["Feiertage", "Do 24.12. bis 14 Uhr · Do 31.12. bis 14 Uhr"]]);
+    k = await lauf(zeit(2026, 12, 24, 10, 30));
+    p.eq("24.12. vormittags: bis 14 Uhr, Kassenschluss 13:30, nur „heute“ hervorgehoben", [k.pille, k.zeiten[1], k.zeiten.at(-1), k.fett],
+      ["geöffnet · bis 14 Uhr", "heute bis 14 Uhr · Do 31.12. bis 14 Uhr · Fr 1.1. 12–20 Uhr", "Kassenschluss 13:30 · Badeschluss 13:45 · Seite der SWM", ["heute bis 14 Uhr"]]);
+    p.eq("24.12.: Prognose nur bis zum Schluss um 14 Uhr (7–9 gemessen, 10 jetzt, 11–13 Prognose)", k.balken, "aaajppp");
+    k = await lauf(zeit(2026, 12, 24, 15, 30), { z: { 901: 0, 902: 0 } });
+    p.eq("24.12. nachmittags: geschlossen, auch die Sauna", [k.pille, k.kacheln], ["jetzt geschlossen", ["Hallenbad | geschlossen | 0 von 500 Plätzen | für heute geschlossen", "Sauna | geschlossen | 0 von 100 Plätzen | für heute geschlossen"]]);
+    k = await lauf(zeit(2026, 12, 25, 15, 30));
+    p.eq("25.12.: laut SWM die Zeiten des Wochentags", k.pille, "geöffnet · bis 23 Uhr");
+    k = await lauf(zeit(2026, 12, 31, 13, 0));
+    p.eq("31.12.: bis 14 Uhr, Neujahr angekündigt", [k.pille, k.zeiten[1]], ["geöffnet · bis 14 Uhr", drei]);
+    k = await lauf(zeit(2027, 1, 1, 0, 2), { z: { 901: 0, 902: 0 } });
+    p.eq("Neujahr kurz nach Mitternacht: öffnet um 12 Uhr", k.pille, "öffnet um 12 Uhr");
+    k = await lauf(zeit(2027, 1, 1, 13, 0));
+    p.eq("Neujahr: 12–20 Uhr", [k.pille, k.zeiten[1], k.zeiten.at(-1)], ["geöffnet · bis 20 Uhr", "heute 12–20 Uhr", "Kassenschluss 19:30 · Badeschluss 19:45 · Seite der SWM"]);
+    k = await lauf(zeit(2027, 1, 1, 13, 0), {}, "testbad");
+    p.eq("Neujahr: gilt auch für ein Bad, das freitags sonst zu ist", k.pille, "geöffnet · bis 20 Uhr");
+    k = await lauf(zeit(2026, 12, 24, 10, 30), {}, "testbad");
+    p.eq("24.12.: ein Bad, das donnerstags zu ist, bleibt zu", k.pille, "heute geschlossen");
+    k = await lauf(zeit(2027, 1, 6, 10, 30));
+    p.eq("Feiertag ohne Eintrag: keine Uhrzeit behaupten, auf die SWM verweisen", [k.pille, k.zeiten[1], k.zeiten.at(-1), k.fett],
+      ["Feiertag · Zeiten bei der SWM", "heute Heilige Drei Könige: Zeiten können abweichen", "Seite der SWM", ["heute Heilige Drei Könige: Zeiten können abweichen"]]);
+    k = await lauf(zeit(2027, 12, 24, 10, 30));
+    p.eq("24.12. eines Jahres ohne Eintrag: ebenso", k.pille, "Feiertag · Zeiten bei der SWM");
+    k = await lauf(zeit(2027, 1, 1, 13, 0), {}, "zusatzbad");
+    p.eq("Bad ohne Zeiten: auch am Feiertag kein Schild", [k.pille, k.zeiten], [null, []]);
+  }
+
   // ---------- Verlauf heute: Lücken, alter Stand
   {
     const lauf = async o => {

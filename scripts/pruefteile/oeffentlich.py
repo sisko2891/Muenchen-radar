@@ -221,8 +221,26 @@ def pruefe_baeder(p):
         with netz(p, [(r"visitorCount\?t=", zaehl_antwort((9001, 40, 200))), (r"visitorCount\?area_id=", je_bereich)]) as abrufe, p.still():
             w = b.zaehlung(["9001", "9003", "9004"])
         p.eq("baeder zaehlung: erster Weg liefert zu wenig -> Reserve", (sorted(w), len(abrufe)), (["9001", "9003", "9004"], 4))
-        with netz(p, [(r"visitorCount\?t=", TimeoutError("timed out")), (r"visitorCount\?area_id=", (500, ""))]) as abrufe, p.still():
+        with netz(p, [(r"visitorCount\?", (500, ""))]) as abrufe, p.still():
             p.wirft("baeder zaehlung: alles gestört -> Fehler", lambda: b.zaehlung(["9001"]), ValueError)
+        # keine Antwort: einmal nach 10 s wiederholen, dann aufgeben – nicht jeden Bereich einzeln bis zum Zeitlimit des Ablaufs
+        del pausen[:]
+        with netz(p, [(r"visitorCount\?", TimeoutError("timed out"))]) as abrufe, p.still():
+            p.wirft("baeder zaehlung: zweimal keine Antwort -> Netzfehler", lambda: b.zaehlung([str(n) for n in range(1, 31)]), OSError)
+        p.eq("baeder zaehlung: … nach genau zwei Abrufen, 10 s Pause", (len(abrufe), pausen), (2, [10]))
+        antworten = [TimeoutError("timed out"), fuenf]
+
+        def erst_stumm(anfrage):
+            a = antworten.pop(0)
+            if isinstance(a, Exception):
+                raise a
+            return a
+        with netz(p, [(r"visitorCount\?t=", erst_stumm)]) as abrufe, p.still():
+            p.eq("baeder zaehlung: zweiter Versuch gelingt", (len(b.zaehlung(["9001"])), len(abrufe)), (5, 2))
+        # Reserve: nach vier Fehlern in Folge Schluss
+        with netz(p, [(r"visitorCount\?", (500, ""))]) as abrufe, p.still():
+            p.wirft("baeder zaehlung: Reserve ganz gestört -> Fehler", lambda: b.zaehlung([str(n) for n in range(1, 31)]), ValueError)
+        p.eq("baeder zaehlung: … nach 4 Bereichen aufgegeben", len(abrufe), 5)
         with netz(p, [(r"visitorCount\?t=", "<html>Wartung</html>")]) as abrufe, p.still():
             p.wirft("baeder zaehlung: Unsinn und nichts bekannt -> Fehler", lambda: b.zaehlung([]), ValueError)
         p.eq("baeder zaehlung: ohne bekannte Bereiche keine Reserve", len(abrufe), 1)
@@ -502,11 +520,11 @@ def pruefe_baeder(p):
         p.eq("baeder main (5): Wert eine Minute nach dem letzten nicht doppelt", (neu["letzter"]["zeit"], lies(d / "baeder" / "2027-01.json")["tage"]["2027-01-11"]["t"]),
              ("2027-01-11T11:29:00Z", [600, 610, 749]))
 
-        # Zählung fällt aus (Zeitüberschreitung, auch die Reserve), Seiten frisch: kein Fehler, nichts geschrieben
+        # Zählung fällt aus (Zeitüberschreitung, zweimal), Seiten frisch: kein Fehler, nichts geschrieben
         vorher = ziel.read_bytes()
         regeln[0] = (r"/\.rest/bath/visitorCount\?", TimeoutError("timed out"))
         aus, r, urls = lauf_main("2027-01-11T12:45")
-        p.eq("baeder main (6): Zählung gestört, Reserve je bekanntem Bereich versucht", (r, urls), (None, [z_url, "/.rest/bath/visitorCount?area_id=9001", "/.rest/bath/visitorCount?area_id=9002"]))
+        p.eq("baeder main (6): Zählung antwortet nicht – ein zweiter Versuch, keine Einzelabfragen", (r, urls), (None, [z_url, z_url]))
         p.eq("baeder main (6): Datei bleibt, Meldung im Protokoll", (ziel.read_bytes() == vorher, "Zählung nicht lesbar" in aus, "nichts geschrieben" in aus), (True, True, True))
         p.eq("baeder main (6): Datenstand – Zählung „netz“, letzter Erfolg bleibt", (ds_stand("baeder")[:4], datenstand_eintrag("baeder").get("erfolg")),
              ((False, "netz", None, "2027-01-11T11:45:00Z"), "2027-01-11T11:30:00Z"))
@@ -649,6 +667,13 @@ def pruefe_baeder(p):
         aus, r, urls = lauf_main("2027-01-11T15:30")
         p.eq("baeder Seite ohne Überschrift (3): beide fällig, keine lesbar – „format“",
              (len(urls) - 1, ds_stand("baeder-seiten")[:2]), (2, (False, "format")))
+    # Die Bad-Seiten antworten gar nicht: nach vier in Folge gelten die übrigen als unlesbar, ohne sie zu fragen (Zeitlimit des Ablaufs)
+    with p.ordner() as d, p.setze(b, "OUT", d), p.setze(b, "SEITEN", [f"bad{n}" for n in range(9)]), p.setze(b, "time", zeit_ersatz), p.setze(b, "TEST", None), \
+            p.setze(sys, "argv", ["fetch_baeder.py"]), p.umgebung(BAEDER_JETZT="2027-01-11T10:00"), \
+            netz(p, [(r"visitorCount", zaehl_antwort((9001, 5, 50))), (r"/baeder/bad\d$", TimeoutError("timed out"))]) as abrufe, p.still():
+        b.main()
+        p.eq("baeder Seiten antworten nicht: nach 4 aufgegeben, Datenstand „netz“, Zählung trotzdem gespeichert",
+             (len(abrufe) - 1, ds_stand("baeder-seiten")[:2], ds_stand("baeder")[0], lies(d / "baeder.json")["letzter"]["z"]), (4, (False, "netz"), True, {"9001": 5}))
     del pausen[:]
     seiten.update({"musterbad": bad_seite("Musterbad", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>"),
                    "freibaeder-beispiel/probebad": bad_seite("Probebad – Freibad", [(9002, "swim", "Becken")])})

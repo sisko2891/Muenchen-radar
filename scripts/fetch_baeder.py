@@ -40,6 +40,11 @@ SEITEN = ["bad-forstenrieder-park", "bad-giesing-harlaching", "cosimawellenbad",
           "muellersches-volksbad", "nordbad", "olympia-schwimmhalle", "suedbad", "westbad-hallenbad"]
 UA = "Mozilla/5.0 (compatible; Datenabruf/1.0)"
 TZ = ZoneInfo("Europe/Berlin")
+ZEITLIMIT = 8       # s je Abruf der Zählung (normal unter 1 s; manchmal antwortet die SWM einem Rechner von GitHub gar nicht)
+SEITE_LIMIT = 15    # s je Bad-Seite
+NOCHMAL = 10        # s bis zum zweiten Versuch der Zählung nach einem Netzfehler
+RESERVE_GESAMT = 60 # s für die Abfrage je Bereich (Reserve) zusammen
+FEHLER_FOLGE = 4    # so viele Fehler hintereinander (Bereiche bzw. Bad-Seiten): Rest nicht mehr fragen
 ABSTAND = 10        # min zwischen zwei Werten im Verlauf (der Ablauf startet alle 15 min; ein Lauf dicht dahinter zählt nicht noch einmal)
 SEITEN_ALT = 150    # min, bis eine Bad-Seite erneut gelesen wird
 ZEITEN_HALTEN = 14  # Tage: so lange bleiben die letzten Öffnungszeiten stehen, wenn die Seiten umgebaut scheinen (umbau)
@@ -55,9 +60,9 @@ def jetzt():
     return datetime.fromisoformat(t).replace(tzinfo=TZ) if t else datetime.now(TZ)
 
 
-def holen(url):
+def holen(url, limit=ZEITLIMIT):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "de"})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with urllib.request.urlopen(req, timeout=limit) as r:
         return r.read(3_000_000).decode("utf-8", "replace")
 
 
@@ -102,18 +107,29 @@ def zaehlung(bekannt):
             raise datenstand.Leer("keine Bereiche")
         return aus
     erster = None                   # erster Fehler: bestimmt die Fehlerart im Datenstand (Netz, HTTP, Format)
-    try:
-        aus = bereiche_aus(holen(f"{ZAEHLUNG}?t={int(time.time() // 60)}"))
-    except Exception as e:
-        print("Zählung (alle Bereiche) nicht lesbar:", type(e).__name__)
-        aus, erster = {}, e
+    for versuch in (1, 2):
+        try:
+            aus = bereiche_aus(holen(f"{ZAEHLUNG}?t={int(time.time() // 60)}"))
+            break
+        except Exception as e:
+            print("Zählung (alle Bereiche) nicht lesbar:", type(e).__name__)
+            aus, erster = {}, erster or e
+            if datenstand.fehlerart(e)[0] != "netz":
+                break                   # die SWM hat geantwortet: gleich zur Reserve
+            if versuch == 2:            # zweimal keine Antwort: jeden Bereich einzeln zu fragen hinge nur bis zum Zeitlimit des Ablaufs
+                raise
+            time.sleep(NOCHMAL)
     if len(aus) < min(5, len(bekannt)):
-        aus = {}
+        aus, folge, start = {}, 0, time.time()
         for nr in sorted(bekannt, key=int)[:60]:
+            if folge >= FEHLER_FOLGE or time.time() - start > RESERVE_GESAMT:
+                print("Reserve abgebrochen (zu viele Fehler oder zu langsam)")
+                break
             try:
                 aus.update({k: v for k, v in bereiche_aus(holen(f"{ZAEHLUNG}?area_id={int(nr)}")).items() if k == nr})
+                folge = 0
             except Exception as e:
-                erster = erster or e
+                erster, folge = erster or e, folge + 1
             time.sleep(0.3)
         print("Zählung je Bereich:", len(aus), "von", len(bekannt))
     if not aus:
@@ -270,7 +286,7 @@ def derzeit_zu(t):
 
 
 def seite_lesen(pfad, zeit):
-    t = (TEST / (pfad.replace("/", "__") + ".html")).read_text(encoding="utf-8") if TEST else holen(f"{BASIS}/baeder/{pfad}")
+    t = (TEST / (pfad.replace("/", "__") + ".html")).read_text(encoding="utf-8") if TEST else holen(f"{BASIS}/baeder/{pfad}", SEITE_LIMIT)
     m = re.search(r"<h1\b[^>]*>(.*?)</h1>", t, flags=re.S)
     name = text(m.group(1))[:80] if m else ""
     if not name:
@@ -474,12 +490,20 @@ def main():
         # die Seiten: nur, wenn eine fällig war (sonst kein Versuch). Umbau der Seiten (umbau): „format“, und die Seiten, die
         # Öffnungszeiten hatten, behalten ihre letzte Fassung (behalten) – so greift der Vergleich beim nächsten Lesen wieder
         abruf = stapel.enter_context(datenstand.Abruf("baeder-seiten", zeit, OUT, test=TEST is not None)) if faellig else None
+        folge = 0                           # Netzfehler hintereinander: ab FEHLER_FOLGE gelten die übrigen Seiten als unlesbar
         gelesene, unlesbar = [], set()      # (Platz, Fassung vom letzten Lesen) je gelesener Seite; Plätze der unlesbaren
         for i, pfad, vor in faellig:
+            if folge >= FEHLER_FOLGE:
+                fehler += 1
+                unlesbar.add(i)
+                baeder[i] = vor
+                continue
             try:
                 baeder[i] = seite_lesen(pfad, zeit)
                 gelesene.append((i, vor))
+                folge = 0
             except Exception as e:
+                folge = folge + 1 if datenstand.fehlerart(e)[0] == "netz" else 0
                 fehler += 1
                 unlesbar.add(i)
                 art = art or datenstand.fehlerart(e)

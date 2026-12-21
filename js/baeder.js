@@ -7,7 +7,7 @@
    Welche Bäder hier stehen, wählt man auf der Seite; die Auswahl bleibt im Speicher des Geräts (Schlüssel „baeder“).
    Das Projekt selbst kennt die Auswahl nicht. Abgerufen und gezeichnet wird nur, solange der Teil zu sehen ist (app/seiten.js teilOffen:
    Seite „Auslastung“ offen und „Bäder“ gewählt) – beim Umschalten ruft app.js baederAuf.
-   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store (app/grund.js), teilOffen (app/seiten.js), berlinMinutes (app/wand.js), bTag, wTag (app/lage.js). */
+   Nutzt aus app.js: $, esc, safeUrl, fmtT, getJSON, store (app/grund.js), feiertag (app/termine.js), teilOffen (app/seiten.js), berlinMinutes (app/wand.js), bTag, wTag (app/lage.js). */
 (()=>{
 "use strict";
 // die Auswertung im Projekt selbst (GitHub): Adresse aus der der Seite abgeleitet, lokal und anderswo gibt es sie nicht
@@ -118,11 +118,34 @@ function gruppeFuer(bad,ber){
   const n=(ber?.name||"").toLowerCase();
   return (n&&g.find(x=>x.name.toLowerCase()===n))||(ber?.art==="sauna"&&g.find(x=>/sauna/i.test(x.name)))||g.find(x=>!/sauna/i.test(x.name)&&x.z.some(z=>z.tage))||g[0];
 }
-// heute: {von,bis} · {zu:true} · null (aus dem Text nicht lesbar)
+// Sonderzeiten der SWM für alle Bäder (Pressemitteilung; auf den Seiten der Bäder steht dazu nur ein Verweis) – von Hand gepflegt:
+// bis/von in Minuten des Tages, kasse = Kassenschluss (min vor bis), ohne von/bis gelten die Zeiten des Wochentags.
+// Ein Feiertag (auch 24. und 31.12.), der hier fehlt, gilt als unbekannt: keine Zeit statt einer falschen, dafür der Hinweis „Feiertag“.
+const SONDER={
+  "2026-12-24":{bis:840,kasse:30,txt:"bis 14 Uhr"},"2026-12-25":{},"2026-12-26":{},
+  "2026-12-31":{bis:840,kasse:30,txt:"bis 14 Uhr"},"2027-01-01":{von:720,bis:1200,txt:"12–20 Uhr"}};
+const SONDER_VORAUS=10;  // Tage: so früh nennt „Öffnungszeiten“ die Sonderzeiten
+const festtag=d=>/-12-24$/.test(d)?"Heiligabend":/-12-31$/.test(d)?"Silvester":feiertag(d);
+const tagPlus=(d,n)=>new Date(Date.parse(d+"T12:00:00Z")+n*864e5).toISOString().slice(0,10);
+const sonderHeute=()=>SONDER[heuteTag()]||null, zeitenOffen=()=>!sonderHeute()&&!!festtag(heuteTag());   // zeitenOffen: Feiertag ohne Eintrag
+// heute: {von,bis} · {zu:true} · null (aus dem Text nicht lesbar oder Feiertag ohne bekannte Zeiten); wt ist immer der heutige Wochentag
 function heuteZeit(g,wt){
-  if(!g)return null;
-  const z=g.z.find(z=>Array.isArray(z.tage)&&z.tage.includes(wt));
-  return z||(g.z.some(z=>z.tage||z.zu)?{zu:true}:null);
+  if(!g||zeitenOffen())return null;
+  const z=g.z.find(z=>Array.isArray(z.tage)&&z.tage.includes(wt))||(g.z.some(z=>z.tage||z.zu)?{zu:true}:null), so=sonderHeute();
+  if(!z||!so||!so.bis)return z;
+  if(so.von!=null)return g.z.some(x=>x.tage)?{von:so.von,bis:so.bis}:z;     // Neujahr: eigene Zeiten, gleich für alle
+  if(z.zu)return z;
+  return z.von<so.bis?{von:z.von,bis:Math.min(z.bis,so.bis)}:null;           // öffnet sonst erst nach dem Sonderschluss: unbekannt
+}
+// Zeile „Feiertage“: heute und die nächsten Tage mit abweichenden oder unbekannten Zeiten
+function feiertageText(){
+  const h=heuteTag(), aus=[];
+  for(let i=0;i<=SONDER_VORAUS;i++){
+    const d=tagPlus(h,i), so=SONDER[d], n=festtag(d);
+    if(so?!so.txt:!n||i>0)continue;
+    aus.push(`<span class="${i?"":"jetzt"}">${i?TG[(wTag(d)+6)%7]+" "+ +d.slice(8)+"."+ +d.slice(5,7)+".":"heute"} ${esc(so?so.txt:`${n}: Zeiten können abweichen`)}</span>`);
+  }
+  return aus.join(" · ");
 }
 function tageText(t){
   if(t.length===7)return "täglich";
@@ -139,15 +162,17 @@ function spanne(bad,ber){
 function zeitenHtml(bad,wt){
   let s="", saunaDa=false;
   const tageS=bad.sauna?[["herren","Herren"],["damen","Damen"]].flatMap(([k,n])=>(bad.sauna[k]||[]).map(t=>[t,n])).sort((a,b)=>a[0]-b[0]).map(([t,n])=>TG[t]+" "+n).join(", "):"";
+  const anders=zeitenOffen()||!!sonderHeute()?.bis, ft=bad.zeiten.some(g=>g.z.some(z=>z.tage))?feiertageText():"";
+  if(ft)s+=`<dt>Feiertage</dt><dd>${ft}</dd>`;
   for(const g of bad.zeiten){
     const istSauna=/sauna/i.test(g.name);
-    const zeilen=g.z.map(z=>z.tage?`<span class="${z.tage.includes(wt)?"jetzt":""}">${esc(tageText(z.tage))} ${fz(z.von)}–${fz(z.bis)} Uhr</span>`:`<span class="${z.zu?"zu":""}">${esc(z.t)}</span>`).join(" · ");
+    const zeilen=g.z.map(z=>z.tage?`<span class="${!anders&&z.tage.includes(wt)?"jetzt":""}">${esc(tageText(z.tage))} ${fz(z.von)}–${fz(z.bis)} Uhr</span>`:`<span class="${z.zu?"zu":""}">${esc(z.t)}</span>`).join(" · ");
     s+=`<dt>${esc(g.name||bad.kurz)}</dt><dd>${zeilen}${istSauna&&tageS?` <small>· ${esc(tageS)}</small>`:""}</dd>`;
     saunaDa=saunaDa||istSauna;
   }
   if(tageS&&!saunaDa)s+=`<dt>Sauna</dt><dd><small>${esc(tageS)}</small></dd>`;
   const hz=heuteZeit(gruppeFuer(bad,bad.bereiche[0]),wt), teile=[];
-  if(hz&&!hz.zu){if(bad.kasse)teile.push("Kassenschluss "+uhr(hz.bis-bad.kasse));if(bad.schluss)teile.push("Badeschluss "+uhr(hz.bis-bad.schluss));}
+  if(hz&&!hz.zu){const ks=sonderHeute()?.kasse||bad.kasse;if(ks)teile.push("Kassenschluss "+uhr(hz.bis-ks));if(bad.schluss)teile.push("Badeschluss "+uhr(hz.bis-bad.schluss));}
   const link=safeUrl(bad.url)!=="#"?`<a href="${esc(safeUrl(bad.url))}" target="_blank" rel="noopener noreferrer">Seite der SWM</a>`:"";
   if(teile.length||link)s+=`<dt></dt><dd><small>${esc(teile.join(" · "))}${teile.length&&link?" · ":""}${link}</small></dd>`;
   return s?`<div><div class="h3">Öffnungszeiten</div><dl class="bd-oz">${s}</dl></div>`:"";
@@ -277,7 +302,7 @@ function verlaufBalken(o){
     if(o.nurSchnitt){v=ue;art="schnitt";}
     else if(h<std){v=pz(o.heute[di]);art="alt";}
     else if(h===std){v=o.jetzt==null?pz(o.heute[di]):pz(o.jetzt);art="jetzt";}
-    else if(o.prognose&&o.jetzt!=null&&o.ueJetzt!=null){v=pz(prognose(o.schnitt?.[di],o.max,o.jetzt,o.ueJetzt,(h*60+30-(o.mw??o.m))/60));art="prognose";}
+    else if(o.prognose&&o.jetzt!=null&&o.ueJetzt!=null&&!(h*60>=o.schluss)){v=pz(prognose(o.schnitt?.[di],o.max,o.jetzt,o.ueJetzt,(h*60+30-(o.mw??o.m))/60));art="prognose";}
     bars.push({h,v,ue:o.nurSchnitt?null:ue,art});
   }
   return bars;
@@ -320,6 +345,7 @@ function badHtml(bad,nr){
   const hz=heuteZeit(gruppeFuer(bad,ber[0]),wt);let pille="";
   if(hz){const zu=hz.zu||m<hz.von||m>=hz.bis;
     pille=`<span class="bd-offen${zu?" zu":""}">${hz.zu?"heute geschlossen":m<hz.von?"öffnet um "+fz(hz.von)+" Uhr":m>=hz.bis?"jetzt geschlossen":"geöffnet · bis "+fz(hz.bis)+" Uhr"}</span>`;}
+  else if(zeitenOffen()&&gruppeFuer(bad,ber[0]))pille=`<span class="bd-offen zu">Feiertag · Zeiten bei der SWM</span>`;
   let h=`<section class="box bad" data-k="${esc(bad.k)}"><div class="bd-kopf"><b>${esc(bad.kurz||bad.name)}</b>${pille}</div>${hinweisHtml(bad,s)}`;
   if(ber.length)h+=`<div class="bd-ber${ber.length===1?" eins":""}">${ber.map(b=>kachel(bad,b,b===sel,wt,m)).join("")}</div>`;
   if(sel){
@@ -327,7 +353,7 @@ function badHtml(bad,nr){
     const tageDa=Array.isArray(info.schnitt)&&anz.some(n=>n>=AB_UEBLICH), tag=tageDa&&s.tag!=null&&s.tag!==wt&&anz[s.tag]>=AB_UEBLICH?s.tag:null;
     const ue=ueblich(info,wt,wertMin()), zeigt=tag??wt, kannPrognose=(anz[wt]||0)>=AB_PROGNOSE, name=sel.name||info.name;
     const vo=tag!=null?{nr,lo,hi,max,m,nurSchnitt:true,schnitt:info.schnitt[tag],titel:`${name}: üblich am ${TGL[tag]}`}
-      :{nr,lo,hi,max,m,heute:heuteReihe(sel.id),schnitt:ue==null?null:info.schnitt[wt],jetzt:lv?lv.z:null,ueJetzt:ue,mw:wertMin(),prognose:kannPrognose,titel:`${name}: Verlauf heute`};
+      :{nr,lo,hi,max,m,heute:heuteReihe(sel.id),schnitt:ue==null?null:info.schnitt[wt],jetzt:lv?lv.z:null,ueJetzt:ue,mw:wertMin(),prognose:kannPrognose,schluss:sonderHeute()?.bis,titel:`${name}: Verlauf heute`};
     const v={bars:verlaufBalken(vo)};plan[bad.k]={o:vo,bars:v.bars};
     h+=`<div class="bd-ck"><span class="h3">${tag!=null?"Üblich am "+TGL[tag]:ue==null?"Heute":"Heute und üblich"}${ber.length>1?` <small>${esc(name)}</small>`:""}</span>`+
       (tageDa?`<span class="bd-tg">${TG.map((t,i)=>`<button type="button" data-bd="tag" data-k="${esc(bad.k)}" data-t="${i}" class="${i===zeigt?"an":""}"${i===wt||anz[i]>=AB_UEBLICH?"":" disabled"}>${t}</button>`).join("")}</span>`:"")+`</div><div class="bd-chw" data-k="${esc(bad.k)}"></div>`;
