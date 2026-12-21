@@ -67,6 +67,8 @@ export function grundwelt(uhr, { frost = false, warnungen = [], regen } = {}) {
     [/^https:\/\/air-quality-api\.open-meteo\.com\//, LUFT],
     [/^https:\/\/api\.brightsky\.dev\/alerts/, { alerts: warnungen }],
     [/^https:\/\/api\.brightsky\.dev\/radar\?/, a => radar(a, regen)],
+    [/^https:\/\/api\.brightsky\.dev\/(current_)?weather\?/, { status: 503, json: {} }],   // Ersatzquelle fürs Wetter: nur, wenn eine Prüfung sie stellt
+    datei("s4-soll", { status: 404, text: "fehlt" }),                                     // echte Datei reicht 3 Wochen weit – nicht vom Tag des Laufs abhängen
     [/^https:\/\/www\.mvg\.de\//, "aus"],
     [/^https:\/\/kntkapi\.apps\.stroeermb\.de\//, "aus"],
     [/^https:\/\/raw\.githubusercontent\.com\//, { status: 404, text: "fehlt" }],

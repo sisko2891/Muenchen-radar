@@ -205,7 +205,7 @@ export default async function (p) {
     was = "aus"; await s.zeit(STD); await s.gehe("freizeit");
     p.eq("Ausfall beim Nachladen: Programm bleibt, Stand sagt es", [(await titel(s)).length - vorher, await kopf(s)], [1, "Programm laut bergson.com · Stand 13.01., 11:20 · nicht neu geladen"]);
     was = "kaputt"; await s.zeit(STD); await s.gehe("freizeit");
-    p.eq("kaputte Datei beim Nachladen: Programm bleibt", [(await titel(s)).length - vorher, s.an("data/programm.json").length], [1, 4]);
+    p.eq("kaputte Datei beim Nachladen: Programm bleibt", [(await titel(s)).length - vorher, s.an("data/programm.json").length > 4], [1, true]);
     await s.zu();
   }
 

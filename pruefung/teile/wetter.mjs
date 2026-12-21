@@ -158,9 +158,8 @@ async function warnungen(p) {
   await auf(s, "wetter");
   p.eq("… auf „Wetter“ ein ruhiger Hinweis (nicht orange, nicht rot)", [(await hinweise(s)).wetter, await s.js(() => document.querySelector("#wx-warn").className)], ["Amtliche Warnungen gerade nicht abrufbar", "wx-warn fehl"]);
   s.quellen.unshift([DWD, { alerts: [] }]);
-  await s.zeit(10 * MIN + SEK);
-  await auf(s, "wetter");
-  p.eq("… wieder abrufbar: der Hinweis ist weg", [s.an(DWD).length, (await hinweise(s)).wetter], [2, null]);
+  await s.zeit(MIN + SEK);
+  p.eq("… nach einer Minute erneut gefragt (nicht erst nach zehn), der Hinweis ist weg", [s.an(DWD).length, (await hinweise(s)).wetter], [2, null]);
   await s.zu();
 }
 
@@ -203,7 +202,67 @@ async function ausfall(p) {
   }
 }
 
+// Bright Sky (DWD), wie die Quelle antwortet: stündlich ab 0 Uhr, Symbol und Menge je Stunde (erfunden: heute trüb, abends Regen)
+function dwdWetter(uhr) {
+  const weather = [], null0 = uhr - 10 * STD - 30 * MIN;             // 0 Uhr an diesem Tag (Uhr der Prüfung: 10:30, keine Zeitumstellung in der Woche)
+  for (let i = 0; i < 193; i++) {
+    const h = i % 24, regen = h >= 18 && h <= 20;
+    weather.push({ timestamp: new Date(null0 + i * STD).toISOString(), temperature: 2 + (h >= 12 && h <= 15 ? 4 : 0), precipitation: regen ? 1.2 : 0, precipitation_probability: i < 10 ? null : regen ? 80 : 10,
+      wind_speed: 9, wind_direction: 270, wind_gust_speed: h === 14 ? 52 : 20, condition: regen ? "rain" : "dry", icon: regen ? "rain" : h >= 8 && h < 17 ? "partly-cloudy-day" : "cloudy" });
+  }
+  return { weather };
+}
+const BS = /^https:\/\/api\.brightsky\.dev\/weather\?/, BSJ = /^https:\/\/api\.brightsky\.dev\/current_weather\?/;
+async function ersatz(p) {
+  const u = p.UHR;
+  let da = false;
+  let s = await p.seite({ hash: "wetter", quellen: [[WX, () => da ? wetter(u) : "aus"], [BS, dwdWetter(u)], [BSJ, { weather: { temperature: 3.4, icon: "cloudy", precipitation_10: 0, wind_speed_10: 11, wind_direction_10: 90, wind_gust_speed_10: 24 } }]] });
+  p.eq("Open-Meteo weg: Werte vom DWD, Quelle steht dabei, ohne „gefühlt“", [await txt(s, ".wk-jetzt .wk-gross"), await txt(s, ".wk-jetzt small")], ["3° Bedeckt", "Trocken bis 17 Uhr, danach Regen 80 % · heute 6° / 2° · Quelle DWD"]);
+  p.eq("… Wind, zwölf Stunden, sieben Tage", [(await txt(s, "#wx")).includes("11 km/h aus O"), await s.js(() => document.querySelectorAll("#wx-std .z").length), await s.js(() => document.querySelectorAll("#wx-week .tg").length), (await liste(s, "#wx-week .tg"))[1]],
+    [true, 12, 7, "Morgen 6° / 2° 80 % 3,6 mm Böen 52"]);
+  p.eq("… nirgends „NaN“ oder „undefined“", /NaN|undefined|null/.test(await s.js(() => document.querySelector("main").innerText)), false);
+  p.eq("… gefragt wird nur mit der gerundeten Lage", new URL(s.an(BS)[0].url).search, "?lat=48.15&lon=11.41&tz=Europe%2FBerlin&date=2027-01-13&last_date=2027-01-21");
+  da = true;
+  await s.zeit(15 * MIN); await auf(s, "wetter");
+  p.eq("Open-Meteo wieder da: wieder dessen Werte, ohne Hinweis", [await txt(s, ".wk-jetzt .wk-gross"), (await txt(s, ".wk-jetzt small")).includes("DWD")], ["4° Teils bewölkt", false]);
+  p.eq("… der Stand liegt auf dem Gerät", await s.js(() => { const g = JSON.parse(localStorage.getItem("wetter")); return [g.ersatz, Array.isArray(g.d.hourly.time)]; }), [false, true]);
+  await s.zu();
+
+  // Neuladen ohne Wetterquelle: der gemerkte Stand (höchstens 3 h alt) mit Uhrzeit
+  for (const [name, alter, soll] of [["40 min alt", 40, "4° Stand 09:50"], ["über 3 h alt", 181, null]]) {
+    s = await p.seite({ speicher: { wetter: JSON.stringify({ t: u - alter * MIN, ersatz: false, d: wetter(u - alter * MIN) }) }, quellen: [[WX, "aus"]] });
+    p.eq(`Neu geladen ohne Quelle, gemerkter Stand ${name}`, await txt(s, "#wx-jetzt"), soll);
+    await s.zu();
+  }
+  s = await p.seite({ speicher: { wetter: '{"t":' + (u - MIN) + ',"d":{"current":{}}}' }, quellen: [[WX, "aus"]] });
+  p.eq("Kaputter gemerkter Stand: wie ohne", [await txt(s, "#wx-jetzt"), s.fehler], [null, []]);
+  await s.zu();
+
+  // „zu viele Abfragen“: nicht alle 2 min nachlegen
+  s = await p.seite({ quellen: [[WX, { status: 429, json: { error: true } }]] });
+  const n0 = s.an(WX).length;
+  await s.zeit(14 * MIN);
+  p.eq("429 von Open-Meteo: in 14 min keine weitere Anfrage", s.an(WX).length - n0, 0);
+  await s.zeit(2 * MIN);
+  p.eq("… erst der normale Takt fragt wieder", s.an(WX).length - n0, 1);
+  await s.zu();
+
+  // Netz weg beim Start: gescheiterte Abrufe kommen nach, sobald das Gerät wieder Netz meldet
+  let netz = false;
+  const PDAT = /\/data\/pollen\.json/, FDAT = /\/data\/ferien\.json/, PROG = /\/data\/programm\.json/;
+  s = await p.seite({ quellen: [[LUFT, () => netz ? { current: { european_aqi: 15, pm10: 14, pm2_5: 12, nitrogen_dioxide: 20, ozone: 40 } } : "aus"], ...[PDAT, FDAT, PROG].map(m => [m, () => netz ? {} : "aus"])] });
+  const zahl = () => [LUFT, PDAT, FDAT, PROG].map(m => s.an(m).length);
+  const v = await zahl();
+  netz = true;
+  await s.js(() => window.dispatchEvent(new Event("online"))); await s.zeit(3100);
+  p.eq("Netz wieder da: Luft, Pollen, Ferien und Programm sofort neu", (await zahl()).map((x, i) => x - v[i]), [1, 1, 1, 1]);
+  await s.js(() => window.dispatchEvent(new Event("online"))); await s.zeit(3100);
+  p.eq("… und nicht noch einmal, wenn nichts mehr fehlt", (await zahl()).slice(0, 3).map((x, i) => x - v[i]), [1, 1, 1]);
+  await s.zu();
+}
+
 export default async function (p) {
+  await ersatz(p);
   await anzeige(p);
   await kacheln(p);
   await warnungen(p);

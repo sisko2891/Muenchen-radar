@@ -55,8 +55,8 @@ async function loadProgramm(){
         termine:(Array.isArray(e.termine)?e.termine:[]).filter(t=>t&&pTag(t.tag)).map(t=>({tag:t.tag,zeiten:(Array.isArray(t.zeiten)?t.zeiten:[]).filter(pZeit)}))})),
       bergson:d.bergson.filter(e=>e&&typeof e.titel==="string"&&e.titel&&pTag(e.tag)).map(e=>({titel:e.titel,unter:pTxt(e.unter),tag:e.tag,von:pZeit(e.von)?e.von:"",bis:pZeit(e.bis)?e.bis:"",
         ort:pTxt(e.ort),rubriken:(Array.isArray(e.rubriken)?e.rubriken:[]).filter(r=>typeof r==="string"&&r),url:pTxt(e.url),karten:pTxt(e.karten),hinweis:pTxt(e.hinweis)}))};
-    progFehler="";progListe=null;
-  }catch(e){progFehler=errTxt(e);}   // ein älteres Programm bleibt stehen
+    progFehler="";progListe=null;nachholen("programm",loadProgramm,d);
+  }catch(e){progFehler=errTxt(e);nachholen("programm",loadProgramm,false,e);}   // ein älteres Programm bleibt stehen
   renderHits();if(PROG[cinema])renderFilms();
 }
 // alle Termine einzeln: {q, titel, tag, t (Beginn, ms oder null), ende (ms oder null), ort} – Grundlage für Merkliste und Übersicht
@@ -181,8 +181,8 @@ const KINO_SEITE={"3209":["https://www.cineplex.de/germering/","cineplex.de/germ
 let kinoPreise=null, kinoIdx=null, kinoPreisFehler=false;
 function loadKinoPreise(){getJSON("data/kino.json").then(x=>{kinoPreisFehler=!(x&&typeof x==="object");const t=v=>typeof v==="string"?v:"";
   if(x&&typeof x==="object"&&Array.isArray(x.mathaeser))x.mathaeser=x.mathaeser.filter(v=>v&&typeof v==="object"&&typeof v.t==="string").map(v=>({...v,o:t(v.o),s:t(v.s),g:t(v.g),a:t(v.a),v:Array.isArray(v.v)?v.v.filter(y=>typeof y==="string"):[]}));
-  kinoPreise=x&&typeof x==="object"?x:null;kinoIdx=null;renderFilms();})
-  .catch(()=>{if(kinoPreise)return;kinoPreisFehler=true;try{renderFilms();}catch{}});}   // eine ältere Preisliste bleibt; ohne steht „nicht verfügbar“ statt „wird geladen“
+  kinoPreise=x&&typeof x==="object"?x:null;kinoIdx=null;nachholen("kinopreise",loadKinoPreise,x);renderFilms();})
+  .catch(e=>{nachholen("kinopreise",loadKinoPreise,false,e);if(kinoPreise)return;kinoPreisFehler=true;try{renderFilms();}catch{}});}   // eine ältere Preisliste bleibt; ohne steht „nicht verfügbar“ statt „wird geladen“
 const K_STOP=new Set(["der","die","das","the","und","and","ov","omu","3d","in","a","of"]);
 const kNorm=t=>(t||"").toLowerCase().replace(/ß/g,"ss").replace(/\([^()]*\)/g," ").replace(/[^a-z0-9äöü ]+/g," ").split(" ").filter(w=>w&&!K_STOP.has(w));
 function kAehn(a,b){const A=new Set(kNorm(a)),B=new Set(kNorm(b));if(!A.size||!B.size)return 0;let n=0;A.forEach(w=>{if(B.has(w))n++;});return n/Math.min(A.size,B.size);}
@@ -264,7 +264,8 @@ document.querySelectorAll("#cinema-pick .chip").forEach(b=>b.onclick=()=>{cinema
 
 renderKw();renderKev();loadProgramm();   // „Neu im Kino“ sagt gleich, dass das Kinoprogramm lädt
 // beide Kinos im Hintergrund laden, damit die Merkliste Filme findet
-function loadCinemas(){["3209","1081"].forEach(id=>kinoLaden(id).then(d=>{cinemaCache[id]=d;renderHits();renderKev();if(id===cinema)renderFilms();}).catch(()=>{}));}
+function loadCinemas(){["3209","1081"].forEach(kinoFrisch);}
+function kinoFrisch(id){return kinoLaden(id).then(d=>{nachholen("kino"+id,()=>kinoFrisch(id),true);cinemaCache[id]=d;renderHits();renderKev();if(id===cinema)renderFilms();}).catch(e=>nachholen("kino"+id,()=>kinoFrisch(id),false,e));}
 loadCinemas();loadKinoPreise();
 // Uhrzeit-Wechsel: nach Mitternacht Kino-Tag neu wählen, Vergangenes aus Programm und Merkliste nehmen
 let lastDay=dayKey(new Date().toISOString());

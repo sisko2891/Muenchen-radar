@@ -59,6 +59,7 @@ const warnung = (uhr, o = {}) => ({ id: 1, alert_id: "erfunden-1", effective: is
 // Welt, in der alles antwortet (Adressdateien der Dienste da, aber kein Passwort auf dem Gerät): für Dauerbetrieb und CSP.
 // zeit() liefert die Uhr der Seite; Kino bleibt wie in der Grundwelt „nicht erreichbar“.
 const volleWelt = (uhr, zeit) => [
+  [/^https:\/\/kntkapi\.apps\.stroeermb\.de\/api\/cinema\/\d+\/$/, { name: "Kino", movies: [], showtimes: [] }],   // antwortet: sonst fragte die Seite nach („nachholen“)
   [/^https:\/\/www\.mvg\.de\/api\/bgw-pt\/v3\/departures/, async () => abfahrten(await zeit())],
   [/^https:\/\/www\.mvg\.de\/api\/bgw-pt\/v3\/messages/, []],
   [/^https:\/\/katzingers-daten\.katzingers-castle\.workers\.dev\/s4$/, { status: 502, json: { error: "Zähler gerade nicht erreichbar" } }],

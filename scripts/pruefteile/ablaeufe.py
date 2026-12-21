@@ -533,7 +533,7 @@ def datenstand_pruefen(p, upd, dateien):
         ("Vollauf speichert nicht", upd.replace("baeder pr ereignisse quellen; do", "baeder pr ereignisse; do", 1), ["update: data/quellen.json wird nicht gespeichert"]),
         ("Seite ohne Datenstand", upd.replace("          rm -rf _site/data/pr  ", "          rm -f _site/data/quellen.json; rm -rf _site/data/pr  ", 1),
          ["update: data/quellen.json käme nicht auf die Seite"]),
-        ("Seite ohne Daten", upd.replace("cp -r index.html js lib img data fonts _site/", "cp -r index.html js lib img fonts _site/", 1),
+        ("Seite ohne Daten", upd.replace("cp -r index.html sw.js js lib img data fonts _site/", "cp -r index.html sw.js js lib img fonts _site/", 1),
          ["update: data/quellen.json käme nicht auf die Seite"]),
         ("Vollauf holt ihn von FETCH_HEAD", vorn.replace(pr_holen, pr_holen + holen, 1) + zaehl,
          ["update: Datenstand von FETCH_HEAD oder HEAD geholt (verwürfe die Einträge dieses Laufs)"]),

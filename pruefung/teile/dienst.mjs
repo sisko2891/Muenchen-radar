@@ -635,7 +635,7 @@ export default async function (p) {
     await s.warte(() => !localStorage.getItem("privatPin") && document.readyState === "complete" && !document.querySelector(".abgemeldet"), { was: "abgemeldet und neu geladen", frist: 10000 });
     await s.ruhe(300);
     const l = await lager(s);
-    p.eq("abgemeldet: was auf dem Gerät bleibt", Object.keys(l).filter(k => !["geraet", "himmel", "sonne"].includes(k)), []);
+    p.eq("abgemeldet: was auf dem Gerät bleibt", Object.keys(l).filter(k => !["geraet", "himmel", "sonne", "wetter"].includes(k)), []);
     p.wahr("abgemeldet: kein Geheimnis, kein Name im Speicher des Geräts", ![PIN, KAL_PASS, WEG_PASS, zugangSchluessel(PIN, "privat"), "Alex", "Kim", "iVBOR"].some(x => JSON.stringify(l).includes(x)));
     const vor = d.gesehen.length + w.gesehen.length;
     const privat = () => s.js(() => ["Früh A", "Spät B", "Schulung", "Zahnarzt", "Alex", "Kim", "Januar 2027", "12:34", "Übertrag"].filter(x => document.documentElement.innerHTML.includes(x)));

@@ -375,7 +375,7 @@ export default async function (p) {
     await s.zeit(STD);
     p.eq("Takt: verborgen eine Stunde lang kein Abruf", s.an(ROH).length, 5);
     await s.js(() => { window.__weg = false; document.dispatchEvent(new Event("visibilitychange")); });
-    await s.ruhe();
+    await new Promise(r => setTimeout(r, 100)); await s.ruhe();   // die Abrufe beginnen erst nach dem Ereignis
     p.eq("Takt: wieder sichtbar – sofort gelesen", s.an(ROH).length, 6);
     await s.zu();
   }

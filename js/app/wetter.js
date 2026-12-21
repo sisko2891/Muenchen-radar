@@ -10,7 +10,7 @@ function pollenText(){
   const hit=Object.entries(t).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).slice(0,3);
   return {txt:hit.length?hit.map(([n,v])=>`${n} ${POL_TXT[v]||""}`.trim()).join(", "):"keine Belastung",hoch:hit.some(x=>x[1]>=2.5)};
 }
-function loadPollen(){getJSON("data/pollen.json").then(x=>{pollen=x;showLuft();}).catch(()=>{});}
+function loadPollen(){getJSON("data/pollen.json").then(x=>{pollen=x;showLuft();nachholen("pollen",loadPollen,x);}).catch(e=>nachholen("pollen",loadPollen,false,e));}
 loadPollen();
 const WMO={0:"Klar",1:"Überwiegend klar",2:"Teils bewölkt",3:"Bedeckt",45:"Nebel",48:"Reifnebel",51:"Leichter Niesel",53:"Niesel",55:"Starker Niesel",56:"Gefrierender Niesel",57:"Gefrierender Niesel",61:"Leichter Regen",63:"Regen",65:"Starker Regen",66:"Eisregen",67:"Eisregen",71:"Leichter Schnee",73:"Schnee",75:"Starker Schnee",77:"Schneegriesel",80:"Regenschauer",81:"Regenschauer",82:"Heftige Schauer",85:"Schneeschauer",86:"Schneeschauer",95:"Gewitter",96:"Gewitter mit Hagel",99:"Gewitter mit Hagel"};
 function wxIcon(code,day){
@@ -125,28 +125,85 @@ function regenHinweis(c,h,iNow,jetzt=Date.now()){
   return null;
 }
 // Abruf: merkt die Rohdaten (wxRoh), Zustand für Nachtanzeige und Fensterhinweis (wxState) und die Sonnenzeiten; gezeichnet wird in wxZeigen
-async function loadWx(){
-  clearTimeout(window._wxRetry);   // ein eingeplanter Neuversuch erübrigt sich (Takt oder Rückkehr auf die Seite laden jetzt)
-  try{
-    const d=await wxAbruf();
-    if(!d.current||!d.hourly||!Array.isArray(d.hourly.time)||!Array.isArray(d.hourly.temperature_2m))throw new Error(d.reason||"unvollständige Antwort");
+// Antwort übernehmen: gerade geholt oder vom Gerät (gemerkt: true); t = Zeitpunkt des Abrufs, ersatz: Werte vom DWD (wxErsatz)
+function wxSetzen(d,t,ersatz,gemerkt){
+    if(!d||typeof d!=="object"||!d.current||!d.hourly||!Array.isArray(d.hourly.time)||!Array.isArray(d.hourly.temperature_2m))throw new Error(d.reason||"unvollständige Antwort");
     const h=d.hourly, c=d.current, nowH=String(c.time||"").slice(0,13);
     const iNow=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===nowH));
     const dy=d.daily&&Array.isArray(d.daily.time)&&Array.isArray(d.daily.temperature_2m_max)&&Array.isArray(d.daily.temperature_2m_min)?d.daily:{time:[]};
-    wxRoh={d,c,h,iNow};wxDaily=dy;wxOk=Date.now();dsLive("wetter",true);
+    wxRoh={d,c,h,iNow,ersatz:!!ersatz};wxDaily=dy;wxOk=t;
+    if(!gemerkt)store.set("wetter",{t,ersatz:!!ersatz,d});
     wxState={temp:Math.round(c.temperature_2m),code:c.weather_code,day:c.is_day,morgen:dy.time[1]?{max:Math.round(dy.temperature_2m_max[1]),min:Math.round(dy.temperature_2m_min[1]),pp:dy.precipitation_probability_max?.[1]||0}:null};
     sonneMerken();
-    const rg=regenHinweis(c,h,iNow), pr=$("#pill-rain");
+    const rg=gemerkt?null:regenHinweis(c,h,iNow), pr=$("#pill-rain");   // Regen-Hinweis nur aus einem frischen Abruf
     if(pr){pr._rg=rg||null;if(rg)setPill(pr,"warn",`${rg.schnee?"Schnee":"Regen"} ab ${rg.zeit} · ${rg.p} %`);regenPille();}
     wxZeigen();showFenster();nightRefresh();
-  }catch(e){
+}
+// Ersatzquelle, wenn Open-Meteo ausfällt: Messwerte und Vorhersage des DWD über Bright Sky (wie Warnungen und Radar), umgeformt in
+// dieselbe Form. Es fehlen „gefühlt“ und die Sonnenzeiten (die rechnet js/skin.js).
+const WX_ERSATZ="https://api.brightsky.dev/";
+// Wettercode aus dem Symbol des DWD; ohne messbare Menge kein Regen
+function wxDwdCode(w){
+  const i=String(w.icon||""), mm=+w.precipitation||+w.precipitation_60||0;
+  if(i==="thunderstorm")return 95;if(i==="hail")return 96;
+  if(i==="snow"||i==="sleet")return mm>2?75:mm>.8?73:71;
+  if(i==="rain")return mm>7.5?65:mm>2.5?63:61;
+  if(i==="fog")return 45;
+  return i.startsWith("clear")?0:i.startsWith("partly")?2:3;
+}
+function wxVomDwd(liste,jetztW,jetzt=Date.now()){
+  const zahl=v=>Number.isFinite(v)?v:null, z=(Array.isArray(liste)?liste:[]).filter(w=>w&&Number.isFinite(w.temperature)&&Number.isFinite(Date.parse(w.timestamp)))
+    .map(w=>({...w,ms:Date.parse(w.timestamp)})).map(w=>({...w,tag:bTag(w.ms),zeit:bTag(w.ms)+"T"+fmtT(w.ms).slice(0,2)+":00"}));
+  if(z.length<24)throw new Error("unvollständige Antwort");
+  // hell oder dunkel: aus dem Symbol, sonst aus den Sonnenzeiten von heute (auf wenige Minuten gleich)
+  const s=typeof sonneHeute==="function"?sonneHeute():null, uhr=t=>{const [h,m]=fmtT(t).split(":");return h*60+ +m;};
+  const hell=(w,t)=>/-day$/.test(w.icon||"")?1:/-night$/.test(w.icon||"")?0:s?+(uhr(t)>=uhr(s[0])&&uhr(t)<uhr(s[1])):1;
+  const hourly={time:z.map(w=>w.zeit),temperature_2m:z.map(w=>w.temperature),precipitation:z.map(w=>zahl(w.precipitation)??0),
+    precipitation_probability:z.map(w=>zahl(w.precipitation_probability)??((+w.precipitation||0)>0?100:0)),weather_code:z.map(wxDwdCode),is_day:z.map(w=>hell(w,w.ms)),
+    wind_speed_10m:z.map(w=>zahl(w.wind_speed)??0),wind_direction_10m:z.map(w=>zahl(w.wind_direction)??0),wind_gusts_10m:z.map(w=>zahl(w.wind_gust_speed)??zahl(w.wind_speed)??0)};
+  const std=bTag(jetzt)+"T"+fmtT(jetzt).slice(0,2)+":00", i=hourly.time.indexOf(std), n=z[i<0?0:i];
+  const j=jetztW&&Number.isFinite(jetztW.temperature)?jetztW:null;   // Messung der nächsten Station; fehlt sie, der Stundenwert
+  const current={time:std,temperature_2m:j?j.temperature:n.temperature,apparent_temperature:null,weather_code:wxDwdCode(j||n),is_day:hell(j||n,jetzt),precipitation:zahl((j||n).precipitation_10)??zahl((j||n).precipitation)??0,
+    wind_speed_10m:zahl(j?.wind_speed_10)??zahl(n.wind_speed)??0,wind_direction_10m:zahl(j?.wind_direction_10)??zahl(n.wind_direction)??0,wind_gusts_10m:zahl(j?.wind_gust_speed_10)??zahl(n.wind_gust_speed)??0};
+  // Tage: nur (fast) vollständige; Symbol: das schwerste der Tagesstunden mit Niederschlag, sonst das häufigste
+  const daily={time:[],weather_code:[],temperature_2m_max:[],temperature_2m_min:[],precipitation_probability_max:[],precipitation_sum:[],wind_speed_10m_max:[],wind_gusts_10m_max:[]};
+  for(const tag of new Set(z.map(w=>w.tag))){
+    const k=z.map((w,x)=>w.tag===tag?x:-1).filter(x=>x>=0);if(k.length<20)continue;
+    const w=n=>k.map(x=>hourly[n][x]), tags=k.filter(x=>+hourly.time[x].slice(11,13)>=7&&+hourly.time[x].slice(11,13)<=21).map(x=>hourly.weather_code[x]);
+    const nass=tags.filter(c=>c>=51), oft=c=>tags.filter(x=>x===c).length;
+    daily.time.push(tag);daily.weather_code.push(nass.length?Math.max(...nass):[...tags].sort((a,b)=>oft(b)-oft(a))[0]??3);
+    daily.temperature_2m_max.push(Math.max(...w("temperature_2m")));daily.temperature_2m_min.push(Math.min(...w("temperature_2m")));
+    daily.precipitation_probability_max.push(Math.max(...w("precipitation_probability")));daily.precipitation_sum.push(w("precipitation").reduce((a,b)=>a+b,0));
+    daily.wind_speed_10m_max.push(Math.max(...w("wind_speed_10m")));daily.wind_gusts_10m_max.push(Math.max(...w("wind_gusts_10m")));
+  }
+  return {current,hourly,daily};
+}
+async function wxErsatz(){
+  const ort="lat=48.15&lon=11.41&tz=Europe%2FBerlin", h=berlinDay();
+  const [l,j]=await Promise.all([getJSON(`${WX_ERSATZ}weather?${ort}&date=${h}&last_date=${dnPlus(h,8)}`),getJSON(`${WX_ERSATZ}current_weather?${ort}`).catch(()=>null)]);
+  return wxVomDwd(l?.weather,j?.weather);
+}
+// letzter Stand vom Gerät (höchstens 3 h alt): nach dem Neuladen steht das Wetter sofort da, auch wenn die Quelle gerade nicht antwortet
+function wxGemerkt(){
+  const g=store.get("wetter",null), t=+g?.t;
+  if(!(Date.now()-t<3*3600e3)||t>Date.now()+60000)return;
+  try{wxSetzen(g.d,t,g.ersatz,true);}catch(e){console.warn("Wetter (gemerkt):",e&&e.message);}
+}
+async function loadWx(){
+  clearTimeout(window._wxRetry);   // ein eingeplanter Neuversuch erübrigt sich (Takt oder Rückkehr auf die Seite laden jetzt)
+  await null;if(!wxRoh)wxGemerkt();   // „await“: beim Start erst, wenn das ganze Skript geladen ist
+  try{wxSetzen(await wxAbruf(),Date.now());dsLive("wetter",true);}
+  catch(e){
     console.warn("Wetter:",e&&e.message);dsLive("wetter",false,e);
+    // kurzer Aussetzer: der letzte Stand reicht; sonst die Ersatzquelle (dort alle 15 min neu, wie sonst auch)
+    if(!wxRoh||Date.now()-wxOk>(wxRoh.ersatz?10:30)*60000)try{wxSetzen(await wxErsatz(),Date.now(),true);return;}catch(e2){console.warn("Wetter (DWD):",e2&&e2.message);}
     // alte Anzeige zunächst behalten; in 2 Minuten erneut versuchen. Wird sie zu alt, steht das dabei (ab 30 min)
     // bzw. sie verschwindet ganz (ab 3 h) – ein Wetterbericht von gestern hilft nicht.
     const alt=Date.now()-wxOk, pr=$("#pill-rain");
     if(!wxRoh||alt>3*3600e3){wxRoh=null;wxDaily=null;wxState=null;if(pr){pr._rg=null;pr.hidden=true;}wxZeigen();nightRefresh();}
     else if(alt>30*60000){if(pr){pr._rg=null;pr.hidden=true;}wxZeigen();}
-    clearTimeout(window._wxRetry);window._wxRetry=setTimeout(loadWx,120000);
+    // „zu viele Abfragen“ (429): nicht nachlegen, der 15-Minuten-Takt fragt wieder
+    clearTimeout(window._wxRetry);if(e?.message!=="429")window._wxRetry=setTimeout(loadWx,120000);
   }
 }
 // Wetter als Satz für die Übersicht: „Trocken bis 14 Uhr“ / „Regen bis 16 Uhr“ (Wechsel in den nächsten 12 Stunden, ab REGEN_AB %)
@@ -201,7 +258,7 @@ function wxSeiteZeigen(){
   const hm=i0>=0?` · heute ${Math.round(dy.temperature_2m_max[i0])}° / ${Math.round(dy.temperature_2m_min[i0])}°`:"";
   const satz=s?s.t+(s.s&&s.s!=="trocken"?", "+s.s:""):"";
   const k1=`<div class="wk wk-jetzt"><div class="wk-gross">${ico(c.weather_code,c.is_day,WMO[c.weather_code]||"")}<b>${Math.round(c.temperature_2m)}°</b><span>${esc(WMO[c.weather_code]||"")}</span></div>`
-    +`<small>${esc((satz&&satz!==WMO[c.weather_code]?satz+" · ":"")+"gefühlt "+Math.round(c.apparent_temperature)+"°"+hm)}${wxAltTxt()}</small></div>`;
+    +`<small>${esc((satz&&satz!==WMO[c.weather_code]?satz+" · ":"")+[c.apparent_temperature!=null?"gefühlt "+Math.round(c.apparent_temperature)+"°":"",hm.replace(/^ · /,"")].filter(Boolean).join(" · "))}${wxRoh.ersatz?" · Quelle DWD":""}${wxAltTxt()}</small></div>`;
   let k2="";
   if(c.wind_speed_10m!=null){const g=Math.round(c.wind_gusts_10m||0), gm=i0>=0&&dy.wind_gusts_10m_max?Math.round(dy.wind_gusts_10m_max[i0]||0):null;
     k2=`<div class="wk${g>=50?" wa":""}"><div class="wk-lab">Wind</div><div class="wk-wert">${windPfeil(c.wind_direction_10m)}${Math.round(c.wind_speed_10m)} km/h <i>aus ${esc(windRicht(c))}</i></div>`
@@ -246,8 +303,10 @@ function showLuft(){
   el.title=c?`Luftqualitätsindex (0–20 sehr gut, ab 60 schlecht) · Feinstaub ${r(c.pm2_5)}, Ozon ${r(c.ozone)}, NO₂ ${r(c.nitrogen_dioxide)} µg/m³`:"";
 }
 async function loadLuft(){
+  let fehler=null;
   try{const d=await getJSON("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=48.15&longitude=11.41&current=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone&timezone=Europe%2FBerlin");
-    if(d.current&&Number.isFinite(+d.current.european_aqi)){luft=d.current;luftOk=Date.now();dsLive("luft",true);}else dsLive("luft",false,new Error("unerwartete Antwort"));}catch(e){dsLive("luft",false,e);}
+    if(d.current&&Number.isFinite(+d.current.european_aqi)){luft=d.current;luftOk=Date.now();dsLive("luft",true);}else throw new Error("unerwartete Antwort");}catch(e){fehler=e;dsLive("luft",false,e);}
+  nachholen("luft",loadLuft,!fehler,fehler);
   showLuft();
 }
 loadLuft();setInterval(()=>{if(!document.hidden)loadLuft();},30*60000);

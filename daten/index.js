@@ -218,11 +218,23 @@ export default {
       catch { console.log("Selbsttest-Anstoß gescheitert"); }
     }
     const r = await anstossen("update.yml");
+    // GitHub nennt bei jeder Antwort, wann der Schlüssel abläuft: merken, damit der Selbsttest rechtzeitig warnt (/s4 schluesselBald).
+    // Ein Fehler hier stört den Anstoß nicht.
+    const ab = ablaufAus(r.headers.get("GitHub-Authentication-Token-Expiration"));
+    if (ab) await env.DATEN.get(env.DATEN.idFromName("daten")).fetch(new Request("https://intern/s4/schluessel", { method: "POST", body: JSON.stringify({ ab }) })).catch(() => {});
     // Lehnt GitHub ab (Schlüssel abgelaufen, Störung), endet der Lauf als Fehler – so steht er bei Cloudflare als gescheitert im Verlauf
     if (!r.ok) throw new Error(`Anstoß gescheitert (${r.status})`);
     console.log("Datenabgleich angestoßen");
   },
 };
+
+// „2027-03-01 12:00:00 UTC“ bzw. „… +0100“ → Zeitpunkt, sonst null
+const SCHLUESSEL_VORLAUF = 21 * 864e5;   // Tage vorher melden: Der Selbsttest läuft nur montags
+function ablaufAus(t) {
+  const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) (?:UTC|([+-]\d\d):?(\d\d))$/.exec(String(t ?? "").trim());
+  const ms = m ? Date.parse(`${m[1]}T${m[2]}${m[3] ? m[3] + ":" + m[4] : "Z"}`) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+}
 
 const enc = new TextEncoder();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -428,7 +440,13 @@ export class DatenState {
     if (url.pathname === "/s4/lesen") {
       const now = Date.now();
       if (!this.s4Stat || now - this.s4Stat.t > 55e3) { const p = this.s4Lesen(now); this.s4Stat = { t: now, p }; p.catch(() => { if (this.s4Stat?.p === p) this.s4Stat = null; }); }
-      return json(req, 200, await this.s4Stat.p);
+      const ab = await this.s.get("schluessel");   // nach außen nur ja/nein, nicht der Tag
+      return json(req, 200, { ...await this.s4Stat.p, ...(Number.isFinite(ab) ? { schluesselBald: ab - now < SCHLUESSEL_VORLAUF } : {}) });
+    }
+    if (url.pathname === "/s4/schluessel" && req.method === "POST") {
+      const { ab } = (await req.json().catch(() => null)) || {};
+      if (Number.isFinite(ab) && ab !== await this.s.get("schluessel")) await this.s.put("schluessel", ab);
+      return json(req, 200, { ok: true });
     }
     if (url.pathname === "/s4/dbjetzt") {   // aktueller Stand der DB je Planzeit (Ortszeit JJMMTTHHMM) für die Abfahrtsanzeige
       const j = ((await this.s.get("s4db")) || {}).jetzt;

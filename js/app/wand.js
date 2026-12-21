@@ -2,6 +2,10 @@
 /* ---------- Dauerbetrieb (iPad an der Wand) ---------- */
 // Programm, Kino, Pollen und Ferien stündlich neu laden; fehlgeschlagene Abrufe behalten die alten Daten
 setInterval(()=>{loadProgramm();loadCinemas();loadKinoPreise();loadPollen();loadFerien();},60*60000);
+// Netz wieder da: auch das mit eigenem Takt gleich neu holen (Abfahrten, Heizung, Dienste, Termine, Wetter); was scheiterte, holt „nachholen“
+addEventListener("online",()=>setTimeout(()=>{loadDeps();loadHeat();loadPriv();loadCal();if(Date.now()-wxOk>5*60000)loadWx();},3000));
+// Start ohne Netz (sw.js): die eigenen Dateien der Seite liegen auf dem Gerät; angemeldet erst, wenn alles steht
+if("serviceWorker" in navigator)setTimeout(()=>{try{navigator.serviceWorker.register("sw.js").catch(e=>console.warn("Ablage:",e&&e.message));}catch{}},10000);
 // Seite aktuell halten, ohne dass die Wand-Anzeige je leer bleibt:
 // – neu geladen wird nur, wenn die Seite gerade erreichbar ist (sonst stünde bei einem WLAN-Aussetzer eine Fehlerseite da)
 // – stündlich wird geprüft, ob eine neue Version online ist; dann lädt die Seite neu, sobald 2 min niemand bedient hat
@@ -80,9 +84,9 @@ function renderNight(){
   if(typeof wxState!=="undefined"&&wxState){const w=wxState;
     rows.push(it("Wetter",`${ico(w.code,w.day,WMO[w.code])}${w.temp}°`,w.morgen?`Morgen ${w.morgen.max}° / ${w.morgen.min}°${w.morgen.pp>=30?` · Regen ${w.morgen.pp} %`:""}`:""));}
   const now=Date.now();
-  const frisch=typeof deps!=="undefined"&&now-depsOk<6*60000;   // nachts wird alle 2 min abgerufen: älter als 6 min gilt als veraltet
+  const frisch=typeof deps!=="undefined"&&(now-depsOk<6*60000||depsSoll);   // nachts wird alle 2 min abgerufen: älter als 6 min gilt als veraltet
   const d=(frisch?deps:[]).filter(x=>!WEST.test(x.destination)&&!x.cancelled&&(x.realtimeDepartureTime||x.plannedDepartureTime)>now)[0];
-  if(d){const t=d.realtimeDepartureTime||d.plannedDepartureTime;rows.push(it("S4 → Innenstadt",fmtT(t),`in ${Math.max(0,Math.round((t-now)/60000))} min`+(d.delayInMinutes>0?` · +${Math.round(d.delayInMinutes)}`:"")+(endetVorher(d)?(d.sev?" · Ersatzverkehr":` · nur bis ${esc(kurzEnde(d))}`):"")));}
+  if(d){const t=d.realtimeDepartureTime||d.plannedDepartureTime;rows.push(it("S4 → Innenstadt",fmtT(t),`in ${Math.max(0,Math.round((t-now)/60000))} min`+(d.delayInMinutes>0?` · +${Math.round(d.delayInMinutes)}`:"")+(endetVorher(d)?(d.sev?" · Ersatzverkehr":` · nur bis ${esc(kurzEnde(d))}`):"")+(d.soll&&!d.realtime?" · laut Fahrplan":"")));}
   else rows.push(it("S4 → Innenstadt","–",frisch?"keine Abfahrt in Sicht":"Abfahrten gerade nicht abrufbar"));
   const fw=typeof fensterWarnung==="function"?fensterWarnung():null;
   if(fw)rows.push(it("Fenster offen",esc(fw.namen),`seit ${dauerTxt(now-fw.seit)}${fw.aussen!=null?` · draußen ${fw.aussen}°`:""}`));

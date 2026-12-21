@@ -61,8 +61,8 @@ function warnungZeigen(){
   if(uebBereit){rechtsEng();zlRand();}   // Band und Hinweis nehmen der rechten Spalte und unten in der Mitte Höhe
 }
 async function loadDwd(){
-  try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();dwdFehl=false;dsLive("warnungen",true);}
-  catch(e){dwdFehl=true;dsLive("warnungen",false,e);console.warn("Warnungen:",e&&e.message);}
+  try{const d=await getJSON(DWD_URL);if(!d||!Array.isArray(d.alerts))throw new Error("unerwartete Antwort");dwd=d.alerts.filter(x=>x&&typeof x==="object");dwdOk=Date.now();dwdFehl=false;dsLive("warnungen",true);nachholen("warnungen",loadDwd,true);}
+  catch(e){dwdFehl=true;dsLive("warnungen",false,e);nachholen("warnungen",loadDwd,false,e);console.warn("Warnungen:",e&&e.message);}
   warnungZeigen();
 }
 setTimeout(loadDwd,5000);

@@ -21,6 +21,22 @@ function mitDb(d){
   if(Array.isArray(e.g)&&e.g.length&&!(Array.isArray(d.infos)&&d.infos.length))x.infos=e.g.slice(0,2).map(m=>({message:String(m)}));
   return x;
 }
+// Fällt die MVG länger als 3 min aus: Abfahrten aus dem Soll-Fahrplan (data/s4-soll.json, dieselbe Datei wie für den Zähler), überall
+// als „laut Fahrplan“ gekennzeichnet; Verspätung und Ausfall kommen dann von der DB (mitDb), solange der Zähler sie kennt.
+let depsSoll=false, sollPlan=null, sollHol=0;
+async function sollLaden(){
+  if(Array.isArray(sollPlan?.tage?.[berlinDay()])||Date.now()-sollHol<60000)return;
+  sollHol=Date.now();
+  try{const d=await getJSON("data/s4-soll.json");if(d&&d.tage&&typeof d.tage==="object"&&Array.isArray(d.ziele))sollPlan=d;}catch{}
+}
+// Fahrten der nächsten 4 h (und der letzten 35 min – die DB kann sie noch verspätet melden) in der Form der MVG; null: Fahrplan fehlt oder abgelaufen
+function sollZuege(){
+  const now=Date.now(), p=sollPlan;if(!Array.isArray(p?.tage?.[berlinDay()]))return null;
+  return Object.values(p.tage).filter(Array.isArray).flat().filter(x=>Array.isArray(x)&&Number.isFinite(x[0])&&typeof p.ziele[x[1]]==="string")
+    .map(([m,z])=>({label:"S4",transportType:"SBAHN",plannedDepartureTime:m*60000,destination:p.ziele[z],realtime:false,delayInMinutes:0,cancelled:false,infos:[],soll:true}))
+    .filter(d=>d.plannedDepartureTime>now-35*60000&&d.plannedDepartureTime<now+4*3600000);
+}
+const sollStempel=()=>setzT("#dep-stamp",`MVG nicht erreichbar (${depsFehler}) · Zeiten laut Fahrplan, ${deps.some(d=>d.db)?"Echtzeit von der DB":"ohne Echtzeit"}`);
 const mitDbS=d=>{try{return mitDb(d);}catch{return d;}};
 // Fahrten ohne Echtzeit liefert die MVG nur bis zur Planzeit. Meldet die DB für so eine Fahrt eine spätere Abfahrt, bleibt
 // sie aus dem zuletzt gesehenen Eintrag der MVG stehen, bis sie laut DB abgefahren ist (sonst verschwände gerade die verspätete S4).
@@ -28,7 +44,7 @@ const depsMerk=new Map();   // Planzeit -> letzter Eintrag der MVG (nur Richtung
 function depsNeu(){
   // nur Fahrten Richtung Innenstadt: eine Fahrt nach Westen mit derselben Planminute darf den gemerkten Eintrag nicht löschen
   const now=Date.now(), ost=depsRoh.filter(d=>!WEST.test(d.destination||"")), da=new Set(ost.map(d=>d.plannedDepartureTime));
-  for(const d of ost){if(d.realtime===false&&!d.cancelled)depsMerk.set(d.plannedDepartureTime,d);else depsMerk.delete(d.plannedDepartureTime);}
+  for(const d of ost){if(d.soll)continue;if(d.realtime===false&&!d.cancelled)depsMerk.set(d.plannedDepartureTime,d);else depsMerk.delete(d.plannedDepartureTime);}
   for(const p of [...depsMerk.keys()])if(p<now-35*60000||p>now+4*3600000)depsMerk.delete(p);
   const nach=[...depsMerk.values()].filter(d=>!da.has(d.plannedDepartureTime)&&d.plannedDepartureTime<=now).map(mitDbS)
     .filter(x=>x.db&&x.realtime&&!x.cancelled&&x.realtimeDepartureTime>now-30000);
@@ -45,7 +61,7 @@ async function dbJetzt(){
   try{const url=await datenAdresse();if(!url)return;
     const r=await fetchT(`${url}/s4/db`,{cache:"no-store"});if(!r.ok)return;
     const j=await r.json();
-    if(j&&typeof j==="object"&&j.k&&typeof j.k==="object"&&!Array.isArray(j.k)){dbJ=j;depsNeu();renderDeps();nightRefresh();}
+    if(j&&typeof j==="object"&&j.k&&typeof j.k==="object"&&!Array.isArray(j.k)){dbJ=j;depsNeu();renderDeps(depsSoll);if(depsSoll)sollStempel();nightRefresh();}
   }catch{}
 }
 // Fährt der Zug bis mindestens Marienplatz? Ziele davor heißen: der Zug endet vor der Stammstrecke oder mittendrin
@@ -60,6 +76,7 @@ const kurzEnde=d=>zielKurz(d)?d.destination:hinweisKurz(d)?((hinweisKurz(d).repl
   :d.dbKurz&&d.dbBis?d.dbBis:d.destination;   // wo der Zug tatsächlich endet
 const depT=d=>d.realtimeDepartureTime||d.plannedDepartureTime;
 const depsFrisch=()=>depsOk>0&&Date.now()-depsOk<180000;   // auch eine leere Liste ist ein frischer Stand („Keine S4 in Sicht“)
+const zuegeJetzt=()=>depsFrisch()||depsSoll?stadtZuege():[];   // von der MVG oder, wenn sie ausfällt, laut Fahrplan
 const stadtZuege=()=>deps.filter(d=>!WEST.test(d.destination)&&depT(d)>Date.now()-30000);
 // eindeutige Sperr-Formulierungen in Störungsmeldungen (allgemeine Hinweise wie „Umleitungen möglich“ zählen nicht)
 const SPERR=/gesperrt|Sperrung|kein(?:e|en)? (?:S-Bahn-?|Zug)?[Vv]erkehr|[Vv]erkehr (?:ist |wurde )?eingestellt|unterbrochen|nicht befahrbar/i;
@@ -68,7 +85,7 @@ const FREI=/aufgehoben|wieder (?:frei|befahrbar|freigegeben|aufgenommen)|nicht m
 // Hinweis für den Abfahrtskasten: rot, wenn die nächste S4 nicht bis Marienplatz fährt oder die Stammstrecke gesperrt ist;
 // gelb, wenn erst spätere Züge vorher enden oder eine Störung auf der Stammstrecke gemeldet ist
 function depAlarm(){
-  const zuege=depsFrisch()?stadtZuege():[];
+  const zuege=zuegeJetzt();
   const fahr=zuege.filter(d=>!d.cancelled), erster=fahr[0];
   const wo=d=>d.sev?"Ersatzverkehr statt S-Bahn":`Endstation: ${kurzEnde(d)}`;
   const wann=d=>(dayKey(new Date(depT(d)).toISOString())===berlinDay()?"":fmtD(depT(d))+" ")+fmtT(depT(d));
@@ -87,7 +104,7 @@ function depAlarm(){
 }
 // Pünktlichkeit neben der Überschrift und Hinweis/rote Markierung des Kastens
 function showDepStatus(){
-  const p=$("#dep-punkt"), z=depsFrisch()?stadtZuege().slice(0,6):[];
+  const p=$("#dep-punkt"), z=zuegeJetzt().slice(0,6);
   if(p)p.hidden=!z.length;
   if(p&&z.length){
     const cx=z.filter(d=>d.cancelled).length, late=Math.max(0,...z.map(d=>d.cancelled?0:d.delayInMinutes||0));
@@ -99,7 +116,7 @@ function showDepStatus(){
   // Hinweis oben im Kasten: Stammstrecke/Endstation (depAlarm), sonst dieselbe Störung, die die Übersicht meldet (s4Stoerung:
   // Meldung zur S4 auf dem Abschnitt, Ausfälle, große Verspätungen) – wer auf „S4 gestört“ tippt, sieht sie hier wieder
   let a=depAlarm();const el=$("#dep-alarm");
-  if(!a){const st=s4Stoerung(depsFrisch()?stadtZuege():[],msgsAkt(),null);
+  if(!a){const st=s4Stoerung(zuegeJetzt(),msgsAkt(),null);
     if(st)a={l:st.meldung||st.aus?"rot":"gelb",t:st.meldung?"Störung: "+st.grund:st.grund,s:st.text!==st.grund?st.text:""};}
   document.querySelector(".board-deps")?.classList.toggle("alarm",a?.l==="rot");
   if(p&&a?.l==="rot")p.classList.remove("ok");   // roter Hinweis darunter: „pünktlich“ bleibt stehen, aber nicht grün
@@ -114,7 +131,7 @@ async function loadDeps(){
     if(!Array.isArray(roh))throw new Error("unerwartete Antwort");
     depsRoh=roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime))
       .map(d=>({...d,destination:String(d.destination??""),infos:(Array.isArray(d.infos)?d.infos:[]).filter(i=>i&&typeof i==="object")}));
-    depsNeu();
+    depsSoll=false;depsNeu();
     depsOk=Date.now();dsLive("abfahrten",true);
     nightRefresh();
     renderDeps();
@@ -125,7 +142,15 @@ async function loadDeps(){
     // kurzer Aussetzer: die letzten Abfahrten (höchstens 3 min alt) weiter anzeigen, abgefahrene Züge ausblenden
     // (lässt sich der letzte Stand nicht zeichnen, etwa wegen einer unerwarteten Form der Antwort: lieber die klare Meldung als ein stehengebliebener Stand)
     let alt=false;
-    if(deps.length&&Date.now()-depsOk<180000){try{renderDeps(true);alt=true;setzT("#dep-stamp","Stand "+fmtT(depsOk)+" · Verbindung gestört, neuer Versuch läuft");}catch{}}
+    if(!depsSoll&&deps.length&&Date.now()-depsOk<180000){try{renderDeps(true);alt=true;setzT("#dep-stamp","Stand "+fmtT(depsOk)+" · Verbindung gestört, neuer Versuch läuft");}catch{}}
+    if(!alt&&Date.now()-depsOk>=180000){
+      await sollLaden();const l=Date.now()-depsOk>=180000?sollZuege():null;   // inzwischen kann ein anderer Abruf geklappt haben
+      if(l){depsFehler=errTxt(e);depsSoll=true;depsRoh=l;depsNeu();
+        try{renderDeps(true);nightRefresh();sollStempel();alt=true;}catch{depsSoll=false;}
+        dbJetzt();}
+      else depsSoll=false;
+      if(Date.now()-depsOk<180000)return;
+    }
     if(!alt){depsFehler=errTxt(e);const box=$("#deps");if(box)box.innerHTML=`<div class="empty">Abfahrten gerade nicht abrufbar (${esc(depsFehler)}). Neuer Versuch in 30 s.</div>`;showDepStatus();
       setzT("#dep-stamp",(depsOk?"Stand "+fmtT(depsOk)+" · ":"")+"Verbindung gestört");}
   }
@@ -144,7 +169,7 @@ function renderDeps(alt){
     const delay=d.delayInMinutes>0?`<small class="late">+${Math.round(d.delayInMinutes)} · plan ${fmtT(d.plannedDepartureTime)}${q}</small>`:`<small>${fmtT(t)}${q}</small>`;
     const info=[...(d.infos||[]).map(i=>i.message),d.sev?"Ersatzverkehr":""].filter(Boolean).join(" · ");
     const kurz=endetVorher(d)&&!d.cancelled;   // endet vor Marienplatz: Zeile rot markieren
-    const sub=[d.db&&d.cancelled?"gestrichen laut DB":"",kurz&&!d.sev?(d.dbKurz&&!zielKurz(d)&&!hinweisKurz(d)?`laut DB nur bis ${d.dbBis}`:"nicht bis Marienplatz"):"",info,!info&&d.platform?"Gl. "+d.platform:""].filter(Boolean).join(" · ");
+    const sub=[d.db&&d.cancelled?"gestrichen laut DB":"",kurz&&!d.sev?(d.dbKurz&&!zielKurz(d)&&!hinweisKurz(d)?`laut DB nur bis ${d.dbBis}`:"nicht bis Marienplatz"):"",info,!info&&d.platform?"Gl. "+d.platform:"",d.soll&&!d.realtime&&!d.cancelled?"laut Fahrplan":""].filter(Boolean).join(" · ");
     return `<div class="dep ${kurz?"kurz":""}"><span><span class="line ${/^[A-Z_]+$/.test(d.transportType)?d.transportType:""} l-${esc(d.label)}">${esc(d.label)}</span></span>
       <span class="dest">${esc(d.destination)}<small>${esc(sub)}</small></span>
       <span class="min ${d.cancelled?"cxl":d.delayInMinutes>0?"late":""}">${d.cancelled?"fällt aus":m===0?"jetzt":m+'<span class="mu"> min</span>'}${d.cancelled?`<small>${fmtT(d.plannedDepartureTime||t)}${q}</small>`:delay}</span></div>`;   // „min“ eigens: klein neben der großen Zahl · Ausfall: welche Fahrt (Planzeit)

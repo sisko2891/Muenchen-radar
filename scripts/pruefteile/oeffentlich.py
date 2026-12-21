@@ -1754,6 +1754,7 @@ def pruefe_selbsttest(p):
         ("ohne Passwort", {}, {"HEIZUNG_PASS": None}, dict(heizung=(True, "Heizung: erreichbar (Anmeldung nicht geprüft)"))),
         ("falsches Passwort", {}, {"WEG_PASS": "falsch"}, dict(weg=(False, "Arbeitsweg: Passwort passt nicht"))),
         ("Anbieter abgemeldet", {"heizung": dienst(geheim["HEIZUNG_PASS"], mit=409)}, {}, dict(heizung=(False, "Heizung: Anmeldung beim Anbieter erneuern (auf der Seite neu verbinden)"))),
+        ("tado drosselt", {"heizung": dienst(geheim["HEIZUNG_PASS"], {"gedrosselt": True, "raeume": []})}, {}, dict(heizung=(False, "Heizung: Abfragegrenze von tado erreicht (alte Werte)"))),
         ("Zugang gesperrt", {"licht": dienst(geheim["LICHT_PASS"], mit=429)}, {}, dict(licht=(False, "Licht: Zugang gerade gesperrt (zu viele Fehlversuche)"))),
         ("Fehler beim Anbieter", {"weg": dienst(geheim["WEG_PASS"], mit=500)}, {}, dict(weg=(False, "Arbeitsweg: Fehler beim Anbieter"))),
         ("Sauger nicht verbunden", {"sauger": dienst(geheim["LICHT_PASS"], {"eingerichtet": False})}, {}, dict(sauger=(True, "Saugroboter: erreichbar (noch nicht mit Roborock verbunden)"))),
@@ -1791,6 +1792,12 @@ def pruefe_selbsttest(p):
         p.eq("selbsttest – " + name, punkte, soll(**neu))
         erwartet_ok = all(x[1] for x in soll(**neu))
         p.eq("selbsttest – " + name + ": Gesamturteil, Rückgabe, Fehler im Protokoll", (datei and datei["ok"], r, aus.count("✗")), (erwartet_ok, 0, sum(not x[1] for x in soll(**neu))))
+    # Schlüssel des Zeitgebers: nur ein Punkt, wenn der Speicher-Dienst den Ablauf kennt
+    for name, wert, erwartet in (("läuft bald ab", True, [(False, "Schlüssel des Zeitgebers läuft bald ab (ANSTOSS_TOKEN bei GitHub erneuern)")]),
+                                 ("gilt noch", False, [(True, "Schlüssel des Zeitgebers gilt noch länger")]), ("Ablauf unbekannt", None, []), ("Unsinn", "ja", [])):
+        antw = s4()
+        punkte = lauf({"s4": (200, {**antw[1], "schluesselBald": wert}, antw[2])})[0]
+        p.eq(f"selbsttest – Schlüssel {name}", ([(o, x) for k, o, x in punkte if k == "schluessel"], [x for x in punkte if x[0] != "schluessel"]), (erwartet, soll()))
     # eine Quelle rot, eine gelb: je ein Punkt statt „Datenquellen aktuell“, rot zuerst; das Projekt hat Vorrang vor der Seite
     schief = {k: frisch_eintrag(k) for k in datenstand.QUELLEN}
     schief["pollen"] = {**schief["pollen"], "erfolg": iso(vor(hours=30)), "ok": False, "fehler": "leer", "serie": 1}

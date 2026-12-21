@@ -192,9 +192,20 @@ def dienste_pruefen(t, dienste, herkunft, jetzt, s4):
             else:
                 t.p(k, True, f"{name}: in Ordnung")
             continue
+        if k == "heizung" and c == 200 and (json_von(d) or {}).get("gedrosselt"):   # der Dienst antwortet, aber nur mit dem letzten Stand
+            t.p(k, False, f"{name}: Abfragegrenze von tado erreicht (alte Werte)")
+            continue
         text = {200: f"{name}: in Ordnung", 409: f"{name}: Anmeldung beim Anbieter erneuern (auf der Seite neu verbinden)",
                 429: f"{name}: Zugang gerade gesperrt (zu viele Fehlversuche)", 401: f"{name}: Passwort passt nicht"}.get(c, f"{name}: Fehler beim Anbieter")
         t.p(k, c == 200, text)
+
+
+def schluessel_pruefen(t, s4):
+    """Schlüssel, mit dem Cloudflare die Abläufe anstößt: Der Speicher-Dienst meldet, wenn er in den nächsten 3 Wochen abläuft."""
+    c, _, d = s4
+    bald = (json_von(d) or {}).get("schluesselBald") if c == 200 else None
+    if isinstance(bald, bool):   # fehlt: Ablauf nicht bekannt (oder Schlüssel ohne Ablauf)
+        t.p("schluessel", not bald, "Schlüssel des Zeitgebers läuft bald ab (ANSTOSS_TOKEN bei GitHub erneuern)" if bald else "Schlüssel des Zeitgebers gilt noch länger")
 
 
 def fahrplan_pruefen(t, soll, s4, jetzt):
@@ -279,6 +290,7 @@ def main():
     s4 = holen(u + "/s4", {"Origin": herkunft}) if u else (0, {}, b"")
     dienste_pruefen(t, dienste, herkunft, jetzt, s4)
     soll = holen(seite + "data/s4-soll.json")
+    schluessel_pruefen(t, s4)
     fahrplan_pruefen(t, soll, s4, jetzt)
     db_pruefen(t, soll, s4, jetzt)
     datenstand_pruefen(t, seite, repo, jetzt)

@@ -261,7 +261,7 @@ jobs:
       - name: Seite zusammenstellen
         run: |
           mkdir _site
-          cp -r index.html js lib img data fonts _site/
+          cp -r index.html sw.js js lib img data fonts _site/
           # js/app.js: aus den Teilen in js/app/ zusammengefügt (ein Skript, läuft in einem Zug); die Teile selbst braucht die Seite nicht
           node pruefung/app.mjs _site/js/app.js
           rm -r _site/js/app

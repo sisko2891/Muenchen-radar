@@ -596,7 +596,7 @@ await teil("Zeitgeber", async () => {
   const alle = netz.anfragen.filter(y => y.url.includes("/dispatches"));
   eq("alle Anstöße: nur api.github.com, nur das eingestellte Projekt, nur diese drei Abläufe", alle.every(y => /^https:\/\/api\.github\.com\/repos\/jemand\/projekt\/actions\/workflows\/(update|selbsttest|fahrplan)\.yml\/dispatches$/.test(y.url) && y.methode === "POST"), true);
   eq("der Schlüssel steht nur in der Kopfzeile für GitHub", alle.every(y => !y.url.includes(TOKEN) && !y.body.includes(TOKEN) && y.kopf.authorization === "Bearer " + TOKEN), true);
-  eq("der Zeitgeber weckt den Speicher-Dienst nicht", [w.rufe, w.m.size], [0, 0]);
+  eq("der Zeitgeber weckt den Speicher-Dienst nicht (GitHub nennt keinen Ablauf)", [w.rufe, w.m.size], [0, 0]);
   netz.github = null;
 });
 
@@ -631,6 +631,26 @@ const irisLeer = irisMit([], []);
 const irisWege = von => netz.anfragen.slice(von).filter(a => a.url.includes("iris")).map(a => a.url.replace(/^.*\/timetable\//, "/").replace(/\/\d{7}/, ""));
 const NULL_V = { n: 0, aus: 0, ausSp: 0, ausVw: 0, ausFe: 0, bau: 0, zus: 0, og: 0, ogMin: 0, mg: 0, mgMin: 0, oe: 0, db: 0 }, NULL_H = { n: 0, aus: 0, ausSp: 0, og: 0, ogMin: 0, mg: 0, mgMin: 0 };
 const s4Welt = async env => welt({ modul: await frisch(), env });
+
+await teil("Zeitgeber: Ablauf des Schlüssels", async () => {
+  // Ablauf des Schlüssels: gemerkt aus der Antwort von GitHub, nach außen nur „bald“ ja/nein
+  const bald = [], mitAblauf = async (kopf, stat = 204) => {
+    const v = await s4Welt({}); uhr = T("2026-12-10T10:23:00Z");
+    netz.github = () => { const r = antwort(stat, null); if (kopf) r.headers.set("GitHub-Authentication-Token-Expiration", kopf); return r; };
+    try { await v.dienst.scheduled({ cron: ZEITPLAN, scheduledTime: uhr }, v.env, {}); } catch {}
+    return v;
+  };
+  for (const [kopf, stat] of [["2026-12-31 10:22:59 UTC"], ["2026-12-31 10:23:01 UTC"], ["2026-12-31 11:22:59 +0100"], ["2026-12-01 00:00:00 UTC", 401], ["demnächst"], [null]]) bald.push((await ruf(await mitAblauf(kopf, stat), "GET", "/s4", { ip: null })).j.schluesselBald ?? null);
+  eq("Schlüssel läuft ab: 21 Tage vorher gemeldet, auch abgelaufen; unbekannt: kein Feld", bald, [true, false, true, true, null, null]);
+  const v = await mitAblauf("2026-12-31 10:22:59 UTC"), a4 = await ruf(v, "GET", "/s4", { ip: null });
+  eq("… der Tag selbst steht nicht in der Antwort", [a4.text.includes("2026-12-31"), a4.text.includes(String(T("2026-12-31T10:22:59Z")))], [false, false]);
+  const n0 = v.schreiben; await v.dienst.scheduled({ cron: ZEITPLAN, scheduledTime: uhr }, v.env, {});
+  eq("… unverändert: kein erneutes Schreiben", v.schreiben - n0, 0);
+  v.stoerung = "netz"; let halt = null; try { await v.dienst.scheduled({ cron: ZEITPLAN, scheduledTime: uhr }, v.env, {}); } catch (e) { halt = e.message; }
+  eq("… Speicher-Dienst gestört: der Anstoß gelingt trotzdem", halt, null);
+  eq("… von außen nicht zu setzen", (await ruf(v, "POST", "/s4/schluessel", { body: { ab: 1 } })).status, 404);
+  netz.github = null;
+});
 
 await teil("S4-Zähler: Zählregeln", async () => {
   const w = await s4Welt({ SEITE_URL: "" });   // ohne Seite: kein Soll-Fahrplan

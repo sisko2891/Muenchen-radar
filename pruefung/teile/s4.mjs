@@ -296,7 +296,40 @@ async function statistik(p) {
   await s.zu();
 }
 
+// ---------- MVG länger weg: Abfahrten laut Soll-Fahrplan, Verspätung von der DB
+async function fahrplan(p) {
+  const u = p.UHR, min = m => Math.round((u + m * MIN) / MIN), tag = "2027-01-13";
+  const plan = { ziele: ["München Ost", "Musterhausen"], tage: { [tag]: [[min(-20), 0], [min(6), 0], [min(26), 1], [min(46), 0], [min(66), 0], [min(86), 0]], "2027-01-14": [[min(20 * 60), 0]] } };
+  let da = false;
+  let s = await p.seite({ hash: "s4", quellen: [...mvg(() => da ? [fahrt(u, 9)] : "aus"), datei("s4-soll", plan), ADRESSE, [S4, { status: 502, json: {} }], [S4DB, { status: 502, json: {} }]] });
+  p.eq("MVG weg: die nächsten vier laut Fahrplan, jede so gekennzeichnet", await zeilen(s), ["S4 München Ost laut Fahrplan 6 min 10:36", "S4 Musterhausen laut Fahrplan 26 min 10:56", "S4 München Ost laut Fahrplan 46 min 11:16", "S4 München Ost laut Fahrplan 66 min 11:36"]);
+  p.eq("… Kopf und Stand sagen es", await kopf(s), { punkt: "laut Fahrplan", alarm: null, stand: "MVG nicht erreichbar (keine Verbindung) · Zeiten laut Fahrplan, ohne Echtzeit" });
+  await s.zeit(7 * MIN); await auf(s, "s4");
+  p.eq("… abgefahrene fallen heraus, die Minuten laufen", (await zeilen(s))[0], "S4 Musterhausen laut Fahrplan 19 min 10:56");
+  await auf(s, "start");
+  p.eq("… Übersicht: Zeit aus dem Fahrplan, nicht „keine Störung“", [(await kachel(s)).includes("10:56"), (await kachel(s)).includes("laut Fahrplan"), (await kachel(s)).includes("keine Störung")], [true, true, false]);
+  await auf(s, "s4");
+  da = true; await s.zeit(31 * SEK);
+  p.eq("MVG wieder da: nur noch deren Fahrten", [(await kopf(s)).stand.endsWith("aktualisiert alle 30 s"), (await zeilen(s)).some(z => z.includes("Fahrplan"))], [true, false]);
+  await s.zu();
+
+  s = await p.seite({ hash: "s4", quellen: [...mvg("aus"), datei("s4-soll", plan), ADRESSE, [S4, { status: 502, json: {} }],
+    [S4DB, { z: u - MIN, k: { [dbKey(u - 20 * MIN)]: { d: 24 * MIN }, [dbKey(u + 6 * MIN)]: { aus: true }, [dbKey(u + 26 * MIN)]: { d: 5 * MIN } } }]] });
+  await s.ruhe();
+  p.eq("Fahrplan mit Stand der DB: verspätete noch da, Ausfall und Verspätung", await zeilen(s),
+    ["S4 München Ost 4 min +24 · plan 10:10 · DB", "S4 München Ost gestrichen laut DB fällt aus 10:36 · DB", "S4 Musterhausen 31 min +5 · plan 10:56 · DB", "S4 München Ost laut Fahrplan 46 min 11:16"]);
+  p.eq("… Stand nennt die DB", (await kopf(s)).stand, "MVG nicht erreichbar (keine Verbindung) · Zeiten laut Fahrplan, Echtzeit von der DB");
+  await s.zu();
+
+  for (const [name, datei0] of [["abgelaufen", { ziele: ["München Ost"], tage: { "2027-01-02": [[min(-11 * 24 * 60), 0]] } }], ["unbrauchbar", { tage: [1], ziele: "x" }]]) {
+    s = await p.seite({ hash: "s4", quellen: [...mvg("aus"), datei("s4-soll", datei0), ADRESSE, [S4, { status: 502, json: {} }]] });
+    p.eq(`Fahrplan ${name}: klare Meldung wie bisher`, await txt(s, "#deps"), "Abfahrten gerade nicht abrufbar (keine Verbindung). Neuer Versuch in 30 s.");
+    await s.zu();
+  }
+}
+
 export default async function (p) {
+  await fahrplan(p);
   await abfahrten(p);
   await lagen(p);
   await meldungen(p);

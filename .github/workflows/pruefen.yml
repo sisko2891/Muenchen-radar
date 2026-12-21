@@ -18,10 +18,10 @@ name: Prüfläufe (Seite und Abgleich-Skripte)
 on:
   push:
     branches: [main]
-    paths: ["index.html", "js/**", "lib/**", "scripts/**", "pruefung/**", ".github/workflows/pruefen.yml"]
+    paths: ["index.html", "sw.js", "js/**", "lib/**", "scripts/**", "pruefung/**", ".github/workflows/pruefen.yml"]
   pull_request:
     branches: [main]
-    paths: ["index.html", "js/**", "lib/**", "scripts/**", "pruefung/**", "werkzeug/**", ".github/workflows/**", ".github/dependabot.yml"]
+    paths: ["index.html", "sw.js", "js/**", "lib/**", "scripts/**", "pruefung/**", "werkzeug/**", ".github/workflows/**", ".github/dependabot.yml"]
   workflow_dispatch:
 
 permissions:

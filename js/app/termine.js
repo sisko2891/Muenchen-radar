@@ -71,7 +71,7 @@ const feiertag=d=>feiertageJahr(+d.slice(0,4))[d]||null;
 function schulfrei(d){const y=+d.slice(0,4);const t=new Date(Date.UTC(y,10,22));while(t.getUTCDay()!==3)t.setUTCDate(t.getUTCDate()-1);return d===t.toISOString().slice(0,10)?"Buß- und Bettag":null;}
 let ferien=[];
 const ferienAm=d=>(ferien.find(f=>f.von<=d&&d<=f.bis)||{}).name||null;
-function loadFerien(){getJSON("data/ferien.json").then(x=>{ferien=(Array.isArray(x?.ferien)?x.ferien:[]).filter(f=>f&&typeof f.von==="string"&&typeof f.bis==="string");if(calData)renderCal();if(seite==="dienst")dienstZeigen();}).catch(()=>{});}
+function loadFerien(){getJSON("data/ferien.json").then(x=>{ferien=(Array.isArray(x?.ferien)?x.ferien:[]).filter(f=>f&&typeof f.von==="string"&&typeof f.bis==="string");if(calData)renderCal();if(seite==="dienst")dienstZeigen();nachholen("ferien",loadFerien,x);}).catch(e=>nachholen("ferien",loadFerien,false,e));}
 loadFerien();
 setInterval(loadCal,60*60000);
 anzeigeTakt("renderCal",60e3,()=>{if(calData)renderCal();});

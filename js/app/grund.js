@@ -72,7 +72,28 @@ const fetchT=(url,opt={},ms=20000)=>{
   const c=new AbortController(), t=setTimeout(()=>c.abort(),ms);   // ältere Browser (Safari vor 16): Limit bis zur Antwort
   return fetch(url,{...opt,signal:c.signal}).finally(()=>clearTimeout(t));
 };
-async function getJSON(url){const r=await fetchT(url,{cache:/^https?:/i.test(url)?"no-store":"no-cache"});if(!r.ok)throw new Error(r.status);return r.json();}
+async function getJSON(url){const r=await fetchT(url,{cache:/^https?:/i.test(url)?"no-store":"no-cache"});if(!r.ok)throw new Error(r.status);
+  const d=await r.json();if(d&&typeof d==="object"&&r.headers.get("x-aus-ablage"))ausAblage.add(d);return d;}
+// Daten, die ohne Netz aus der Ablage des Geräts kamen (sw.js): zeigen ja, aber weiter nachholen
+const ausAblage=new WeakSet();
+// Gescheiterte Abrufe mit langem Takt (Warnungen, Luft, Pollen, Ferien, Programm, Kino …) nachholen: nach 1, 2, 3 … höchstens
+// 10 min, sofort, wenn das Gerät wieder Netz meldet – sonst fehlten sie nach einem Aussetzer bis zu einer Stunde. Meldet eine
+// Quelle „zu viele Abfragen“ (429), wird sie frühestens nach 10 min wieder gefragt. nachholen(name,fn,ok,fehler) nach jedem Versuch.
+const nachholen=(()=>{
+  const z={}, MIN=60000;
+  const lauf=netz=>{const t=Date.now();
+    for(const n of Object.keys(z)){const x=z[n];if(t<(netz&&!x.voll?0:x.ab))continue;
+      x.ab=t+15*MIN;try{Promise.resolve(x.fn()).catch(()=>{});}catch{}}};   // 15 min: falls ein Versuch gar nicht endet
+  setInterval(()=>{if(!document.hidden)lauf();},MIN);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)lauf();});
+  addEventListener("online",()=>setTimeout(()=>lauf(true),3000));   // kurz warten: Das WLAN steht oft vor dem Internet
+  // ok: Ergebnis des Abrufs (oder true) – ein Stand aus der Ablage des Geräts zählt nicht als geglückt
+  return (name,fn,ok,fehler)=>{
+    if(ok&&!(typeof ok==="object"&&ausAblage.has(ok))){delete z[name];return;}
+    const x=z[name]||(z[name]={n:0});x.n++;x.fn=fn;x.voll=fehler?.message==="429";
+    x.ab=Date.now()+(x.voll?10:Math.min(x.n,10))*MIN-10000;
+  };
+})();
 // verständlicher Fehlertext statt Browser-Meldungen wie „Failed to fetch“
 const errTxt=e=>e?.name==="TimeoutError"?"Zeitüberschreitung":/^(Failed to fetch|Load failed|NetworkError)/.test(e?.message||"")?"keine Verbindung":(e?.message||"Fehler");
 function setPill(el,state,text){if(!el)return;el.className="pill "+state;el.innerHTML='<i></i><span class="pt">'+esc(text)+"</span>";}

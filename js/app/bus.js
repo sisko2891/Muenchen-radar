@@ -28,7 +28,7 @@ function busPasst(h,ziel){const z=busNorm(ziel);return (!h.nur||z.includes(h.nur
 function busSchluessel(l){return l.map(h=>[h.id,h.linie,h.halt,h.nur,h.nicht].join("|")).join(";");}
 var busAlt=null, busHol=0;
 function busPruefen(){
-  const halte=busHalte(), st=halte.length?s4Stoerung(depsFrisch()?stadtZuege():[],msgsAkt(),depAlarm()):null;
+  const halte=busHalte(), st=halte.length?s4Stoerung(zuegeJetzt(),msgsAkt(),depAlarm()):null;
   if(!st){if(busAlt){busAlt=null;busZeigen();}else busKasten();return;}
   busKasten();   // Zeile „nicht eingerichtet“ gleich aktualisieren: busLaden kehrt nachts, im Hintergrund und binnen 60 s ohne Anzeige zurück
   busLaden(halte);

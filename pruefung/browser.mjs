@@ -204,6 +204,7 @@ async function seiteOeffnen(b, { quellen = [], breite = 1180, hoehe = 820, uhr =
   if (beruehrung) await s("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   const anfang = `(${uhrSkript})(${uhr});` + `(${sp => { try { if (sessionStorage.getItem("__voll")) return; sessionStorage.setItem("__voll", "1");   // nur beim ersten Laden: Neuladen behält, was die Seite gespeichert hat
       for (const [k, v] of Object.entries(sp)) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); } catch {} }})(${JSON.stringify(speicher)});`
+    + 'try{ServiceWorkerContainer.prototype.register=async u=>{(window.__sw=window.__sw||[]).push(String(u));};}catch{}'   // sw.js liefe am Prüfgerüst vorbei ins Netz (eigene Prüfung: teile/ablage.mjs)
     + (vorher ? `(${vorher})();` : "");
   await s("Page.addScriptToEvaluateOnNewDocument", { source: anfang });
 
