@@ -43,7 +43,7 @@ export default async function (p) {
     p.eq("Fokus: was als Nächstes kommt", await t(s, "#fokus"), "ALS NÄCHSTES Alex: Feierabend in 3 h 57 Frühdienst bis 14:27");
     // „zurück ~14:55“ = Dienstende 14:27 + gemessene Fahrzeit 28 min; Kim ohne Auswahl im Büro, zurück laut Regel 17:40
     p.eq("Heute-Karte: beide mit Namen, Termine der Reihe nach, böser Titel wörtlich", await t(s, "#heute"),
-      "HEUTE Mittwoch, 13. Januar Alex · Früh bis 14:27 · zurück ~14:55 Kim · Büro zurück ~17:40 heute Stadtfest ganztägig 15:00 ☂ Regen beginnt 60 % 16:30 Zahnarzt " + BOESE + " bis 17:15");
+      "HEUTE Mittwoch, 13. Januar Alex · Früh bis 14:27 · zurück ~14:55 Kim · Büro zurück ~17:40 ganzt. Stadtfest 15:00 ☂ Regen beginnt 60 % 16:30 Zahnarzt " + BOESE + " bis 17:15");
     p.eq("Heute-Karte: Zeile führt zum Dienst und ist vorlesbar", await s.js(() => { const a = document.querySelector("#werwo a.h-wer-a"); return [a.getAttribute("href"), a.getAttribute("aria-label")]; }),
       ["#dienst", "Heute – Alex: Früh bis 14:27 zurück ~14:55; Kim: Büro zurück ~17:40 – antippen für Dienst"]);
     p.eq("nächste Tage: Dienst, Abfahrt, Tag der zweiten Person, Termine; ★ = beide zu Hause", await karten(s),
@@ -102,7 +102,7 @@ export default async function (p) {
     const s = await p.seite({ quellen: d.quellen, speicher: { kalenderPass: JSON.stringify(KAL_PASS) } });
     await s.warte(() => /Zahnarzt/.test(document.querySelector("#heute").textContent), { frist: 15000, was: "Termine" });
     p.eq("nur Kalender: Termine ja, Dienste nein", [await t(s, "#heute"), await t(s, "#werwo"), await karten(s), await t(s, "#fokus-kacheln a.kachel[data-pin]")],
-      ["HEUTE Mittwoch, 13. Januar heute Stadtfest ganztägig 15:00 ☂ Regen beginnt 60 % 16:30 Zahnarzt " + BOESE + " bis 17:15", "", ["DO 14. | 19:00 Chorprobe"], "Dienste & Homeoffice PIN antippen zum Freischalten"]);
+      ["HEUTE Mittwoch, 13. Januar ganzt. Stadtfest 15:00 ☂ Regen beginnt 60 % 16:30 Zahnarzt " + BOESE + " bis 17:15", "", ["DO 14. | 19:00 Chorprobe"], "Dienste & Homeoffice PIN antippen zum Freischalten"]);
     p.eq("nur Kalender: Urlaub und Namen bleiben verborgen", (await privatDrin(s)).filter(x => x !== "Zahnarzt"), []);
     p.eq("nur Kalender: kein Abruf mit PIN-Schlüssel", d.gesehen.filter(x => x.pfad !== "/blob/kalender" && x.pfad !== "/blob/kater").map(x => x.pfad), []);
     await s.zu();
@@ -269,7 +269,7 @@ export default async function (p) {
     await s.gehe("start");
     p.eq("Besuch, Übersicht: Pille, kein Wer-ist-wo, keine Tageskarten mit Diensten", [await t(s, "#pill-besuch"), await t(s, "#werwo"), await karten(s), await s.js(() => !document.querySelector("#fokus-kacheln a.kachel[data-pin]"))], ["Besuch · beenden", "", ["DO 14. | 19:00 Chorprobe"], true]);
     // Termine aus dem Kalender bleiben (eigenes Passwort) – aber ohne Urlaub: der Freitag mit „Urlaub Bergtour“ fehlt oben
-    p.eq("Besuch, Übersicht: Heute-Karte ohne Personen", await t(s, "#heute"), "HEUTE Mittwoch, 13. Januar heute Stadtfest ganztägig 15:00 ☂ Regen beginnt 60 % 16:30 Zahnarzt " + BOESE + " bis 17:15");
+    p.eq("Besuch, Übersicht: Heute-Karte ohne Personen", await t(s, "#heute"), "HEUTE Mittwoch, 13. Januar ganzt. Stadtfest 15:00 ☂ Regen beginnt 60 % 16:30 Zahnarzt " + BOESE + " bis 17:15");
     await s.warte(() => document.querySelector("#kz .kzg:not(.ab) svg.s-besuch"), { was: "winkende Katze" });
     p.eq("Besuch: winkende Katze", [await katzen(s), await szene(s)], [["[p-sitz s-besuch]"], ["arm"]]);
     await s.gehe("dienst");

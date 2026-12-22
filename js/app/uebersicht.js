@@ -85,8 +85,11 @@ function zeitleisteZeigen(L){
   L=L||lageJetzt();
   // „Jetzt“ steht nicht in der Liste: die Uhr steht rechts groß, der Fokus zeigt, was gerade gilt
   const z=L.zeitleiste.filter(x=>x.kl!=="jetzt");
+  // der Kasten heißt schon „Heute“ – in der Zeitspalte steht das Wort nicht noch einmal: Aufgaben zeigen dort ihren Ring, Termine ohne
+  // Uhrzeit „ganzt.“ (wie „Nächste Tage“), der Rest nichts
   const h=z.map(x=>{
-    if(x.hh)return `<div class="e ${x.kl}"><span class="u">${esc(x.u)}</span>${hhText(x.b,x.hh,L.namen)}${hhHaken(x.hh.id,x.b)}</div>`;
+    if(x.u==="heute"&&!x.hh)x=x.kal?.ganz?{...x,u:"ganzt.",s:x.s==="ganztägig"?"":x.s}:{...x,u:""};
+    if(x.hh)return `<div class="e ${x.kl}"><span class="u">${hhRing(x.hh.p)}</span>${hhText(x.b,x.hh,L.namen,false)}${hhHaken(x.hh.id,x.b)}</div>`;
     const inner=`<span class="u">${esc(x.u)}</span><b>${x.s4?'<span class="s4b">S4</span>':""}${x.wer&&x.bw!=null?(x.vor?esc(x.vor)+" ":"")+werMit(x.wer,L.namen)+" "+fett(x.bw):fett(x.b)}${x.tag?`<span class="zl-tag">${esc(x.tag)}</span>`:""}</b>${x.s?`<small>${fett(x.s)}</small>`:""}`;
     return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}"${x.sprung?` data-sprung="${esc(x.sprung)}"`:""}>${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("")
     ||`<div class="zl-leer">Heute steht nichts mehr an</div>`;
@@ -157,7 +160,7 @@ binde(document,"click",e=>{if(e.target.closest("a[data-pin]"))setTimeout(()=>$("
    - Futter und Klo als große Kacheln: antippen stellt direkt zurück (petTipp, wie auf „Haushalt“, mit „Rückgängig“);
      orange ab PET_DUE, rot ab PET_GRR Stunden
    - je Raum eine Zeile „Name · Ist · Feuchte“ in einem Kasten, antippen → „Steuern“ (dort wird mit −/+ geregelt). Darunter klein,
-     was auf „Steuern“ als Hinweis steht (Absenkung, Fenster-Pause, Fenster offen, lüften) bzw. die Rückmeldung einer Eingabe dort.
+     was auf „Steuern“ als Hinweis steht (Absenkung, Fenster-Pause, Fenster offen; „lüften“ nur, wenn es nicht schon im Lüftungsband steht) bzw. die Rückmeldung einer Eingabe dort.
    Passt die rechte Spalte der Wand nicht ohne Blättern, rückt sie enger zusammen (rechtsEng, Klasse „eng“ in index.html). */
 function petVor(t){const a=petAgo(t);return !t?"noch nie":a==="jetzt"?"jetzt":"vor "+a;}
 const ZH_RAEUME=6, ZH_OK_MS=5000;   // höchstens 6 Räume · „gesetzt“ steht 5 s
@@ -165,6 +168,7 @@ const ZH_TROPFEN='<svg viewBox="0 0 10 13" aria-hidden="true"><path d="M5 .6C3.6
 let zhTimer=null;
 function raeumeHTML(){
   const jetzt=Date.now();let bald=Infinity;
+  const imBand=new Set(lueftListe().map(x=>x.id));   // „lüften“ steht schon im Lüftungsband – im Raum bleiben Farbe und Prozent
   const alt=heatAlt();   // Werte zu alt: grau, ohne Hinweise (lüften, Fenster …) – der Stand steht darunter (zuhauseZeigen)
   const h=(Array.isArray(heatData?.raeume)?heatData.raeume:[]).slice(0,ZH_RAEUME).map(r=>{
     const pend=heatPending[r.id], soll=pend?pend.t:r.soll, heizt=(r.leistung||0)>0, feucht=raumFeucht(r), pause=raumPause(r), fs=feuchteStufe(r), fw=feuchteWert(r);
@@ -172,7 +176,7 @@ function raeumeHTML(){
     const sv=soll!=null?f1(soll)+"°":"aus";
     // Hinweis unter dem Namen: zuerst die eigene Eingabe, sonst wie die Hinweise auf „Steuern“
     const [st,stk]=pend?[`stellt auf ${sv} …`,"neu"]:ok?["✓ gesetzt","ok"]:heatNicht[r.id]?["nicht geändert","nicht"]:alt?["",""]:r.ab?[abMarke()[0],"ab"]:pause?[`Fenster · bis ${fmtT(pause.bis)}`,"fe"]
-      :r.fenster?["Fenster offen","fe"]:r.fensterOffen?["Fenster offen?","fr"]:feucht?["lüften","lu"]:["",""];
+      :r.fenster?["Fenster offen","fe"]:r.fensterOffen?["Fenster offen?","fr"]:feucht&&!imBand.has(r.id)?["lüften","lu"]:["",""];
     const fe=fw!=null?fw+" %":"";
     const kl=["zr",alt?"alt":"",heizt&&!alt?"heizt":"",feucht&&!alt?"feucht":"",fs&&!alt?"fe-"+fs:"",r.an||pend?"":"aus",pend?"neu":"",pend?.busy?"busy":"",ok?"ok":""].filter(Boolean).join(" ");
     const tit=`${r.name}${heizt?` · heizt mit ${Math.round(r.leistung)} %`:""}${feucht?` · ${feuchtTitel(r)}`:""}`;
@@ -236,7 +240,7 @@ function zuhauseZeigen(){
    Seite): Die Zeitleiste darunter blättert und blendet unten weich aus (zlRand), die rechte Spalte verliert keine Höhe. */
 function lueftListe(){
   if(!heatData||!Array.isArray(heatData.raeume)||!store.get(HEAT_KEY,"")||!(Date.now()-Date.parse(heatData.stand)<20*60000))return [];
-  return heatData.raeume.filter(r=>r&&raumFeucht(r)).map(r=>({name:String(r.name||"Raum").trim()||"Raum",f:feuchteWert(r)})).sort((a,b)=>b.f-a.f);
+  return heatData.raeume.filter(r=>r&&raumFeucht(r)).map(r=>({id:r.id,name:String(r.name||"Raum").trim()||"Raum",f:feuchteWert(r)})).sort((a,b)=>b.f-a.f);
 }
 function lueftZeigen(){
   const el=$("#lueft");if(!el)return;

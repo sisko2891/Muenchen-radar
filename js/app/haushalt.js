@@ -30,9 +30,10 @@ function hhStand(a,jetzt){
 }
 const hhSortiert=(l,jetzt)=>l.map(a=>({a,s:hhStand(a,jetzt)})).sort((x,y)=>x.s.rest-y.s.rest||x.a.name.localeCompare(y.a.name,"de"));
 const hhRing=p=>`<svg class="hh-ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="g" cx="12" cy="12" r="9.5"/><circle class="v" cx="12" cy="12" r="9.5" stroke-dasharray="${(59.7*Math.min(1,Math.max(.05,p))).toFixed(1)} 60"/></svg>`;
-// Text einer Aufgabe (Zeitleiste und Kasten): antippen öffnet den Hinweis; k = {id,p,txt,dran,tage,info}
-function hhText(name,k,namen){
-  return `<button type="button" class="hh-t" data-hh-info="${esc(k.id)}" aria-haspopup="dialog"><b>${hhRing(k.p)}<span>${esc(name)}</span></b>`
+// Text einer Aufgabe (Zeitleiste und Kasten): antippen öffnet den Hinweis; k = {id,p,txt,dran,tage,info}; ring: ob der Ring davor
+// steht (in der Zeitleiste steht er in der Zeitspalte)
+function hhText(name,k,namen,ring=true){
+  return `<button type="button" class="hh-t" data-hh-info="${esc(k.id)}" aria-haspopup="dialog"><b>${ring?hhRing(k.p):""}<span>${esc(name)}</span></b>`
     +`<small><span class="hh-f">${esc(k.txt)}</span> · ${k.dran?werMit(k.dran,namen)+" ist dran":esc(hhAlle(k.tage))}${k.info?" · Hinweis ›":""}</small></button>`;
 }
 const hhHaken=(id,name)=>`<button type="button" class="hh-ok" data-hh-ok="${esc(id)}" aria-label="${esc(name)}: erledigt"${hhBusy[id]?" disabled":""}>✓</button>`;

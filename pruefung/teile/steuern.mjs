@@ -513,7 +513,7 @@ export default async function (p) {
     h.stand = null; h.stoerung = [502, { error: "tado gerade nicht erreichbar" }]; await warten(s, 7);
     p.eq("dazu eine Störung: Stand und Grund", (await start()).fuss, "Heizung: Stand Di., 12.1. 08:30 · tado gerade nicht erreichbar");
     h.stoerung = null; await warten(s, 7);
-    p.eq("wieder frisch: Farben und Hinweise zurück, Zeile weg", await start(), { zeilen: ["zr heizt fe-ok|", "zr fe-ok|Fenster offen?", "zr feucht fe-ba|lüften"], fuss: null });
+    p.eq("wieder frisch: Farben und Hinweise zurück („lüften“ steht nur im Band), Zeile weg", await start(), { zeilen: ["zr heizt fe-ok|", "zr fe-ok|Fenster offen?", "zr feucht fe-ba|"], fuss: null });
 
     const spalte = () => s.js(() => { const r = document.querySelector(".rechts"); return { weit: r.classList.contains("weit"), eng: r.classList.contains("eng"), ueber: r.scrollHeight > r.clientHeight + 1, quer: r.scrollWidth > r.clientWidth + 1, px: Math.round(parseFloat(getComputedStyle(r.querySelector(".zr-i")).fontSize)) }; });
     for (const [b, ho] of [[1180, 820], [1280, 800]]) {
