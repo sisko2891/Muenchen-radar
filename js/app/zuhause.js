@@ -60,7 +60,7 @@ async function petTipp(b){
   b.classList.remove("pop","frisch");void b.offsetWidth;b.classList.add("pop");petBurst(b,art);
   if(navigator.vibrate)navigator.vibrate(20);
   petGen++;
-  try{petData=await lichtCall("/kater",{art});petGen++;renderPet();
+  try{petData=await lichtCall("/kater",{art});petGen++;if(art==="futter")katzingerTat("futter");renderPet();
     if(b.classList.contains("pk")){b.classList.remove("pop");void b.offsetWidth;b.classList.add("frisch");clearTimeout(b._frisch);b._frisch=setTimeout(()=>b.classList.remove("frisch"),2200);}
     toast(`${art==="futter"?"Gefüttert":"Klo gereinigt"} um ${fmtT(Date.now())}`,async()=>{petGen++;try{petData=await lichtCall("/kater",{art,zurueck:true});}finally{petGen++;}renderPet();});}
   catch(e){petGen++;toast("Nicht gespeichert: "+errTxt(e));}

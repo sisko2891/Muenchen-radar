@@ -456,7 +456,10 @@ function lageBerechnen(jetzt,q){
   // fällt weder er noch etwas davor weg
   const zs=E.sort((a,b)=>a.t-b.t), bis=zs.reduce((m,x,i)=>x.tag==="Merkliste"?i+1:m,0);
   const zeitleiste=zs.slice(0,Math.max(12+hhN,bis)), kinoZl=new Set(zeitleiste.filter(x=>x.kino).map(x=>x.kino));
-  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,werwo,namen,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
+  // für Katzinger (js/katzinger.js), nur mit PIN und nie im Besuchsmodus: Losfahren zum nächsten Dienst; feier: wann der letzte Dienst
+  // samt Heimweg vorbei war (nicht, solange einer läuft oder bei „krank“)
+  const kz=!mitPriv?null:{los:wz?wz.los:null,feier:lauf||duArt(heute)==="krank"?null:dl.reduce((m,s)=>s.b<=jetzt?Math.max(m??0,wegZeiten(s,q.weg).heim):m,null)};
+  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,werwo,namen,kz,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
 }
 /* ---------- Nächste Tage (Übersicht, unter „Heute“): die nächsten vier Tage, je Tag eine Zeile ----------
    Für alle: Wochentag und Datum, Feiertag, Treffer der eigenen Merkliste (q.merk: Kino, Kino-Events und Bergson des Tages) und die Termine

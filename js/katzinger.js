@@ -2,7 +2,11 @@
    Eine Strichfigur, die dort auftaucht, wo gerade etwas los ist – immer nur an einer Stelle:
      Nachtanzeige      schläft auf der Uhr; Vollmond (±1 Tag, berechnet): der Mond steht über ihm; Silvesternacht
                        (31.12. 18 Uhr bis 1.1. 1 Uhr): sitzt wach mit Wunderkerze (fällt Vollmond darauf: Mond darüber)
+      0 eben getippt   nur ein paar Sekunden: Haushaltsaufgabe auf diesem Gerät abgehakt – hebt die Pfote · Futter eingetragen – frisst aus
+                       dem Napf und leckt sich das Maul (kzTat, aus app/haushalt.js und app/zuhause.js)
       1 Fenster offen  linst frierend über den Hinweis „Fenster offen“
+     1a Losfahren      sitzt mit Dienstmütze und Tasche auf „Heute“, so nah am Countdown wie möglich: von 20 min vor bis 5 min nach dem
+                       Losfahren (nur mit PIN, nie im Besuchsmodus – lage.kz)
       2 S4 verspätet   sitzt neben den Abfahrten und tippt auf die Uhr (Abfahrtszeile: ab +3 min, Ausfall, endet vorher;
                        tagsüber nur die S4-Kachel: ab +5 min, nächste fällt aus oder endet vorher)
       3 Störung        steht mit blauer Rundumleuchte auf dem Kopf daneben: rotes Unwetterband (amtliche Unwetterwarnung – nur sie steht auf der
@@ -18,6 +22,8 @@
      10 Gewitter       versteckt sich, nur Ohren und große Augen, Blitz (Wettercode 95–99)
      11 Wetterhinweis  hängt am Hinweis unter der Uhr (Glätte, amtliche Warnung)
      12 Sturm          hält sich an der Kante fest, alles weht (Böen ab 60 km/h)
+    12a Erster Schnee  es schneit (Wettercode 71–77, 85, 86) zum ersten Mal in diesem Winter oder nach mehr als einer Woche ohne Schnee
+                       (kzSchnee, nur auf dem Gerät gemerkt), an diesem Tag: fängt eine Flocke mit der Zunge, daneben ein Schneekater
      13 Regen in Kürze streckt die Pfote aus, Schirm noch zu: Regen beginnt laut Übersicht in höchstens 30 min (Hinweis „Regen ab …“
                        oder „Regen beginnt“ unter „Heute“, Radar bzw. Stundenwerte) und es regnet noch nicht
      14 Selbsttest rot linst mit der Lupe (roter Hinweis „Selbsttest …“ oder Hinweis „Datenstand“)
@@ -27,6 +33,7 @@
      17 Pollen         niest (heute starke Belastung einer Art, dieselbe Schwelle wie „Luft & Pollen“ auf „Wetter“: ab „mittel bis
                        hoch“). Die Übersicht zeigt keine Pollen – sie kommen aus data/pollen.json (öffentlich, DWD), das die Seite
                        ohnehin lädt; kein eigener Abruf
+    17a Feierabend     liegt auf dem Rücken, alle viere von sich: 2 h ab der Heimkehr vom Dienst (nur mit PIN, nie im Besuchsmodus)
      18 sonst          liegt eingerollt in der Zeile des wärmsten Raums (kein Platz: sitzt auf „Heute“); am 6.12. sitzt er
                        stattdessen in einem roten Nikolausstiefel, Silvester abends (31.12. 18 Uhr bis 1.1. 1 Uhr) mit Wunderkerze –
                        beide auf „Heute“, sonst unten rechts darin
@@ -53,6 +60,9 @@
    Zur Jahreszeit trägt er etwas auf dem Kopf (die zwei Katzen ebenso, außer mit Hütchen oder Kopfhörern): 1.–26. Dezember eine
    Weihnachtsmütze, an Halloween (31.10.) einen Kürbis, von Karfreitag bis Ostermontag Hasenohren, zur Wiesn einen Trachtenhut,
    an Silvester und Neujahr und wenn heute ein Geburtstag im Kalender steht ein Hütchen. Nicht in der Nachtanzeige.
+   Leben (leben, unten): blinzelt unregelmäßig – mal kurz, mal doppelt, mal langsam –, schaut kurz dorthin, worum es geht (Countdown,
+   Abfahrten, Uhr, Napf, Hinweis) und rührt sich in Ruhe alle paar Minuten (Ohr zuckt, gähnt, Pfote streckt sich – nur, wenn dafür Platz
+   ist). Geht er, malt er sich rückwärts weg (weg, .malt). Alles still bei „weniger Bewegung“ und in der Nachtanzeige.
    Er verdeckt nichts: Vor dem Zeichnen wird geprüft, ob die Stelle frei von Text, Knöpfen und Kästen ist (hindernisse, passt);
    sonst rückt er an der Kante entlang, wird kleiner oder bleibt weg. Er liest nur, was die Übersicht ohnehin zeigt (bzw. die
    öffentlichen Pollen), sendet nichts, ruft nichts ab und ist nicht antippbar. Ohne PIN-Daten und im Besuchsmodus gibt es die zwei
@@ -67,14 +77,15 @@ const AKZENT={ruhig:"#8fd6ff",genervt:"#ff8f8f",friert:"#8fd6ff",feiert:GOLD,bes
   // neu: Klo fällig · neue Notiz · Selbsttest/Datenstand rot · Regen in Kürze · Gewitter · Hitze · Frost · Sturm · Pollen · Silvester
   klo:"#a9d46a",notiz:"#ffd36b",lupe:"#ff8f8f",regenbald:"#7cc4ff",gewitter:GOLD,hitze:"#ffa24a",frost:"#bfe6ff",sturm:"#9fc4ff",pollen:"#e3d65a",silvester:GOLD,
   // neu: Störung (Blaulicht: Kuppel und Strahlen der Rundumleuchte) · Robby-Fehler (Fragezeichen in der Farbe von Robby) · viele Aufgaben (Staubwedel)
-  stoerung:"#3d8bff",ratlos:"#6fe0cf",wedel:"#ffb070"};
+  stoerung:"#3d8bff",ratlos:"#6fe0cf",wedel:"#ffb070",
+  gut:GOLD,frisst:ROSA,los:"#9db8ee",schnee:"#8fd6ff",feierabend:ROSA};
 const SCHAL="#ff6b6b", EIS=ROSA, STIEL="#d9cbb0", SCHWEISS="#8fd6ff";
 // Störung: Glanz auf der Kuppel der Rundumleuchte · Staubwedel: Federn
 const GLANZ="#eef3fb", FEDERN=[ROSA,GOLD,"#7cc4ff",GRUEN,"#c9a0ff",KUERBIS,ROSA];
 // Notiz: Papier und Schrift wie der Zettel (index.html .nz-zettel) · Pfoten auf hellem Grund dunkel gefüllt (helle Kontur bleibt)
 const ZETTEL="#fff8e1", ZETTEL_TINTE="#9a6406", PFOTE_DUNKEL="#16203a";
-// Stimmungen mit eigenem Kopfschmuck: der des Tages entfällt (Frost: Ohrenschützer · Störung: Rundumleuchte)
-const EIGENER_KOPF={frost:1,stoerung:1};
+// Stimmungen mit eigenem Kopfschmuck: der des Tages entfällt (Frost: Ohrenschützer · Störung: Rundumleuchte · Losfahren: Dienstmütze)
+const EIGENER_KOPF={frost:1,stoerung:1,los:1};
 let nr=0;
 
 /* ----- Zeichnung: Einheit = Kopf 104 breit; Anker = der Punkt der Figur, der auf der Kante sitzt ----- */
@@ -96,16 +107,17 @@ function gesicht(st,a,o){
     stoerung:`<path d="M72 75l19 4M128 75l-19 4"/><circle cx="${83+bx}" cy="${87+by}" r="4.6" fill="currentColor" stroke="none"/><circle cx="${117+bx}" cy="${87+by}" r="4.6" fill="currentColor" stroke="none"/>`,
     ratlos:`<path d="M71 72q10-9 21-3M109 78q9-3 19 0"/><circle cx="${82+bx}" cy="${86+by}" r="4.6" fill="currentColor" stroke="none"/><circle cx="${118+bx}" cy="${86+by}" r="4.6" fill="currentColor" stroke="none"/>`,
     wedel:`<path d="M71 79l22 2M129 79l-22 2"/><circle cx="${82+bx}" cy="85" r="4.2" fill="currentColor" stroke="none"/><circle cx="${118+bx}" cy="85" r="4.2" fill="currentColor" stroke="none"/>`};
-  A.feiert=A.musik=A.besuch=A.robby=A.silvester=A.froh;A.schlaeft=A.zu;A.notiz=A.regenbald=A.frost=A.ruhig;A.pollen=A.sturm=A.friert;
+  A.feiert=A.musik=A.besuch=A.robby=A.silvester=A.froh;A.gut=A.frisst=A.feierabend=A.froh;A.schlaeft=A.zu;A.notiz=A.regenbald=A.frost=A.los=A.schnee=A.ruhig;A.pollen=A.sturm=A.friert;
   // Klo: angewiderter Wellenmund, etwas rechts und tiefer (über der Nase liegt die Pfote)
   const LACHT="M88 98q12 14 24 0z", OH="M96.5 102a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0", M={ruhig:"M92 100q8 7 16 0",froh:LACHT,feiert:LACHT,musik:LACHT,besuch:LACHT,robby:LACHT,sonne:LACHT,friert:"M90 103l5-4 5 4 5-4 5 4",genervt:"M92 104q8-6 16 0",
     bang:"M91 103q4.5-5 9 0t9 0",schlaeft:"M97 102a3 3 0 1 0 6 0a3 3 0 1 0-6 0",hunger:"M96 101q4 4 8 0",
     klo:"M101 116q4-4.5 8 0t8 0",notiz:LACHT,silvester:LACHT,regenbald:OH,frost:OH,sturm:"M91 103q4.5-5 9 0t9 0",pollen:"M93 99q7-3 14 0q1 12-7 12t-7-12z",
-    stoerung:"M93 103h14",ratlos:"M92 104q4-4 8-1t8-1",wedel:"M92 104q8-4 16 0"};
+    gut:LACHT,frisst:LACHT,feierabend:LACHT,stoerung:"M93 103h14",ratlos:"M92 104q4-4 8-1t8-1",wedel:"M92 104q8-4 16 0"};
   const voll=M[st]===LACHT||st==="schlaeft"||st==="pollen";
-  return `<g class="aug">${A[st]||A.ruhig}</g>${st==="klo"?"":`<path d="M97 93h6l-3 4z" fill="${a}" stroke="none"/>`}`
-    +(o.kl?"":`${st in M&&!M[st]?"":`<path d="${M[st]||M.ruhig}"${voll?' fill="currentColor"':""}/>`}<g class="schnurr" opacity=".5"><path d="M70 96H54M70 102l-15 5M130 96h16M130 102l15 5"/></g>`);
+  return `<g class="ges"><g class="aug">${A[st]||A.ruhig}</g>${st==="klo"?"":`<path d="M97 93h6l-3 4z" fill="${a}" stroke="none"/>`}`
+    +(o.kl?"":`${st in M&&!M[st]?"":`<path d="${M[st]||M.ruhig}"${voll?' fill="currentColor"':""}/>`}<g class="schnurr" opacity=".5"><path d="M70 96H54M70 102l-15 5M130 96h16M130 102l15 5"/></g>`)+"</g>";
 }
+const ZUNGE='<path class="zunge" d="M95 101q5 14 10 0z" fill="#ff9db5" stroke="#ff9db5"/>';
 // Beiwerk um Kopf und Körper (unten = Unterkante des Körpers)
 function beiwerk(st,a,o,unten){
   if(o.ob)return "";
@@ -156,7 +168,30 @@ function beiwerk(st,a,o,unten){
     +`<g class="wedel"><path d="M178 88L190 48" stroke="${STIEL}" style="stroke-width:calc(var(--sw) * 1.4)"/><g stroke="none">${F}</g><rect x="185" y="43" width="12" height="8" rx="3" fill="${GOLD}" stroke="none" transform="rotate(17 191 47)"/>`
     +`<g class="pfote"><rect x="166" y="74" width="22" height="25" rx="11" fill="${PFOTE_DUNKEL}"/><path d="M173.5 79v6M180.5 79v6"/></g></g>`
     +`<g class="staub" fill="#9aa5c0" stroke="none"><circle cx="224" cy="46" r="3.4"/><circle cx="218" cy="62" r="2.6"/><circle cx="230" cy="60" r="2"/></g>`;}
+  // Aufgabe erledigt: hebt die Pfote, Funken (der Arm in .gib – pfoteHeben bewegt ihn, hier steht er oben)
+  if(st==="gut")return `<g class="gib"><path class="gib-a" d="${GIB(1)[0]}"/><g class="gib-p" transform="${GIB(1)[1]}"><rect x="-11" y="-13" width="22" height="25" rx="11" fill="${PFOTE_DUNKEL}"/><path d="M-3.5-8v6M3.5-8v6"/><path class="gib-f" d="M0-22v-10M16-16l7-7M-16-16l-7-7M22 0h10" stroke="${a}"/></g></g>`;
+  // Losfahren: Dienstmütze (Mitte wie der Kopfschmuck) und Tasche rechts daneben auf der Kante
+  if(st==="los")return `<path d="M64 47q-10-19 6-27q30-13 60 0q16 8 6 27z" fill="#2f4a86" stroke="${a}"/><path d="M65 47q35-9 70 0v9q-35-8-70 0z" fill="#1c2c55" stroke="${a}"/><path d="M69 56q31-7 62 0q-6 12-31 12t-31-12z" fill="#0c142c" stroke="${a}"/><circle cx="100" cy="32" r="6" fill="${GOLD}" stroke="none"/>`
+    +`<g class="tasche"><path d="M194 88q0-15 14-15t14 15" stroke="#d6a26a"/><rect x="180" y="88" width="56" height="34" rx="7" fill="#7b5230" stroke="#d6a26a"/><path d="M180 102q28 12 56 0M208 104v8" stroke="#d6a26a"/></g>`;
+  // Erster Schnee: Flocken, eine große fällt auf die Zunge; rechts auf der Kante ein kleiner Schneekater
+  if(st==="schnee")return `<g class="flocken" fill="#dbe8ff" stroke="none"><circle cx="22" cy="30" r="3"/><circle cx="52" cy="6" r="2.4"/><circle cx="160" cy="14" r="3"/><circle cx="38" cy="58" r="2.2"/><circle cx="186" cy="4" r="2.4"/><circle cx="238" cy="10" r="2.8"/></g>`
+    +`<g class="fang" stroke="#fff"><path d="M100 -2v16M93 2l14 8M93 10l14-8"/></g>`
+    +`<g transform="translate(180 36)"><path d="M12 68L0 56M56 68l12-10" stroke="#a98a62"/><g stroke="#dbe8ff" fill="#23345c"><path d="M8 88a27 25 0 1 1 52 0z"/><path d="M16 34l1-19 11 8q7-2 13 0l11-8 1 19a19 18 0 1 1-37 0z"/></g><g fill="#eef3ff" stroke="none"><circle cx="28" cy="33" r="2.6"/><circle cx="42" cy="33" r="2.6"/><circle cx="34" cy="64" r="2.2"/><circle cx="34" cy="74" r="2.2"/></g><path d="M35 38l13 3-13 2.5z" fill="${KUERBIS}" stroke="${KUERBIS}"/></g>`;
   return "";
+}
+// erhobene Pfote: Arm und Pfote bei u (0 unten … 1 oben), w: winkt seitlich
+const GIB=(u,w=0)=>{const x=172+6*u+w, y=96-62*u;return [`M152 112q${(22+6*u).toFixed(1)} ${(-8*u).toFixed(1)} ${(x-152).toFixed(1)} ${(y-101).toFixed(1)}`,`translate(${x.toFixed(1)} ${y.toFixed(1)})`];};
+// Kopf im Liegen: e zuckt das linke Ohr, h hebt den Kopf (gähnt)
+const LIEG=(e=0,h=0)=>`M24 96V${66-h}l${3-7*e}-${25-8*e} ${17+7*e} ${12-8*e}q18-6 36 0l17-12 3 ${21+h}q44-13 70 9q13 12 11 25z`;
+// auf dem Rücken: Hals, vier Beine (Neigung in Grad, dazu k: strampelt), Rücken – eine Linie; dazu die Zehenstriche
+const BEINE=[[124,68,-13],[147,65,-3],[180,65,5],[203,69,17]];
+function ruecken(k=[0,0,0,0]){
+  const z=n=>n.toFixed(1);let d="M97 80Q103 71 113 69", zehen="";
+  BEINE.forEach(([x,y,g],i)=>{const w=(g+k[i])*Math.PI/180, s=Math.sin(w), c=Math.cos(w), tx=x+s*32, ty=y-c*32;
+    if(i)d+=`Q${z((BEINE[i-1][0]+x)/2)} ${z(y+2)} ${x-9} ${y}`;else d+=`L${x-9} ${y}`;
+    d+=`L${z(tx-9*c)} ${z(ty-9*s)}A9 9 0 0 1 ${z(tx+9*c)} ${z(ty+9*s)}L${x+9} ${y}`;
+    for(const q of [-3.5,3.5])zehen+=`M${z(tx+q*c+s*5)} ${z(ty+q*s-c*5)}l${z(-s*6)} ${z(c*6)}`;});
+  return [d+"Q225 80 222 104H80",zehen];
 }
 // Kopfschmuck zur Jahreszeit (Maße wie der sitzende Kopf: Mitte x 100, Scheitel y 50; f: Faktor für kleinere Köpfe;
 // sp: gespiegelt – die Mütze fällt dann nach rechts statt nach links)
@@ -177,15 +212,21 @@ const KOPF_WIND="l16-32 16 16q22-8 44 0l36-10-8 26";
 const PFOTEN=y=>`<g class="pfote"><rect x="${y?27:55}" y="${y?10:89}" width="22" height="25" rx="11"/><path d="M${y?34.5:62.5} ${y?15:104}v6M${y?41.5:69.5} ${y?15:104}v6"/><rect x="${y?151:123}" y="${y?10:89}" width="22" height="25" rx="11"/><path d="M${y?158.5:130.5} ${y?15:104}v6M${y?165.5:137.5} ${y?15:104}v6"/></g>`;
 const POSEN={
   // sitzt auf einer Kante: der Saum hängt vorne über, der Schwanz baumelt
-  sitz:(st,a,o)=>({vb:[-10,-4,{pollen:254,wedel:244,ratlos:226}[st]||212,190],an:[100,124],in:`<g class="baumel"><path pathLength="1" class="umr schw" d="M152 112q22 0 23 20v22q0 13-11 11"/></g><path pathLength="1" class="umr koer" d="M48 136V70${KOPF}V136${SAUM}z"/><g class="innen">${gesicht(st,a,o)}${beiwerk(st,a,o,136)}</g>${deko(o.deko,100,1,o.dekoSp)}`}),
+  sitz:(st,a,o)=>({vb:[-10,-4,{pollen:254,wedel:244,ratlos:226,gut:226,los:252,schnee:266}[st]||212,190],an:[100,124],in:`<g class="baumel"><path pathLength="1" class="umr schw" d="M152 112q22 0 23 20v22q0 13-11 11"/></g><path pathLength="1" class="umr koer" d="M48 136V70${KOPF}V136${SAUM}z"/><g class="innen">${st==="schnee"?`<g class="g-schau">${gesicht(st,a,o)}${ZUNGE}</g><g class="g-froh">${gesicht("froh",ROSA,o)}</g>`:gesicht(st,a,o)}${beiwerk(st,a,o,136)}</g>${deko(o.deko,100,1,o.dekoSp)}`}),
+  // Napf gefüllt: beugt sich zum Napf links (.leib neigt fressen), Futter (.futter) wird weniger, Krümel, danach die Zunge
+  friss:(st,a,o)=>({vb:[-70,-10,264,196],an:[100,124],in:`<g class="leib"><g class="baumel"><path pathLength="1" class="umr schw" d="M152 112q22 0 23 20v22q0 13-11 11"/></g><path pathLength="1" class="umr koer" d="M48 136V70${KOPF}V136${SAUM}z"/><g class="innen">${gesicht(st,a,o)}<path class="leckt" opacity="0" d="M95 101q5 14 10 0z" fill="${ROSA}" stroke="${ROSA}"/></g>${deko(o.deko,100,1,o.dekoSp)}</g>
+    <g class="innen"><path class="futter" d="M-51 101q6-15 13-9q6-10 13-1q8-8 12 10z" fill="#c98b52" stroke="none"/><path d="M-57 100h50l-8 23h-34z" fill="${PFOTE_DUNKEL}" stroke="${AKZENT.hunger}"/><g class="kruemel" fill="#c98b52" stroke="none" opacity="0"><circle r="2.6"/><circle r="2"/><circle r="2.3"/></g></g>`}),
+  // Feierabend: liegt auf dem Rücken, der Kopf links zur Seite gekippt, alle viere oben
+  ruecken:(st,a,o)=>{const [d,z]=ruecken();return {vb:[-14,-4,278,116],an:[110,104],in:`<g class="atem"><path pathLength="1" class="umr bauch" d="${d}"/><g class="innen"><path class="zehen" d="${z}"/></g></g><path pathLength="1" class="umr schw" d="M222 96q20 8 30-4q7-10-3-14"/>
+    <g transform="translate(56 66) rotate(-62) scale(.72) translate(-100 -92)"><path pathLength="1" class="umr" d="M48 104V70${KOPF}V104Q100 160 48 104z"/><g class="innen">${gesicht(st,a,o)}<path d="M96 110q5 13 10 0z" fill="${ROSA}" stroke="${ROSA}"/></g>${deko(o.deko,100,1,o.dekoSp)}</g>`};},
   // linst über eine Kante: nur der Kopf bis unter die Augen, die Pfoten über der Kante
   guck:(st,a,o)=>{const id="kzc"+(++nr);return {vb:[10,-4,160,124],an:[100,99],kante:1,in:`<clipPath id="${id}"><rect x="-60" y="-60" width="320" height="159"/></clipPath><g clip-path="url(#${id})"><g class="hoch"><path class="koer" d="M48 150V70${KOPF}V150"/><g class="innen">${gesicht(st,a,{...o,kl:true})}${beiwerk(st,a,o,150)}</g>${deko(o.deko,100,1,o.dekoSp)}</g></g>${PFOTEN(0)}`};},
   // hängt an einer Kante (hält sich mit beiden Pfoten fest)
   haeng:(st,a,o)=>({vb:[0,0,200,176],an:[100,22],in:`<g class="pendel"><path pathLength="1" class="umr" d="M48 104C37 90 34 58 38 34M152 104C163 90 166 58 162 34"/><g transform="translate(0 10)"><path pathLength="1" class="umr koer" d="M48 150V70${KOPF}V150${SAUM}z"/><path pathLength="1" class="umr schw" d="M152 132q30 4 32-24q0-14-12-16"/><g class="innen">${gesicht(st,a,o)}</g>${deko(o.deko,100,1,o.dekoSp)}</g>
     <g class="innen"><path d="M22 70q-7 9 0 14q7-5 0-14z" fill="none" stroke="${a}"/></g></g>${PFOTEN(1)}`}),
   // liegt eingerollt und schläft: Kopf links, Rücken, Schwanz
-  lieg:(st,a,o)=>({vb:[8,14,204,92],an:[104,96],in:`<g class="atem"><path pathLength="1" class="umr koer" d="M24 96V66l3-25 17 12q18-6 36 0l17-12 3 21q44-13 70 9q13 12 11 25z"/></g><path pathLength="1" class="umr schw" d="M181 94q18-1 17-17q-1-11-11-10"/>
-    <g class="innen"><path d="M39 76q6 5 12 0M71 76q6 5 12 0"/><path d="M59.5 83h5l-2.5 3.4z" fill="${a}" stroke="none"/>${o.kl?"":'<path d="M160 96q-2-17-21-19" opacity=".55"/>'}
+  lieg:(st,a,o)=>({vb:[8,14,204,92],an:[104,96],in:`<g class="atem"><path pathLength="1" class="umr koer" d="${LIEG()}"/></g><path pathLength="1" class="umr schw" d="M181 94q18-1 17-17q-1-11-11-10"/>
+    <g class="innen"><path class="lider" d="M39 76q6 5 12 0M71 76q6 5 12 0"/><path class="nase" d="M59.5 83h5l-2.5 3.4z" fill="${a}" stroke="none"/>${o.kl?"":'<path d="M160 96q-2-17-21-19" opacity=".55"/>'}
     <g class="zzz" fill="${a}" stroke="none" font-family="system-ui" font-weight="800"><text x="118" y="44" font-size="19">z</text><text x="133" y="30" font-size="14">z</text><text x="144" y="20" font-size="10">z</text></g></g>${deko(o.deko,62,.75,o.dekoSp)}`}),
   // fährt auf dem Saugroboter mit
   robby:(st,a,o)=>({vb:[-10,-4,212,186],an:[100,176],in:`<g class="ruck"><g transform="translate(0 -8)"><path pathLength="1" class="umr koer" d="M48 150V70${KOPF}V150${SAUM}z"/><path pathLength="1" class="umr schw" d="M152 132q30 4 32-24q0-14-12-16"/><g class="innen">${gesicht("robby",a,o)}</g>${deko(o.deko,100,1,o.dekoSp)}</g>
@@ -231,7 +272,7 @@ function teil(pose,x,y,o={}){
   const d=document.createElement("div");d.className="kzw";
   d.style.cssText=`left:${(x-dx).toFixed(1)}px;top:${(y-dy).toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px;`+(o.rot?`transform:rotate(${o.rot}deg);transform-origin:${dx.toFixed(1)}px ${dy.toFixed(1)}px;`:"");
   d.innerHTML=`<svg class="kz p-${pose} s-${st}" viewBox="${vx} ${vy} ${vw} ${vh}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" style="color:${o.c||TINTE};--kzf:${o.f||"none"};--sw:${sw.toFixed(2)};${o.sp?"transform:scaleX(-1);":""}"><g class="fig" fill="none" stroke="currentColor" stroke-width="${sw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round">${P.in}</g></svg>`;
-  d._f={s,vx,vy,w,h,sp:!!o.sp,fuell:!!o.fuell,pfoten:!!o.pfoten,unten:P.kante?y:null};d._x=x-dx;d._y=y-dy;
+  d._f={s,vx,vy,w,h,sp:!!o.sp,fuell:!!o.fuell,pfoten:!!o.pfoten,unten:P.kante?y:null,bl:o.bl||[0,0]};d._x=x-dx;d._y=y-dy;
   return d;
 }
 // Beiwerk als eigenes Teil: x,y,w,h in px bei k = 1 (Ursprung = Anker der Gruppe); Flächen mit .koer verdecken, was dahinter liegt
@@ -321,6 +362,7 @@ function passt(K,x,y,H,G,erlaubt,weit=0){
 }
 // Rechtecke einer Gruppe um ihren Anker (ohne Bewegung gemessen); bei „linst über die Kante“ zählt nur, was über der Kante ist
 function messen(g){
+  if(g.querySelector(".leib")&&!g._mess){g._mess=true;neigen(g,1);const K=messen(g);neigen(g,0);K.push(...messen(g));g._mess=false;return K;}   // frisst: auch vorgebeugt
   const o=R(g), K=[];
   for(const w of g.children){
     const kante=w._f.unten;
@@ -448,6 +490,17 @@ function notizFrisch(z){
   const id=z.querySelector("[data-id]")?.dataset.id, l=typeof nzListe!=="undefined"&&Array.isArray(nzListe)?nzListe:[], n=l.find(x=>x&&x.id===id);
   return !!n&&Number.isFinite(n.gelesen)&&Date.now()-n.gelesen<=2*3600e3;
 }
+// Losfahren: von 20 min vor bis 5 min nach der Zeit · Feierabend: 2 h ab der Heimkehr
+const LOS_VOR=20*60e3, LOS_NACH=5*60e3, FEIERABEND=2*3600e3;
+// Erster Schnee: es schneit jetzt, und heute ist der erste Schneetag seit mehr als einer Woche. Gemerkt nur auf diesem Gerät:
+// kzSchnee {ab: erster Tag dieser Schneezeit, zuletzt: letzter Schneetag}
+function ersterSchnee(code){
+  if(!(code>=71&&code<=77||code===85||code===86))return false;
+  const t=bTag(Date.now()), alt=store.get("kzSchnee",null), tage=alt&&typeof alt.zuletzt==="string"?(Date.parse(t)-Date.parse(alt.zuletzt))/864e5:NaN;
+  const neu=tage>=0&&tage<=7?{ab:alt.ab,zuletzt:t}:{ab:t,zuletzt:t};
+  if(!alt||alt.ab!==neu.ab||alt.zuletzt!==neu.zuletzt)store.set("kzSchnee",neu);
+  return neu.ab===t;
+}
 // neu – fällige Haushaltsaufgaben, wie „Heute“ sie zählt (app/lage.js lageBerechnen: je fällige Aufgabe eine Zeile, höchstens HH_ZL, dazu
 // „+N weitere im Haushalt“)
 function aufgabenFaellig(L){
@@ -490,9 +543,23 @@ function katzingerStellen(L,paarDa){
   //   Kante zu verdecken)
   const unter=(id,el,gr,bau,quer=el)=>{if(!da(el)||!quer)return;const r=R(quer), y=R(el).bottom;
     S.push({id,art:"unter",gr,frei:[],bau:h=>bau(h,{fuell:false}),pl:(h,K)=>reihe(r.right-6-rand(K,k=>k.r),r.left+6+rand(K,k=>-k.l),y+6+rand(K,k=>-k.t),16)});};
+  // eben hier getippt (kzTat): Futter eingetragen – frisst auf dem Futter-Knopf · Aufgabe abgehakt – hebt die Pfote, auf bzw. in „Heute“,
+  // sonst frei unter dem untersten Kasten der rechten Spalte (wie die Aufgaben)
+  const tut=tat&&Date.now()<tat.bis?tat.art:"", unterster=()=>kanten(0,99).sort((a,b)=>R(b).bottom-R(a).bottom)[0];
+  if(tut==="futter"){const fu=$('#zuhause-pet .pk[data-art="futter"]'), kl=$('#zuhause-pet .pk[data-art="klo"]');
+    if(da(fu)){const r=R(fu);S.push({id:"frisst",tut:fressen,gr:[44,36,30],frei:[fu,kl],bau:h=>gruppe([teil("friss",0,0,{h,st:"frisst",fuell:true,kl:false})]),pl:h=>reihe(r.right-18*h/44,r.left+50*h/44,r.top+1,8)});}}
+  if(tut==="aufgabe"&&rh){const bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"gut",fuell:true,...x})]);
+    aufKante("erledigt",hb,[70,56,44],bau,60,100,{schritt:20});innen("erledigt",hb,[56,44,36],bau);
+    const un=unterster();if(un)unter("erledigt",un,[56,46,36],bau,$(".s-start>.rechts"));
+    for(const s of S)if(s.id==="erledigt")s.tut=pfoteHeben;}
   // Fenster offen: linst über den Hinweis
   const pf=$("#pill-fenster");
   if(da(pf)){const r=R(pf);S.push({id:"fenster",gr:[62,50],frei:[pf],wirt:pf,bau:h=>gruppe([teil("guck",0,0,{h,st:"friert",bl:[0,1],pfoten:true})]),pl:h=>reihe(r.right-58*h/62,r.left+50*h/62,r.top+1)});}
+  // Losfahren (nur mit PIN): mit Dienstmütze und Tasche auf „Heute“, von links gesucht (nah am Countdown), sonst unten rechts darin
+  const lz=typeof besuch!=="undefined"&&besuch?null:L&&L.kz, bisLos=Number.isFinite(lz?.los)?lz.los-Date.now():NaN;
+  if(rh&&bisLos<=LOS_VOR&&bisLos>=-LOS_NACH){const bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"los",bl:[-1,-1],fuell:true,...x})]);
+    S.push({id:"los",gr:[84,66,52],frei:[hb],bau,pl:h=>reihe(rh.left+70*h/84,rh.right-110*h/84,rh.top+1,20)});
+    innen("los",hb,[56,44,36],bau);}
   // S4 verspätet: auf der Kante von „Heute“ – mit Abfahrtszeile rechts daneben, mit der einzelnen Kachel (tagsüber) von links an
   const az=$("#fokus-kacheln .abf-z"), ks=L&&Array.isArray(L.kacheln)?L.kacheln:[];
   const zeile=da(az)&&ks.some(x=>x&&x.f&&(x.f.aus||x.f.kurz||x.f.sp>=3)), kachel=!zeile&&ks.some(x=>x&&!x.f&&x.kz);
@@ -551,6 +618,8 @@ function katzingerStellen(L,paarDa){
   if(da(wh)){const r=R(wh);S.push({id:"hinweis",gr:[44,36],frei:[wh],wirt:wh,bau:h=>gruppe([teil("haeng",0,0,{h,st:"bang",bl:[0,-1],pfoten:true,kl:false})]),pl:h=>reihe(r.right-64*h/44,r.left+60*h/44,r.bottom-1)});}
   // Sturm (Böen ab 60 km/h): hält sich an der Kante fest, Körper, Ohren und Schwanz wehen
   if(boe>=60)wetter("sturm",[56,44,36],(h,x)=>gruppe([teil("sturm",0,0,{h,st:"sturm",fuell:true,pfoten:true,...x})]),60,60,{wirt:true});
+  // Erster Schnee: fängt eine Flocke
+  if(ersterSchnee(code))wetter("schnee",[62,50,40],(h,x)=>gruppe([teil("sitz",0,0,{h,st:"schnee",bl:[0,-1],fuell:true,...x})]),54,152);
   // Regen in Kürze: streckt die Pfote aus, Schirm noch zu – neben dem Hinweis „Regen ab …“ bzw. auf der nächsten Kante darunter,
   // sonst auf „Heute“ (dort steht dann „Regen beginnt“), zuletzt unten in „Heute“
   if(c&&regenBald(L,c)){const pr=$("#pill-rain"), bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"regenbald",bl:[1,-1],fuell:true,...x})]);
@@ -570,7 +639,7 @@ function katzingerStellen(L,paarDa){
   // rechten Spalte (Aufgaben kommen vom Lichtdienst, Futter und Klo stehen also immer da)
   if(rh&&aufgabenFaellig(L)>=3){const bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"wedel",bl:[1,0],fuell:true,...x})]);
     aufKante("aufgaben",hb,[70,56,44],bau,110,140,{schritt:20});innen("aufgaben",hb,[56,44,36],bau);
-    const un=kanten(0,99).sort((a,b)=>R(b).bottom-R(a).bottom)[0];if(un)unter("aufgaben",un,[56,46,36],bau,$(".s-start>.rechts"));}
+    const un=unterster();if(un)unter("aufgaben",un,[56,46,36],bau,$(".s-start>.rechts"));}
   // Hitze (ab 30°): liegt platt mit Eis am Stiel · Frost (ab −5°): Schal und Ohrenschützer (statt Kopfschmuck)
   if(temp>=30)wetter("hitze",[62,50,40],(h,x)=>gruppe([teil("platt",0,0,{h,st:"hitze",fuell:true,...x})]),112,104);
   else if(temp<=-5)wetter("frost",[56,44,36],(h,x)=>gruppe([teil("sitz",0,0,{h,st:"frost",fuell:true,...x})]),54,54);
@@ -583,6 +652,10 @@ function katzingerStellen(L,paarDa){
   if(silvesterAbend()){aufHeute("silvester","silvester",[70,56,44]);if(rh)innen("silvester",hb,[56,44,36],(h,x)=>gruppe([teil("sitz",0,0,{h,st:"silvester",...x})]));}
   else if(nikolaus()&&rh){const bau=(h,x)=>gruppe([teil("stiefel",0,0,{h,st:"froh",fuell:true,...x})]);
     S.push({id:"nikolaus",gr:[56,48,40],frei:[hb],bau,pl:h=>reihe(rh.right-64*h/118,rh.left+130*h/118,rh.top+1,20)});innen("nikolaus",hb,[48,40,34],bau);}
+  // Feierabend (nur mit PIN): auf dem Rücken auf „Heute“, sonst darin bzw. frei unter dem untersten Kasten der rechten Spalte
+  if(rh&&Number.isFinite(lz?.feier)&&Date.now()>=lz.feier&&Date.now()<lz.feier+FEIERABEND){const bau=h=>gruppe([teil("ruecken",0,0,{h,st:"feierabend",kl:false})]);
+    aufKante("feierabend",hb,[84,70,56],bau,130,160,{schritt:20});innen("feierabend",hb,[70,56,46],bau);
+    const un=unterster();if(un)unter("feierabend",un,[70,56,46],bau,$(".s-start>.rechts"));}
   // sonst (und wenn dort kein Platz ist): eingerollt im wärmsten Raum (zwischen Name und Temperatur), sonst sitzt er auf „Heute“
   const zr=$("#zuhause-r"), ist={};
   try{for(const x of heatData.raeume)ist[String(x.id)]=+x.ist;}catch{}
@@ -597,12 +670,18 @@ function katzingerStellen(L,paarDa){
 
 /* ----- Zeichnen ----- */
 const Z={p:{el:null,sig:""},k:{el:null,sig:""},n:{el:null,sig:""}}, MASS={};
-let lage=null, bald=0, ebene=null, heuteDeko=null;
+let lage=null, bald=0, ebene=null, heuteDeko=null, tat=null;   // tat: {art, bis} – eben hier getippt (kzTat)
 function schicht(sec){
   if(!ebene||!ebene.isConnected){ebene=document.createElement("div");ebene.id="kz";ebene.setAttribute("aria-hidden","true");sec.append(ebene);}
   return ebene;
 }
-function weg(z){if(!z.el)return;const e=z.el;z.el=null;z.sig="";e.classList.add("ab");setTimeout(()=>e.remove(),450);}
+// geht: malt sich rückwärts weg (.malt); schnell – andere Seite, Nacht, Besuch, abgemeldet, noch im Auftritt, weniger Bewegung – blendet nur aus
+function weg(z,schnell=false){
+  if(!z.el)return;const e=z.el;z.el=null;z.sig="";
+  const malt=!schnell&&!RUHIG.matches&&performance.now()-e._seit>1800;
+  e.classList.remove("auf");e.classList.add("ab");if(malt)e.classList.add("malt");
+  setTimeout(()=>e.remove(),malt?1750:450);
+}
 // erste Stelle, an der die Figur passt (MASS: gemessene Rechtecke je Stelle, Art – Kante, innen, von unten –, Größe und Kopfschmuck;
 // pl bekommt sie mit) · innen: nicht über den Kasten hinaus (zu: auch nicht unten)
 function waehle(stellen,H,G,E){
@@ -616,14 +695,107 @@ function waehle(stellen,H,G,E){
   return null;
 }
 function setze(z,w,E){
-  if(!w){weg(z);return;}
+  const gast=typeof besuch!=="undefined"&&besuch;   // Besuch: Privates (Losfahren, Feierabend, die zwei Katzen) sofort weg
+  if(!w){weg(z,gast);return;}
   const o=R(E), sig=w.key+"|"+(w.st.weit?w.weit.toFixed(0):"");
   if(z.sig!==sig||!z.el||!z.el.isConnected){
-    weg(z);let el=w.el;if(!el){el=w.st.bau(w.h);E.append(el);ausschnitte(el);}else E.append(el);
-    el.classList.add("auf");el.dataset.stelle=w.st.id;z.el=el;z.sig=sig;}
-  z.el._wirt=w.st.wirt||null;   // dieselbe Figur kann an einem anderen Kasten sitzen (gleiche Stelle, anderer Platz)
+    // vom Warten vor dem leeren Napf direkt zum Fressen: ohne neuen Auftritt
+    const gleich=w.st.id==="frisst"&&z.el?.dataset.stelle==="futter";if(gleich){z.el.remove();z.el=null;}
+    weg(z,gast);let el=w.el;if(!el){el=w.st.bau(w.h);E.append(el);ausschnitte(el);}else E.append(el);
+    if(!gleich)el.classList.add("auf");el._seit=performance.now()-(gleich?1800:0);el.dataset.stelle=w.st.id;z.el=el;z.sig=sig;z.geste=Date.now()+zufall(...GESTE_ALLE(w.st.id));
+    if(w.st.tut)w.st.tut(el,gleich?.2:1.8).catch(()=>{}).then(()=>{if(z.el===el){tat=null;window.kzBald();}});}
+  z.x=w.x;z.y=w.y;z.K=w.K;z.tut=w.st.tut?tat:null;
+  z.el._st=w.st;z.el._wirt=w.st.wirt||null;   // dieselbe Figur kann an einem anderen Kasten sitzen (gleiche Stelle, anderer Platz)
   z.el.style.left=(w.x-o.left).toFixed(1)+"px";z.el.style.top=(w.y-o.top).toFixed(1)+"px";
   ausrichten(z.el);
+}
+/* ----- Bewegung: kleine Abläufe, von Hand angestoßen (ein Bild je Schritt nur, solange sie laufen) ----- */
+const RUHIG=matchMedia("(prefers-reduced-motion:reduce)"), zufall=(a,b)=>a+Math.random()*(b-a), pause=s=>new Promise(r=>setTimeout(r,s*1000));
+// f(weich 0…1, gerade 0…1) über s Sekunden; bricht ab (wirft), sobald die Figur geht
+const lauf=(el,s,f)=>new Promise((ok,nein)=>{const t0=performance.now(), g=()=>{if(!el.isConnected||el.classList.contains("ab"))return nein(new Error("weg"));
+  const u=Math.min(1,(performance.now()-t0)/s/1000);f(u*u*(3-2*u),u);u<1?requestAnimationFrame(g):ok();};g();});
+const hin=u=>Math.sin(u*Math.PI);   // hin und zurück
+// frisst: Körper samt Ausschnitt des Himmels zum Napf neigen (u 0…1, w: kaut)
+function neigen(g,u,w=0){
+  for(const d of g.children){const f=d._f, l=d.querySelector(".leib");if(!l)continue;
+    l.setAttribute("transform",`translate(${(-20*u).toFixed(2)} ${w.toFixed(2)}) rotate(${(-21*u).toFixed(2)} 100 124)`);
+    for(const k of d.querySelectorAll(':scope>.kzf[data-art="k"]')){k.style.transformOrigin=`${((100-f.vx)*f.s).toFixed(1)}px ${((124-f.vy)*f.s).toFixed(1)}px`;k.style.transform=`translate(${(-20*u*f.s).toFixed(2)}px,${(w*f.s).toFixed(2)}px) rotate(${(-21*u).toFixed(2)}deg)`;}}
+}
+async function fressen(el,nach){
+  if(RUHIG.matches)return pause(4);
+  const fu=el.querySelector(".futter"), kr=el.querySelector(".kruemel"), le=el.querySelector(".leckt"), voll=u=>fu.setAttribute("transform",`translate(0 ${(20*(1-u)).toFixed(1)})`);
+  await pause(nach);await lauf(el,.4,u=>neigen(el,u));kr.setAttribute("opacity","1");
+  for(let i=0;i<6;i++)await lauf(el,.34,(_,u)=>{neigen(el,1,hin(u)*4);voll(1-(i+u)/6);
+    [...kr.children].forEach((k,j)=>k.setAttribute("transform",`translate(${(-32+(j-1)*(8+18*u)).toFixed(1)} ${(92-22*hin(u*.8)+18*u*u).toFixed(1)})`));});
+  kr.setAttribute("opacity","0");await lauf(el,.4,u=>neigen(el,1-u));le.setAttribute("opacity","1");
+  for(let i=0;i<2;i++)await lauf(el,.6,(_,u)=>le.setAttribute("transform",`translate(${(-11*Math.cos(u*Math.PI)).toFixed(1)} ${(-4*hin(u)).toFixed(1)})`));
+  le.setAttribute("opacity","0");await pause(1.1);
+}
+async function pfoteHeben(el,nach){
+  if(RUHIG.matches)return pause(4);
+  const g=el.querySelector(".gib"), a=g.querySelector(".gib-a"), p=g.querySelector(".gib-p"), f=g.querySelector(".gib-f"), setz=(u,w)=>{const [d,t]=GIB(u,w);a.setAttribute("d",d);p.setAttribute("transform",t);f.setAttribute("opacity",u>.92?"1":"0");};
+  g.setAttribute("opacity","0");setz(0);await pause(nach);g.setAttribute("opacity","1");
+  await lauf(el,.28,u=>setz(u));for(let i=0;i<3;i++)await lauf(el,.4,(_,u)=>setz(1,Math.sin(u*2*Math.PI)*7));
+  await pause(.8);await lauf(el,.3,u=>setz(1-u));g.setAttribute("opacity","0");await pause(.3);
+}
+/* Leben: ein Zeitgeber mit unregelmäßigem Abstand, solange eine Figur steht und die Seite zu sehen ist */
+const GESTE_ALLE=id=>/^feierabend/.test(id)?[25e3,70e3]:[3*60e3,7*60e3];   // ms bis zur nächsten Geste
+const BLICKE={los:["#fokus h1","#clock"],spaet:["#fokus-kacheln","#clock"],stoerung:["#warnung","#fokus h1"],futter:[[-1,.5]],regen:["#pill-rain","#wx-jetzt"],lupe:["#pill-daten","#pill-selbst"],fenster:["#pill-fenster"]};
+let lebt=0;
+const sichtbarJetzt=()=>!document.hidden&&!RUHIG.matches&&($("#night")?.hidden??true)&&(Z.k.el||Z.p.el);
+function leben(){if(!lebt&&sichtbarJetzt())lebt=setTimeout(()=>{lebt=0;if(!sichtbarJetzt())return;try{regt();}catch(e){console.warn("Katzinger:",e&&e.message);}leben();},zufall(1500,5200));}
+const steht=z=>!!z.el&&z.el.isConnected&&performance.now()-z.el._seit>1800;
+function regt(){
+  const F=[Z.k,Z.p].filter(steht);if(!F.length)return;
+  for(const z of F)if(Date.now()>=z.geste){z.geste=Date.now()+zufall(...GESTE_ALLE(z.el.dataset.stelle));geste(z).catch(()=>{});return;}
+  const A=F.flatMap(z=>[...z.el.querySelectorAll(".aug")]).filter(a=>a.querySelector("circle[fill]"));   // geschlossene und lachende Augen blinzeln nicht
+  if(A.length)blinzeln(A[Math.floor(Math.random()*A.length)]);
+  if(steht(Z.k)&&!tat&&Math.random()<.35)schauen(Z.k);
+}
+// kurz, doppelt oder langsam
+function blinzeln(a){
+  const zu=(ms,nach=0)=>a.animate([{transform:"scaleY(1)"},{transform:"scaleY(.1)"},{transform:"scaleY(1)"}],{duration:ms,delay:nach,easing:"ease-in-out"}), w=Math.random();
+  if(w<.22){zu(140);zu(140,240);}else if(w<.42)zu(950);else zu(140);
+}
+// schaut kurz zu etwas hin (Pupillen und ein wenig das Gesicht), nach gut 2 s wieder wie gezeichnet
+function schauen(z){
+  const el=z.el, g=el.querySelector(".ges"), P=g?[...g.querySelectorAll(".aug circle[fill]")]:[];if(!P.length)return;
+  const L=(BLICKE[el.dataset.stelle]||["#fokus h1","#clock","#zeitleiste"]).filter(q=>typeof q!=="string"||da($(q)));if(!L.length)return;
+  let q=L[Math.floor(Math.random()*L.length)];
+  if(typeof q==="string"){const a=R(g), b=R($(q)), x=(b.left+b.right-a.left-a.right)/2, y=(b.top+b.bottom-a.top-a.bottom)/2, l=Math.hypot(x,y)||1;q=[x/l,y/l];}
+  const bl=el.firstElementChild._f?.bl||[0,0];
+  for(const c of P)c.style.transform=`translate(${(q[0]*5-bl[0]*3).toFixed(1)}px,${(q[1]*4-bl[1]*3).toFixed(1)}px)`;
+  if(!/klo|lupe/.test(el.dataset.stelle))g.style.transform=`translate(${(q[0]*3).toFixed(1)}px,${(q[1]*2).toFixed(1)}px)`;   // Pfote auf der Nase bzw. Glas vor dem Auge
+  setTimeout(()=>{for(const c of [...P,g])c.style.transform="";},zufall(1800,2800));
+}
+// ist um die Figur noch so viel Platz (Einheiten der Zeichnung nach links und oben)?
+function luft(z,links,oben){
+  const sec=$(".s-start"), s=z.el.firstElementChild._f.s, st=z.el._st;if(!sec||!st)return false;
+  return passt(z.K.map(k=>({...k,l:k.l-links*s,t:k.t-oben*s})),z.x,z.y,hindernisse(sec),{l:0,t:0,r:innerWidth,b:innerHeight},st.frei||[]);
+}
+// kleine Geste in Ruhe: Ohr zuckt; im Liegen auch gähnen oder eine Pfote strecken (art: nur zum Prüfen); auf dem Rücken strampeln
+async function geste(z,art){
+  const el=z.el, id=el.dataset.stelle, NS="http://www.w3.org/2000/svg", dazu=(e,html)=>{const g=document.createElementNS(NS,"g");g.innerHTML=html;e.append(g);return g;};
+  if(id==="feierabend"){const b=el.querySelector(".bauch"), zn=el.querySelector(".zehen");
+    return lauf(el,2.4,(_,u)=>{const [d,t]=ruecken([0,1,2,3].map(i=>Math.sin(u*Math.PI*6+i*1.7)*9*hin(u)));b.setAttribute("d",d);zn.setAttribute("d",t);});}
+  const svg=el.querySelector("svg.p-lieg");
+  if(!svg){   // Umriss mit Kopf: linkes Ohr
+    const U=[...el.querySelectorAll(".koer")].filter(k=>k.getAttribute("d").includes(KOPF));if(!U.length)return;
+    const k=U[Math.floor(Math.random()*U.length)], d=k.getAttribute("d");
+    for(let i=0;i<3;i++)await lauf(el,.13,(_,u)=>{const e=hin(u);k.setAttribute("d",d.replace(KOPF,`l${(4-6*e).toFixed(1)}-${(32-6*e).toFixed(1)} ${(24+6*e).toFixed(1)} ${(16-6*e).toFixed(1)}q24-8 48 0l24-16 4 32`));});
+    k.setAttribute("d",d);return;}
+  const k=svg.querySelector(".koer"), in_=svg.querySelector(".innen"), w=art||["ohr","gaehnt","pfote"][Math.floor(Math.random()*3)];
+  if(w==="gaehnt"&&luft(z,0,18)){
+    const zz=svg.querySelector(".zzz"), auf=[svg.querySelector(".lider"),svg.querySelector(".nase"),svg.querySelector(".deko")].filter(Boolean), dk=auf.map(e=>e.getAttribute("transform")||"");
+    const m=dazu(in_,'<path d="M52 89q10-5 20 0q2 15-10 15t-10-15z" fill="#7d2f46" stroke="currentColor"/><path d="M57 100q5-6 10 0q-2 3.5-5 3.5t-5-3.5z" fill="#ff9db5" stroke="none"/>');
+    const setz=u=>{m.setAttribute("transform",`translate(62 77) scale(${(.2+.8*u).toFixed(2)} ${Math.max(.03,u).toFixed(2)}) translate(-62 -89)`);k.setAttribute("d",LIEG(.25*u,17*u));auf.forEach((e,i)=>e.setAttribute("transform",`translate(0 ${(-17*u).toFixed(1)}) ${dk[i]}`));};
+    zz.style.visibility="hidden";await lauf(el,.7,setz);await pause(.8);await lauf(el,.45,u=>setz(1-u));
+    m.remove();zz.removeAttribute("style");k.setAttribute("d",LIEG());auf.forEach((e,i)=>dk[i]?e.setAttribute("transform",dk[i]):e.removeAttribute("transform"));return "gaehnt";}
+  if(w==="pfote"&&luft(z,34,0)){
+    const g=dazu(svg.querySelector(".fig"),"<path/><path/>"), setz=u=>{const x=24-24*u;g.children[0].setAttribute("d",`M24 81H${x.toFixed(1)}a7.5 7.5 0 0 0 0 15H24`);g.children[1].setAttribute("d",u>.6?`M${(x-3).toFixed(1)} 86h5M${(x-3).toFixed(1)} 91h5`:"");g.setAttribute("opacity",Math.min(1,u*5).toFixed(2));};
+    await lauf(el,.8,setz);await pause(.4);await lauf(el,.25,(_,u)=>setz(1+.12*hin(u)));await pause(.8);await lauf(el,.7,u=>setz(1-u));g.remove();return "pfote";}
+  for(let i=0;i<3;i++)await lauf(el,.13,(_,u)=>k.setAttribute("d",LIEG(hin(u))));
+  k.setAttribute("d",LIEG());return "ohr";
 }
 // Nachtanzeige: schläft auf der letzten Ziffer der Uhr (matt wie die Uhr, ohne Bewegung) · Silvesternacht (bis 1 Uhr): sitzt wach
 // mit Wunderkerze mitten auf der letzten Ziffer · Vollmond (±1 Tag): der Mond steht über ihm (in der Silvesternacht zusätzlich)
@@ -643,19 +815,25 @@ function zeigen(){
   try{
     const sec=$(".s-start"), nt=$("#night"), nacht=!!nt&&!nt.hidden;
     nachtFigur(nacht);
-    if(!sec||sec.hidden||nacht||typeof abgemeldet!=="undefined"&&abgemeldet||!matchMedia("(min-width:700px)").matches){weg(Z.p);weg(Z.k);return;}
+    if(!sec||sec.hidden||nacht||typeof abgemeldet!=="undefined"&&abgemeldet||!matchMedia("(min-width:700px)").matches){weg(Z.p,true);weg(Z.k,true);return;}
     let L=lage;if(!L)try{L=lage=lageJetzt();}catch{}
     try{heuteDeko=dekoHeute(L);}catch{heuteDeko=null;}
     const E=schicht(sec), s=R(sec), G={l:s.left+2,t:Math.max(0,s.top)+2,r:Math.min(s.right,innerWidth)-2,b:Math.min(s.bottom,innerHeight)-2};
     const H=hindernisse(sec);
     const p=waehle(paarStellen(L),H,G,E);setze(Z.p,p,E);
     if(p)for(const k of p.K)H.push({l:p.x+k.l,t:p.y+k.t,r:p.x+k.r,b:p.y+k.b,el:null});   // Katzinger setzt sich nicht auf die zwei
-    setze(Z.k,waehle(katzingerStellen(L,!!p&&!!L.werwo.tage[0].frei),H,G,E),E);
+    // die kurze Reaktion auf einen Tipp läuft an ihrem Platz zu Ende
+    if(tat&&Z.k.tut===tat&&Z.k.el&&Z.k.el.isConnected)ausrichten(Z.k.el);
+    else setze(Z.k,waehle(katzingerStellen(L,!!p&&!!L.werwo.tage[0].frei),H,G,E),E);
+    leben();
   }catch(e){console.warn("Katzinger:",e&&e.message);}
   window.kzBald.ms=performance.now()-t0;   // Dauer des Durchlaufs, zum Nachsehen
 }
 // nach jedem Zeichnen der Übersicht (app/uebersicht.js übergibt die Lage), bei neuer Größe und wenn ein Kasten wächst oder schrumpft
 window.kzBald=L=>{if(L)lage=L;if(!bald)bald=requestAnimationFrame(zeigen);};
+window.kzBald.geste=art=>steht(Z.k)?geste(Z.k,art).catch(()=>null):null;window.kzBald.schauen=()=>{if(steht(Z.k))schauen(Z.k);};   // zum Prüfen und Vorführen
+// eben hier getippt: „aufgabe“ abgehakt bzw. „futter“ eingetragen – kurze Reaktion, wenn dafür Platz ist (spätestens nach 12 s vorbei)
+window.kzTat=art=>{if(art!=="aufgabe"&&art!=="futter")return;const t=tat={art,bis:Date.now()+12e3};window.kzBald();setTimeout(()=>{if(tat===t){tat=null;window.kzBald();}},12e3);};
 addEventListener("resize",()=>window.kzBald());
 addEventListener("scroll",()=>{ausrichten(Z.p.el);ausrichten(Z.k.el);},{passive:true});
 // ein Kasten, der mit Bewegung erscheint (Zettel), steht erst danach an seinem Platz (vorher misst er kleiner): dann neu messen

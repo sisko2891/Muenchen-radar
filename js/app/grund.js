@@ -104,6 +104,8 @@ const setzT=(sel,v)=>{const e=$(sel);if(e&&e.textContent!==v)e.textContent=v;};
 var seite="start", uebBereit=false;   // gezeigte Seite (Router: Teil „seiten“) · Übersicht erst zeichnen, wenn das Skript ganz geladen ist
 // Katzinger, der Hausgeist (js/katzinger.js): nach jedem Zeichnen neu setzen – er sucht sich selbst eine freie Stelle
 const katzinger=L=>{try{if(typeof kzBald==="function")kzBald(L);}catch{}};
+// … und seine kurze Reaktion auf einen Tipp hier: „aufgabe“ erledigt (hebt die Pfote) bzw. „futter“ eingetragen (frisst)
+const katzingerTat=art=>{try{if(typeof kzTat==="function")kzTat(art);}catch{}};
 
 /* ---------- Uhr (rechte Spalte der Übersicht), Datum im Kopf von „Heute“ ---------- */
 const F_LANG=new Intl.DateTimeFormat("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"});

@@ -76,7 +76,7 @@ async function hhErledigt(id){
   const a=hhListe.find(x=>x.id===id);if(!a||hhBusy[id])return;
   hhBusy[id]=true;setTimeout(()=>{delete hhBusy[id];hhZeigen();},3000);hhZeigen();
   if(navigator.vibrate)navigator.vibrate(20);
-  try{await hhSenden({aktion:"erledigt",id});toast(`„${a.name}“ erledigt`,()=>hhSenden({aktion:"zurueck",id}));}
+  try{await hhSenden({aktion:"erledigt",id});katzingerTat("aufgabe");toast(`„${a.name}“ erledigt`,()=>hhSenden({aktion:"zurueck",id}));}
   catch(e){toast("Nicht gespeichert: "+errTxt(e));}
 }
 // ---- Fenster „Hinweis“: Stand, Hinweistext, Link ----
