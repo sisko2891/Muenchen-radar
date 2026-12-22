@@ -152,6 +152,18 @@ function zlRand(e){
   // beim Blättern Katzinger erst setzen, wenn es ruht (sonst ein voller Lauf je Bild – ruckelt auf dem iPad)
   if(e?.type==="scroll"){clearTimeout(zlRand.t);zlRand.t=setTimeout(katzinger,150);}else katzinger();
 }
+// Silhouette hinter der Übersicht (#stadt, index.html): Türme und Kirchen nur dort, wo nichts darüber liegt – rechts unter dem letzten Kasten der
+// Spalte („Zuhause“ selbst reicht bis ganz unten: sein Inhalt zählt), links unter dem letzten Knopf der Leiste. Wird es eng, werden sie kleiner; unter gut der Hälfte fallen sie weg (Größe 0).
+const STADT_RECHTS=":scope>:not(.zuhause),.zuhause>*";
+function stadtPassen(){
+  const st=$("#stadt"), re=$(".rechts");if(!re.clientHeight||getComputedStyle(st).display==="none")return;   // andere Seite, Handy
+  const unten=l=>Math.max(0,...[...l].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom+scrollY));
+  const setze=(k,frei,h,max)=>{const g=Math.min(max,frei/h), v=g<.55?"0":g.toFixed(3);if(st.style.getPropertyValue(k)!==v)st.style.setProperty(k,v);};
+  setze("--st-r",innerHeight-unten(re.querySelectorAll(STADT_RECHTS))-14,176,re.clientWidth/330);
+  setze("--st-o",innerHeight-unten($("#nav").querySelectorAll("a"))-10,246,1);
+}
+// passt sich an, sobald rechts etwas kommt, geht oder größer wird, sich das Fenster ändert oder die Übersicht wieder zu sehen ist
+if(window.ResizeObserver&&$("#stadt")){const b=new ResizeObserver(stadtPassen);for(const e of [$(".rechts"),$("#nav"),...$(".rechts").querySelectorAll(STADT_RECHTS)])b.observe(e);}
 binde("#zeitleiste","scroll",zlRand,{passive:true});binde("#tageskarten","scroll",zlRand,{passive:true});addEventListener("resize",zlRand);
 document.fonts?.ready?.then(zlRand).catch(()=>{});
 // PIN-Kachel: auf der Dienst-Seite gleich ins PIN-Feld
