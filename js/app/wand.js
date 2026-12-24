@@ -82,7 +82,9 @@ function renderNight(){
   const it=(l,b,sub)=>`<div class="nt-it"><small>${l}</small><b>${b}</b>${sub?`<span>${sub}</span>`:""}</div>`;
   const rows=[];
   if(typeof wxState!=="undefined"&&wxState){const w=wxState;
-    rows.push(it("Wetter",`${ico(w.code,w.day,WMO[w.code])}${w.temp}°`,w.morgen?`Morgen ${w.morgen.max}° / ${w.morgen.min}°${w.morgen.pp>=30?` · Regen ${w.morgen.pp} %`:""}`:""));}
+    // vor Mittag (nach Mitternacht) zählt der angebrochene Tag: „Heute“ statt „Morgen“; das Datum entscheidet, nicht der Platz in der Vorhersage
+    const vm=bMin(Date.now())<720, dy=wxDaily, i=dy?.time?dy.time.indexOf(vm?berlinDay():dnPlus(berlinDay(),1)):-1, pp=i<0?0:dy.precipitation_probability_max?.[i]||0;
+    rows.push(it("Wetter",`${ico(w.code,w.day,WMO[w.code])}${w.temp}°`,i<0?"":`${vm?"Heute":"Morgen"} ${Math.round(dy.temperature_2m_max[i])}° / ${Math.round(dy.temperature_2m_min[i])}°${pp>=30?` · Regen ${pp} %`:""}`));}
   const now=Date.now();
   const frisch=typeof deps!=="undefined"&&(now-depsOk<6*60000||depsSoll);   // nachts wird alle 2 min abgerufen: älter als 6 min gilt als veraltet
   const d=(frisch?deps:[]).filter(x=>!WEST.test(x.destination)&&!x.cancelled&&(x.realtimeDepartureTime||x.plannedDepartureTime)>now)[0];
@@ -93,7 +95,7 @@ function renderNight(){
   if(dienstDaten()){
     const n=dnOhnePause(dnGilt(dienstDaten().eintraege)).filter(e=>e.von).map(e=>({e,start:new Date(berlinMs(e.d,e.von))})).filter(x=>x.start.getTime()>now).sort((a,b)=>a.start-b.start)[0];
     if(n){const k=Math.round((new Date(n.e.d+"T12:00:00")-new Date(berlinDay()+"T12:00:00"))/864e5);
-      const tag=k===0?"Heute":k===1?"Morgen":new Date(n.e.d+"T12:00:00").toLocaleDateString("de-DE",{weekday:"long"});
+      const tag=k===0?"Heute":k===1&&bMin(now)>=720?"Morgen":new Date(n.e.d+"T12:00:00").toLocaleDateString("de-DE",{weekday:"long"});
       rows.push(it("Nächster Dienst",`${esc(n.e.von)}–${esc(n.e.bis||"")}`,tag));}
   }
   const h=rows.join(""), el=$("#nt-rows");if(el&&el._html!==h){el.innerHTML=h;el._html=h;}   // alle 10 s: nur bei Änderung neu aufbauen

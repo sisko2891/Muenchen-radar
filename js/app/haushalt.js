@@ -34,7 +34,7 @@ const hhRing=p=>`<svg class="hh-ring" viewBox="0 0 24 24" aria-hidden="true"><ci
 // steht (in der Zeitleiste steht er in der Zeitspalte)
 function hhText(name,k,namen,ring=true){
   return `<button type="button" class="hh-t" data-hh-info="${esc(k.id)}" aria-haspopup="dialog"><b>${ring?hhRing(k.p):""}<span>${esc(name)}</span></b>`
-    +`<small><span class="hh-f">${esc(k.txt)}</span> · ${k.dran?werMit(k.dran,namen)+" ist dran":esc(hhAlle(k.tage))}${k.info?" · Hinweis ›":""}</small></button>`;
+    +`<small><span class="hh-f">${esc(ring?k.txt:k.txt.replace(/ (fällig|erledigt)$/,""))}</span> · ${k.dran?werMit(k.dran,namen)+(ring?" ist dran":""):esc(hhAlle(k.tage))}${k.info?(ring?" · Hinweis ›":" ›"):""}</small></button>`;
 }
 const hhHaken=(id,name)=>`<button type="button" class="hh-ok" data-hh-ok="${esc(id)}" aria-label="${esc(name)}: erledigt"${hhBusy[id]?" disabled":""}>✓</button>`;
 function hhKasten(){

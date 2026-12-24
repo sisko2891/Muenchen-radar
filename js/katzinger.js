@@ -560,12 +560,12 @@ function katzingerStellen(L,paarDa){
   if(rh&&bisLos<=LOS_VOR&&bisLos>=-LOS_NACH){const bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"los",bl:[-1,-1],fuell:true,...x})]);
     S.push({id:"los",gr:[84,66,52],frei:[hb],bau,pl:h=>reihe(rh.left+70*h/84,rh.right-110*h/84,rh.top+1,20)});
     innen("los",hb,[56,44,36],bau);}
-  // S4 verspätet: auf der Kante von „Heute“ – mit Abfahrtszeile rechts daneben, mit der einzelnen Kachel (tagsüber) von links an
+  // S4 verspätet: auf der Kante von „Heute“ rechts neben der Abfahrtszeile, sonst unten rechts darin (tagsüber ab +5 min: L.s4z.kz)
   const az=$("#fokus-kacheln .abf-z"), ks=L&&Array.isArray(L.kacheln)?L.kacheln:[];
-  const zeile=da(az)&&ks.some(x=>x&&x.f&&(x.f.aus||x.f.kurz||x.f.sp>=3)), kachel=!zeile&&ks.some(x=>x&&!x.f&&x.kz);
-  if(rh&&(zeile||kachel)){
-    const ende=zeile?Math.max(...[...az.children].map(e=>R(e).right)):-Infinity;
-    S.push({id:"spaet",gr:[84,66,52],frei:[hb],bau:h=>gruppe([teil("sitz",0,0,{h,st:"genervt",bl:[-1,0],fuell:true})]),pl:h=>reihe(Math.max(rh.left+70*h/84,ende+24+62*h/84),rh.right-90*h/84,rh.top+1,20)});}
+  if(rh&&da(az)&&(L?.s4z?L.s4z.kz:ks.some(x=>x&&x.f&&(x.f.aus||x.f.kurz||x.f.sp>=3)))){
+    const ende=Math.max(...[...az.children].map(e=>R(e).right)), bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"genervt",bl:[-1,0],fuell:true,...x})]);
+    S.push({id:"spaet",gr:[84,66,52],frei:[hb],bau,pl:h=>reihe(Math.max(rh.left+70*h/84,ende+24+62*h/84),rh.right-90*h/84,rh.top+1,20)});
+    innen("spaet",hb,[56,44,36],bau);}
   // neu – Störung: rotes Unwetterband (steht nur bei einer amtlichen Unwetterwarnung auf der Übersicht; orange steht als Hinweis unter
   // der Uhr) oder S4 gestört im Fokus (rotes „… gestört“, app/lage.js s4Stoerung): steht mit blauer Rundumleuchte daneben. Band und Fokus
   // stehen oben in der Mitte, über dem Band ist kein Platz – auf der Oberkante von „Heute“, von links gesucht (gleich rechts neben

@@ -11,8 +11,8 @@ const tab = r => `#nav a[data-p="${r}"]`;
 const auf = async (s, r) => { await s.tippe(tab(r)); await s.warte(r => document.documentElement.dataset.seite === r, { was: "Seite „" + r + "“ offen" }, r); await s.ruhe(); };
 const txt = (s, wahl) => s.js(w => { const e = document.querySelector(w); return e && e.getBoundingClientRect().height > 0 ? e.innerText.replace(/\s+/g, " ").trim() : null; }, wahl);
 const liste = (s, wahl) => s.js(w => [...document.querySelectorAll(w)].map(e => e.innerText.replace(/\s+/g, " ").trim()), wahl);
-const kachel = s => s.js(() => { const e = [...document.querySelectorAll("#fokus-kacheln .kachel")].find(e => e.textContent.includes("S4")); return e ? e.innerText.replace(/\s+/g, " ").trim() : null; });
-const S4KACHEL = '#fokus-kacheln .kachel[href="#s4"]';
+const kachel = s => s.js(() => { const e = document.querySelector("#fokus-kacheln .abf-z:has(> .abf-l)"); return e ? e.innerText.replace(/\s+/g, " ").trim() : null; });
+const S4KACHEL = '#fokus-kacheln .abf-l';
 // Stimmung der Katzinger-Figur auf der Übersicht (ungeduldig = „genervt“), wartet, bis eine Figur steht
 const figur = async s => { await s.warte(() => document.querySelector("#kz .kzg:not(.ab) svg.kz"), { was: "Katzinger" }); await s.zeit(500);
   return s.js(() => [...document.querySelectorAll("#kz .kzg:not(.ab) svg.kz")].map(x => (x.getAttribute("class").match(/\bs-(\w+)/) || [])[1]).join(",")); };
@@ -90,7 +90,7 @@ async function lagen(p) {
       { punkt: "pünktlich", alarm: "Nächste S4 fährt nicht bis Marienplatz Endstation: Pasing · wieder durchgehend ab 11:15", stand: "Stand 10:30 · aktualisiert alle 30 s" }, [true, true, false]]);
   p.eq("Endet vorher: Kasten rot, „pünktlich“ nicht mehr grün", await s.js(() => [document.querySelector(".board-deps").classList.contains("alarm"), document.querySelector("#dep-punkt").classList.contains("ok")]), [true, false]);
   await auf(s, "start");
-  p.eq("Übersicht: Kachel S4 nennt die nächste durchgehende Fahrt und „Störung“", await kachel(s), "S4 → Innenstadt 11:15 Störung");
+  p.eq("Übersicht: die S4-Zeile nennt je Fahrt, wo sie endet, und die nächste durchgehende", await kachel(s), "S4 → Innenstadt 5′ 10:35 bis Pasing 25′ 10:55 bis Hbf 45′ 11:15");
   await s.zu();
   s = await mit([fahrt(u, 5, { cancelled: true }), fahrt(u, 25, { cancelled: true }), fahrt(u, 45, { cancelled: true }), fahrt(u, 65)]);
   p.eq("Drei Ausfälle am Stück: „S4 fällt aus“", await kopf(s), { punkt: "3 Ausfälle", alarm: "S4 fällt aus Die nächsten Züge Richtung Innenstadt entfallen.", stand: "Stand 10:30 · aktualisiert alle 30 s" });
@@ -143,7 +143,7 @@ async function meldungen(p) {
   p.eq("„Nur aktuell“: geplante Meldungen fallen weg, die Wahl wird gemerkt", [await liste(s, "#msgs summary"), await s.js(() => [document.querySelector("#msg-filter .chip").getAttribute("aria-pressed"), localStorage.getItem("msgFilter")])],
     [["JETZT bis 13.01. S4: Verspätungen wegen Weichenstörung in Pasing"], ["true", '{"now":true}']]);
   await auf(s, "start");
-  p.eq("Übersicht: Kachel S4 meldet die Störung", await kachel(s), "S4 → Innenstadt 10:35 Störung");
+  p.eq("Übersicht: die S4-Zeile meldet die Störung einmal, an der ersten Fahrt", await kachel(s), "S4 → Innenstadt 3′ 10:35 Störung 23′ 10:55");
   await s.zu();
   {                                                    // Takt 2 min: die volle Liste alle 30 min (bei 0, 30, 60), nicht erst nach 32
     const m = await p.seite({ hash: "s4", quellen: mvg(() => [fahrt(u, 5)], []) });
@@ -168,14 +168,14 @@ async function meldungen(p) {
 async function uebersicht(p) {
   const u = p.UHR;
   let s = await p.seite({ quellen: mvg(() => [fahrt(u, 5, { delayInMinutes: 4 }), fahrt(u, 25)]) });
-  p.eq("Übersicht tagsüber: Kachel S4 mit der nächsten Abfahrt und Verspätung", await kachel(s), "S4 → Innenstadt 10:39 +4 min");
+  p.eq("Übersicht tagsüber: S4 als flache Zeile mit den nächsten Abfahrten und Verspätung", await kachel(s), "S4 → Innenstadt 9′ 10:35 +4 25′ 10:55");
   p.eq("Kachel +4 min: Katzinger bleibt ruhig", await figur(s), "ruhig");
   await s.tippe(S4KACHEL);
   await s.warte(() => document.documentElement.dataset.seite === "s4", { was: "S4 offen" });
   p.eq("Übersicht: Tipp auf die Kachel öffnet „S4“", await s.js(() => location.hash), "#s4");
   await s.zu();
-  for (const [name, ab, text] of [["+5 min", [fahrt(u, 5, { delayInMinutes: 5 }), fahrt(u, 25)], "S4 → Innenstadt 10:40 +5 min"],
-    ["nächste fällt aus", [fahrt(u, 5, { cancelled: true }), fahrt(u, 25)], "S4 → Innenstadt 10:55 Störung"],
+  for (const [name, ab, text] of [["+5 min", [fahrt(u, 5, { delayInMinutes: 5 }), fahrt(u, 25)], "S4 → Innenstadt 10′ 10:35 +5 25′ 10:55"],
+    ["nächste fällt aus", [fahrt(u, 5, { cancelled: true }), fahrt(u, 25)], "S4 → Innenstadt 10:35 fällt aus 25′ 10:55"],
     ["nächste endet vorher", [fahrt(u, 5, { destination: "Pasing" }), fahrt(u, 25, { destination: "Pasing" })], null]]) {
     s = await p.seite({ quellen: mvg(() => ab) });
     if (text) p.eq(`Kachel ${name}: Text`, await kachel(s), text);
@@ -183,11 +183,19 @@ async function uebersicht(p) {
     await s.zu();
   }
   s = await p.seite({ quellen: mvg(() => [fahrt(u, 5), fahrt(u, 25)]) });
-  p.eq("Übersicht: ohne Störung „keine Störung“", await kachel(s), "S4 → Innenstadt 10:35 keine Störung");
+  p.eq("Übersicht: ohne Störung nur die Zeiten", await kachel(s), "S4 → Innenstadt 5′ 10:35 25′ 10:55");
   p.eq("Kachel pünktlich: Katzinger ruhig", await figur(s), "ruhig");
   s.quellen.unshift([DEP, () => []]);
   await s.zeit(31 * SEK);
-  p.eq("Übersicht: die MVG nennt keine Fahrt (Betriebsruhe) – „keine Abfahrt in Sicht“", await kachel(s), "S4 → Innenstadt – keine Abfahrt in Sicht");
+  p.eq("Übersicht: die MVG nennt keine Fahrt (Betriebsruhe) – „keine Abfahrt in Sicht“", await kachel(s), "S4 → Innenstadt keine Abfahrt in Sicht");
+  await s.zu();
+  // fährt erst die vierte bis zum Marienplatz durch, steht sie an dritter Stelle; Minuten und Uhrzeit für Vorleseprogramme als Satz
+  s = await p.seite({ quellen: mvg(() => [fahrt(u, 5, { cancelled: true }), fahrt(u, 25, { destination: "Pasing" }), fahrt(u, 45, { destination: "Pasing" }), fahrt(u, 65), fahrt(u, 85)]) });
+  p.eq("S4-Zeile: die nächste durchgehende Fahrt ist immer dabei", [await kachel(s), await s.js(() => document.querySelector("#fokus-kacheln .abf:last-child").getAttribute("aria-label"))],
+    ["S4 → Innenstadt 10:35 fällt aus 25′ 10:55 bis Pasing 65′ 11:35", "S4 Ebersberg · 11:35: in 65 min, Gl. 2 · pünktlich"]);
+  await s.zu();
+  s = await p.seite({ quellen: mvg(() => [fahrt(u, 5), fahrt(u, 25, { delayInMinutes: 7 }), fahrt(u, 45, { cancelled: true })]) });
+  p.eq("S4-Zeile an der Wand: alles in einer Zeile, höchstens 48 px hoch", await s.js(() => { const r = document.querySelector("#fokus-kacheln .abf-z").getBoundingClientRect(); return [new Set([...document.querySelectorAll("#fokus-kacheln .abf")].map(e => Math.round(e.getBoundingClientRect().top))).size, r.height <= 48]; }), [1, true]);
   await s.zu();
   // morgens im Zeitfenster der Regeln (erfundene Zeiten, auf dem Gerät gemerkt): die S4 steht groß im Fokus – ohne PIN neutral benannt
   const frueh = Date.UTC(2027, 0, 13, 6, 10), regeln = { sieAb: "06:30", sieBis: "08:30" };
@@ -199,7 +207,7 @@ async function uebersicht(p) {
   p.eq("Morgens: ohne PIN steht nichts über Personen im Fokus", /sie|ihre|du\b/i.test(await txt(s, "#fokus")), false);
   await s.zu();
   s = await p.seite({ uhr: frueh + 3 * STD, speicher: { regeln }, quellen: mvg(() => [fahrt(frueh + 3 * STD, 6)]) });
-  p.eq("Nach dem Fenster: wieder die kleine Kachel", [await s.js(() => document.querySelector("#fokus").dataset.art), await kachel(s)], ["TAG", "S4 → Innenstadt 10:16 keine Störung"]);
+  p.eq("Nach dem Fenster: wieder die flache Zeile", [await s.js(() => document.querySelector("#fokus").dataset.art), await kachel(s)], ["TAG", "S4 → Innenstadt 6′ 10:16"]);
   await s.zu();
   s = await p.seite({ uhr: Date.UTC(2027, 0, 16, 6, 10), speicher: { regeln }, quellen: mvg(() => [fahrt(Date.UTC(2027, 0, 16, 6, 10), 6)]) });
   p.eq("Samstag im selben Zeitfenster: kein S4-Fokus", await s.js(() => document.querySelector("#fokus").dataset.art), "TAG");

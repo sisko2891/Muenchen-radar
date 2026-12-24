@@ -203,7 +203,7 @@ function saKarteHTML(){
       const a=d.automatik, plan=!besuch&&!!privData&&a.an&&!a.ruht&&a.geplant?a.geplant:null, bald=plan&&plan.von-jetzt<20*3600e3, m=mehr(d.letzte);
       f+=d.letzte?F(saWann(d.letzte.ende),"zuletzt"+(m?" · "+m:"")):F("noch keine","Reinigung bekannt");
       f+=plan?F(saWann(plan.von),"Automatik geplant",bald?"auto":""):!a.an?F("aus","Automatik"):besuch||a.ruht==="Besuch"?F("ruht","Automatik · Besuch")
-        :privData&&a.ruht&&(a.geplant||a.verdeckt)?F("wartet","Automatik · "+a.ruht):F("an","Automatik"+(!privData?"":a.verdeckt?" · Start geplant":" · kein Start geplant"));
+        :privData&&a.ruht&&(a.geplant||a.verdeckt)?F("Automatik wartet",a.ruht,"lang"):!privData?F("an","Automatik"):F(a.verdeckt?"Start geplant":"kein Start","Automatik an");
     }
     if(f)h+=`<div class="sa-ki">${f}</div>`;
   }

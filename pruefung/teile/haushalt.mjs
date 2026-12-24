@@ -162,6 +162,22 @@ export default async function (p) {
     await s.zu();
   }
 
+  // ---------- Übersicht: Aufgaben in „Heute“ kurz und in einer Zeile, nichts abgeschnitten; Futter/Klo mit langer Zeit einzeilig
+  {
+    const d = licht({ haushalt: liste(), futter: U - 125 * MIN, klo: U - 45 * MIN });
+    const s = await auf(p, d);
+    await tippe(s, '#nav a[data-p="start"]');
+    await s.warte(() => document.querySelectorAll("#zeitleiste .e.hh").length === 3, { was: "Aufgaben in „Heute“" });
+    p.eq("„Heute“: Aufgaben kurz – ohne „fällig“, „ist dran“ und „Hinweis“", await s.js(() => [...document.querySelectorAll("#zeitleiste .hh-t")].map(e => [...e.children].map(x => x.textContent.replace(/\s+/g, " ").trim()).join(" | "))),
+      ["Bad putzen | seit 3 Tagen · jede Woche", "Müll rausbringen | seit gestern · täglich", "Altglas wegbringen | noch nie · alle 2 Wochen ›"]);
+    p.eq("„Heute“ an der Wand: Name und Zusatz in einer Zeile", await s.js(() => [...document.querySelectorAll("#zeitleiste .hh-t")].map(e => { const [a, b] = [...e.children].map(x => x.getBoundingClientRect()); return b.top < a.bottom && b.left >= a.right; })), [true, true, true]);
+    for (const [b, h] of [[1180, 820], [1024, 768], [820, 1180], [390, 844], [360, 740]]) { await s.groesse(b, h); await bilder(s);
+      p.eq(`Übersicht ${b}×${h}: kein Text in „Heute“, S4-Zeile, Futter/Klo und Robby abgeschnitten, Futter/Klo einzeilig`, await s.js(() => [
+        [...document.querySelectorAll("#zeitleiste *, #fokus-kacheln *, #zuhause-pet .pk *, .sa-ki > div")].filter(e => e.clientWidth && getComputedStyle(e).display !== "inline" && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent),
+        [...document.querySelectorAll("#zuhause-pet .pk b")].map(e => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, r.getClientRects().length]; })]), [[], [["vor 2 h 05", 1], ["vor 45 min", 1]]]); }
+    await s.zu();
+  }
+
   // ---------- Aufgaben: Reihenfolge, Texte, abhaken, Hinweisfenster
   {
     const d = licht({ haushalt: liste(), futter: U - STD, klo: U - STD });

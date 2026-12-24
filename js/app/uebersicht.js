@@ -41,20 +41,22 @@ function fokusZeigen(L){
   // „[du]Alex · nächster Dienst“ bricht in schmalen Kacheln in 3 Zeilen um
   // läuft Musik, steht sie als letzte Kachel da (vor der Zeile der S4-Fahrten) – bei drei Kacheln statt der dritten (die
   // PIN-Kachel bleibt)
-  const s4=L.kacheln.filter(x=>x.f), ka=L.kacheln.filter(x=>!x.f);
+  const s4=L.s4z?L.s4z.z:L.kacheln.filter(x=>x.f), ka=L.kacheln.filter(x=>!x.f);
   const mk=muKachelHTML(), kl=mk&&ka.length>2?(ka[2].pin?[ka[0],ka[2]]:ka.slice(0,2)):ka;
   // S4-Fahrten als eine Zeile kleiner Abfahrten (statt drei hoher Kacheln): groß die Minuten, daneben die Planzeit und, was
   // abweicht („+2“ orange, „fällt aus“ bzw. „bis Pasing“ rot); die passende Fahrt grün umrandet. Gleis, Quelle und „auch …“
   // stehen einmal dahinter. Steht davor genau eine Kachel (beide müssen los: dein Auto; oder die Musik), rückt die Zeile neben sie (index.html).
-  let az="";
+  // Tagsüber (L.s4z) steht „S4 → Innenstadt“ davor, ohne Fahrten dahinter der Grund.
+  const lab=L.s4z?'<a class="abf-l" href="#s4">S4 → Innenstadt</a>':"";
+  let az=L.s4z?`<div class="abf-z">${lab}<small>${esc(L.s4z.leer)}</small></div>`:"";
   if(s4.length){
     const ohne=t=>String(t||"").replace(/\^\^/g,"");
-    const ab=s4.map(x=>{const f=x.f, w=f.aus?`<s>${esc(x.w)}</s>`:esc(x.w);
-      const i=f.aus?'<i class="ba">fällt aus</i>':f.kurz?`<i class="ba">bis ${esc(f.kurz)}</i>`:f.sp>0?`<i>+${f.sp}</i>`:"";
-      return `<a class="abf ${x.kl||""}" href="#s4" aria-label="${esc(`${x.o}: ${f.aus?"fällt aus":"in "+x.w.replace("′"," min")}${x.u&&!f.aus?", "+ohne(x.u):""}`)}"><b class="${x.wkl||""}">${w}</b><span>${esc(f.zeit)}</span>${i}</a>`;}).join("");
+    const ab=s4.map(x=>{const f=x.f, w=!f.aus?esc(x.w):L.s4z?esc(f.zeit):`<s>${esc(x.w)}</s>`;   // tagsüber: eine ausgefallene Fahrt nur mit ihrer Uhrzeit
+      const i=f.aus?'<i class="ba">fällt aus</i>':f.kurz?`<i class="ba">bis ${esc(f.kurz)}</i>`:(f.sp>0?`<i>+${f.sp}</i>`:"")+(f.stoer?'<i class="ba">Störung</i>':"");
+      return `<a class="abf ${x.kl||""}" href="#s4" aria-label="${esc(`${x.o}: ${f.aus?"fällt aus":"in "+x.w.replace("′"," min")}${x.u&&!f.aus?", "+ohne(x.u):""}${f.stoer?", Störung":""}`)}"><b class="${x.wkl||""}">${w}</b>${f.aus&&L.s4z?"":`<span>${esc(f.zeit)}</span>`}${i}</a>`;}).join("");
     const gl=[...new Set(s4.filter(x=>!x.f.aus&&x.f.gl).map(x=>x.f.gl))], auch=s4.map(x=>x.auch).filter(Boolean);
     const n=[gl.length===1?"Gl. "+gl[0]:"",s4.some(x=>x.f.db&&!x.f.aus)?"Quelle DB":"",s4.every(x=>x.f.aus||!x.f.rt)&&s4.some(x=>!x.f.aus)?"laut Fahrplan":"",...auch].filter(Boolean).join(" · ");
-    az=`<div class="abf-z">${ab}${n?`<small>${fett(n)}</small>`:""}</div>`;
+    az=`<div class="abf-z">${lab}${ab}${n?`<small>${fett(n)}</small>`:""}</div>`;
   }
   const kh=kl.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("")+mk+az;
   if(k._html!==kh){k.innerHTML=kh;k._html=kh;if(mk)muBilderSetzen();}
@@ -206,7 +208,7 @@ function zuhauseZeigen(){
   if(pz){pz.hidden=!petOk;
     if(petOk)for(const b of pz.querySelectorAll(".pk")){
       const a=b.dataset.art, x=petData[a], alt=x?Date.now()-x:Infinity, v=b.querySelector("b"), txt=petVor(x);
-      if(v&&v.textContent!==txt)v.textContent=txt;
+      if(v&&v.textContent!==txt){v.textContent=txt;v.classList.toggle("lang",txt.length>8);}
       b.classList.toggle("due",!x||(alt>PET_DUE[a]*3600e3&&alt<=PET_GRR*3600e3));b.classList.toggle("alt",!!x&&alt>PET_GRR*3600e3);
       const was=a==="futter"?"Futter":"Katzenklo", lab=`${was}: ${txt} – antippen: jetzt ${a==="futter"?"gefüttert":"gereinigt"}`;
       if(b.getAttribute("aria-label")!==lab)b.setAttribute("aria-label",lab);

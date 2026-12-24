@@ -182,7 +182,7 @@ export default async function (p) {
     // „Heute“ ganz oben (nichts im Fokus, die Termine laufen schon) und unten rechts voll: die zwei sitzen klein in der Kopfzeile –
     // auch dort mit Wunderkerzen (nicht mit Herz)
     s = await frei(am(2026, 12, 31, 23, 0), [[0, "Silvesterparty"], ...["Raclette bei den Nachbarn", "Bleigießen im Wohnzimmer", "Feuerwerk vorbereiten", "Anstoßen", "Spieleabend", "Kino Probefilm"]
-      .map((t, i) => [0, t, `21:${i}0`, "23:59"])], { breite: 1024, hoehe: 768 });
+      .map((t, i) => [0, t + " mit der ganzen Runde von nebenan", `21:${i}0`, "23:59"])], { breite: 1024, hoehe: 768 });
     p.eq("beide frei, 31.12. 23:00, kein Platz auf und in „Heute“: klein in der Kopfzeile mit Wunderkerzen", [await paarFig(s), await verdeckt(s)],
       ["frei-kopf-silvester [p-sitz s-silvester, p-sitz s-silvester]", []]);
     await s.zu();

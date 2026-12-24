@@ -122,7 +122,7 @@ export default async function (p) {
     let s = await frei(U, null, [["[p-sitz s-froh, p-sitz s-froh, kz]"], ["herz"]], "Vormittag: Paar mit Herz");
     p.eq("beide frei: Heute-Karte hebt es hervor", [await t(s, "#heute"), await s.js(() => [document.querySelector("#heute").classList.contains("gf"), document.querySelector("#heute-ft").textContent])],
       ["HEUTE Mittwoch, 13. Januar beide zu Hause Alex · frei Kim · frei 15:00 ☂ Regen beginnt 60 %", [true, "beide zu Hause"]]);
-    p.eq("beide frei: Fokus und Kacheln", [await t(s, "#fokus"), await t(s, "#fokus-kacheln")], ["", "S4 → Innenstadt – Abfahrten nicht abrufbar"]);   // die MVG ist in dieser Welt aus
+    p.eq("beide frei: Fokus und Kacheln", [await t(s, "#fokus"), await t(s, "#fokus-kacheln")], ["", "S4 → Innenstadt Abfahrten nicht abrufbar"]);   // die MVG ist in dieser Welt aus
     // Figuren hängen an der Übersicht: Besuch an → winkende Katze statt Paar (ohne PIN-Daten), siehe Besuchsmodus unten
     await s.js(() => { document.querySelector("#kz .kzg:not(.ab)").__selbe = true; }); await s.zeit(30e3);
     p.eq("Paar bleibt beim Neuzeichnen dasselbe", await s.js(() => [...document.querySelectorAll("#kz .kzg:not(.ab)")].map(g => g.__selbe === true)), [true]);
@@ -193,16 +193,16 @@ export default async function (p) {
     const s = await p.seite({ uhr: UL, quellen: [...d.quellen, ...w.quellen], speicher: angemeldet({ weg: true }) });
     await da(s); await s.zeit(3000); await s.warte(() => /31 min/.test(document.querySelector("#fokus-kacheln").textContent), { was: "Fahrzeit gemessen" });
     p.eq("über 60 min vor der Ankunft: gemessene Fahrzeit als Schätzung", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel"), await t(s, "#werwo")],
-      ["GLEICH LOS · SPÄTDIENST 13:42 Losfahren in 36 min ca. um 12:46", "Fahrzeit · Auto 31 min geschätzt · live ab 60 min vorher", "Alex · Spät 13:42–21:56 · los 12:46 Kim · Büro zurück ~17:40"]);
+      ["GLEICH LOS · SPÄTDIENST 13:42 Losfahren in 36 min ca. um 12:46", "Autofahrt 31 min geschätzt · live ab 60 min vorher", "Alex · Spät 13:42–21:56 · los 12:46 Kim · Büro zurück ~17:40"]);
     w.jetzt = UL + 10 * MIN; w.minuten = 37; w.stau = 9;
     await s.zeit(10 * MIN); await s.warte(() => /37 min/.test(document.querySelector("#fokus-kacheln").textContent), { was: "live" });
-    p.eq("im Fenster: live mit Stau, Abfahrt entsprechend früher", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel")], ["GLEICH LOS · SPÄTDIENST 13:42 Losfahren in 20 min um 12:40", "Fahrzeit · Auto 37 min davon 9 min Stau"]);
+    p.eq("im Fenster: live mit Stau, Abfahrt entsprechend früher", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel")], ["GLEICH LOS · SPÄTDIENST 13:42 Losfahren in 20 min um 12:40", "Autofahrt 37 min davon 9 min Stau"]);
     p.eq("Arbeitsweg: immer nur die Ankunftszeit gefragt", [...new Set(w.gesehen.map(x => x.pfad + x.suche))], ["/verkehr?ankunft=2027-01-14T12%3A17%3A00.000Z"]);
     p.eq("Arbeitsweg: nichts vom Weg außer Minuten steht in der Seite", await s.js(m => m.filter(x => document.documentElement.innerHTML.includes(x)), [WEG_PASS, "ankunft", "katzingers-weg"]), []);
     w.jetzt = UL + 32 * MIN; await s.zeit(22 * MIN);   // 12:42 Uhr
-    p.eq("Abfahrtszeit vorbei", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel")], ["GLEICH LOS · SPÄTDIENST 13:42 Jetzt losfahren! um 12:40", "Fahrzeit · Auto 37 min davon 9 min Stau"]);
+    p.eq("Abfahrtszeit vorbei", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel")], ["GLEICH LOS · SPÄTDIENST 13:42 Jetzt losfahren! um 12:40", "Autofahrt 37 min davon 9 min Stau"]);
     w.aus = true; await s.zeit(2 * MIN);
-    p.eq("Arbeitsweg fällt aus: zurück zur Schätzung, kein Absturz", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel")], ["GLEICH LOS · SPÄTDIENST 13:42 Jetzt losfahren! ca. um 12:40", "Fahrzeit · Auto 37 min geschätzt · live ab 60 min vorher"]);
+    p.eq("Arbeitsweg fällt aus: zurück zur Schätzung, kein Absturz", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel")], ["GLEICH LOS · SPÄTDIENST 13:42 Jetzt losfahren! ca. um 12:40", "Autofahrt 37 min geschätzt · live ab 60 min vorher"]);
     await s.zu();
   }
   {
@@ -212,7 +212,7 @@ export default async function (p) {
     const s = await p.seite({ uhr: UL, quellen: [...d.quellen, ...w.quellen], speicher: angemeldet({ weg: true }) });
     await da(s); await s.zeit(3000); await s.warte(() => localStorage.getItem("wegPass") === '""', { was: "Passwort verworfen" });
     p.eq("Arbeitsweg-Passwort falsch: Schätzung, Passwort vom Gerät entfernt", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel"), (await lager(s)).wegPass],
-      ["GLEICH LOS · SPÄTDIENST 13:42 Losfahren in 1 h 12 ca. um 12:42", "Fahrzeit · Auto 35 min geschätzt · live ab 60 min vorher", '""']);
+      ["GLEICH LOS · SPÄTDIENST 13:42 Losfahren in 1 h 12 ca. um 12:42", "Autofahrt 35 min geschätzt · live ab 60 min vorher", '""']);
     await s.zu();
   }
 
@@ -302,6 +302,13 @@ export default async function (p) {
 
   // ---------- Nachtanzeige
   {
+    const UM2 = U - 8.5 * H, d = speicher({ uhr: UM2, privat: dienste(UM2, [[0, "O"], [1, ...FRUEH]]), eigen: eigen(UM2) });   // Mittwoch 02:00 Uhr
+    const s = await p.seite({ uhr: UM2, quellen: d.quellen, speicher: angemeldet() });
+    await da(s); await s.zeit(11e3);
+    p.eq("02:00 Uhr: Dienst am Folgetag mit Wochentag statt „Morgen“", [await s.sichtbar("#night"), (await t(s, "#nt-rows")).replace(/^.*(?=NÄCHSTER DIENST)/, "")], [true, "NÄCHSTER DIENST 06:13–14:27 Donnerstag"]);
+    await s.zu();
+  }
+  {
     const UN = U + 11 * H + 40 * MIN;   // Mittwoch 22:10 Uhr; Nacht laut Regeln 22:15–06:45
     const d = speicher({ uhr: UN, privat: dienste(UN, [[0, ...FRUEH], [1, ...FRUEH], [2, "O"]]), kalender: termine(UN, [[1, "Zahnarzt", "08:00", "09:00"]]), eigen: eigen(UN) });
     const s = await p.seite({ uhr: UN, quellen: d.quellen, speicher: angemeldet({ kal: true }) });
@@ -309,6 +316,7 @@ export default async function (p) {
     p.eq("22:10 Uhr: noch keine Nachtanzeige", await s.sichtbar("#night"), false);
     await s.zeit(6 * MIN);
     p.eq("22:16 Uhr: Nachtanzeige", [await s.sichtbar("#night"), await t(s, "#nt-clock"), await t(s, "#nt-date"), (await t(s, "#nt-rows")).replace(/^.*(?=NÄCHSTER DIENST)/, "")], [true, "22:16", "MITTWOCH, 13. JANUAR", "NÄCHSTER DIENST 06:13–14:27 Morgen"]);
+    p.eq("vor Mitternacht: Wetter von morgen", (await t(s, "#nt-rows")).match(/(Heute|Morgen) -?\d+° \/ -?\d+°/)?.[0], "Morgen 2° / -4°");
     await s.warte(() => document.querySelector("#night .kzg"), { was: "Katze an der Nachtuhr" });
     p.eq("Nacht: Katze nur an der Uhr, keine auf der Übersicht", await katzen(s), ["Nacht: [p-lieg s-ruhig]"]);
     p.eq("Nacht: nichts Privates außer dem nächsten Dienst", await s.js(() => ["Alex", "Kim", "Zahnarzt", "Früh A"].filter(x => document.querySelector("#night").innerHTML.includes(x))), []);
@@ -354,6 +362,7 @@ export default async function (p) {
     const s = await p.seite({ uhr: UF, quellen: d.quellen, speicher: angemeldet() });
     await da(s); await s.zeit(11e3);
     p.eq("04:20 Uhr: Nacht, nächster Dienst heute", [await s.sichtbar("#night"), (await t(s, "#nt-rows")).replace(/^.*(?=NÄCHSTER DIENST)/, "")], [true, "NÄCHSTER DIENST 06:13–14:27 Heute"]);
+    p.eq("nach Mitternacht: Wetter von heute, nicht „Morgen“", (await t(s, "#nt-rows")).match(/(Heute|Morgen) -?\d+° \/ -?\d+°/)?.[0], "Heute 1° / -2°");
     await s.zeit(4 * MIN);
     p.eq("04:24 Uhr: 50 min vor der Abfahrt endet die Nacht", [await s.sichtbar("#night"), await t(s, "#fokus")], [false, "GLEICH LOS · FRÜHDIENST 06:13 Losfahren in 49 min ca. um 05:13"]);
     await s.zu();

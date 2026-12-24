@@ -1,7 +1,7 @@
 // ---------- js/app.js, Teil „lage“: Lage – was jetzt wichtig ist (Fokus, wer ist wo, S4-Störung, Nächste Tage) ----------
 /* ---------- Lage: Situationslogik für Fokus, Kacheln, „Wer ist wo“ (Heute, Nächste Tage) und Zeitleiste der Übersicht ----------
    Reine Funktionen (kein Seitenzugriff, mit festen Werten prüfbar): sieTag, dienstListe, wegZeiten, s4Stoerung,
-   lageBerechnen(jetzt, daten) → {art, fokus (null: nichts steht an), kacheln, wahl, bus, zeitleiste, werwo}. lageDaten(jetzt) sammelt dafür den Stand
+   lageBerechnen(jetzt, daten) → {art, fokus (null: nichts steht an), kacheln, s4z (S4 tagsüber), wahl, bus, zeitleiste, werwo}. lageDaten(jetzt) sammelt dafür den Stand
    der Seite – im Besuchsmodus ohne alles Private (Dienste, Termine, Homeoffice, Urlaub, Absenkung, ihr Status).
    Vorrang: DU_LOS (mit SIE_S4 = BEIDE) · SIE_S4 · HO_FRAGE · ABEND · TAG. */
 const bTag=ms=>F_TAG.format(new Date(ms));                                   // Kalendertag (München) eines Zeitpunkts
@@ -194,7 +194,7 @@ function lageBerechnen(jetzt,q){
     const t0=berlinMs(d,"00:00");if(dl.some(s=>s.d===d||(s.d<d&&s.b>t0)))return false;
     return !es.some(e=>e.gesperrt||dnAend(e))&&(es.length>0||d<=planEnde);};
   const beideDa=d=>mitPriv&&duDa(d)&&sieTag(d,qs).k!=="B";
-  let art="TAG", fokus, kacheln=[], wahl=null, bus=null;
+  let art="TAG", fokus, kacheln=[], s4z=null, wahl=null, bus=null;
   // ---- 1. DU_LOS / BEIDE
   if(duLos){
     const lm=mz(wz.los), vorbei=lm===0, beide=s4Fenster&&sieInfo;   // weniger als 30 s: „jetzt“ (sonst stünde „in 0 min“ da)
@@ -222,7 +222,7 @@ function lageBerechnen(jetzt,q){
         titel:vorbei?"**Jetzt losfahren!**":`Losfahren in **${dauerKurz(lm)}**`,
         // Fahrzeit (mit Stau) und Ankunft stehen in den Kacheln, Glätte im Warnband
         sub:`${wz.live?"":"ca. "}um ${fmtT(wz.los)}`};
-      kacheln=[{o:"Fahrzeit · Auto",w:`${wz.min} min`,u:wz.live?(wz.stau?`^^davon ${wz.stau} min Stau^^`:"Verkehr frei"):"geschätzt · live ab 60 min vorher",kl:"hl",wkl:wz.stau>=10?"late":"",ziel:"dienst"},
+      kacheln=[{o:"Autofahrt",w:`${wz.min} min`,u:wz.live?(wz.stau?`^^davon ${wz.stau} min Stau^^`:"Verkehr frei"):"geschätzt · live ab 60 min vorher",kl:"hl",wkl:wz.stau>=10?"late":"",ziel:"dienst"},
         {o:"Ankunft",w:fmtT(wz.ankunft),u:`Dienst ${naechster.e.von} · ${RG.wegVorlauf} min Puffer`,ziel:"dienst"}];
     }
   }
@@ -260,14 +260,16 @@ function lageBerechnen(jetzt,q){
   // kino, evs: Treffer der eigenen Merkliste von heute – Kino (mit Kino-Events) und Bergson; das ganze Programm steht unter „Freizeit“
   const kino=Array.isArray(q.kino)?q.kino:[], evs=Array.isArray(q.programm)?q.programm:[];
   const pSp=passend?Math.round(+passend.delayInMinutes||0):0;
-  // Enden alle nächsten S4 vor dem Marienplatz (Bauarbeiten, Sperrung der Stammstrecke), gibt es keine passende Fahrt: dann die
-  // nächste fahrende S4 mit „nur bis …“ (rot) statt nur „–“ und „Störung“; fallen alle aus, steht der Grund („S4 fällt aus“)
-  const kS4=()=>{
-    if(!passend&&kurzErste){const sp=Math.round(+kurzErste.delayInMinutes||0);
-      return {o:"S4 → Innenstadt",w:fmtT(depT(kurzErste)),u:[kurzBis(kurzErste),sp>0?`+${sp} min`:""].filter(Boolean).join(" · "),wkl:sp>0?"late":"",kl:"kurz",ziel:"s4",kz:true};}
-    // kz: Katzinger wird ungeduldig (katzinger.js) – nächste Fahrt fällt aus oder endet vorher, passende Fahrt ab +5 min
-    return {o:"S4 → Innenstadt",w:passend?fmtT(depT(passend)):"–",u:st?(passend?"Störung":rein(st.grund)||"Störung"):alarm?rein(alarm.t):passend?(pSp>0?`^^+${pSp} min^^`:nurPlan(passend)?"laut Fahrplan":"keine Störung")
-      :deps.ok&&Date.now()-deps.ok<180000?"keine Abfahrt in Sicht":deps.ok||deps.fehler?"Abfahrten nicht abrufbar":"Lade Abfahrten …",wkl:st?"rot":pSp>0?"late":"",ziel:"s4",kz:pSp>=5||zuege[0]?.cancelled===true};};
+  // Die S4 tagsüber: eine flache Zeile „S4 → Innenstadt“ mit den nächsten drei Fahrten (Zeichnung wie morgens, app/uebersicht.js fokusZeigen);
+  // fährt erst eine spätere durch bis zum Marienplatz, steht sie an dritter Stelle. „Störung“ steht einmal an der ersten fahrenden (Meldung zur
+  // S4 oder Stammstrecke – Ausfall, Verspätung und „bis Pasing“ zeigen die Fahrten selbst). Ohne Fahrten steht der Grund da.
+  // kz: Katzinger wird ungeduldig (katzinger.js) – nächste Fahrt fällt aus oder endet vorher, passende Fahrt ab +5 min
+  const s4Tags=()=>{
+    const z=zuege.slice(0,3);if(zuege.indexOf(passend)>2)z[2]=passend;
+    const erste=z.find(d=>!d.cancelled), stoer=!!st?.meldung||/Stammstrecke/.test(alarm?.t||"");
+    return {z:z.map(d=>{const k=s4Kachel(d);return {...k,kl:d.cancelled?"aus":"",f:{...k.f,gl:"",stoer:stoer&&d===erste}};}),
+      leer:z.length?"":st||alarm?rein(st?.grund||alarm.t)||"Störung":deps.ok&&Date.now()-deps.ok<180000?"keine Abfahrt in Sicht":deps.ok||deps.fehler?"Abfahrten nicht abrufbar":"Lade Abfahrten …",
+      kz:pSp>=5||zuege[0]?.cancelled===true||!!kurzErste};};
   // nächster Dienst nur, wenn er nicht schon unter „Heute“/„Nächste Tage“ steht (heute und 4 Tage) – z. B. nach dem Urlaub
   const kFern=()=>{if(!naechster||naechster.d<=dnPlus(heute,WW_TAGE-1))return null;
     return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};};
@@ -333,7 +335,7 @@ function lageBerechnen(jetzt,q){
         titel:s?`Heute **${kl(s.t)}**`:`**${WT_LANG[wd]}**, ${new Date(jetzt).toLocaleDateString("de-DE",{day:"numeric",month:"long",timeZone:"Europe/Berlin"})}`,
         sub:[s&&s.s&&s.s!=="trocken"?s.s:"",q.wx&&q.wx.heute?`heute ${q.wx.heute.max}° / ${q.wx.heute.min}°`:""].filter(Boolean).join(" · ")};
     }
-    kacheln=[pinKachel,kS4(),kFern(),kGemeinsam()].filter(Boolean).slice(0,3);
+    kacheln=[pinKachel,kFern(),kGemeinsam()];s4z=s4Tags();
   }
   /* ---- Wer ist wo: heute und die nächsten Tage (WW_TAGE), je Person eine Zeile – die eine Stelle der Übersicht für Dienst und
      Büro. Nur mit PIN-Daten und nie im Besuchsmodus (sonst null). Je Feld: k (Farbe), w (groß), s (klein, Liste).
@@ -459,7 +461,7 @@ function lageBerechnen(jetzt,q){
   // für Katzinger (js/katzinger.js), nur mit PIN und nie im Besuchsmodus: Losfahren zum nächsten Dienst; feier: wann der letzte Dienst
   // samt Heimweg vorbei war (nicht, solange einer läuft oder bei „krank“)
   const kz=!mitPriv?null:{los:wz?wz.los:null,feier:lauf||duArt(heute)==="krank"?null:dl.reduce((m,s)=>s.b<=jetzt?Math.max(m??0,wegZeiten(s,q.weg).heim):m,null)};
-  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),wahl,bus,zeitleiste,werwo,namen,kz,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
+  return {art,fokus,kacheln:kacheln.filter(Boolean).slice(0,3),s4z,wahl,bus,zeitleiste,werwo,namen,kz,tage:tageskarten(jetzt,q,mitPriv,qs,kinoZl)};
 }
 /* ---------- Nächste Tage (Übersicht, unter „Heute“): die nächsten vier Tage, je Tag eine Zeile ----------
    Für alle: Wochentag und Datum, Feiertag, Treffer der eigenen Merkliste (q.merk: Kino, Kino-Events und Bergson des Tages) und die Termine

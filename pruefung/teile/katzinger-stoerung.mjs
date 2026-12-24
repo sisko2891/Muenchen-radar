@@ -99,7 +99,7 @@ export default async function (p) {
         g.querySelectorAll(".blau path").length, g.querySelector(".blau").getAttribute("stroke"), g.querySelectorAll(".deko").length]; }),
     [true, true, true, 2, "#3d8bff", 0]);
   p.eq("Störung: die Strahlen blinken, links und rechts im Wechsel", [await bewegt(s, ".blau path"),
-    await s.js(() => [...document.querySelectorAll('#kz .kzg[data-stelle="stoerung"] .blau path')].map(e => getComputedStyle(e).animationDelay))], [["kz-blau"], ["0s", "-0.45s"]]);
+    await s.js(() => [...document.querySelectorAll('#kz .kzg:not(.ab)[data-stelle="stoerung"] .blau path')].map(e => getComputedStyle(e).animationDelay))], [["kz-blau"], ["0s", "-0.45s"]]);
   p.wahr("Durchlauf bleibt schnell (kzBald.ms unter 40 ms)", (await s.js(() => window.kzBald.ms)) < 40);
   await s.zu();
   // im Dezember: die Rundumleuchte ist sein eigener Kopfschmuck – keine Weihnachtsmütze darunter
