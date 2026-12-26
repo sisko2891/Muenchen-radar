@@ -4,29 +4,29 @@
 "baeder-seiten":
 {"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2026-12-26T22:08:26Z","erfolg":"2026-12-26T22:08:26Z","ok":true,"serie":0,"anzahl":19},
 "bergson":
-{"name":"Bergson-Programm","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-26T19:24:30Z","erfolg":"2026-12-26T19:24:30Z","ok":true,"serie":0,"anzahl":220},
+{"name":"Bergson-Programm","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-26T22:24:24Z","erfolg":"2026-12-26T22:24:24Z","ok":true,"serie":0,"anzahl":220},
 "ereignisse-eishockey":
 {"name":"Eishockeyspiele","reiter":null,"grenze":{"tag":1440},"versuch":"2026-12-26T19:25:35Z","erfolg":"2026-12-26T19:25:35Z","ok":true,"serie":0,"anzahl":26},
 "ereignisse-fussball":
 {"name":"Fußballspiele","reiter":null,"grenze":{"tag":1440},"versuch":"2026-12-26T19:25:35Z","erfolg":"2026-12-26T19:25:35Z","ok":true,"serie":0,"anzahl":14},
 "ereignisse-hand":
-{"name":"Veranstaltungsliste von Hand","reiter":null,"grenze":{"tag":1440},"versuch":"2026-12-26T19:25:35Z","erfolg":"2026-12-26T19:25:35Z","ok":true,"serie":0,"anzahl":17},
+{"name":"Veranstaltungsliste von Hand","reiter":null,"grenze":{"tag":1440},"versuch":"2026-12-26T22:25:38Z","erfolg":"2026-12-26T22:25:38Z","ok":true,"serie":0,"anzahl":17},
 "ereignisse-olympiapark":
 {"name":"Olympiapark-Veranstaltungen","reiter":null,"grenze":{"tag":1440},"versuch":"2026-12-26T19:25:35Z","erfolg":"2026-12-26T19:25:35Z","ok":true,"serie":0,"anzahl":36},
 "ereignisse-wiesn":
-{"name":"Wiesn-Termine","reiter":null,"grenze":{"tag":1440},"versuch":"2026-12-26T19:25:35Z","erfolg":"2026-12-26T19:25:35Z","ok":true,"serie":0,"anzahl":2},
+{"name":"Wiesn-Termine","reiter":null,"grenze":{"tag":1440},"versuch":"2026-12-26T22:25:38Z","erfolg":"2026-12-26T22:25:38Z","ok":true,"serie":0,"anzahl":2},
 "ferien":
-{"name":"Schulferien","reiter":null,"grenze":{"tag":10080},"versuch":"2026-12-26T19:24:57Z","erfolg":"2026-12-26T19:24:57Z","ok":true,"serie":0,"anzahl":15},
+{"name":"Schulferien","reiter":null,"grenze":{"tag":10080},"versuch":"2026-12-26T22:24:54Z","erfolg":"2026-12-26T22:24:54Z","ok":true,"serie":0,"anzahl":15},
 "kino":
-{"name":"Kinopreise","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-26T19:24:58Z","erfolg":"2026-12-26T19:24:58Z","ok":true,"serie":0,"anzahl":671},
+{"name":"Kinopreise","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-26T22:24:56Z","erfolg":"2026-12-26T22:24:56Z","ok":true,"serie":0,"anzahl":671},
 "kino-events":
-{"name":"Kino-Events","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-26T19:24:30Z","erfolg":"2026-12-26T19:24:30Z","ok":true,"serie":0,"anzahl":19},
+{"name":"Kino-Events","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-26T22:24:24Z","erfolg":"2026-12-26T22:24:24Z","ok":true,"serie":0,"anzahl":19},
 "kino-germering":
-{"name":"Kino Germering","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-26T19:25:02Z","erfolg":"2026-12-26T19:25:02Z","ok":true,"serie":0,"anzahl":144,"hinweis":"Reserve nicht nötig"},
+{"name":"Kino Germering","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-26T22:25:00Z","erfolg":"2026-12-26T22:25:00Z","ok":true,"serie":0,"anzahl":137,"hinweis":"Reserve nicht nötig"},
 "pollen":
-{"name":"Pollenflug","reiter":"wetter","grenze":{"tag":1440},"versuch":"2026-12-26T19:24:57Z","erfolg":"2026-12-26T19:24:57Z","ok":true,"serie":0,"anzahl":3},
+{"name":"Pollenflug","reiter":"wetter","grenze":{"tag":1440},"versuch":"2026-12-26T22:24:55Z","erfolg":"2026-12-26T22:24:55Z","ok":true,"serie":0,"anzahl":3},
 "pr":
-{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2026-12-26T22:08:53Z","erfolg":"2026-12-26T22:08:53Z","ok":true,"serie":0,"anzahl":11},
+{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2026-12-26T22:25:39Z","erfolg":"2026-12-26T22:25:39Z","ok":true,"serie":0,"anzahl":11},
 "s4-soll":
 {"name":"S4-Sollfahrplan","reiter":"s4","grenze":{"tag":21600},"versuch":"2026-12-21T11:11:09Z","erfolg":"2026-12-21T11:11:09Z","ok":true,"serie":0,"anzahl":1362}
 }}
