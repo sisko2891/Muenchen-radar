@@ -211,7 +211,7 @@ export const sauber = s => s.js(() => window.__boese === undefined && !document.
 const meldung = s => s.js(() => { const t = document.querySelector("#toast"); return t && !t.hidden ? document.querySelector("#toast-t").textContent : ""; });
 const abruf = s => s.js(() => document.querySelector("#dn-abruf").innerText.replace(/\s+/g, " ").trim());
 const hoStand = s => s.js(() => document.querySelector("#ho-wahl .ho-st")?.textContent ?? "");
-const gedrueckt = s => s.js(() => [...document.querySelectorAll('#ho-wahl button[aria-pressed="true"]')].map(b => b.dataset.ho));
+const gedrueckt = s => s.js(() => [...document.querySelectorAll('#ho-wahl button[aria-pressed="true"]')].map(b => b.dataset.ho).filter(x => !x.endsWith("|U")));   // ohne „Urlaub“ (laut Kalender vorbelegt)
 const sek = t => Math.floor(t / 1000);
 // neu laden – erst wenn kein Abruf mehr unterwegs ist (ein mitten im Laden abgebrochener Abruf verwirrt sonst das Prüfgerüst)
 const frisch = async s => { await s.ruhe(80); await s.neuLaden(); };
@@ -452,13 +452,13 @@ export default async function (p) {
     const s = await p.seite({ hash: "dienst", quellen: d.quellen, speicher: angemeldet({ kal: true }) });
     await offen(s); await s.warte(() => document.querySelector("#ho-wahl .wahl") && document.querySelector("#cal-stamp").textContent, { was: "Auswahl und Kalender geladen" });
     // (Befund, siehe Bericht: kommt der Kalender erst nach der Auswahl an, zeichnet die Seite die Auswahl nicht von selbst neu – daher einmal den Reiter wechseln)
-    await s.gehe("start"); await s.gehe("dienst"); await s.warte(() => document.querySelector("#ho-wahl .ur"), { was: "Urlaub aus dem Kalender" });
+    await s.gehe("start"); await s.gehe("dienst"); await s.warte(() => document.querySelector('#ho-wahl button[data-ho$="|U"]'), { was: "Urlaub aus dem Kalender" });
     const kn = (n, k) => `#ho-wahl button[data-ho="${T(n)}|${k}"]`;
     p.eq("Auswahl: zwei Wochen", await s.js(() => [...document.querySelectorAll("#ho-wahl .wahl .k")].map(x => x.innerText.replace(/\s+/g, " ").trim())),
       ["Diese Woche 3 Tage offen", "Nächste Woche 3 Tage offen · Do Urlaub laut Kalender · Fr Urlaub laut Kalender"]);
     // Urlaub zählt nur aus grünen Terminen (zweite Person): der blaue „Urlaub von Alex“ am Montag belegt nichts
-    p.eq("Auswahl: Tage der zweiten Woche, Urlaub fest", await s.js(() => [...document.querySelectorAll("#ho-wahl .wahl")[1].querySelectorAll(".wt > div")].map(x => x.innerText.replace(/\s+/g, " ").trim())),
-      ["Mo 18.01. Büro Homeoffice frei krank", "Di 19.01. Büro Homeoffice frei krank", "Mi 20.01. Büro Homeoffice frei krank", "Do 21.01. Urlaub aus Kalender", "Fr 22.01. Urlaub aus Kalender"]);
+    p.eq("Auswahl: Tage der zweiten Woche, Urlaub vorbelegt", await s.js(() => [...document.querySelectorAll("#ho-wahl .wahl")[1].querySelectorAll(".wt > div")].map(x => x.innerText.replace(/\s+/g, " ").trim())),
+      ["Mo 18.01. Büro Homeoffice frei krank", "Di 19.01. Büro Homeoffice frei krank", "Mi 20.01. Büro Homeoffice frei krank", "Do 21.01. Büro Homeoffice frei krank Urlaub aus Kalender", "Fr 22.01. Büro Homeoffice frei krank Urlaub aus Kalender"]);
     p.eq("vergangene Tage sind fest", await s.js(() => [...document.querySelectorAll("#ho-wahl .vorbei")].map(x => [...x.querySelectorAll("button")].every(b => b.disabled))), [true, true]);
     p.eq("noch nichts gewählt, nichts gespeichert", [await gedrueckt(s), d.schreibt.length, await hoStand(s)], [[], 0, ""]);
     await s.tippe(kn(1, "H"));
@@ -554,6 +554,36 @@ export default async function (p) {
     const k = d.eigenKlar.at(-1);
     p.eq("Speichern räumt auf: Unsinn und Böses fallen weg", [k.wochen[T(-2)], Object.keys(k.wochen).every(x => /^\d{4}-\d\d-\d\d$/.test(x)), Object.keys(k).sort(), k.namen, /onerror|unsinn|fremd/.test(JSON.stringify(k))],
       [{ 4: "H", 5: "H" }, true, ["geaendert", "namen", "v", "wochen"], { du: null, sie: "Kim" }, false]);
+    await s.zu();
+  }
+
+  // ---------- Urlaub laut Kalender überschreiben; am Wochenende stehen die nächsten beiden Wochen da
+  {
+    const SO = U + 4 * 864e5, S = n => T(n + 4);   // Sonntag, 17.1.2027
+    const kal = termine(SO, [[1, "Urlaub", null, null, GRUEN, 2]]);   // Mo–Mi
+    const d = speicher({ uhr: SO, privat: plan(SO), kalender: kal });
+    // Mittwoch: schon „Büro“ gewählt, bevor der Urlaub in den Kalender kam – der Urlaub gilt
+    d.eigenSetzen({ v: 1, wochen: { [S(1)]: { 3: "B" } }, geaendert: SO - 1000 });
+    const s = await p.seite({ uhr: SO, hash: "dienst", quellen: d.quellen, speicher: angemeldet({ kal: true }) });
+    const da = () => s.warte(() => document.querySelector('#ho-wahl button[data-ho$="|U"]'), { was: "Urlaub aus dem Kalender" });
+    const kn = (n, k) => `#ho-wahl button[data-ho="${S(n)}|${k}"]`;
+    const urlaub = () => s.js(() => [...document.querySelectorAll('#ho-wahl button[data-ho$="|U"]')].map(b => b.getAttribute("aria-pressed")));
+    const gespeichert = async () => { await s.zeit(1600); await s.warte(() => /^gespeichert/.test(document.querySelector("#ho-wahl .ho-st")?.textContent), { was: "gespeichert" }); };
+    const sie = async n => (await zeile(s, S(n))).split(" ").at(-1);
+    await offen(s); await da();
+    p.eq("Wochenende: die abgelaufene Woche ist weg", await s.js(() => [...document.querySelectorAll("#ho-wahl .wahl")].map(x => x.dataset.mo + " " + x.querySelector(".k b").textContent)),
+      [S(1) + " Nächste Woche", S(8) + " Übernächste Woche"]);
+    p.eq("Urlaub: vorbelegt, ältere Auswahl zählt nicht, nichts gesperrt", [await gedrueckt(s), await urlaub(), await s.js(() => document.querySelectorAll("#ho-wahl button:disabled").length)], [[], ["true", "true", "true"], 0]);
+    await s.tippe(kn(1, "B")); await s.tippe(kn(2, "H"));
+    p.eq("Urlaub überschrieben: Auswahl gilt, der Rest bleibt Urlaub", [await gedrueckt(s), await urlaub(), await sie(1), await sie(2), await sie(3)], [[S(1) + "|B", S(2) + "|H"], ["false", "false", "true"], "Büro", "Homeoffice", "Urlaub"]);
+    await gespeichert();
+    p.eq("Urlaub überschrieben: so gespeichert", d.eigenKlar.at(-1).wochen, { [S(1)]: { 1: "B!", 2: "H!", 3: "B" } });
+    await frisch(s); await offen(s); await da(); await s.warte(() => document.querySelector('#ho-wahl button.an[data-ho$="|B"]'), { was: "Auswahl nach Neuladen" });
+    p.eq("Urlaub überschrieben: bleibt nach Neuladen", [await gedrueckt(s), await urlaub()], [[S(1) + "|B", S(2) + "|H"], ["false", "false", "true"]]);
+    await s.tippe(kn(1, "U")); await s.tippe(kn(2, "H"));
+    p.eq("zurück auf Urlaub: über „Urlaub“ oder nochmal auf die Auswahl", [await gedrueckt(s), await urlaub(), await sie(1), await sie(2)], [[], ["true", "true", "true"], "Urlaub", "Urlaub"]);
+    await gespeichert();
+    p.eq("zurück auf Urlaub: gespeichert", d.eigenKlar.at(-1).wochen, { [S(1)]: { 3: "B" } });
     await s.zu();
   }
 

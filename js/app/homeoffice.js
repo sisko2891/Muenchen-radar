@@ -3,7 +3,7 @@
    Geräteübergreifend im geschützten Speicher (daten/: GET/PUT /eigen/privat), im Browser mit der Dienst-PIN verschlüsselt
    (wie die Dienste; der Speicher sieht nur die Hülle). Zugang wie bei der Abrufpause (Zugangsschlüssel aus der PIN).
    Inhalt: {v:1, wochen:{"JJJJ-MM-TT"(Montag):{"1":"B"|"H"|"F"|"K",…,"5":…}}, geaendert:<ms>} (K = krank kam später dazu; ältere Stände
-   ohne K gelten unverändert). Gleichzeitiges Ändern auf zwei Geräten:
+   ohne K gelten unverändert; „B!“ usw.: trotz Urlaub im Kalender gewählt, siehe hoGilt). Gleichzeitiges Ändern auf zwei Geräten:
    Der Speicher nimmt nur den zuletzt gelesenen Stand an (409) – dann neu lesen und die eigenen Änderungen erneut anwenden.
    Getippt wird sofort angezeigt und gebündelt gespeichert (1,5 s), damit mehrere Tipper ein Schreibvorgang sind. */
 // hoGen zählt erfolgreiche Speichervorgänge und das Räumen (Besuchsmodus): Ein Lesen, das davor begonnen hat, bringt einen älteren
@@ -24,22 +24,22 @@ function namenRaeumen(){
   setzT("#namen-err","");setzT("#namen-st","");const b=$("#namen");if(b){b.hidden=true;b.open=false;}
 }
 const HO_WOCHEN=10;   // so viele Wochen werden höchstens aufgehoben (ab der Vorwoche)
-// Klartext prüfen: nur Montage als Schlüssel, Tage "1"–"5", Werte B/H/F/K – alles andere fällt weg
+// Klartext prüfen: nur Montage als Schlüssel, Tage "1"–"5", Werte B/H/F/K (auch mit „!“) – alles andere fällt weg
 function hoSauber(x){
   const w={};
   if(x&&typeof x==="object"&&x.wochen&&typeof x.wochen==="object")for(const [mo,t] of Object.entries(x.wochen)){
     if(!/^\d{4}-\d\d-\d\d$/.test(mo)||dnMontag(mo)!==mo||!t||typeof t!=="object")continue;
-    const o={};for(const k of ["1","2","3","4","5"])if(HO_CODES.includes(t[k]))o[k]=t[k];
+    const o={};for(const k of ["1","2","3","4","5"])if(hoGueltig(t[k]))o[k]=t[k];
     if(Object.keys(o).length)w[mo]=o;}
   return {v:1,wochen:w,geaendert:Number.isFinite(x?.geaendert)?x.geaendert:0};
 }
-// Änderungen {"JJJJ-MM-TT": B|H|F|K|null} anwenden (rein); kuerzen: alte Wochen weglassen
+// Änderungen {"JJJJ-MM-TT": B|H|F|K (auch mit „!“)|null} anwenden (rein); kuerzen: alte Wochen weglassen
 function hoAnwenden(daten,diff,jetzt,kuerzen=true){
   const w={};for(const [mo,t] of Object.entries(daten?.wochen||{}))w[mo]={...t};
   for(const [d,v] of Object.entries(diff||{})){
     if(!/^\d{4}-\d\d-\d\d$/.test(d))continue;const wd=wTag(d);if(wd<1||wd>5)continue;
     const mo=dnMontag(d);
-    if(HO_CODES.includes(v))(w[mo]??={})[String(wd)]=v;else if(w[mo]){delete w[mo][String(wd)];if(!Object.keys(w[mo]).length)delete w[mo];}
+    if(hoGueltig(v))(w[mo]??={})[String(wd)]=v;else if(w[mo]){delete w[mo][String(wd)];if(!Object.keys(w[mo]).length)delete w[mo];}
   }
   if(kuerzen){const ab=dnPlus(dnMontag(bTag(jetzt)),-7);
     for(const mo of Object.keys(w).sort())if(mo<ab)delete w[mo];
@@ -152,24 +152,29 @@ async function hoSpeichern(n=0){
   if((Object.keys(hoAenderung).length||namenOffen)&&!hoTimer)hoPlanen();
   hoAnzeigen();
 }
-// Tipp auf Büro/Homeoffice/frei/krank: sofort zeigen, gebündelt speichern; nochmal auf die gewählte Angabe = wieder offen
+// Tipp auf Büro/Homeoffice/frei/krank: sofort zeigen, gebündelt speichern; nochmal auf die gewählte Angabe = wieder offen;
+// an Urlaubstagen (Kalender) gilt dann bzw. mit „Urlaub“ (k "U") wieder der Urlaub
 function hoTippen(d,k){
-  if(besuch||besuchWechsel||!privData||!hoGeladen||!/^\d{4}-\d\d-\d\d$/.test(d)||!HO_ART[k]||d<berlinDay())return;
+  if(besuch||besuchWechsel||!privData||!hoGeladen||!/^\d{4}-\d\d-\d\d$/.test(d)||!(HO_ART[k]||k==="U")||d<berlinDay())return;
   const wd=wTag(d);if(wd<1||wd>5)return;
-  hoAenderung[d]=hoWert(d)===k?null:k;
+  const u=urlaubAm(d,calData);
+  hoAenderung[d]=k==="U"||hoGilt(hoWert(d),u)===k?null:k+(u?"!":"");
   // wieder wie gespeichert – nicht während eines Speicherns: hoDaten ist dann noch der Stand davor, die Rücknahme muss bleiben
   if(!hoSpeichert&&(hoWahlAm(d,hoDaten)||null)===hoAenderung[d])delete hoAenderung[d];
   hoStatus="";hoPlanen();hoAnzeigen();
 }
 binde(document,"click",e=>{const b=e.target.closest("button[data-ho]");if(!b||b.disabled)return;const [d,k]=b.dataset.ho.split("|");hoTippen(d,k);});
 function hoWahlHTML(w){
-  const kn=(t,k)=>`<button type="button" class="${{B:"bu",H:"ho",F:"fr",K:"kr"}[k]}${t.wahl&&t.k===k?" an":""}${!t.wahl&&k==="B"?" vg":""}" data-ho="${t.d}|${k}" aria-pressed="${!!(t.wahl&&t.k===k)}" aria-label="${esc(tagKurz(t.d)+": "+HO_ART[k])}"${t.vorbei?" disabled":""}><span class="l">${HO_ART[k]}</span><span class="kz">${k==="H"?"HO":HO_ART[k]}</span></button>`;
+  const kn=(t,k)=>`<button type="button" class="${{B:"bu",H:"ho",F:"fr",K:"kr"}[k]}${t.wahl&&t.k===k?" an":""}${!t.wahl&&!t.fest&&k==="B"?" vg":""}" data-ho="${t.d}|${k}" aria-pressed="${!!(t.wahl&&t.k===k)}" aria-label="${esc(tagKurz(t.d)+": "+HO_ART[k])}"${t.vorbei?" disabled":""}><span class="l">${HO_ART[k]}</span><span class="kz">${k==="H"?"HO":HO_ART[k]}</span></button>`;
+  // Urlaub laut Kalender: gilt, solange nichts anderes gewählt ist – der Knopf nimmt eine Auswahl wieder zurück
+  const url=t=>`<button type="button" class="fr url${t.k==="U"?" an":""}" data-ho="${t.d}|U" aria-pressed="${t.k==="U"}" aria-label="${esc(tagKurz(t.d)+": Urlaub laut Kalender")}"><span>Urlaub <small>aus Kalender</small></span></button>`;
   return `<div class="wahl" data-mo="${esc(w.montag)}">${w.ohneKopf?"":`<div class="k"><b>${esc(w.titel)}</b><span>${esc(w.info)}</span></div>`}<div class="wt">${w.tage.map(t=>{
-    if(t.fest)return `<div class="ur"><small>${esc(tagKurz(t.d))}</small><div class="opt"><span class="fx${t.k==="U"?" fr":""}">${esc(t.k==="U"?"Urlaub":t.k==="FT"?"Feiertag":t.txt)}</span><span class="qu">${esc(t.k==="U"?"aus Kalender":t.k==="FT"?t.txt:"")}</span></div></div>`;
-    return `<div class="${!t.wahl&&!t.vorbei?"u":""}${t.vorbei?" vorbei":""}"><small>${esc(tagKurz(t.d))}</small><div class="opt">${HO_CODES.map(k=>kn(t,k)).join("")}</div></div>`;
+    if(t.fest&&(t.k!=="U"||t.vorbei))return `<div class="ur"><small>${esc(tagKurz(t.d))}</small><div class="opt"><span class="fx${t.k==="U"?" fr":""}">${esc(t.k==="U"?"Urlaub":t.k==="FT"?"Feiertag":t.txt)}</span><span class="qu">${esc(t.k==="U"?"aus Kalender":t.k==="FT"?t.txt:"")}</span></div></div>`;
+    return `<div class="${!t.wahl&&!t.fest&&!t.vorbei?"u":""}${t.vorbei?" vorbei":""}"><small>${esc(tagKurz(t.d))}</small><div class="opt">${HO_CODES.map(k=>kn(t,k)).join("")}${(t.k==="U"||t.urlaub)&&!t.vorbei?url(t):""}</div></div>`;
   }).join("")}</div>${w.tipp?`<div class="tipp">${esc(w.tipp)}</div>`:""}</div>`;
 }
-// Seite „Dienst“: diese und nächste Woche (nur mit PIN, nicht im Besuchsmodus)
+// Seite „Dienst“: diese und nächste Woche (nur mit PIN, nicht im Besuchsmodus). Ist die laufende Woche durch (Wochenende, oder es
+// kommen nur noch Feiertage), stehen die nächsten beiden da.
 function hoSeiteZeigen(){
   try{namenFormZeigen();}catch{}
   const el=$("#ho-wahl");if(!el)return;
@@ -180,7 +185,10 @@ function hoSeiteZeigen(){
     :ho?.geaendert?`<span class="ho-st">geändert ${esc(fmtD(ho.geaendert))} ${esc(fmtT(ho.geaendert))}</span>`:"";
   let h=`<div class="kopf"><h3>Homeoffice ${werMit("sie",namenSicht())}<small>Mo–Fr · ohne Auswahl gilt Büro</small></h3>${st}</div>`;
   if(!hoGeladen)h+=`<div class="empty">${esc(hoFehler||"Lade Auswahl …")}</div>`;
-  else h+=hoWahlHTML(hoWoche(m0,"Diese Woche",jetzt,ho,calData))+hoWahlHTML({...hoWoche(dnPlus(m0,7),"Nächste Woche",jetzt,ho,calData),tipp:"Urlaub kommt aus dem gemeinsamen Kalender (grün, „Urlaub“ im Titel) · Feiertage sind vorbelegt"});
+  else{
+    const w=[["Diese Woche",0],["Nächste Woche",7],["Übernächste Woche",14]].map(([t,n])=>hoWoche(dnPlus(m0,n),t,jetzt,ho,calData)), i=w[0].tage.every(t=>t.vorbei||t.k==="FT")?1:0;
+    h+=hoWahlHTML(w[i])+hoWahlHTML({...w[i+1],tipp:"Urlaub kommt aus dem gemeinsamen Kalender (grün, „Urlaub“ im Titel) und gilt, solange nichts anderes gewählt ist · Feiertage sind vorbelegt"});
+  }
   if(hoHinweis)h+=`<div class="ab-fehler">${esc(hoHinweis)}</div>`;
   if(el._html!==h){el.innerHTML=h;el._html=h;}
 }

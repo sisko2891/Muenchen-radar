@@ -54,24 +54,30 @@ function werMit(w,namen){
 /* ---------- Partnerin („sie“): Arbeitstage ----------
    Mo–Fr; Zeitfenster der S4 am Morgen und Rückkehr: Regeln (RG.sieAb, RG.sieBis, RG.sieZurueck; ohne Regeln kein
    Fenster und keine Rückkehrzeit). Kein Arbeitstag: Wochenende, Feiertag (Bayern), Urlaub laut Kalender
-   (Titel enthält „Urlaub“ UND Farbe der Partnerin, terminWer = „zwei“), Homeoffice/frei/krank laut Wochenauswahl. Ohne Auswahl: Büro.
+   (Titel enthält „Urlaub“ UND Farbe der Partnerin, terminWer = „zwei“; eine trotzdem getroffene Auswahl geht vor), Homeoffice/frei/krank laut Wochenauswahl. Ohne Auswahl: Büro.
    Krank (K) zählt wie Homeoffice und frei als zu Hause: keine S4 im Fokus, keine Absenkung. */
 const HO_ART={B:"Büro",H:"Homeoffice",F:"frei",K:"krank"}, HO_CODES=Object.keys(HO_ART);
+// gespeicherter Wert: B|H|F|K, mit „!“ dahinter trotz Urlaub im Kalender gewählt („B!“)
+const HO_WERT=/^[BHFK]!?$/, hoGueltig=v=>typeof v==="string"&&HO_WERT.test(v);
 // Termin mit „Urlaub“ im Titel – im Besuchsmodus ausgeblendet (von beiden: Arbeitsstatus)
 function urlaubTitel(t){return !!t&&/urlaub/i.test(String(t.titel||""));}
 function ohneUrlaub(cal){return cal&&Array.isArray(cal.termine)?{...cal,termine:cal.termine.filter(t=>!urlaubTitel(t))}:cal;}
 const urlaubAm=(d,cal)=>(Array.isArray(cal?.termine)?cal.termine:[]).some(t=>t&&typeof t.d==="string"&&t.d<=d&&(typeof t.bis_d==="string"&&t.bis_d?t.bis_d:t.d)>=d
   &&urlaubTitel(t)&&terminWer(t.farbe)==="zwei");
-// Auswahl {wochen:{Montag:{"1".."5":B|H|F|K}}} für einen Tag (null = nichts gewählt)
-const hoWahlAm=(d,ho)=>{const w=ho?.wochen?.[dnMontag(d)], v=w&&typeof w==="object"?w[String(wTag(d))]:null;return HO_CODES.includes(v)?v:null;};
-// k: B Büro · H Homeoffice · F frei · K krank (gewählt) · U Urlaub (Kalender) · FT Feiertag · WE Wochenende; fest = nicht wählbar
+// Auswahl {wochen:{Montag:{"1".."5":B|H|F|K, auch mit „!“}}} für einen Tag (null = nichts gewählt)
+const hoWahlAm=(d,ho)=>{const w=ho?.wochen?.[dnMontag(d)], v=w&&typeof w==="object"?w[String(wTag(d))]:null;return hoGueltig(v)?v:null;};
+// was davon gilt: An Urlaubstagen zählt nur eine Auswahl, die trotz Urlaub getroffen wurde – kommt der Urlaub erst nach der Auswahl
+// in den Kalender, gilt der Urlaub
+const hoGilt=(v,urlaub)=>hoGueltig(v)&&(!urlaub||v[1]==="!")?v[0]:null;
+// k: B Büro · H Homeoffice · F frei · K krank (gewählt) · U Urlaub (Kalender) · FT Feiertag · WE Wochenende; fest = vorbelegt (ohne Auswahl
+// nicht „offen“), nur Urlaub lässt sich überschreiben; urlaub = trotz Urlaub im Kalender gewählt
 function sieTag(d,q={}){
   const wd=wTag(d);
   if(wd===0||wd===6)return {k:"WE",fest:true,txt:"Wochenende"};
   const ft=feiertag(d);if(ft)return {k:"FT",fest:true,txt:ft};
-  if(urlaubAm(d,q.cal))return {k:"U",fest:true,txt:"Urlaub",kal:true};
-  const w=hoWahlAm(d,q.ho);
-  return w?{k:w,txt:HO_ART[w],wahl:true}:{k:"B",txt:"Büro",std:true};
+  const u=urlaubAm(d,q.cal), w=hoGilt(hoWahlAm(d,q.ho),u);
+  if(u&&!w)return {k:"U",fest:true,txt:"Urlaub",kal:true};
+  return w?{k:w,txt:HO_ART[w],wahl:true,...(u?{urlaub:true}:{})}:{k:"B",txt:"Büro",std:true};
 }
 const SIE_TXT={B:"Büro",H:"Homeoffice",F:"frei",K:"krank",U:"Urlaub",FT:"Feiertag",WE:"Wochenende"};
 
