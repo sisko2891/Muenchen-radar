@@ -80,6 +80,30 @@ async function abfahrten(p) {
   await s.zu();
 }
 
+// ---------- einzelne Server der MVG liefern Listen mit einem Loch: nach der nächsten S4 gleich die nach Mitternacht
+async function loch(p) {
+  const u = p.UHR, voll = [fahrt(u, 8, { destination: "Geltendorf" }), ...[11, 31, 51, 71].map(m => fahrt(u, m))], luecke = [...voll.slice(0, 2), ...[811, 851, 1091].map(m => fahrt(u, m, { realtime: false }))];
+  const folge = [luecke]; let sonst = voll;   // erst die Antworten der Folge, danach immer „sonst“
+  const zeiten = async s => (await zeilen(s)).map(z => z.slice(-5)), richtig = ["10:41", "11:01", "11:21", "11:41"];
+  let s = await p.seite({ hash: "s4", quellen: [...mvg(() => (folge.length ? folge.shift() : sonst)), ADRESSE, [S4, { status: 502, json: {} }]] });
+  p.eq("Liste mit Loch gleich beim Öffnen: sofort ein zweiter Abruf, dessen Fahrten gelten", [s.an(DEP).length, await zeiten(s)], [2, richtig]);
+  folge.push(luecke, luecke); await s.zeit(31 * SEK);
+  p.eq("… später zweimal hintereinander: beim dritten Abruf stimmt sie", [s.an(DEP).length, await zeiten(s)], [5, richtig]);
+  folge.push(luecke, "aus"); await s.zeit(30 * SEK);
+  p.eq("… und der zweite Abruf scheitert: der letzte volle Stand bleibt", [s.an(DEP).length, await zeiten(s), (await kopf(s)).stand], [7, richtig, "Stand 10:30 · Verbindung gestört, neuer Versuch läuft"]);
+  sonst = luecke; await s.zeit(30 * SEK);
+  p.eq("Zeigen alle drei Antworten das Loch, fährt wirklich keine", [s.an(DEP).length, await zeiten(s)], [10, ["10:41", "00:01", "00:41", "04:41"]]);
+  await s.zeit(30 * SEK);
+  p.eq("… und solange es bleibt, genügt ein Abruf", s.an(DEP).length, 11);
+  sonst = voll; await s.zeit(30 * SEK);
+  p.eq("… bis die Liste wieder voll ist", [s.an(DEP).length, await zeiten(s)], [12, richtig]);
+  await s.zu();
+  const nachts = Date.UTC(2027, 0, 14, 1, 10);   // 02:10 Uhr, die erste S4 um 04:41
+  s = await p.seite({ uhr: nachts, hash: "s4", quellen: [...mvg(() => [fahrt(nachts, 151), fahrt(nachts, 166)]), ADRESSE, [S4, { status: 502, json: {} }]] });
+  p.eq("Nachts ruht die S4: kein Loch, ein Abruf", [s.an(DEP).length, await zeiten(s)], [1, ["04:41", "04:56"]]);
+  await s.zu();
+}
+
 // ---------- endet vorher, Ausfälle, Ersatzverkehr, ohne Echtzeit (Stand der DB vom Zähler)
 async function lagen(p) {
   const u = p.UHR;
@@ -339,6 +363,7 @@ async function fahrplan(p) {
 export default async function (p) {
   await fahrplan(p);
   await abfahrten(p);
+  await loch(p);
   await lagen(p);
   await meldungen(p);
   await uebersicht(p);

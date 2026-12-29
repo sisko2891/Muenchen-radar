@@ -124,14 +124,24 @@ function showDepStatus(){
     if(a){el.className="dep-alarm"+(a.l==="gelb"?" gelb":"");el.innerHTML=`<span>${esc(a.t)}${a.s?`<small>${esc(a.s)}</small>`:""}</span>`;}}
   if(uebBereit)uebersichtZeigen();   // Fokus und Zeitleiste der Übersicht zeigen dieselben Züge und Hinweise
 }
+async function depsHolen(){
+  // nur vollständige Einträge (Linie und Abfahrtszeit) – ein lückenhafter Eintrag stünde sonst als „NaN min“ da
+  const roh=await getJSON(`${MVG}/departures?globalId=${AUBING}&limit=40&transportTypes=SBAHN`);
+  if(!Array.isArray(roh))throw new Error("unerwartete Antwort");
+  return roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime))
+    .map(d=>({...d,destination:String(d.destination??""),infos:(Array.isArray(d.infos)?d.infos:[]).filter(i=>i&&typeof i==="object")}));
+}
+// Einzelne Server der MVG liefern zeitweise Listen mit einem Loch: Nach der nächsten S4 folgt gleich die erste nach Mitternacht.
+// Laut Plan fährt tagsüber mindestens alle 45 min eine; fehlt über eine Stunde lang jede, stimmt die Liste vermutlich nicht.
+const depsLoch=l=>{const now=Date.now(),t=[now,...l.map(depT).filter(x=>x>now)].sort((a,b)=>a-b);
+  return t.some((x,i)=>i>0&&x-t[i-1]>3600000&&+fmtT(t[i-1]).slice(0,2)>=5);};   // nachts (bis 5 Uhr) ruht die S4
 async function loadDeps(){
   try{
-    // nur vollständige Einträge (Linie und Abfahrtszeit) – ein lückenhafter Eintrag stünde sonst als „NaN min“ da
-    const roh=await getJSON(`${MVG}/departures?globalId=${AUBING}&limit=40&transportTypes=SBAHN`);
-    if(!Array.isArray(roh))throw new Error("unerwartete Antwort");
-    depsRoh=roh.filter(d=>d&&d.label==="S4"&&Number.isFinite(d.realtimeDepartureTime||d.plannedDepartureTime))
-      .map(d=>({...d,destination:String(d.destination??""),infos:(Array.isArray(d.infos)?d.infos:[]).filter(i=>i&&typeof i==="object")}));
-    depsSoll=false;depsNeu();
+    // mit Loch: sofort noch einmal holen (meist antwortet dann ein anderer Server), höchstens zweimal. Zeigen alle das Loch,
+    // gilt es – und solange es bleibt, genügt wieder ein Abruf
+    let l=await depsHolen();
+    for(let n=0;n<2&&depsLoch(l)&&!depsLoch(depsRoh);n++)l=await depsHolen();
+    depsRoh=l;depsSoll=false;depsNeu();
     depsOk=Date.now();dsLive("abfahrten",true);
     nightRefresh();
     renderDeps();
