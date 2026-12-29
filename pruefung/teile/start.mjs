@@ -1,6 +1,7 @@
 // Prüft die Übersicht mit privaten Daten: Heute-Karte, „wer ist wo“, nächste Tage, Losfahren, Besuchsmodus, Nachtanzeige, Katzinger-Figuren – alle Daten erfunden.
 import { speicher, wegDienst, dienste, termine, angemeldet, lager, sauber, passtBreite, zugangSchluessel, PIN, KAL_PASS, WEG_PASS, BOESE, FRUEH, SPAET, NACHT, GRUEN, BLAU, REGELN } from "./dienst.mjs";
-import { datei, berlinTag, tagPlus } from "../welt.mjs";
+import { datei, berlinTag, tagPlus, dienstAdresse } from "../welt.mjs";
+import { fahrt, mvg, dbKey } from "./s4.mjs";
 
 const kurz = t => (t ?? "").replace(/\s+/g, " ").trim();
 const H = 3600e3, MIN = 60e3;
@@ -213,6 +214,31 @@ export default async function (p) {
     await da(s); await s.zeit(3000); await s.warte(() => localStorage.getItem("wegPass") === '""', { was: "Passwort verworfen" });
     p.eq("Arbeitsweg-Passwort falsch: Schätzung, Passwort vom Gerät entfernt", [await t(s, "#fokus"), await t(s, "#fokus-kacheln .kachel"), (await lager(s)).wegPass],
       ["Gleich los · Spätdienst 13:42 Losfahren in 1 h 12 ca. um 12:42", "Autofahrt 35 min geschätzt · live ab 60 min vorher", '""']);
+    await s.zu();
+  }
+
+  // ---------- eine Kachel und die S4-Leiste nebeneinander: beide müssen los (dein Auto, S4 gestört, Bus) · ohne PIN mit Zeiten der DB
+  {
+    const GROESSEN = [[1180, 820], [1024, 768], [820, 1180], [390, 844]];
+    // Texte der Leiste, die sich überdecken oder aus ihr herausragen; Luft unter der letzten Zeile (px)
+    const leiste = s => s.js(() => { const z = document.querySelector("#fokus-kacheln .abf-z"), r = z.getBoundingClientRect(), k = [...z.children].map(e => { const b = document.createRange(); b.selectNodeContents(e); return [e.innerText.replace(/\s+/g, " ").trim(), b.getBoundingClientRect()]; });
+      const f = k.filter(([, b]) => b.left < r.left || b.right > r.right || b.bottom > r.bottom).map(([x]) => x + " ragt heraus");
+      k.forEach(([x, a], i) => k.slice(i + 1).forEach(([y, b]) => { if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) f.push(x + " über " + y); }));
+      return [f, r.bottom - Math.max(...k.map(([, b]) => b.bottom)) >= 6]; });
+    const UB = U - 175 * MIN;   // Mittwoch 07:35 Uhr: Dienst 08:50, los 07:50; die S4 im Zeitfenster der Regeln
+    const d = speicher({ uhr: UB, eigen: eigen(UB), privat: dienste(UB, [[0, "Tag D", "08:50", "17:00"], [1, ...FRUEH]], { ort: { halte: [{ id: "de:09162:9999", linie: "X99", halt: "Musterweg" }] } }) });
+    const bus = [6, 26].map(m => fahrt(UB, m, { transportType: "BUS", label: "X99", destination: "Beispielplatz" })), s4 = [fahrt(UB, 4), fahrt(UB, 24, { delayInMinutes: 7 }), fahrt(UB, 44, { cancelled: true })];
+    let s = await p.seite({ uhr: UB, quellen: [...d.quellen, ...mvg(a => a.url.searchParams.get("transportTypes") === "BUS" ? bus : s4)], speicher: angemeldet() });
+    await da(s); await s.warte(() => document.querySelector("#fokus .bus-z"), { was: "Bus im Fokus" });
+    p.eq("beide müssen los: Fokus mit Bus, Auto als Kachel, S4 mit Gleis und späterer Fahrt", [await t(s, "#fokus h1"), await t(s, "#fokus .bus-z"), await t(s, "#fokus-kacheln .kachel"), await t(s, "#fokus-kacheln .abf-z")],
+      ["Alex in 15 min · Kim in 4 min", "Bus statt S4 X99 → Beispielplatz in 6 min ab Musterweg · dann 08:01", "Alex · Auto 15′ losfahren 07:50 · an 08:25", "4′ 07:39 31′ 07:59 +7 Gl. 2 · auch 08:19 fällt aus"]);
+    for (const [b, h] of GROESSEN) { await s.groesse(b, h); await s.zeit(1000); p.eq(`beide müssen los (${b}×${h}): in der S4-Leiste überdeckt sich nichts`, await leiste(s), [[], true]); }
+    await s.zu();
+    s = await p.seite({ quellen: [[a => a.href === dienstAdresse("daten") + "/s4/db", { z: U - MIN, k: Object.fromEntries([12, 32, 52].map(m => [dbKey(U + m * MIN), { d: 7 * MIN }])) }],
+      ...speicher({ uhr: U, privat: dienste(U, [[0, ...FRUEH]]) }).quellen, ...mvg([12, 32, 52].map(m => fahrt(U, m, { realtime: false })))] });
+    await s.warte(() => /Quelle DB/.test(document.querySelector("#fokus-kacheln").textContent), { was: "Zeiten der DB" });
+    p.eq("PIN-Kachel neben der S4-Leiste mit Zeiten der DB", [await t(s, "#fokus-kacheln .kachel"), await t(s, "#fokus-kacheln .abf-z")], ["Dienste & Homeoffice PIN antippen zum Freischalten", "S4 Innenstadt 19′ 10:42 +7 39′ 11:02 +7 59′ 11:22 +7 Quelle DB"]);
+    for (const [b, h] of GROESSEN) { await s.groesse(b, h); await s.zeit(1000); p.eq(`PIN-Kachel (${b}×${h}): in der S4-Leiste überdeckt sich nichts`, await leiste(s), [[], true]); }
     await s.zu();
   }
 

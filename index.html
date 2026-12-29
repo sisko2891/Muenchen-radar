@@ -163,7 +163,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .box.breit{grid-column:1/-1}
 /* Glas: was dahinter liegt (Himmel, unten das Panorama), scheint weich durch – sonst störten Fenster und Dächer beim Lesen. Der Wert
    steht zweimal da statt in einer Variablen: Safari 18 übergeht Variablen in -webkit-backdrop-filter */
-.box,section.heute,.tage-n,.pk,.zh-r,.sa-k,.abf-z,.warnung,.wahl{-webkit-backdrop-filter:blur(22px) saturate(1.25);backdrop-filter:blur(22px) saturate(1.25)}
+.box,section.heute,.tage-n,.kachel,.pk,.zh-r,.sa-k,.abf-z,.bus-z,.warnung,.wahl{-webkit-backdrop-filter:blur(22px) saturate(1.25);backdrop-filter:blur(22px) saturate(1.25)}
 /* Hinweis einer Seite bzw. eines Teils, in dem ohne Passwort bzw. Dienst nichts zu bedienen ist (Haushalt mit Saugroboter;
    app/haushalt.js hhLeerZeigen) */
 .seite-leer{margin:0;padding:12px 16px;border-radius:14px;background:var(--karte);box-shadow:var(--glas);color:var(--mu2);font-size:.9rem;line-height:1.4}
@@ -202,8 +202,8 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 #fokus .sub{color:var(--mu2);font-size:1rem;margin-top:3px}
 .kacheln{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .kacheln:empty{display:none}   /* abends ohne eigene Kacheln: mehr Platz für Zeitleiste und Karten */
-.kachel{display:block;min-width:0;background:var(--k2);border-radius:20px;padding:13px 16px;box-shadow:var(--glas);color:var(--ink);text-decoration:none;container-type:inline-size}
-.kachel.hl{background:var(--hl);box-shadow:inset 0 0 0 1px var(--hl-rand)}
+.kachel{display:block;min-width:0;background:var(--karte);border-radius:20px;padding:13px 16px;box-shadow:var(--glas);color:var(--ink);text-decoration:none;container-type:inline-size}
+.kachel.hl{background:var(--hl),var(--karte);box-shadow:inset 0 0 0 1px var(--hl-rand)}
 .kachel b{display:block;font:300 2rem/1.15 var(--f)}
 /* Zeilen brechen um statt abgeschnitten zu werden (schmale Kacheln auf dem iPad hochkant und am Handy): oben höchstens 2, unten 3 */
 .kachel small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--mu);font-size:.78rem;overflow-wrap:break-word;hyphens:auto}
@@ -223,7 +223,7 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
    Gleis und Quelle einmal dahinter. Steht davor genau eine Kachel (beide müssen los: dein Auto; oder die Musik), rückt die Leiste neben sie. */
 .abf-z{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;width:fit-content;max-width:100%;min-width:0;padding:0 4px 0 14px;border-radius:18px;background:var(--karte);box-shadow:var(--glas)}
 .kacheln>.kachel:first-child:nth-last-child(2)+.abf-z{grid-column:2/-1;align-self:center}
-@media (min-width:960px){.kachel+.abf-z .abf{padding:0 11px;gap:5px} .kachel+.abf-z .abf-l{margin-right:8px}}   /* neben der Kachel enger, damit drei Fahrten in eine Zeile passen */
+@media (min-width:960px){.kachel+.abf-z .abf{padding:0 11px;gap:5px} .kachel+.abf-z .abf-l{margin-right:8px} .kachel+.abf-z>.abf:first-child{padding-left:14px}}   /* neben der Kachel enger, damit drei Fahrten in eine Zeile passen */
 .abf-l{display:inline-flex;align-items:center;gap:9px;min-height:44px;margin-right:12px;color:var(--ink);text-decoration:none;font:600 .95rem var(--f);white-space:nowrap}
 .abf-l .lin{display:inline-grid;place-items:center;height:23px;padding:0 8px;border-radius:12px;background:#e3001b;color:#fff;font:750 .84rem/1 var(--f);letter-spacing:.01em;box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
 .abf{display:inline-flex;align-items:center;gap:7px;min-height:48px;padding:0 16px;box-shadow:-1px 0 0 var(--linie);color:var(--mu2);text-decoration:none;font:500 .95rem var(--f);white-space:nowrap}
@@ -232,7 +232,9 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .abf i{font-style:normal;font-weight:600;font-size:.8rem;padding:2px 7px;border-radius:9px;background:rgba(255,184,120,.15);color:var(--wa)} .abf i.ba{padding:0;background:none;color:var(--ba);font-size:.92rem}
 .abf.hl b{color:var(--ok)} .abf b.late,.abf.hl.wa b{color:var(--wa)}
 .abf.aus{color:var(--mu)} .abf.aus b{font-weight:500;font-size:1.05rem;color:var(--mu);text-decoration:line-through;text-decoration-thickness:1px}
-.abf-z>small{min-width:0;margin:0 14px 0 12px;color:var(--mu2);font-size:.88rem}
+.abf-z>small{min-width:0;margin:0 14px 0 12px;padding:8px 0;color:var(--mu2);font-size:.88rem}
+/* neben einer Kachel reicht die Breite nicht für den Zusatz („Quelle DB“, „auch 08:19 fällt aus“): er steht in einer eigenen Zeile darunter */
+@media (min-width:1140px){.kacheln>.kachel:first-child:nth-last-child(2)+.abf-z>.abf~small{flex:1 1 100%;margin:-10px 10px 3px 0}}
 /* „Heute“ (app/uebersicht.js werwoZeigen, zeitleisteZeigen): ein Kasten – links wer heute wo ist (nur mit PIN-Daten), rechts die Liste:
    Uhrzeit, Eintrag (jeder führt zur passenden Seite). Sind beide den ganzen Tag zu Hause, liegt ein grüner Schimmer über dem
    Kasten (.gf). Ohne PIN-Daten nimmt die Liste die ganze Breite. (section.heute: „heute“ heißen auch Tage auf „Dienst“ und P+R) */
@@ -340,7 +342,7 @@ section.heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-row
 /* Handy: Wetter jetzt, Uhr und Hinweis oben in der Mitte (app/wetter.js handyOrt) */
 .handy-kopf{display:none}
 .zh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}   /* ohne Heizungs-Passwort: der Hinweis darauf (breit) */
-.zh span{display:block;min-width:0;background:var(--k2);border-radius:10px;padding:5px 8px;font-size:.7rem;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zh span{display:block;min-width:0;background:var(--karte);box-shadow:var(--glas);border-radius:20px;padding:9px 15px;font-size:.76rem;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zh b{display:block;color:var(--ink);font-size:1rem;font-weight:500;overflow:hidden;text-overflow:ellipsis}
 .zh span.breit{grid-column:1/-1}
 .zuhause a.zh{color:inherit;text-decoration:none}
@@ -450,8 +452,8 @@ section.heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-row
 /* Lage: Kachel-Arten, Blöcke in der Zeitleiste, Bus statt S4 */
 .lab.lila{color:var(--lila)}
 #fokus .sub .wa,.zl .wa{color:var(--wa)}
-.kachel.gf{background:var(--hl);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}   /* „Gemeinsam frei“: grüner Verlauf wie die Räume auf „Steuern“ */
-.kachel.pin{box-shadow:inset 0 0 0 1px var(--rand)} .kachel.pin b{color:var(--ac)}
+.kachel.gf{background:var(--hl),var(--karte);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}   /* „Gemeinsam frei“: grüner Verlauf wie die Räume auf „Steuern“ */
+.kachel.pin b{color:var(--ac)}
 .kachel b.rot{color:var(--ba)}
 .zl .e.hl,.zl .e.st{border-radius:10px;padding:6px 10px;margin:2px -10px 4px}
 .zl .e.hl{background:var(--nav-an)}
@@ -595,7 +597,7 @@ section.heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-row
 /* „Speichern“ bleibt unten im Fenster stehen, auch wenn der Inhalt blättert (Handy, Wand mit Tastatur) */
 .hh-in .be-kn{position:sticky;bottom:-16px;margin-bottom:-16px;padding:10px 0 16px;background:var(--fest2);flex-wrap:nowrap} .hh-in .be-kn button{padding:0 13px;white-space:nowrap}
 .s4b{display:inline-block;font:800 .62rem/1 var(--f);background:#dc3044;color:#fff;border-radius:4px;padding:3px 5px;margin-right:7px;vertical-align:2px}
-.bus-z{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:12px;padding:8px 12px;border-radius:12px;background:var(--k2);color:var(--ink);text-decoration:none;font-size:.9rem}
+.bus-z{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:12px;padding:9px 14px;border-radius:18px;background:var(--karte);box-shadow:var(--glas);color:var(--ink);text-decoration:none;font-size:.9rem}
 .bus-z>b{color:var(--wa)} .bus-z small{color:var(--mu)}
 .line.l-bus{background:#00586a}
 #bus-alt{margin-bottom:10px;padding-bottom:4px;border-bottom:1px solid var(--rand)}
@@ -603,13 +605,14 @@ section.heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-row
 .wahl{margin-top:12px;background:linear-gradient(180deg,rgba(150,130,255,.13),rgba(150,130,255,.05)),var(--karte);border-radius:24px;padding:14px 16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.10),inset 0 0 0 1px rgba(190,175,255,.17),0 28px 48px -32px rgba(0,0,0,.65)}
 .wahl .k{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
 .wahl .k b{font-size:1.1rem;font-weight:650} .wahl .k span{color:#d5cbff;font-size:.8rem}
-.wt{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-top:10px}
-.wt>div{min-width:0;background:rgba(255,255,255,.035);border-radius:16px;padding:9px 5px 6px}
+.wt{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:10px}
+.wt>div{min-width:0;background:rgba(255,255,255,.035);border-radius:16px;padding:9px 4px 6px}
 .wt>div>small{display:block;color:var(--mu2);font-size:.75rem;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
 .wt .opt{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .wt .opt button,.wt .opt .fx{display:grid;place-items:center;width:100%;min-height:40px;padding:0 1px;border:0;border-radius:11px;background:rgba(255,255,255,.06);
-  color:var(--ink);font:560 .78rem var(--f);cursor:pointer;touch-action:manipulation}
-.wt .opt button.an{background:var(--sel);color:var(--sel-ink);font-weight:800}
+  color:var(--ink);font:560 .76rem var(--f);cursor:pointer;touch-action:manipulation}
+.wt .opt button.an{background:var(--sel);color:var(--sel-ink);font-weight:700;letter-spacing:-.01em}
+@media (min-width:1000px) and (max-width:1139px){#ho-wahl .wt .opt button{font-size:.64rem}}   /* fünf schmale Spalten: „Homeoffice“ passt noch in den Knopf */
 .wt .opt button.ho.an{background:var(--ok);color:#0d1320} .wt .opt button.fr.an,.wt .opt button.kr.an,.wt .opt .fx.fr{background:var(--lila);color:#0d1320}
 .wt .opt button.vg{box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}   /* Vorgabe ohne Auswahl: Büro */
 .wt .opt button:disabled{cursor:default}
@@ -1515,7 +1518,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 @media (max-width:959px){
   .abf-z{width:100%;padding:0 4px 4px;border-radius:22px} .abf-l{flex:1 1 100%;margin:0;padding:11px 10px 3px}
   .abf{flex:1 1 0;min-width:0;flex-wrap:wrap;align-content:center;gap:0 6px;min-height:56px;padding:4px 4px 4px 11px;font-size:.92rem;line-height:1.35}
-  .abf-l+.abf{box-shadow:none} .abf-z>.abf:first-child{margin-left:0}
+  .abf-l+.abf{box-shadow:none} .abf-z>.abf:first-child{margin-left:0} .abf-z>.abf~small{flex:1 1 100%;margin:0 10px 0 11px;padding:0 0 8px}   /* Zusatz: eigene Zeile */
 }
 /* Homeoffice-Frage im Fokus an der Wand (ab 1000 px): „frei“ und „krank“ nebeneinander unter Büro und Homeoffice – so bleibt die
    Frage so hoch wie mit drei Knöpfen und unten genug Platz für Zeitleiste und Tageskarten (auf „Dienst“ stehen alle vier untereinander) */

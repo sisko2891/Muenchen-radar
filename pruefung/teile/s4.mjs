@@ -19,16 +19,16 @@ const figur = async s => { await s.warte(() => document.querySelector("#kz .kzg:
 const harmlos = s => s.js(() => !window.__xss && !document.querySelector('img[src="x"], script:not([src]), [onerror], a[href^="javascript"]'));
 
 // Abfahrt, wie die MVG sie liefert (Felder aus js/app/s4.js: loadDeps, renderDeps, mitDb); min = Minuten ab uhr
-const fahrt = (uhr, min, o = {}) => { const t = uhr + min * MIN, v = o.delayInMinutes || 0;
+export const fahrt = (uhr, min, o = {}) => { const t = uhr + min * MIN, v = o.delayInMinutes || 0;
   return { plannedDepartureTime: t, realtime: true, delayInMinutes: v, realtimeDepartureTime: t + v * MIN, transportType: "SBAHN", label: "S4", network: "ddb", trainType: "", destination: "Ebersberg",
     cancelled: false, sev: false, platform: 2, platformChanged: false, messages: [], infos: [], occupancy: "UNKNOWN", stopPointGlobalId: "de:09162:1710:2:2", ...o }; };
 // Meldung, wie die MVG sie liefert (Felder aus js/app/s4.js: msgNorm, renderMsgs, msgHTML)
 const meldung = (uhr, o = {}) => ({ title: "S4: Verspätungen wegen Weichenstörung in Pasing", description: "<p>Es kommt zu <b>Verspätungen</b>.</p>", publication: uhr - 20 * MIN, validFrom: uhr - 30 * MIN, validTo: uhr + 3 * STD,
   type: "INCIDENT", provider: "MVG", links: [], lines: [{ label: "S4", transportType: "SBAHN", network: "ddb", sev: false }], incidentDurations: [{ from: uhr - 30 * MIN, to: uhr + 3 * STD }], ...o });
-const mvg = (ab, meld = []) => [[DEP, ab], [MSG, a => a.url.searchParams.has("messageTypes") ? meld.filter(m => m?.type === "INCIDENT") : meld]];
+export const mvg = (ab, meld = []) => [[DEP, ab], [MSG, a => a.url.searchParams.has("messageTypes") ? meld.filter(m => m?.type === "INCIDENT") : meld]];
 const ADRESSE = datei("daten", { url: ZAEHLER });
 // Schlüssel der DB je Planzeit wie im Zähler: JJMMTTHHMM in Ortszeit
-const dbKey = t => { const x = Object.fromEntries(new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t)).map(p => [p.type, p.value])); return x.year + x.month + x.day + x.hour + x.minute; };
+export const dbKey = t => { const x = Object.fromEntries(new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t)).map(p => [p.type, p.value])); return x.year + x.month + x.day + x.hour + x.minute; };
 const zeilen = s => liste(s, "#deps .dep");
 const kopf = async s => ({ punkt: await txt(s, "#dep-punkt"), alarm: await txt(s, "#dep-alarm"), stand: await txt(s, "#dep-stamp") });
 
