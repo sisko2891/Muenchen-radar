@@ -2,7 +2,7 @@
 "baeder":
 {"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8},"versuch":"2026-12-29T22:08:26Z","erfolg":"2026-12-29T22:08:26Z","ok":true,"serie":0,"anzahl":24},
 "baeder-seiten":
-{"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2026-12-29T20:08:27Z","erfolg":"2026-12-29T20:08:27Z","ok":true,"serie":0,"anzahl":19},
+{"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2026-12-29T22:38:28Z","erfolg":"2026-12-29T22:38:28Z","ok":true,"serie":0,"anzahl":19},
 "bergson":
 {"name":"Bergson-Programm","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2026-12-29T21:24:37Z","erfolg":"2026-12-29T21:24:37Z","ok":true,"serie":0,"anzahl":216},
 "ereignisse-eishockey":
@@ -26,7 +26,7 @@
 "pollen":
 {"name":"Pollenflug","reiter":"wetter","grenze":{"tag":1440},"versuch":"2026-12-29T21:25:00Z","erfolg":"2026-12-29T21:25:00Z","ok":true,"serie":0,"anzahl":3},
 "pr":
-{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2026-12-29T22:24:04Z","erfolg":"2026-12-29T22:24:04Z","ok":true,"serie":0,"anzahl":11},
+{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2026-12-29T22:39:21Z","erfolg":"2026-12-29T22:39:21Z","ok":true,"serie":0,"anzahl":11},
 "s4-soll":
 {"name":"S4-Sollfahrplan","reiter":"s4","grenze":{"tag":21600},"versuch":"2026-12-28T12:24:26Z","erfolg":"2026-12-28T12:24:26Z","ok":true,"serie":0,"anzahl":1371}
 }}
