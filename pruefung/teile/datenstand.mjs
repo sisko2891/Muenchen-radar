@@ -37,7 +37,7 @@ const zeilen = (s, wo = "#ds-l") => s.js(w => [...document.querySelectorAll(w + 
 const leer = s => s.js(() => document.querySelector("#ds-l .ds-leer")?.textContent ?? null);
 const gelbe = s => s.js(() => [...document.querySelectorAll(".ds-alt")].map(e => (e.id || e.closest("section[data-seite]").dataset.seite) + ": " + e.dataset.ds));
 const farbe = (s, wahl) => s.js(w => getComputedStyle(document.querySelector(w)).color, wahl);
-const GELB = "rgb(242, 193, 78)";
+const GELB = "rgb(255, 206, 115)";
 const toast = s => s.js(() => { const e = document.querySelector("#toast"); return e && !e.hidden ? document.querySelector("#toast-t").textContent : ""; });
 const bereit = s => s.js(() => window.castleBereit === true);
 const oeffne = async (p, quellen, o = {}) => { const s = await p.seite({ quellen, ...o }); await s.zeit(5 * SEK); return s; };

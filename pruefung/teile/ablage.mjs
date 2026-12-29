@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
 const W = "https://beispiel.test/Muenchen-radar/", text = readFileSync(new URL("../../sw.js", import.meta.url), "utf8");
-const seite = v => `<link rel="icon" href="img/burg.svg"><style>@font-face{src:url(fonts/a.woff2)}</style><script src="js/skin.js?v=${v}"></script><script src="js/app.js?v=${v}"></script>`;
+const seite = (v, s = "a") => `<link rel="icon" href="img/burg.svg"><style>@font-face{src:url(fonts/${s}.woff2)}:root{--p-nah:url(img/pano-${s}.webp)}</style><script src="js/skin.js?v=${v}"></script><script src="js/app.js?v=${v}"></script>`;
 
 function umgebung(quelle = text) {
   const speicher = new Map(), hoerer = {}, warten = [], u = { netz: {}, rufe: [], abgemeldet: false, warten };
@@ -41,8 +41,8 @@ function umgebung(quelle = text) {
   };
   return u;
 }
-const welt = v => ({ "": seite(v), ["js/skin.js?v=" + v]: "skin " + v, ["js/app.js?v=" + v]: "app " + v, "img/burg.svg": "burg", "fonts/a.woff2": "schrift", "lib/qrcode.js": "qr", "data/s4-soll.json": '{"s4":1}', "data/pollen.json": '{"p":1}' });
-const DATEIEN = v => ["SEITE", "data/s4-soll.json", "fonts/a.woff2", "img/burg.svg", `js/app.js?v=${v}`, `js/skin.js?v=${v}`, "lib/qrcode.js"].sort();
+const welt = v => ({ "": seite(v), ["js/skin.js?v=" + v]: "skin " + v, ["js/app.js?v=" + v]: "app " + v, "img/burg.svg": "burg", "fonts/a.woff2": "schrift", "img/pano-a.webp": "stadt", "lib/qrcode.js": "qr", "data/s4-soll.json": '{"s4":1}', "data/pollen.json": '{"p":1}' });
+const DATEIEN = v => ["SEITE", "data/s4-soll.json", "fonts/a.woff2", "img/burg.svg", "img/pano-a.webp", `js/app.js?v=${v}`, `js/skin.js?v=${v}`, "lib/qrcode.js"].sort();
 
 export default async function (p) {
   let u = umgebung(); u.netz = welt("a1");
@@ -76,6 +76,14 @@ export default async function (p) {
   // nie angefasst
   const nie = [["https://katzingers-heizung.katzingers-castle.workers.dev/status"], ["https://api.open-meteo.com/v1/forecast?x=1"], ["", { mode: "cors" }], ["data/pollen.json", { method: "POST" }], ["data/baeder/2027.json"], ["https://beispiel.test/anderes/js/app.js"], ["andere.html", { mode: "navigate" }]];
   p.eq("Nie angefasst: andere Herkunft, Versionsprüfung, POST, andere Pfade", await Promise.all(nie.map(x => u.hole(...x))), nie.map(() => null));
+  // Bilder des Panoramas sind Zierde: fehlt eines, wird die Fassung trotzdem abgelegt, beim nächsten Mal kommt es dazu
+  u = umgebung(); u.netz = { ...welt("a1"), "img/pano-a.webp": "aus" }; await u.ereignis("install");
+  p.eq("Bild des Panoramas kommt nicht an: die Fassung liegt trotzdem da", u.ablage(), DATEIEN("a1").filter(x => x !== "img/pano-a.webp"));
+  u.netz = welt("a1"); await u.hole("");
+  p.eq("… beim nächsten Laden kommt es dazu", u.ablage(), DATEIEN("a1"));
+  // andere Schrift, andere Bilder: Was die neue Fassung nicht mehr nennt, fällt heraus
+  Object.assign(u.netz, welt("b2"), { "": seite("b2", "neu"), "fonts/neu.woff2": "schrift 2", "img/pano-neu.webp": "stadt 2" }); await u.hole("");
+  p.eq("Neue Fassung mit anderer Schrift und anderen Bildern: die alten fallen heraus", u.ablage(), DATEIEN("b2").map(x => x.replace("fonts/a.", "fonts/neu.").replace("pano-a.", "pano-neu.")).sort());
   // Fahrplan täglich
   u = umgebung(); u.netz = welt("a1"); await u.ereignis("install"); u.rufe.length = 0;
   await u.hole(""); const heute = u.rufe.filter(x => x.includes("s4-soll")).length; u.jetzt += 25 * 3600e3; await u.hole("");

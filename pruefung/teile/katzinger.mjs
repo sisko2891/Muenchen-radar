@@ -135,22 +135,25 @@ export default async function (p) {
     return s;
   };
   // eine Variante: erscheint an der Stelle, auf dem erwarteten Kasten, verdeckt nichts – an der Wand und in weiteren Größen
+  // ([Breite, Höhe, Kasten, Art]: anderer Platz als an der Wand)
   const variante = async (name, o, soll, wo, art = "kante", groessen = [[820, 1180], [1024, 768]]) => {
     const s = await blick(name, o);
     const stelle = soll.split(" ")[0];
     p.eq(`${name} (1180×820): Figur`, await an(s, stelle), soll); await sichtbar(s);
     if (wo) p.eq(`${name} (1180×820): Platz`, await platz(s, wo, art), "ok");
     p.eq(`${name} (1180×820): verdeckt nichts, ganz im Bild`, await verdeckt(s), []);
-    for (const [b, h] of groessen) {
+    for (const [b, h, wo2 = wo, art2 = art] of groessen) {
       await s.groesse(b, h); await neu(s);
       p.eq(`${name} (${b}×${h}): Figur`, await an(s, stelle), soll); await sichtbar(s);
-      if (wo) p.eq(`${name} (${b}×${h}): Platz`, await platz(s, wo, art), "ok");
+      if (wo2) p.eq(`${name} (${b}×${h}): Platz`, await platz(s, wo2, art2), "ok");
       p.eq(`${name} (${b}×${h}): verdeckt nichts, ganz im Bild`, await verdeckt(s), []);
     }
     return s;
   };
   const mit = (...teile) => ({ quellen: teile.flatMap(t => t.quellen || []), speicher: Object.assign({}, ...teile.map(t => t.speicher || {})), warte: teile.flatMap(t => t.warte || []) });
   const q = (...quellen) => ({ quellen });
+  // im Hochformat steht die S4-Leiste über die ganze Breite dicht über „Heute“: auf dessen Kante ist kein Platz, er weicht aus
+  const hoch = (wo, art) => ["kante", [[820, 1180, wo, art], [1024, 768]]];
 
   // ---------- die Varianten an ihren Plätzen (Wand 1180×820, dazu Hochformat und Tablet quer)
   let s = await variante("Klo fällig", licht(U, { klo: 26 }), "klo [p-sitz s-klo]", KLO);
@@ -158,23 +161,23 @@ export default async function (p) {
   p.eq("Klo: die Duftwellen bewegen sich", await bewegt(s, ".duft path"), ["kz-dampf"]);
   await s.zu();
   // Notiz: unter Uhr und Wetter ist über dem Zettel kein Platz – er lugt über „Heute“
-  s = await variante("Notiz vor 1 h gelesen", licht(U, { notizen: [notiz(U, 1)] }), "notiz [p-zeig s-notiz]", "#heute");
+  s = await variante("Notiz vor 1 h gelesen", licht(U, { notizen: [notiz(U, 1)] }), "notiz [p-zeig s-notiz]", "#heute", ...hoch("#nz-zettel", "kante"));
   p.eq("Notiz: der Zettel steht daneben", await s.sichtbar("#nz-zettel"), true); await s.zu();
-  s = await variante("Selbsttest rot", q(selbstRot(U)), "lupe [p-lupe s-lupe]", "#heute"); await s.zu();
+  s = await variante("Selbsttest rot", q(selbstRot(U)), "lupe [p-lupe s-lupe]", "#heute", ...hoch("#pill-selbst", "neben")); await s.zu();
   s = await variante("Selbsttest rot, mit Zuhause", mit(licht(U), q(selbstRot(U))), "lupe [p-lupe s-lupe]", KLO, "kante", [[1024, 768]]); await s.zu();
   const VORLAGE = JSON.parse(readFileSync(join(WURZEL, "pruefung/vorlagen/quellen-beispiel.json"), "utf8"));
   s = await variante("Datenstand: Quellen rot", q(datei("quellen", VORLAGE)), "lupe [p-lupe s-lupe]", "#heute", "kante", [[1024, 768]]);
   p.eq("Datenstand: der Hinweis steht da", await s.sichtbar("#pill-daten"), true); await s.zu();
-  s = await variante("Gewitter (Code 95)", q(wetterMit(U, { weather_code: 95 })), "gewitter [p-versteck s-gewitter]", "#heute");
+  s = await variante("Gewitter (Code 95)", q(wetterMit(U, { weather_code: 95 })), "gewitter [p-versteck s-gewitter]", "#heute", ...hoch("#heute", "unten"));
   p.eq("Gewitter: Blitz und Zitterstriche bewegen sich", [await bewegt(s, ".blitz"), await bewegt(s, ".zitter")], [["kz-puls"], ["kz-wind"]]); await s.zu();
   s = await variante("Gewitter, mit Zuhause", mit(licht(U), q(wetterMit(U, { weather_code: 95 }))), "gewitter [p-versteck s-gewitter]", KLO, "kante", [[820, 1180]]); await s.zu();
-  s = await variante("Sturm (Böen 60 km/h)", q(wetterMit(U, { wind_gusts_10m: 60 })), "sturm [p-sturm s-sturm]", "#heute");
+  s = await variante("Sturm (Böen 60 km/h)", q(wetterMit(U, { wind_gusts_10m: 60 })), "sturm [p-sturm s-sturm]", "#heute", ...hoch("#heute", "innen"));
   // die Windlinien haben eine eigene Bewegung – nicht nur den einmaligen Auftritt (kz-ein) ihrer Gruppe
   p.eq("Sturm: die Windlinien bewegen sich", await bewegt(s, ".wind"), ["kz-wind"]); await s.zu();
-  s = await variante("Hitze (30 °C)", q(wetterMit(U, { temperature_2m: 30 })), "hitze [p-platt s-hitze]", "#heute");
+  s = await variante("Hitze (30 °C)", q(wetterMit(U, { temperature_2m: 30 })), "hitze [p-platt s-hitze]", "#heute", ...hoch("#heute", "innen"));
   p.eq("Hitze: die Luft flimmert", await bewegt(s, ".flimmer"), ["kz-dampf"]); await s.zu();
-  s = await variante("Frost (−5 °C)", q(wetterMit(U, { temperature_2m: -5 })), "frost [p-sitz s-frost]", "#heute"); await s.zu();
-  s = await variante("Pollen (Erle mittel bis hoch)", q(pollenHoch(U)), "pollen [p-sitz s-pollen]", "#heute"); await s.zu();
+  s = await variante("Frost (−5 °C)", q(wetterMit(U, { temperature_2m: -5 })), "frost [p-sitz s-frost]", "#heute", ...hoch("#heute", "innen")); await s.zu();
+  s = await variante("Pollen (Erle mittel bis hoch)", q(pollenHoch(U)), "pollen [p-sitz s-pollen]", "#heute", ...hoch("#heute", "innen")); await s.zu();
   // Frost im Dezember: Ohrenschützer statt Weihnachtsmütze
   s = await blick("Frost im Dezember", { uhr: Date.UTC(2026, 11, 9, 9, 30), quellen: [wetterMit(Date.UTC(2026, 11, 9, 9, 30), { temperature_2m: -6 })] });
   p.eq("Frost im Dezember: Ohrenschützer, keine Mütze", [await an(s, "frost"), await schmuck(s)], ["frost [p-sitz s-frost]", []]); await s.zu();

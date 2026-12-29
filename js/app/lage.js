@@ -266,7 +266,7 @@ function lageBerechnen(jetzt,q){
   // kino, evs: Treffer der eigenen Merkliste von heute – Kino (mit Kino-Events) und Bergson; das ganze Programm steht unter „Freizeit“
   const kino=Array.isArray(q.kino)?q.kino:[], evs=Array.isArray(q.programm)?q.programm:[];
   const pSp=passend?Math.round(+passend.delayInMinutes||0):0;
-  // Die S4 tagsüber: eine flache Zeile „S4 → Innenstadt“ mit den nächsten drei Fahrten (Zeichnung wie morgens, app/uebersicht.js fokusZeigen);
+  // Die S4 tagsüber: eine flache Leiste „S4 Innenstadt“ mit den nächsten drei Fahrten (Zeichnung wie morgens, app/uebersicht.js fokusZeigen);
   // fährt erst eine spätere durch bis zum Marienplatz, steht sie an dritter Stelle. „Störung“ steht einmal an der ersten fahrenden (Meldung zur
   // S4 oder Stammstrecke – Ausfall, Verspätung und „bis Pasing“ zeigen die Fahrten selbst). Ohne Fahrten steht der Grund da.
   // kz: Katzinger wird ungeduldig (katzinger.js) – nächste Fahrt fällt aus oder endet vorher, passende Fahrt ab +5 min

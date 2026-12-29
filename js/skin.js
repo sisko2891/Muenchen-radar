@@ -3,6 +3,7 @@
 // Wetter (bedeckt, Nebel, Niederschlag) grau bzw. nachtgrau. Die Sonnenzeiten merkt sich app.js aus dem Wetter (localStorage
 // „sonne“, {"JJJJ-MM-TT":[auf,unter]} in ms); fehlen sie für heute, rechnet die Seite selbst (±3 min genügen für die Farbe).
 // Ob es trüb ist, merkt app.js ebenfalls (localStorage „himmel“, {t:<ms>,grau:true|false}; gilt 2 h).
+// Zum Himmel gehören die Bilder des Panoramas (index.html, #pano): Wechselt er bei laufender Seite, werden sie erst geladen.
 // Sonnenauf-/-untergang [ms, ms] für den Tag "JJJJ-MM-TT" in Aubing (Sonnenmittelpunkt −0,833°)
 // Eingebettet in eine fremde Seite: sofort unsichtbar (bevor katzinger/baeder/radar laufen); den Abbruch meldet app.js
 if(window.top!==window.self)document.documentElement.hidden=true;
@@ -18,14 +19,30 @@ function sonneHeute(){
   var z=s&&s[d];
   return z&&z.length===2&&isFinite(z[0])&&isFinite(z[1])&&z[0]<z[1]?z:sonneLokal(d);
 }
-var HIMMEL_FARBE={morgen:"#0f1322",tag:"#0c1422",abend:"#0e111e",nacht:"#070914",grau:"#101319",nachtgrau:"#0b0d13"};
+var HIMMEL_FARBE={morgen:"#0a1120",tag:"#0a1120",abend:"#090f1e",nacht:"#060a14",grau:"#0c121c",nachtgrau:"#080b12"};   // Farbe ganz oben (Statusleiste)
 function himmelPhase(n,z){var M=6e4;return n<z[0]-40*M||n>=z[1]+40*M?"nacht":n<z[0]+80*M?"morgen":n>=z[1]-80*M?"abend":"tag";}
 function themaSetzen(){
   var z=sonneHeute(),n=Date.now(),p=himmelPhase(n,z),r=document.documentElement,g=null;
   try{g=JSON.parse(localStorage.getItem("himmel")||"null");}catch(e){}
   var grau=!!(g&&g.grau===true&&isFinite(g.t)&&n>=g.t&&n-g.t<2*3600e3), h=grau?(p==="nacht"?"nachtgrau":"grau"):p;
-  if(r.dataset.himmel!==h)r.dataset.himmel=h;
-  var m=document.querySelector('meta[name="theme-color"]');if(m&&m.getAttribute("content")!==HIMMEL_FARBE[h])m.setAttribute("content",HIMMEL_FARBE[h]);
+  if(h!==himmelZiel){himmelZiel=h;if(r.dataset.himmel&&panoZuSehen())panoLaden(h);else himmelAn(h);}
+}
+var himmelZiel="",panoGeladen=[];
+function himmelAn(h){
+  document.documentElement.dataset.himmel=h;
+  var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",HIMMEL_FARBE[h]);
+}
+// Bilder des Panoramas zu einem Himmel – dieselben wie in index.html (--p-alpen … --p-sterne)
+function panoBilder(h){
+  var l=["fern","oly","kirchen","nah"];if(!/grau$/.test(h))l.unshift("alpen");
+  l=l.map(function(e){return "img/pano-"+e+"-"+h.replace(/^nachtgrau$/,"nacht")+".webp";});if(h==="nacht")l.push("img/pano-sterne.webp");return l;
+}
+function panoZuSehen(){var p=document.getElementById("pano");return !!p&&!document.hidden&&getComputedStyle(p).display!=="none";}
+// erst laden und entpacken, dann wechseln – sonst stünde der neue Himmel kurz ohne Stadt da; nach 10 s wechselt er auch ohne sie
+function panoLaden(h){
+  var offen=0,um=function(){if(himmelZiel===h&&document.documentElement.dataset.himmel!==h)himmelAn(h);},da=function(){if(--offen===0)um();};
+  panoGeladen=panoBilder(h).map(function(u){var b=new Image();offen++;b.onload=function(){if(b.decode)b.decode().then(da,da);else da();};b.onerror=da;b.src=u;return b;});
+  setTimeout(um,1e4);
 }
 try{localStorage.removeItem("skin");}catch(e){}   // Rest der früheren Design-Auswahl
 try{themaSetzen();}catch(e){}

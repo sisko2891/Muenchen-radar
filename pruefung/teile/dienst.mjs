@@ -295,16 +295,16 @@ export default async function (p) {
     await offen(s);
     await s.warte(() => document.querySelector("#ho-wahl .wahl"), { was: "Auswahl geladen" });
     p.eq("Wochen", await s.js(() => [...document.querySelectorAll("#dn-inhalt .dn-w h3")].map(x => x.innerText.replace(/\s+/g, " ").trim())),
-      ["DIESE WOCHE KW 2 · 13.–16.01.", "NÄCHSTE WOCHE KW 3 · 18.–22.01.", "KW 5 02.02."]);
+      ["Diese Woche KW 2 · 13.–16.01.", "Nächste Woche KW 3 · 18.–22.01.", "KW 5 02.02."]);
     // gestern fehlt; „O“ heißt frei; „+1“ endet am Folgetag; am Ende jeder Werktagszeile der Tag der zweiten Person (ohne Auswahl: Büro)
     p.eq("Zeilen: jede Art von Eintrag", await zeilen(s), ["Heute Mi 13.01. 06:13–14:27 Früh A Büro", "Do 14.01. 13:42–21:56 Spät B Vertretung " + BOESE + " Büro", "Fr 15.01. frei Büro",
-      "Sa 16.01. GESPERRT Schulung geändert Mi., 13.01. 07:30 · vorher Frühdienst", "Mo 18.01. FERIEN 21:18–06:36 +1 Nacht C Büro", "Di 19.01. FERIEN ÄND Tausch mit Spät geändert Di., 12.01. 08:30 · vorher alt Büro",
-      "Mi 20.01. KRANK Büro", "Do 21.01. Sonderfrei Ausgleich Büro", "Fr 22.01. GESPERRT Bemerkung entfernt geändert Mi., 13.01. 08:30 · vorher Lehrgang Büro", "Di 02.02. 06:13–14:27 Früh A Büro"]);
+      "Sa 16.01. gesperrt Schulung geändert Mi., 13.01. 07:30 · vorher Frühdienst", "Mo 18.01. Ferien 21:18–06:36 +1 Nacht C Büro", "Di 19.01. Ferien Änd Tausch mit Spät geändert Di., 12.01. 08:30 · vorher alt Büro",
+      "Mi 20.01. krank Büro", "Do 21.01. Sonderfrei Ausgleich Büro", "Fr 22.01. gesperrt Bemerkung entfernt geändert Mi., 13.01. 08:30 · vorher Lehrgang Büro", "Di 02.02. 06:13–14:27 Früh A Büro"]);
     p.eq("Zeilen: Art, heute, Wochenende, geändert", await s.js(() => [...document.querySelectorAll("#dn-inhalt .dn-tag")].map(x => x.className.replace("dn-tag ", ""))),
       ["work heute", "work", "free", "closed we aend", "work", "sonder aend", "krank", "free", "closed aend", "work"]);
     p.eq("Ferien: Name als Hinweis, wörtlich", await s.js(() => [...document.querySelectorAll("#dn-inhalt .dn-fe")].map(x => x.closest(".dn-tag").dataset.d + " " + x.title)), [T(5) + " Probeferien <b>", T(6) + " Probeferien <b>"]);
     p.eq("Stand", [await s.text("#dn-stand"), await s.js(() => document.querySelector("#dn-stand").classList.contains("alt"))], ["Stand Mi., 13.01. 09:50", false]);
-    p.eq("Stundenkonto", kurz(await s.text("#dn-konto")), "STUNDENKONTOJanuar 2027 Z1 +12:34h Z2 −1:15h Übertrag Z3 0:00h NACHTSTUNDEN aktueller Monat 10:00 Jahr 20:05");
+    p.eq("Stundenkonto", kurz(await s.text("#dn-konto")), "StundenkontoJanuar 2027 Z1 +12:34h Z2 −1:15h Übertrag Z3 0:00h Nachtstunden aktueller Monat 10:00 Jahr 20:05");
     p.eq("Abruf", await abruf(s), "Dienste werden automatisch abgerufen Pausieren");
     p.wahr("böser Text steht wörtlich da", (await zeile(s, T(1))).includes(BOESE));
     p.wahr("nichts eingeschleust", await sauber(s));
@@ -329,7 +329,7 @@ export default async function (p) {
     // kaputtes Stundenkonto, überlange und böse Texte, Unsinn in den Einträgen
     await neu(dienste(U, [[0, lang, "06:13", "14:27", { bem: lang }], [1, BOESE, null, null, { bem: BOESE }], [2, "", null, null, { gesperrt: true, bem: BOESE, bemAlt: BOESE, bemSeit: sek(U) }], [3, "Änd", null, null, { bem: BOESE }]],
       { konto: { stand: "nie", zeitraum: BOESE, z: [{ k: BOESE, m: 61, t: BOESE }, { k: "Z9", m: "viel" }, null, { k: "Z2", m: 1e9 }, { k: "Z3", m: 0 }], n: "nichts" } }), "böse Texte");
-    p.eq("Stundenkonto: nur brauchbare Werte, Texte gekürzt und wörtlich", kurz(await s.text("#dn-konto")), "STUNDENKONTO" + BOESE.slice(0, 40) + " " + BOESE.slice(0, 8) + " +1:01h " + BOESE.slice(0, 40) + " Z3 0:00h");
+    p.eq("Stundenkonto: nur brauchbare Werte, Texte gekürzt und wörtlich", kurz(await s.text("#dn-konto")), "Stundenkonto" + BOESE.slice(0, 40) + " " + BOESE.slice(0, 8) + " +1:01h " + BOESE.slice(0, 40) + " Z3 0:00h");
     p.eq("böse Texte in Name, Bemerkung, Sperre, Änderung: wörtlich", (await zeilen(s)).slice(1).map(z => z.split(BOESE).length - 1), [2, 2, 1]);
     p.wahr("nichts eingeschleust (böse Texte)", await sauber(s));
     for (const [b, h] of [[1180, 820], [390, 844]]) { await s.groesse(b, h); p.wahr(`überlange Texte: kein Querrollen bei ${b}`, await passtBreite(s)); }
@@ -510,7 +510,7 @@ export default async function (p) {
     p.eq("zu oft: nach fünf Minuten gespeichert", d.eigenKlar.at(-1).wochen[T(5)], { 1: "K", 3: "H" });
 
     // --- Namen
-    p.eq("Namen: noch nicht eingerichtet, Überschrift ohne Namen", [await s.text("#namen-st"), kurz(await s.text("#ho-wahl h3"))], ["nicht eingerichtet", "HOMEOFFICE Mo–Fr · ohne Auswahl gilt Büro"]);
+    p.eq("Namen: noch nicht eingerichtet, Überschrift ohne Namen", [await s.text("#namen-st"), kurz(await s.text("#ho-wahl h3"))], ["nicht eingerichtet", "Homeoffice Mo–Fr · ohne Auswahl gilt Büro"]);
     await s.tippe("#namen summary");
     const namen = async (du, sie) => { await s.schreibe("#namen-du", du); await s.schreibe("#namen-sie", sie); await s.tippe('#namen-form button[type="submit"]'); };
     const n5 = d.schreibt.length;
@@ -523,7 +523,7 @@ export default async function (p) {
     await s.zeit(100); await s.warte(() => /^gespeichert/.test(document.querySelector("#namen-st").textContent), { was: "Namen gespeichert" });
     p.eq("Namen: verschlüsselt mit der Auswahl gespeichert", [d.eigenKlar.at(-1).namen, d.eigenKlar.at(-1).wochen[T(5)], await s.text("#namen-err")], [{ du: "Alex", sie: "Kim" }, { 1: "K", 3: "H" }, ""]);
     p.wahr("Namen: kein Klartext im Auftrag", !/Alex|Kim/.test(s.an(DATEN).filter(a => a.methode === "PUT").at(-1).text));
-    p.eq("Namen: Überschrift und Dienstliste nennen sie", [kurz(await s.text("#ho-wahl h3")), (await zeile(s, T(1))).endsWith(" Kim Homeoffice")], ["HOMEOFFICE KIMMo–Fr · ohne Auswahl gilt Büro", true]);
+    p.eq("Namen: Überschrift und Dienstliste nennen sie", [kurz(await s.text("#ho-wahl h3")), (await zeile(s, T(1))).endsWith(" Kim Homeoffice")], ["Homeoffice KimMo–Fr · ohne Auswahl gilt Büro", true]);
     await s.gehe("start"); await s.warte(() => document.querySelector("#werwo")?.children.length, { was: "Übersicht" });
     p.wahr("Namen: Übersicht nennt beide", /Alex/.test(await s.text("#werwo")) && /Kim/.test(await s.text("#werwo")));
     await s.gehe("dienst");

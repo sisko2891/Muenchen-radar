@@ -12,24 +12,26 @@
   let schwachBis = 0;   // Netz fehlte gerade: Skripte und Bilder die nächsten 30 s gleich aus der Ablage (sonst wartete jedes einzelne 5 s)
 
   // Was zeigt die Seite selbst an: Skripte (mit Prüfsumme ?v=), Bilder, Schriften
-  const verweise = html => [...new Set([...html.matchAll(/(?:src|href)="((?:js|img|lib)\/[\w.-]+(?:\?v=[0-9a-f]+)?)"|url\((fonts\/[\w.-]+)\)/g)].map(m => m[1] || m[2]))];
+  const verweise = html => [...new Set([...html.matchAll(/(?:src|href)="((?:js|img|lib)\/[\w.-]+(?:\?v=[0-9a-f]+)?)"|url\(((?:fonts|img)\/[\w.-]+)\)/g)].map(m => m[1] || m[2]))];
+  const ZIERDE = /^img\/pano-/;   // Panorama: Fehlt davon etwas, wird die Fassung trotzdem abgelegt – beim nächsten Mal kommt es dazu
   const gut = r => !!r && r.ok && r.type === "basic" && !r.redirected;
   // Anmeldeseiten fremder WLANs antworten auf alles mit einer HTML-Seite – so etwas nicht als Skript oder Daten ablegen
   const passt = (r, art) => { const t = r.headers.get("content-type") || ""; return art === "seite" ? /html/.test(t) : art === "daten" ? /json/.test(t) : !/html/.test(t); };
 
   // Neue Fassung ablegen: erst alles, worauf sie verweist, dann sie selbst – so passen Seite und Skripte in der Ablage immer zusammen.
-  // Danach fallen die Skripte älterer Fassungen heraus.
+  // Danach fallen Skripte, Schriften und Bilder früherer Fassungen heraus.
   async function ablegen(antwort) {
     const html = await antwort.clone().text(), c = await caches.open(ABLAGE), teile = verweise(html);
     if (!teile.some(t => t.startsWith("js/"))) return;   // keine Seite von uns (Anmeldeseite eines WLANs, Fehlerseite)
     await Promise.all([...teile, ...DAZU].map(async t => {
       const u = new URL(t, wurzel).href;
       if (await c.match(u)) return;
-      const r = await fetch(u); if (!gut(r) || !passt(r, "datei")) throw new Error(t + " fehlt"); await c.put(u, r);
+      const r = await fetch(u).catch(() => null);
+      if (gut(r) && passt(r, "datei")) await c.put(u, r); else if (!ZIERDE.test(t)) throw new Error(t + " fehlt");
     }));
     await c.put(START, antwort);
     const neu = new Set(teile.map(t => new URL(t, wurzel).href));
-    for (const k of await c.keys()) if (/\/js\/[^/]+$/.test(k.url) && !neu.has(k.url)) await c.delete(k);
+    for (const k of await c.keys()) if (/\/(js|fonts|img)\/[^/]+$/.test(k.url) && !neu.has(k.url)) await c.delete(k);
     const s = new URL(TAEGLICH, wurzel).href, alt = await c.match(s), t = Date.parse(alt?.headers.get("date") || "");
     if (!(Date.now() - t < 864e5)) { const r = await fetch(s).catch(() => null); if (gut(r) && passt(r, "daten")) await c.put(s, r); }
   }

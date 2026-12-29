@@ -10,6 +10,7 @@ const auf = async (s, r) => { await s.tippe(tab(r)); await s.warte(r => document
 // Text eines Elements in einer Zeile (null: fehlt oder unsichtbar)
 const txt = (s, wahl) => s.js(w => { const e = document.querySelector(w); return e && e.getBoundingClientRect().height > 0 ? e.innerText.replace(/\s+/g, " ").trim() : null; }, wahl);
 const liste = (s, wahl) => s.js(w => [...document.querySelectorAll(w)].map(e => e.innerText.replace(/\s+/g, " ").trim()), wahl);
+const himmel = async s => { await s.warte(() => document.documentElement.dataset.himmel === himmelZiel, { was: "Himmel gewechselt" }); return s.js(() => document.documentElement.dataset.himmel); };   // wechselt, sobald seine Bilder da sind
 // Antwort von Open-Meteo aus der Grundwelt, mit Änderungen (aendern(d) bekommt current, hourly, daily)
 const wx = (uhr, aendern = () => {}, o = {}) => { const d = wetter(uhr, o); aendern(d); return d; };
 // amtliche Warnung des DWD, wie Bright Sky sie liefert (Felder aus js/app/warnung.js: warnungBerechnen)
@@ -31,11 +32,11 @@ async function anzeige(p) {
   await s.warte(() => document.documentElement.dataset.seite === "wetter", { was: "Wetter offen" });
   p.eq("Übersicht: Tipp auf das Wetter öffnet „Wetter“", await s.js(() => location.hash), "#wetter");
   p.eq("Wetter jetzt: Temperatur, Lage, Satz, gefühlt, Höchst/Tiefst", [await txt(s, ".wk-jetzt .wk-gross"), await txt(s, ".wk-jetzt small")], ["4° Teils bewölkt", "Trocken bis 15 Uhr, danach Regen 60 % · gefühlt 1° · heute 1° / -2°"]);
-  p.eq("Wind: Stärke, Richtung (Herkunft), Böen jetzt und heute", await txt(s, ".wk4 .wk:nth-child(2)"), "WIND 7 km/h aus O Böen 16 · heute bis 25 km/h");
+  p.eq("Wind: Stärke, Richtung (Herkunft), Böen jetzt und heute", await txt(s, ".wk4 .wk:nth-child(2)"), "Wind 7 km/h aus O Böen 16 · heute bis 25 km/h");
   p.eq("Wind: der Pfeil zeigt, wohin der Wind weht (Ost → nach Westen)", await s.js(() => document.querySelector(".wk4 .wk:nth-child(2) .wpf").style.transform), "rotate(270deg)");
-  p.eq("Sonne: Auf- und Untergang, Rest des Tages, Tageslänge", await txt(s, "#sun"), "SONNE Aufgang07:50 Untergang16:20 noch 5 h 50 min hell · Tag 8 h 30 min");
+  p.eq("Sonne: Auf- und Untergang, Rest des Tages, Tageslänge", await txt(s, "#sun"), "Sonne Aufgang07:50 Untergang16:20 noch 5 h 50 min hell · Tag 8 h 30 min");
   p.eq("Luft & Pollen: Index mit Stufe, Werte, die drei stärksten Pollen von heute", [await txt(s, "#luft"), await s.js(() => document.querySelector("#luft").className), await s.js(() => document.querySelector("#luft small.wa")?.textContent)],
-    ["LUFT & POLLEN LQI 15 sehr gut Feinstaub 12 · Ozon 40 · NO₂ 20 Pollen: Gräser hoch, Erle mittel bis hoch, Hasel gering", "wk", "Pollen: Gräser hoch, Erle mittel bis hoch, Hasel gering"]);
+    ["Luft & Pollen LQI 15 sehr gut Feinstaub 12 · Ozon 40 · NO₂ 20 Pollen: Gräser hoch, Erle mittel bis hoch, Hasel gering", "wk", "Pollen: Gräser hoch, Erle mittel bis hoch, Hasel gering"]);
   p.eq("Stündlich: zwölf Spalten ab jetzt", await liste(s, ".wk-std .z"), ["Jetzt", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00", "21:00"]);
   p.eq("Stündlich: Temperatur (jetzt der aktuelle Wert) und Regen der Stunde, die dort beginnt", [await liste(s, ".wk-std .t"), await liste(s, ".wk-std .r")],
     [["4°", "7°", "8°", "8°", "9°", "9°", "9°", "8°", "8°", "7°", "5°", "4°"], ["5 %", "5 %", "5 %", "5 %", "5 %", "60 %", "60 %", "60 %", "60 %", "60 %", "5 %", "5 %"]]);
@@ -44,7 +45,7 @@ async function anzeige(p) {
   p.eq("7 Tage: Tag, Höchst/Tiefst, Regenwahrscheinlichkeit ab 20 %, Menge, Wind", await liste(s, "#wx-week .tg"),
     ["Heute 1° / -2° 60 % 1,2 mm Wind bis 18", "Morgen 2° / -4° 44 % 0,4 mm Wind bis 19", "Fr 1° / 1° 100 % 6 mm Wind bis 20", "Sa 5° / 2° 100 % 8 mm Wind bis 21", "So 5° / -1° 100 % 4 mm Wind bis 22", "Mo 0° / -2° 77 % 0,6 mm Wind bis 23", "Di 1° / -3° trocken Wind bis 24"]);
   p.eq("Wetter: ohne Warnung und Glätte kein Hinweis", await hinweise(s), { band: null, uhr: null, wetter: null });
-  p.eq("Himmel: bei „teils bewölkt“ am Vormittag blau (Tag)", await s.js(() => document.documentElement.dataset.himmel), "tag");
+  p.eq("Himmel: bei „teils bewölkt“ am Vormittag blau (Tag)", await himmel(s), "tag");
   // Takt: alle 15 min neu, die Anzeige folgt
   s.quellen.unshift([WX, () => wx(u, d => { d.current.temperature_2m = 9.4; d.current.weather_code = 3; d.current.wind_gusts_10m = 62; d.current.wind_direction_10m = 225; d.daily.wind_gusts_10m_max[1] = 48; })],
     [LUFT, { current: { european_aqi: 65, pm10: 40, pm2_5: 33, nitrogen_dioxide: 51, ozone: 12 } }]);
@@ -52,9 +53,9 @@ async function anzeige(p) {
   p.eq("Takt: nach 2 min noch kein neuer Abruf", [s.an(WX).length, await txt(s, ".wk-jetzt .wk-gross")], [1, "4° Teils bewölkt"]);
   for (let i = 0; i < 14; i++) { await s.zeit(MIN); await s.taste("Shift"); }
   p.eq("Takt: nach 15 min ein neuer Abruf, die Anzeige folgt", [s.an(WX).length, await txt(s, ".wk-jetzt .wk-gross")], [2, "9° Bedeckt"]);
-  p.eq("Wind: Böen ab 50 km/h orange, Richtung Südwest", [await txt(s, ".wk4 .wk:nth-child(2)"), await s.js(() => document.querySelector(".wk4 .wk:nth-child(2)").className)], ["WIND 7 km/h aus SW Böen 62 · heute bis 25 km/h", "wk wa"]);
+  p.eq("Wind: Böen ab 50 km/h orange, Richtung Südwest", [await txt(s, ".wk4 .wk:nth-child(2)"), await s.js(() => document.querySelector(".wk4 .wk:nth-child(2)").className)], ["Wind 7 km/h aus SW Böen 62 · heute bis 25 km/h", "wk wa"]);
   p.eq("7 Tage: Böen ab 45 km/h statt „Wind bis“, hervorgehoben", [(await liste(s, "#wx-week .tg"))[1], await s.js(() => document.querySelector("#wx-week .tg:nth-child(2) small.sturm")?.textContent)], ["Morgen 2° / -4° 44 % 0,4 mm Böen 48", "Böen 48"]);
-  p.eq("Himmel: bei „bedeckt“ grau", await s.js(() => document.documentElement.dataset.himmel), "grau");
+  p.eq("Himmel: bei „bedeckt“ grau", await himmel(s), "grau");
   for (let i = 0; i < 15; i++) { await s.zeit(MIN); await s.taste("Shift"); }
   p.eq("Luft: alle 30 min neu – „schlecht“ färbt die Kachel rot", [s.an(LUFT).length, await txt(s, "#luft .wk-wert"), await s.js(() => document.querySelector("#luft").className)], [2, "LQI 65 schlecht", "wk rot"]);
   await s.zu();
@@ -64,25 +65,25 @@ async function anzeige(p) {
 async function kacheln(p) {
   const u = p.UHR, heute = berlinTag(u);
   let s = await p.seite({ hash: "wetter", quellen: [[LUFT, { current: { european_aqi: 45, pm10: 20, pm2_5: null, nitrogen_dioxide: 30, ozone: 70 } }], datei("pollen", { tage: { [heute]: { Hasel: 0, Erle: 0 } } })] });
-  p.eq("Luft „mäßig“: orange, fehlender Wert als Strich; Pollen ohne Belastung", [await txt(s, "#luft"), await s.js(() => document.querySelector("#luft").className)], ["LUFT & POLLEN LQI 45 mäßig Feinstaub – · Ozon 70 · NO₂ 30 Pollen: keine Belastung", "wk wa"]);
+  p.eq("Luft „mäßig“: orange, fehlender Wert als Strich; Pollen ohne Belastung", [await txt(s, "#luft"), await s.js(() => document.querySelector("#luft").className)], ["Luft & Pollen LQI 45 mäßig Feinstaub – · Ozon 70 · NO₂ 30 Pollen: keine Belastung", "wk wa"]);
   await s.zu();
   s = await p.seite({ hash: "wetter", quellen: [[LUFT, "aus"], datei("pollen", { tage: { [tagPlus(heute, -1)]: { Hasel: 3 } } })] });
-  p.eq("Luft nicht abrufbar: steht da; Pollen nur von gestern: keine Zeile; das Wetter bleibt", [await txt(s, "#luft"), await txt(s, ".wk-jetzt .wk-gross")], ["LUFT & POLLEN Luft gerade nicht abrufbar", "4° Teils bewölkt"]);
+  p.eq("Luft nicht abrufbar: steht da; Pollen nur von gestern: keine Zeile; das Wetter bleibt", [await txt(s, "#luft"), await txt(s, ".wk-jetzt .wk-gross")], ["Luft & Pollen Luft gerade nicht abrufbar", "4° Teils bewölkt"]);
   await s.zu();
   // Sommer (Sommerzeit): 14 Uhr in München, lange Tage
   const sommer = Date.UTC(2027, 6, 15, 12, 0), sonne = d => { d.daily.sunrise = d.daily.time.map(t => t + "T05:30"); d.daily.sunset = d.daily.time.map(t => t + "T21:05"); d.current.temperature_2m = 27.6; d.current.weather_code = 0; d.current.is_day = 1; };
   s = await p.seite({ uhr: sommer, hash: "wetter", zone: "UTC", quellen: [[WX, () => wx(sommer, sonne)]] });
   p.eq("Sommer: 14 Uhr Ortszeit, Stunden ab 15:00, Sonne bis 21:05", [await txt(s, ".wk-jetzt .wk-gross"), (await liste(s, ".wk-std .z")).slice(0, 3), await txt(s, "#sun")],
-    ["28° Klar", ["Jetzt", "15:00", "16:00"], "SONNE Aufgang05:30 Untergang21:05 noch 7 h 05 min hell · Tag 15 h 35 min"]);
+    ["28° Klar", ["Jetzt", "15:00", "16:00"], "Sonne Aufgang05:30 Untergang21:05 noch 7 h 05 min hell · Tag 15 h 35 min"]);
   p.eq("Sommer: Symbol „Sonne“ am Tag", await s.js(() => document.querySelector(".wk-jetzt use").getAttribute("href")), "#i-sun");
   await s.zu();
   const abend = Date.UTC(2027, 6, 15, 20, 30);
   s = await p.seite({ uhr: abend, hash: "wetter", quellen: [[WX, () => wx(abend, d => { sonne(d); d.current.is_day = 0; })]] });
-  p.eq("Nach Sonnenuntergang: nächster Aufgang, Symbol „Mond“", [await txt(s, "#sun"), await s.js(() => document.querySelector(".wk-jetzt use").getAttribute("href"))], ["SONNE Aufgang05:30 Untergang21:05 morgen hell ab 05:30 · Tag 15 h 35 min", "#i-moon"]);
+  p.eq("Nach Sonnenuntergang: nächster Aufgang, Symbol „Mond“", [await txt(s, "#sun"), await s.js(() => document.querySelector(".wk-jetzt use").getAttribute("href"))], ["Sonne Aufgang05:30 Untergang21:05 morgen hell ab 05:30 · Tag 15 h 35 min", "#i-moon"]);
   await s.zu();
   const frueh = Date.UTC(2027, 0, 13, 5, 0);
   s = await p.seite({ uhr: frueh, hash: "wetter" });
-  p.eq("Vor Sonnenaufgang im Winter: „hell in …“", await txt(s, "#sun"), "SONNE Aufgang07:50 Untergang16:20 hell in 1 h 50 min · Tag 8 h 30 min");
+  p.eq("Vor Sonnenaufgang im Winter: „hell in …“", await txt(s, "#sun"), "Sonne Aufgang07:50 Untergang16:20 hell in 1 h 50 min · Tag 8 h 30 min");
   await s.zu();
   // die Quelle lehnt die erweiterte Abfrage ab (400): Wetter läuft mit der einfachen weiter
   s = await p.seite({ hash: "wetter", quellen: [[u => WX.test(u.href) && u.searchParams.get("forecast_days") === "8", { status: 400, json: { error: true, reason: "erfunden" } }],

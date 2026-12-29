@@ -421,7 +421,7 @@ export default async function (p) {
     k = await kasten(s, "musterbad");
     p.eq("aufgeklappt: ganzer Text, Sperrung zuerst, Markierungen der SWM, Quelle", [k.zeilen, k.auf, await s.text(".bd-hin small")],
       [["Der Saunabereich bleibt am 15. Januar wegen Wartung geschlossen. Wir bitten um Verständnis.", "Der Parkplatz ist kostenpflichtig.", "Derzeit geschlossen: Sprungturm (bis auf Weiteres)"], true, "Hinweis der SWM"]);
-    p.eq("aufgeklappt: der Verlauf gibt Platz ab und füllt weiter seine Fläche", [k.bild[2] < hoch, k.bild[0], k.bild[1]], [true, true, true]);
+    p.eq("aufgeklappt: der Verlauf bleibt gleich hoch und füllt seine Fläche; der Kasten bleibt im Bild und blättert in sich", [k.bild[2] === hoch, k.bild[0], k.bild[1], await s.js(() => { const b = document.querySelector(".bad"), r = b.getBoundingClientRect(); return [r.bottom <= innerHeight, b.scrollHeight === b.clientHeight || getComputedStyle(b).overflowY]; })], [true, true, true, [true, "auto"]]);
     await s.tippe('.bd-hin[data-k="musterbad"]');
     p.eq("erneut getippt: wieder zu", (await kasten(s, "musterbad")).auf, false);
     await s.zu();

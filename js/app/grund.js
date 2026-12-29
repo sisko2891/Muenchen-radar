@@ -107,10 +107,17 @@ const katzinger=L=>{try{if(typeof kzBald==="function")kzBald(L);}catch{}};
 // … und seine kurze Reaktion auf einen Tipp hier: „aufgabe“ erledigt (hebt die Pfote) bzw. „futter“ eingetragen (frisst)
 const katzingerTat=art=>{try{if(typeof kzTat==="function")kzTat(art);}catch{}};
 
-/* ---------- Uhr (rechte Spalte der Übersicht), Datum im Kopf von „Heute“ ---------- */
+/* ---------- Uhr (rechte Spalte der Übersicht), Datum im Kopf von „Heute“, Turmuhren im Panorama ---------- */
 const F_LANG=new Intl.DateTimeFormat("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"});
+// Zeiger der Turmuhren (#pano, index.html): Stunden .zs, Minuten .zm; gestellt nur, wenn die Minute wechselt
+function turmUhren(zeit){
+  if(turmUhren.z===zeit)return;turmUhren.z=zeit;
+  const [h,m]=zeit.split(":").map(Number);
+  for(const [q,w] of [[".zs",h%12*30+m/2],[".zm",m*6]])for(const e of document.querySelectorAll("#pano "+q))e.setAttribute("transform",`rotate(${w})`);
+}
 function tick(){
-  setzT("#clock",fmtT(Date.now()));
+  const zeit=fmtT(Date.now());
+  setzT("#clock",zeit);turmUhren(zeit);
   setzT("#heute-dat",F_LANG.format(new Date()));
 }
 // Takt alle 10 s, an der vollen Minute ausgerichtet (sonst zeigt die Uhr bis zu 10 s lang die alte Minute). Die Übersicht wird

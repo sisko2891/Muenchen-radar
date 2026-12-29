@@ -591,11 +591,11 @@ async function csp(p) {
 }
 
 // ---------- Himmel (js/skin.js): Tageszeit nach Sonnenstand, grau bei trübem Wetter – gesetzt vor dem ersten Zeichnen, danach minütlich
-const FARBE = { morgen: "#0f1322", tag: "#0c1422", abend: "#0e111e", nacht: "#070914", grau: "#101319", nachtgrau: "#0b0d13" };
+const FARBE = { morgen: "#0a1120", tag: "#0a1120", abend: "#090f1e", nacht: "#060a14", grau: "#0c121c", nachtgrau: "#080b12" };
 async function himmel(p) {
   const zeigt = s => s.js(() => [document.documentElement.dataset.himmel, document.querySelector('meta[name="theme-color"]').content]);
-  // Uhr auf eine andere Tageszeit desselben Tages stellen und den Minutentakt abwarten
-  const um = async (s, t) => { await s.js(t => __uhr.auf(t), t); await s.zeit(61 * SEK); return zeigt(s); };
+  // Uhr auf eine andere Tageszeit desselben Tages stellen und den Minutentakt abwarten, dazu das Laden der Bilder zum neuen Himmel (teile/panorama.mjs)
+  const um = async (s, t) => { await s.js(t => __uhr.auf(t), t); await s.zeit(61 * SEK); await s.warte(() => document.documentElement.dataset.himmel === himmelZiel, { was: "Himmel gewechselt" }); return zeigt(s); };
   const tag = (h, m = 0) => berlin(2027, 1, 13, h, m);
   // Sonnenzeiten aus dem Wetter (Grundwelt: auf 07:50, unter 16:20; Wetter „teils bewölkt“)
   let s = await p.seite({ uhr: tag(6, 0), speicher: { skin: "alt" } });

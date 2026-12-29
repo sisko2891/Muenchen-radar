@@ -46,8 +46,8 @@ function fokusZeigen(L){
   // S4-Fahrten als eine Zeile kleiner Abfahrten (statt drei hoher Kacheln): groß die Minuten, daneben die Planzeit und, was
   // abweicht („+2“ orange, „fällt aus“ bzw. „bis Pasing“ rot); die passende Fahrt grün umrandet. Gleis, Quelle und „auch …“
   // stehen einmal dahinter. Steht davor genau eine Kachel (beide müssen los: dein Auto; oder die Musik), rückt die Zeile neben sie (index.html).
-  // Tagsüber (L.s4z) steht „S4 → Innenstadt“ davor, ohne Fahrten dahinter der Grund.
-  const lab=L.s4z?'<a class="abf-l" href="#s4">S4 → Innenstadt</a>':"";
+  // Tagsüber (L.s4z) steht „S4 Innenstadt“ davor, ohne Fahrten dahinter der Grund.
+  const lab=L.s4z?'<a class="abf-l" href="#s4" aria-label="S4 Richtung Innenstadt"><span class="lin">S4</span>Innenstadt</a>':"";
   let az=L.s4z?`<div class="abf-z">${lab}<small>${esc(L.s4z.leer)}</small></div>`:"";
   if(s4.length){
     const ohne=t=>String(t||"").replace(/\^\^/g,"");
@@ -63,7 +63,7 @@ function fokusZeigen(L){
 }
 /* „Heute“ (unter Fokus und Kacheln): links wer heute wo ist (nur mit PIN-Daten, je Person Symbol, Name, Dienst bzw. Büro und
    darunter klein die Zeiten), rechts Termine und was heute läuft (zeitleisteZeigen). Sind beide den ganzen Tag zu Hause, liegt
-   der grüne Schimmer der Heizung auf „Steuern“ über dem Kasten (.gf). Antippen einer Person → „Dienst“. Für Vorleseprogramme
+   ein grüner Schimmer über dem Kasten (.gf). Antippen einer Person → „Dienst“. Für Vorleseprogramme
    steht alles als Satz im aria-label. */
 const wwWort=w=>esc(w).replace("Homeoffice","Home&shy;office").replace("Wochenende","Wochen&shy;ende");   // lange Wörter trennen in schmalen Spalten
 function werwoZeigen(L){
@@ -87,11 +87,11 @@ function zeitleisteZeigen(L){
   L=L||lageJetzt();
   // „Jetzt“ steht nicht in der Liste: die Uhr steht rechts groß, der Fokus zeigt, was gerade gilt
   const z=L.zeitleiste.filter(x=>x.kl!=="jetzt");
-  // der Kasten heißt schon „Heute“ – in der Zeitspalte steht das Wort nicht noch einmal: Aufgaben zeigen dort ihren Ring, Termine ohne
-  // Uhrzeit „ganzt.“ (wie „Nächste Tage“), der Rest nichts
+  // der Kasten heißt schon „Heute“ – in der Zeitspalte steht das Wort nicht noch einmal: Aufgaben haben dort den Ring zum Abhaken, Termine
+  // ohne Uhrzeit „ganzt.“ (wie „Nächste Tage“), der Rest nichts
   const h=z.map(x=>{
     if(x.u==="heute"&&!x.hh)x=x.kal?.ganz?{...x,u:"ganzt.",s:x.s==="ganztägig"?"":x.s}:{...x,u:""};
-    if(x.hh)return `<div class="e ${x.kl}"><span class="u">${hhRing(x.hh.p)}</span>${hhText(x.b,x.hh,L.namen,false)}${hhHaken(x.hh.id,x.b)}</div>`;
+    if(x.hh)return `<div class="e ${x.kl}">${hhHaken(x.hh.id,x.b)}${hhText(x.b,x.hh,L.namen,false)}</div>`;
     const inner=`<span class="u">${esc(x.u)}</span><b>${x.s4?'<span class="s4b">S4</span>':""}${x.wer&&x.bw!=null?(x.vor?esc(x.vor)+" ":"")+werMit(x.wer,L.namen)+" "+fett(x.bw):fett(x.b)}${x.tag?`<span class="zl-tag">${esc(x.tag)}</span>`:""}</b>${x.s?`<small>${fett(x.s)}</small>`:""}`;
     return x.ziel?`<a class="e ${x.kl||""}" href="#${esc(x.ziel)}"${x.sprung?` data-sprung="${esc(x.sprung)}"`:""}>${inner}</a>`:`<div class="e ${x.kl||""}">${inner}</div>`;}).join("")
     ||`<div class="zl-leer">Heute steht nichts mehr an</div>`;
@@ -154,18 +154,19 @@ function zlRand(e){
   // beim Blättern Katzinger erst setzen, wenn es ruht (sonst ein voller Lauf je Bild – ruckelt auf dem iPad)
   if(e?.type==="scroll"){clearTimeout(zlRand.t);zlRand.t=setTimeout(katzinger,150);}else katzinger();
 }
-// Silhouette hinter der Übersicht (#stadt, index.html): Türme und Kirchen nur dort, wo nichts darüber liegt – rechts unter dem letzten Kasten der
-// Spalte („Zuhause“ selbst reicht bis ganz unten: sein Inhalt zählt), links unter dem letzten Knopf der Leiste. Wird es eng, werden sie kleiner; unter gut der Hälfte fallen sie weg (Größe 0).
-const STADT_RECHTS=":scope>:not(.zuhause),.zuhause>*";
-function stadtPassen(){
-  const st=$("#stadt"), re=$(".rechts");if(!re.clientHeight||getComputedStyle(st).display==="none")return;   // andere Seite, Handy
+// Panorama hinter der Seite (#pano, index.html): Türme und Kirchen nur dort, wo nichts darüber liegt – rechts unter dem letzten Kasten der Spalte
+// („Zuhause“ selbst reicht bis ganz unten: sein Inhalt zählt), links unter dem letzten Knopf der Leiste. Wird es eng, werden sie kleiner;
+// unter gut der Hälfte fallen sie weg (Größe 0). Am Handy stehen sie fest am Ende der Seite (index.html).
+const PANO_RECHTS=":scope>:not(.zuhause),.zuhause>*";
+function panoPassen(){
+  const p=$("#pano"), re=$(".rechts");if(HANDY.matches||getComputedStyle(p).display==="none")return;
   const unten=l=>Math.max(0,...[...l].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom+scrollY));
-  const setze=(k,frei,h,max)=>{const g=Math.min(max,frei/h), v=g<.55?"0":g.toFixed(3);if(st.style.getPropertyValue(k)!==v)st.style.setProperty(k,v);};
-  setze("--st-r",innerHeight-unten(re.querySelectorAll(STADT_RECHTS))-14,176,re.clientWidth/330);
-  setze("--st-o",innerHeight-unten($("#nav").querySelectorAll("a"))-10,246,1);
+  const setze=(k,frei,h,max)=>{const g=Math.min(max,frei/h), v=g<.55?"0":g.toFixed(3);if(p.style.getPropertyValue(k)!==v)p.style.setProperty(k,v);};
+  if(re.clientHeight)setze("--st-r",innerHeight-unten(re.querySelectorAll(PANO_RECHTS))-18,232,Math.min(1.25,re.clientWidth/330));   // nur die Übersicht zeigt die Kirchen
+  setze("--st-o",innerHeight-unten($("#nav").querySelectorAll("a"))-14,272,1.15);
 }
 // passt sich an, sobald rechts etwas kommt, geht oder größer wird, sich das Fenster ändert oder die Übersicht wieder zu sehen ist
-if(window.ResizeObserver&&$("#stadt")){const b=new ResizeObserver(stadtPassen);for(const e of [$(".rechts"),$("#nav"),...$(".rechts").querySelectorAll(STADT_RECHTS)])b.observe(e);}
+if(window.ResizeObserver&&$("#pano")){const b=new ResizeObserver(panoPassen);for(const e of [$(".rechts"),$("#nav"),...$(".rechts").querySelectorAll(PANO_RECHTS)])b.observe(e);}
 binde("#zeitleiste","scroll",zlRand,{passive:true});binde("#tageskarten","scroll",zlRand,{passive:true});addEventListener("resize",zlRand);
 document.fonts?.ready?.then(zlRand).catch(()=>{});
 // PIN-Kachel: auf der Dienst-Seite gleich ins PIN-Feld

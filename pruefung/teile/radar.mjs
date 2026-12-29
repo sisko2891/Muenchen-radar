@@ -59,7 +59,7 @@ async function satzUndKarte(p) {
   const s = await wetterSeite(p, (t, o) => o < -6 ? 3 : 0);
   const k = await kasten(s);
   p.eq("Karte: Kopf, Zeit des Bildes (jüngste Messung), Knopf, Zeitleiste, Legende, Stand", [await s.text("#radar h3"), k.zeit, k.knopf, await liste(s, "#rd-ticks span"), (await s.text(".rd-lg")).replace(/\s+/g, " "), await s.text("#rd-stand"), k.leer],
-    ["REGENRADAR nächste 2 Stunden", "10:25 gemessen", "Abspielen", ["jetzt", "10:55", "11:25", "11:55", "12:25"], "leicht mäßig stark sehr stark", "Radar DWD · Stand 10:25", null]);
+    ["Regenradar nächste 2 Stunden", "10:25 gemessen", "Abspielen", ["jetzt", "10:55", "11:25", "11:55", "12:25"], "leicht mäßig stark sehr stark", "Radar DWD · Stand 10:25", null]);
   p.eq("Karte: Beschreibung für Vorleser", await s.js(() => document.querySelector("#rd-karte").getAttribute("aria-label")), "Regenradar: Kein Regen in den nächsten 2 Stunden");
   p.eq("Karte: so breit wie gezeichnet (scharf)", await s.js(() => { const c = document.querySelector("#rd-karte"); return c.width === Math.round(c.clientWidth * devicePixelRatio) && c.width === c.height && c.width > 200; }), true);
   const west = await punkt(s, 0.1, 0.5), mitte = await punkt(s, 30.867 / 61, 30.078 / 61), ost = await punkt(s, 0.92, 0.3);

@@ -90,7 +90,7 @@ async function lagen(p) {
       { punkt: "pünktlich", alarm: "Nächste S4 fährt nicht bis Marienplatz Endstation: Pasing · wieder durchgehend ab 11:15", stand: "Stand 10:30 · aktualisiert alle 30 s" }, [true, true, false]]);
   p.eq("Endet vorher: Kasten rot, „pünktlich“ nicht mehr grün", await s.js(() => [document.querySelector(".board-deps").classList.contains("alarm"), document.querySelector("#dep-punkt").classList.contains("ok")]), [true, false]);
   await auf(s, "start");
-  p.eq("Übersicht: die S4-Zeile nennt je Fahrt, wo sie endet, und die nächste durchgehende", await kachel(s), "S4 → Innenstadt 5′ 10:35 bis Pasing 25′ 10:55 bis Hbf 45′ 11:15");
+  p.eq("Übersicht: die S4-Zeile nennt je Fahrt, wo sie endet, und die nächste durchgehende", await kachel(s), "S4 Innenstadt 5′ 10:35 bis Pasing 25′ 10:55 bis Hbf 45′ 11:15");
   await s.zu();
   s = await mit([fahrt(u, 5, { cancelled: true }), fahrt(u, 25, { cancelled: true }), fahrt(u, 45, { cancelled: true }), fahrt(u, 65)]);
   p.eq("Drei Ausfälle am Stück: „S4 fällt aus“", await kopf(s), { punkt: "3 Ausfälle", alarm: "S4 fällt aus Die nächsten Züge Richtung Innenstadt entfallen.", stand: "Stand 10:30 · aktualisiert alle 30 s" });
@@ -143,7 +143,7 @@ async function meldungen(p) {
   p.eq("„Nur aktuell“: geplante Meldungen fallen weg, die Wahl wird gemerkt", [await liste(s, "#msgs summary"), await s.js(() => [document.querySelector("#msg-filter .chip").getAttribute("aria-pressed"), localStorage.getItem("msgFilter")])],
     [["JETZT bis 13.01. S4: Verspätungen wegen Weichenstörung in Pasing"], ["true", '{"now":true}']]);
   await auf(s, "start");
-  p.eq("Übersicht: die S4-Zeile meldet die Störung einmal, an der ersten Fahrt", await kachel(s), "S4 → Innenstadt 3′ 10:35 Störung 23′ 10:55");
+  p.eq("Übersicht: die S4-Zeile meldet die Störung einmal, an der ersten Fahrt", await kachel(s), "S4 Innenstadt 3′ 10:35 Störung 23′ 10:55");
   await s.zu();
   {                                                    // Takt 2 min: die volle Liste alle 30 min (bei 0, 30, 60), nicht erst nach 32
     const m = await p.seite({ hash: "s4", quellen: mvg(() => [fahrt(u, 5)], []) });
@@ -168,14 +168,14 @@ async function meldungen(p) {
 async function uebersicht(p) {
   const u = p.UHR;
   let s = await p.seite({ quellen: mvg(() => [fahrt(u, 5, { delayInMinutes: 4 }), fahrt(u, 25)]) });
-  p.eq("Übersicht tagsüber: S4 als flache Zeile mit den nächsten Abfahrten und Verspätung", await kachel(s), "S4 → Innenstadt 9′ 10:35 +4 25′ 10:55");
+  p.eq("Übersicht tagsüber: S4 als flache Zeile mit den nächsten Abfahrten und Verspätung", await kachel(s), "S4 Innenstadt 9′ 10:35 +4 25′ 10:55");
   p.eq("Kachel +4 min: Katzinger bleibt ruhig", await figur(s), "ruhig");
   await s.tippe(S4KACHEL);
   await s.warte(() => document.documentElement.dataset.seite === "s4", { was: "S4 offen" });
   p.eq("Übersicht: Tipp auf die Kachel öffnet „S4“", await s.js(() => location.hash), "#s4");
   await s.zu();
-  for (const [name, ab, text] of [["+5 min", [fahrt(u, 5, { delayInMinutes: 5 }), fahrt(u, 25)], "S4 → Innenstadt 10′ 10:35 +5 25′ 10:55"],
-    ["nächste fällt aus", [fahrt(u, 5, { cancelled: true }), fahrt(u, 25)], "S4 → Innenstadt 10:35 fällt aus 25′ 10:55"],
+  for (const [name, ab, text] of [["+5 min", [fahrt(u, 5, { delayInMinutes: 5 }), fahrt(u, 25)], "S4 Innenstadt 10′ 10:35 +5 25′ 10:55"],
+    ["nächste fällt aus", [fahrt(u, 5, { cancelled: true }), fahrt(u, 25)], "S4 Innenstadt 10:35 fällt aus 25′ 10:55"],
     ["nächste endet vorher", [fahrt(u, 5, { destination: "Pasing" }), fahrt(u, 25, { destination: "Pasing" })], null]]) {
     s = await p.seite({ quellen: mvg(() => ab) });
     if (text) p.eq(`Kachel ${name}: Text`, await kachel(s), text);
@@ -183,16 +183,16 @@ async function uebersicht(p) {
     await s.zu();
   }
   s = await p.seite({ quellen: mvg(() => [fahrt(u, 5), fahrt(u, 25)]) });
-  p.eq("Übersicht: ohne Störung nur die Zeiten", await kachel(s), "S4 → Innenstadt 5′ 10:35 25′ 10:55");
+  p.eq("Übersicht: ohne Störung nur die Zeiten", await kachel(s), "S4 Innenstadt 5′ 10:35 25′ 10:55");
   p.eq("Kachel pünktlich: Katzinger ruhig", await figur(s), "ruhig");
   s.quellen.unshift([DEP, () => []]);
   await s.zeit(31 * SEK);
-  p.eq("Übersicht: die MVG nennt keine Fahrt (Betriebsruhe) – „keine Abfahrt in Sicht“", await kachel(s), "S4 → Innenstadt keine Abfahrt in Sicht");
+  p.eq("Übersicht: die MVG nennt keine Fahrt (Betriebsruhe) – „keine Abfahrt in Sicht“", await kachel(s), "S4 Innenstadt keine Abfahrt in Sicht");
   await s.zu();
   // fährt erst die vierte bis zum Marienplatz durch, steht sie an dritter Stelle; Minuten und Uhrzeit für Vorleseprogramme als Satz
   s = await p.seite({ quellen: mvg(() => [fahrt(u, 5, { cancelled: true }), fahrt(u, 25, { destination: "Pasing" }), fahrt(u, 45, { destination: "Pasing" }), fahrt(u, 65), fahrt(u, 85)]) });
   p.eq("S4-Zeile: die nächste durchgehende Fahrt ist immer dabei", [await kachel(s), await s.js(() => document.querySelector("#fokus-kacheln .abf:last-child").getAttribute("aria-label"))],
-    ["S4 → Innenstadt 10:35 fällt aus 25′ 10:55 bis Pasing 65′ 11:35", "S4 Ebersberg · 11:35: in 65 min, Gl. 2 · pünktlich"]);
+    ["S4 Innenstadt 10:35 fällt aus 25′ 10:55 bis Pasing 65′ 11:35", "S4 Ebersberg · 11:35: in 65 min, Gl. 2 · pünktlich"]);
   await s.zu();
   s = await p.seite({ quellen: mvg(() => [fahrt(u, 5), fahrt(u, 25, { delayInMinutes: 7 }), fahrt(u, 45, { cancelled: true })]) });
   p.eq("S4-Zeile an der Wand: alles in einer Zeile, höchstens 48 px hoch", await s.js(() => { const r = document.querySelector("#fokus-kacheln .abf-z").getBoundingClientRect(); return [new Set([...document.querySelectorAll("#fokus-kacheln .abf")].map(e => Math.round(e.getBoundingClientRect().top))).size, r.height <= 48]; }), [1, true]);
@@ -201,13 +201,13 @@ async function uebersicht(p) {
   const frueh = Date.UTC(2027, 0, 13, 6, 10), regeln = { sieAb: "06:30", sieBis: "08:30" };
   s = await p.seite({ uhr: frueh, speicher: { regeln }, quellen: mvg(() => [fahrt(frueh, 6, { cancelled: true }), fahrt(frueh, 16, { delayInMinutes: 3 }), fahrt(frueh, 36, { platform: 1, destination: "Pasing" }), fahrt(frueh, 56)]) });
   p.eq("Morgens im S4-Fenster: Fokus nennt die nächste fahrende S4", [await s.js(() => document.querySelector("#fokus").dataset.art), await txt(s, "#fokus .lab"), await txt(s, "#fokus h1"), await s.js(() => document.querySelector("#fokus a").getAttribute("href"))],
-    ["SIE_S4", "S4 GESTÖRT · S4 FÄLLT AUS", "Nächste S4 in 19 min", "#s4"]);
+    ["SIE_S4", "S4 gestört · S4 fällt aus", "Nächste S4 in 19 min", "#s4"]);
   p.eq("Morgens: drei Abfahrten als Zeile – Ausfall, Verspätung (die passende Fahrt hervorgehoben), endet vorher", [await liste(s, "#fokus-kacheln .abf"), await s.js(() => [...document.querySelectorAll("#fokus-kacheln .abf")].map(a => a.className.replace("abf", "").trim()))],
     [["6′ 07:16 fällt aus", "19′ 07:26 +3", "36′ 07:46 bis Pasing"], ["aus", "hl wa", "kurz"]]);
   p.eq("Morgens: ohne PIN steht nichts über Personen im Fokus", /sie|ihre|du\b/i.test(await txt(s, "#fokus")), false);
   await s.zu();
   s = await p.seite({ uhr: frueh + 3 * STD, speicher: { regeln }, quellen: mvg(() => [fahrt(frueh + 3 * STD, 6)]) });
-  p.eq("Nach dem Fenster: wieder die flache Zeile", [await s.js(() => document.querySelector("#fokus").dataset.art), await kachel(s)], ["TAG", "S4 → Innenstadt 6′ 10:16"]);
+  p.eq("Nach dem Fenster: wieder die flache Zeile", [await s.js(() => document.querySelector("#fokus").dataset.art), await kachel(s)], ["TAG", "S4 Innenstadt 6′ 10:16"]);
   await s.zu();
   s = await p.seite({ uhr: Date.UTC(2027, 0, 16, 6, 10), speicher: { regeln }, quellen: mvg(() => [fahrt(Date.UTC(2027, 0, 16, 6, 10), 6)]) });
   p.eq("Samstag im selben Zeitfenster: kein S4-Fokus", await s.js(() => document.querySelector("#fokus").dataset.art), "TAG");
@@ -241,20 +241,20 @@ async function statistik(p) {
   p.eq("Statistik: Kopf mit Beginn der Zählung, Vorgabe 30 Tage, Anzahl laut Soll-Fahrplan", [await txt(s, "#s4-stand"), await s.js(() => [...document.querySelectorAll(".s4-tabs button")].map(b => b.textContent + ":" + b.getAttribute("aria-pressed"))), await txt(s, ".s4-anz")],
     ["gezählt seit 26.11.2026", ["7 Tage:false", "30 Tage:true", "Gesamt:false"], "1.000 Fahrten laut Fahrplan"]);
   p.eq("Statistik 30 Tage: nicht planmäßig = verspätet + ausgefallen; nicht bis Marienplatz", await liste(s, ".s4-kz"),
-    ["NICHT PLANMÄSSIG 20,0% 200 von 1.000 Fahrten laut Fahrplan 160 ab 5 min verspätet 40 ausgefallen", "NICHT BIS MARIENPLATZ 5,0% 50 von 1.000 Fahrten endeten vorher (etwa in Pasing) oder fuhren mit Ersatzverkehr"]);
+    ["Nicht planmäßig 20,0% 200 von 1.000 Fahrten laut Fahrplan 160 ab 5 min verspätet 40 ausgefallen", "Nicht bis Marienplatz 5,0% 50 von 1.000 Fahrten endeten vorher (etwa in Pasing) oder fuhren mit Ersatzverkehr"]);
   p.eq("Statistik: Aufteilung mit Ø-Verspätung und Ausfällen nach Art – die Zeilen ergeben zusammen alle Fahrten", (await liste(s, ".s4-vt")).join(" | "),
     "pünktlichunter 5 min 800 80,0 % ab 5 min, mit GrundØ +8 min 100 10,0 % ab 5 min, ohne GrundØ +10 min 60 6,0 % ausgefallen 20 gestrichen · 10 zu spät · 5 verschwunden · 5 fehlten im Fahrplan der MVG 40 4,0 % | ab 5 min verspätet 160 16,0 % | nicht planmäßig gesamtverspätet + ausgefallen 200 20,0 %");
   p.eq("Statistik: die neuesten vier Ausfälle mit Art und Begründung; Unbrauchbares ausgelassen", [await liste(s, ".s4-al .s4-a"), await txt(s, "button[data-aus]")],
-    [[`Di 14:30 12.01. → Ebersberg von der MVG gestrichen · „Reparatur an der Strecke ${XSS}“ GESTRICHEN`, "Di 13:30 12.01. → Ebersberg fuhr 13:55 (+25 min) – laut Fahrplan war die nächste um 13:50 ZU SPÄT",
-      "Di 12:30 12.01. → Ebersberg erst angezeigt, dann vor der Abfahrt aus der Anzeige verschwunden VERSCHWUNDEN", "Di 11:30 12.01. → Ebersberg stand im Fahrplan, die MVG hat sie nie angezeigt FEHLTE"], "Alle 6 zeigen"]);
+    [[`Di 14:30 12.01. → Ebersberg von der MVG gestrichen · „Reparatur an der Strecke ${XSS}“ gestrichen`, "Di 13:30 12.01. → Ebersberg fuhr 13:55 (+25 min) – laut Fahrplan war die nächste um 13:50 zu spät",
+      "Di 12:30 12.01. → Ebersberg erst angezeigt, dann vor der Abfahrt aus der Anzeige verschwunden verschwunden", "Di 11:30 12.01. → Ebersberg stand im Fahrplan, die MVG hat sie nie angezeigt fehlte"], "Alle 6 zeigen"]);
   await s.tippe("button[data-aus]");
-  p.eq("Statistik: „Alle zeigen“ klappt die übrigen Ausfälle auf (Streichung der DB eigens benannt)", [(await liste(s, ".s4-al .s4-a")).length, (await liste(s, ".s4-al .s4-a"))[4], await txt(s, "button[data-aus]")], [6, "Di 10:30 12.01. → Grafing Bahnhof von der Deutschen Bahn gestrichen GESTRICHEN", "Weniger zeigen"]);
+  p.eq("Statistik: „Alle zeigen“ klappt die übrigen Ausfälle auf (Streichung der DB eigens benannt)", [(await liste(s, ".s4-al .s4-a")).length, (await liste(s, ".s4-al .s4-a"))[4], await txt(s, "button[data-aus]")], [6, "Di 10:30 12.01. → Grafing Bahnhof von der Deutschen Bahn gestrichen gestrichen", "Weniger zeigen"]);
   p.eq("Statistik: häufigste Ursachen in Reihenfolge, Text wörtlich", await liste(s, ".s4-g .s4-r"), ["1 Reparatur an der Strecke 30", `2 Verspätung eines vorausfahrenden Zuges ${XSS} 12`]);
   p.eq("Statistik: nichts aus dem Zähler wird ausgeführt", await harmlos(s), true);
   p.eq("Statistik: kein Wochenverlauf außerhalb von „Gesamt“, kein Warnhinweis bei frischem Stand", [await s.sichtbar(".s4-wv"), await s.sichtbar(".s4-f")], [false, false]);
   await s.tippe('.s4-tabs button[data-z="7"]');
   p.eq("Statistik 7 Tage: eigene Zahlen, leere Listen mit Text", [await txt(s, ".s4-anz"), (await liste(s, ".s4-kz"))[0], await txt(s, ".s4-al"), await txt(s, ".s4-g")],
-    ["200 Fahrten laut Fahrplan", "NICHT PLANMÄSSIG 10,0% 20 von 200 Fahrten laut Fahrplan 18 ab 5 min verspätet 2 ausgefallen", "Für diesen Zeitraum sind keine einzelnen Ausfälle gespeichert (nur die letzten 30 Tage).", "In diesem Zeitraum wurde kein Grund genannt."]);
+    ["200 Fahrten laut Fahrplan", "Nicht planmäßig 10,0% 20 von 200 Fahrten laut Fahrplan 18 ab 5 min verspätet 2 ausgefallen", "Für diesen Zeitraum sind keine einzelnen Ausfälle gespeichert (nur die letzten 30 Tage).", "In diesem Zeitraum wurde kein Grund genannt."]);
   await s.tippe('.s4-tabs button[data-z="alle"]');
   p.eq("Statistik Gesamt: Hinweis-freie Zahlen und Verlauf je Woche (die laufende Woche gewählt)", [await txt(s, ".s4-anz"), await liste(s, ".s4-wv-w"), await txt(s, ".s4-wv-t")],
     ["1.500 Fahrten laut Fahrplan", ["53", "1", "2"], "KW 2 (läuft): 5,0 % verspätet · 0,0 % ausgefallen · 100 Fahrten"]);
@@ -283,14 +283,14 @@ async function statistik(p) {
   s = await p.seite({ hash: "s4", quellen: [...mvg(() => []), ADRESSE, [S4, alt]] });
   await s.warte(() => document.querySelector("#s4-inhalt .s4-kz"), { was: "Statistik gezeichnet" });
   p.eq("Statistik: Zählung steht seit 45 min – Hinweis mit Zeitpunkt; ohne Soll für heute „gezählt“; Schätzung mit ≈", [await txt(s, ".s4-f"), await txt(s, ".s4-anz"), (await liste(s, ".s4-kz"))[0], await s.sichtbar(".s4-al")],
-    ["⚠ Die Zählung läuft gerade nicht (letzter Abruf Mi., 13.01. 09:45).", "100 Fahrten gezählt", "NICHT PLANMÄSSIG 12,0% ≈ 12 von 100 Fahrten gezählt ≈ 12 ab 5 min verspätet 0 ausgefallen", false]);
+    ["⚠ Die Zählung läuft gerade nicht (letzter Abruf Mi., 13.01. 09:45).", "100 Fahrten gezählt", "Nicht planmäßig 12,0% ≈ 12 von 100 Fahrten gezählt ≈ 12 ab 5 min verspätet 0 ausgefallen", false]);
   await s.zu();
   for (const [name, quelle, text] of [["Fehler 502", [S4, { status: 502, json: {} }], "Statistik nicht abrufbar (Fehler 502)."], ["nicht erreichbar", [S4, "aus"], "Statistik nicht abrufbar (keine Verbindung)."],
     ["unbrauchbare Antwort", [S4, { z: "kaputt" }], "Statistik nicht abrufbar (unerwartete Antwort)."], ["noch leer", [S4, { seit: null, stand: u, z: { 7: {}, 30: {}, alle: {} }, wochen: [] }], null]]) {
     s = await p.seite({ hash: "s4", quellen: [...mvg(() => []), ADRESSE, quelle] });
     await s.warte(() => !document.querySelector("#s4-inhalt")?.textContent.includes("Lade"), { was: "Statistik entschieden" });
     if (text) p.eq(`Statistik beim ersten Abruf (${name}): Meldung`, await inhalt(s), text);
-    else p.eq("Statistik ohne gezählte Fahrten: sagt das, ohne Prozentwerte", [(await liste(s, ".s4-kz"))[0], (await inhalt(s)).includes("Noch keine Fahrten gezählt."), /NaN|undefined/.test(await inhalt(s))], ["NICHT PLANMÄSSIG – noch keine Fahrten", true, false]);
+    else p.eq("Statistik ohne gezählte Fahrten: sagt das, ohne Prozentwerte", [(await liste(s, ".s4-kz"))[0], (await inhalt(s)).includes("Noch keine Fahrten gezählt."), /NaN|undefined/.test(await inhalt(s))], ["Nicht planmäßig – noch keine Fahrten", true, false]);
     await s.zu();
   }
   s = await p.seite({ hash: "s4", quellen: [...mvg(() => []), datei("daten", { url: "https://zaehler.example.com" })] });

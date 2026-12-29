@@ -56,7 +56,7 @@ export default async function (p) {
     p.eq("ohne Auswahl: auf der Übersicht in 31 min kein Abruf für P+R", s.an(PR).length, 0);
     await s.gehe("pr");
     p.eq("ohne Auswahl: Aufforderung mit Knopf, keine Kästen, Kopfzeile", [kurz(await s.text("#pr-wahl")), await kaesten(s), await s.text("#pr-stand"), await s.js(() => document.querySelector("#pr-wahl-k").hidden)],
-      ["WELCHE P+R-ANLAGEN SOLLEN HIER STEHEN? Bis zu 4 Anlagen – die Auswahl bleibt auf diesem Gerät. Anlagen zeigen", [], "Auslastung der Park-and-Ride-Anlagen", true]);
+      ["Welche P+R-Anlagen sollen hier stehen? Bis zu 4 Anlagen – die Auswahl bleibt auf diesem Gerät. Anlagen zeigen", [], "Auslastung der Park-and-Ride-Anlagen", true]);
     await s.taste("Shift"); await s.zeit(90e3);
     p.eq("ohne Auswahl: auch der offene Reiter ruft nichts ab", s.an(PR).length, 0);
     await s.tippe('[data-pr="laden"]');
@@ -116,7 +116,7 @@ export default async function (p) {
     p.eq("Kopf: Name, Pille mit „frei“ und Trend (Stufe mittel)", [k.name, k.pille, k.pilleKl], ["Musterplatz", "48 frei · füllt sich ↗", "pr-frei st-m"]);
     p.eq("jetzt: große Prozentzahl, belegt und Stand", [k.proz, k.zeile, k.stufe], ["88%", "352 von 400 belegt · Stand 10:21", "pr-jetzt st-m"]);
     p.eq("Balken mit Marke „üblich“ (Median 10:00 und 10:30: 80 %)", [k.balken, k.marke, k.vergleich, k.deutlich], ["88%", "80%", "etwa wie üblich · üblich 80 %", false]);
-    p.eq("Verlauf: gemessen, Band und Median, Prognose, Linie „voll“; füllt seine Fläche", [k.titel, k.legende, k.verlauf, k.bild], ["HEUTE üblich aus 6 Tagen Mo–Do", "gemessen üblich Prognose", "g b m p vl", [true, true]]);
+    p.eq("Verlauf: gemessen, Band und Median, Prognose, Linie „voll“; füllt seine Fläche", [k.titel, k.legende, k.verlauf, k.bild], ["Heute üblich aus 6 Tagen Mo–Do", "gemessen üblich Prognose", "g b m p vl", [true, true]]);
     p.eq("sicher bis · voll ab (an k von n)", k.sv, "Plätze sicher bis ~9:00 · voll ab ca. 10:00 (an 2 von 6 Tagen Mo–Do)");
     p.eq("7 Tage: Tage", k.tage, ["heute", "Do 14.", "Fr 15.", "Sa 16.", "So 17.", "Mo 18.", "Di 19."]);
     p.eq("7 Tage: eigen gefüllt, Betreiber umrandet (B), unbekannt „?“, Veranstaltung ◆", k.zellen, [
@@ -151,7 +151,7 @@ export default async function (p) {
     k = await lauf(jetzt({ trend: null, belegt: 470, proz: 100, frei: 0 }));
     p.eq("ohne Trend nur „frei“; Überzählung: belegt höchstens die Plätze", [k.pille, k.zeile], ["0 frei", "400 von 400 belegt · Stand 10:21"]);
     k = await lauf(d => { Object.assign(d.anlagen.musterplatz, { sicher_bis: 1440, voll: null, tagesart: "sa" }); });
-    p.eq("ganztags sicher, nie voll, Tagesart Samstag", [k.sv, k.titel], ["Plätze sicher ganztags · bisher an keinem von 6 Samstagen voll", "HEUTE üblich aus 6 Samstagen"]);
+    p.eq("ganztags sicher, nie voll, Tagesart Samstag", [k.sv, k.titel], ["Plätze sicher ganztags · bisher an keinem von 6 Samstagen voll", "Heute üblich aus 6 Samstagen"]);
     k = await lauf(d => { d.anlagen.musterplatz.tagesart = "so"; d.anlagen.musterplatz.voll = { ab: 1065, k: 4, n: 6 }; });
     p.eq("Sonn- und Feiertage, voll ab mit Minuten", k.sv, "Plätze sicher bis ~9:00 · voll ab ca. 17:45 (an 4 von 6 Sonn- und Feiertagen)");
     k = await lauf(d => { d.ereignisse.push(
@@ -302,7 +302,7 @@ export default async function (p) {
         "bis Sa 16.1. Testwiese: Probemarkt vermutet noch zu wenig gemessen (1 von 5)"], ["bis Sa 16.1. Testwiese: Probemarkt belegt bei 5 von 5 Veranstaltungstagen voll, frühestens 17:00"]]);
     await s.gehe("start"); await regen(s); await s.zeit(11e3);
     p.eq("Übersicht ohne PIN, Auswertung geladen: „Heute“ ohne P+R-Zeile, keine „Nächsten Tage“, keine Spur von P+R, kein window.prUebersicht",
-      [await heuteText(s), await karten(s), await spuren(s)], ["HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 %", [], leer]);
+      [await heuteText(s), await karten(s), await spuren(s)], ["Heute Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 %", [], leer]);
     await s.zu();
     // mit PIN: „Nächste Tage“ mit Diensten und Terminen – mit Auswahl und geladener Auswertung genau wie ohne Auswahl
     const uebersicht = async wahl => {
@@ -323,7 +323,7 @@ export default async function (p) {
     s = await p.seite({ speicher: { pr: ["musterplatz"], besuch: true }, quellen: [[ROH, () => anlass()]] });
     await regen(s); await s.zeit(16 * MIN);
     p.eq("Besuchsmodus: nichts von P+R in der Übersicht, kein Abruf dafür", [await heuteText(s), await karten(s), await spuren(s), s.an(PR).length],
-      ["HEUTE Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 %", [], leer, 0]);
+      ["Heute Mittwoch, 13. Januar 15:00 ☂ Regen beginnt 60 %", [], leer, 0]);
     await s.gehe("pr"); await bereit(s, 1);
     p.eq("Besuchsmodus: der Reiter selbst zeigt die Anlage", (await kasten(s, "musterplatz")).proz, "97%");
     await s.zu();

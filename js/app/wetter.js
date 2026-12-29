@@ -234,13 +234,13 @@ function wxJetztZeigen(){
   if(el.hidden!==!h)el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;el.setAttribute("aria-label",lab);el.title=lab.replace(/ – .*$/,"");}
 }
-// Handy: Wetter jetzt und Wetterhinweis stehen oben in der Mitte (#handy-kopf, über dem Fokus) – neben der Uhr in der rechten
-// Spalte kämen sie dort erst unter allem; breiter wieder zurück an die Uhr
+// Handy: Wetter jetzt, Uhr und Wetterhinweis stehen oben in der Mitte (#handy-kopf, über dem Fokus) – in der rechten Spalte kämen
+// sie dort erst unter allem; breiter wieder zurück an ihren Platz
 const HANDY=matchMedia("(max-width:699px)");
 function handyOrt(){
-  const k=$("#handy-kopf"), u=$(".uhr-z"), wj=$("#wx-jetzt"), wh=$("#wx-hinweis");if(!k||!u||!wj||!wh)return;
-  if(HANDY.matches){if(wj.parentElement!==k)k.append(wj,wh);}
-  else if(wj.parentElement===k){u.querySelector(".uhr")?.after(wj);u.after(wh);}
+  const k=$("#handy-kopf"), u=$(".uhr-z"), uhr=$("#clock"), wj=$("#wx-jetzt"), wh=$("#wx-hinweis");if(!k||!u||!uhr||!wj||!wh)return;
+  if(HANDY.matches){if(wj.parentElement!==k)k.append(wj,uhr,wh);}
+  else if(wj.parentElement===k){u.append(uhr,wj);u.after(wh);}
 }
 if(HANDY.addEventListener)HANDY.addEventListener("change",handyOrt);else HANDY.addListener?.(handyOrt);
 handyOrt();

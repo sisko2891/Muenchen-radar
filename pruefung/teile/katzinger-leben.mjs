@@ -53,12 +53,12 @@ export default async function (p) {
     p.eq("Futter nicht gespeichert: wartet weiter", await kz(s), "futter [p-sitz s-hunger]"); await s.zu();
   }
 
-  // ---------- Aufgabe abgehakt: hebt die Pfote
-  for (const [b, h] of [[1180, 820], [820, 1180], [1024, 768]]) {
+  // ---------- Aufgabe abgehakt: hebt die Pfote (hochkant steht die S4-Leiste dicht über „Heute“: dort sitzt er darin)
+  for (const [b, h, art] of [[1180, 820], [820, 1180, "innen"], [1024, 768]]) {
     const l = schreibt(U, { haushalt: aufgaben(U, 1) }), s = await blick({ ...l, breite: b, hoehe: h });
     await s.warte(() => document.querySelector("#zeitleiste [data-hh-ok]"), { frist: 8000, was: "Aufgabe" });
     await s.js(() => document.querySelector("#zeitleiste [data-hh-ok]").click());
-    p.eq(`Aufgabe abgehakt (${b}×${h}): Figur auf „Heute“, verdeckt nichts`, [await an(s, "erledigt"), await platz(s, "#heute"), await verdeckt(s)], ["erledigt [p-sitz s-gut]", "ok", []]);
+    p.eq(`Aufgabe abgehakt (${b}×${h}): Figur auf „Heute“, verdeckt nichts`, [await an(s, "erledigt"), await platz(s, "#heute", art), await verdeckt(s)], ["erledigt [p-sitz s-gut]", "ok", []]);
     await s.warte(() => document.querySelector("#kz .gib-f")?.getAttribute("opacity") === "1", { frist: 6000, was: "Pfote oben" }).then(() => p.wahr("Pfote oben", true), () => p.wahr("Pfote oben", false)); await bild(s, `erledigt-${b}`);
     await s.warte(() => !document.querySelector('#kz [data-stelle="erledigt"]:not(.ab)'), { frist: 9000, was: "geht wieder" }).then(() => p.wahr("geht wieder", true), () => p.wahr("geht wieder", false));
     await s.zu();

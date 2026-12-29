@@ -74,22 +74,23 @@ export default async function (p) {
     return s;
   };
   // eine Variante: erscheint an der Stelle, am erwarteten Platz, verdeckt nichts, steht ganz im Bild – an der Wand und in weiteren
-  // Größen; art: wie bei platz() oder „unter“ (unterKasten), je Größe abweichend als { "B×H": art }; wer innen sitzt, ganz darin
+  // Größen; art: wie bei platz() oder „unter“ (unterKasten), je Größe abweichend als { "B×H": art oder [art, Kasten] }; wer innen sitzt,
+  // ganz darin
   const variante = async (name, o, soll, wo, art = "kante", groessen = [[820, 1180], [1024, 768]]) => {
     const s = await blick(o), stelle = soll.split(" ")[0];
     for (const [b, h] of [[1180, 820], ...groessen]) {
       if (b !== 1180) { await s.groesse(b, h); await neu(s); }
-      const ar = typeof art === "string" ? art : art[`${b}×${h}`] || "kante";
+      const [ar, kasten = wo] = [].concat(typeof art === "string" ? art : art[`${b}×${h}`] || "kante");
       p.eq(`${name} (${b}×${h}): Figur`, await an(s, stelle), soll); await sichtbar(s);
-      p.eq(`${name} (${b}×${h}): Platz (${ar})`, ar === "unter" ? await unterKasten(s, wo) : await platz(s, wo, ar), "ok");
-      if (ar === "innen") p.eq(`${name} (${b}×${h}): ganz in ${wo}, Körper ohne Ausschnitte`, await drin(s, wo), "ok");
+      p.eq(`${name} (${b}×${h}): Platz (${ar})`, ar === "unter" ? await unterKasten(s, kasten) : await platz(s, kasten, ar), "ok");
+      if (ar === "innen") p.eq(`${name} (${b}×${h}): ganz in ${kasten}, Körper ohne Ausschnitte`, await drin(s, kasten), "ok");
       p.eq(`${name} (${b}×${h}): verdeckt nichts, ganz im Bild`, await verdeckt(s), []);
     }
     return s;
   };
 
   // ---------- Störung: rotes Unwetterband (tagsüber, ohne S4-Störung) – blaue Rundumleuchte auf dem Kopf; steht auf „Heute“
-  let s = await variante("Störung: Unwetter (rot)", rot(), "stoerung [p-sitz s-stoerung]", "#heute");
+  let s = await variante("Störung: Unwetter (rot)", rot(), "stoerung [p-sitz s-stoerung]", "#heute", { "820×1180": "innen" });
   p.eq("Störung: das rote Band steht da", [await s.sichtbar("#warnung"), await s.js(() => document.querySelector("#warnung").classList.contains("rot"))], [true, true]);
   p.eq("Störung: Rundumleuchte mitten auf dem Kopf (blaue Kuppel, dunkler Sockel), Strahlen links und rechts, kein Kopfschmuck des Tages",
     await s.js(() => { const g = document.querySelector('#kz .kzg[data-stelle="stoerung"]'), k = g?.querySelector('svg.kz .kuppel[fill="#3d8bff"]'), f = g?.querySelector("svg.kz .fig");
@@ -133,7 +134,7 @@ export default async function (p) {
   // ---------- viele Aufgaben: ab 3 fälligen (wie „Heute“ sie zählt) sitzt er mit Staubwedel auf „Heute“; 2 reichen nicht
   s = await blick(licht(U, { haushalt: aufgaben(U, 2) }));
   p.eq("2 Aufgaben fällig: Heute zeigt 2, kein Staubwedel", [await hhZeilen(s), await an(s, "ruhe-h")], [2, "ruhe-h [p-sitz s-ruhig]"]); await s.zu();
-  s = await variante("3 Aufgaben fällig", licht(U, { haushalt: aufgaben(U, 3) }), "aufgaben [p-sitz s-wedel]", "#heute");
+  s = await variante("3 Aufgaben fällig", licht(U, { haushalt: aufgaben(U, 3) }), "aufgaben [p-sitz s-wedel]", "#heute", { "820×1180": ["unter", "#zuhause-pet"] });
   p.eq("3 Aufgaben: Heute zeigt 3", await hhZeilen(s), 3);
   p.eq("Aufgaben: Staubwedel wedelt, Staub atmet", [await bewegt(s, ".wedel"), await bewegt(s, ".staub circle")], [["kz-wedel"], ["kz-dampf"]]);
   // weniger Bewegung gewünscht: alles steht still
