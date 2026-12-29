@@ -161,9 +161,9 @@ const PANO_RECHTS=":scope>:not(.zuhause),.zuhause>*";
 function panoPassen(){
   const p=$("#pano"), re=$(".rechts");if(HANDY.matches||getComputedStyle(p).display==="none")return;
   const unten=l=>Math.max(0,...[...l].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom+scrollY));
-  const setze=(k,frei,h,max)=>{const g=Math.min(max,frei/h), v=g<.55?"0":g.toFixed(3);if(p.style.getPropertyValue(k)!==v)p.style.setProperty(k,v);};
+  const setze=(k,frei,h,max)=>{const g=Math.min(max,frei/h), v=g<.55?"0":g.toFixed(3);if(p.style.getPropertyValue(k)!==v)p.style.setProperty(k,v);};   // h: Höhe des höchsten Turms im Bild
   if(re.clientHeight)setze("--st-r",innerHeight-unten(re.querySelectorAll(PANO_RECHTS))-18,232,Math.min(1.25,re.clientWidth/330));   // nur die Übersicht zeigt die Kirchen
-  setze("--st-o",innerHeight-unten($("#nav").querySelectorAll("a"))-14,272,1.15);
+  setze("--st-o",innerHeight-unten($("#nav").querySelectorAll("a"))-14-82,190,1.15);   // der Olympiaturm ragt 190 px über den Horizont (82 px über dem unteren Rand)
 }
 // passt sich an, sobald rechts etwas kommt, geht oder größer wird, sich das Fenster ändert oder die Übersicht wieder zu sehen ist
 if(window.ResizeObserver&&$("#pano")){const b=new ResizeObserver(panoPassen);for(const e of [$(".rechts"),$("#nav"),...$(".rechts").querySelectorAll(PANO_RECHTS)])b.observe(e);}

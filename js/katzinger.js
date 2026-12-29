@@ -398,7 +398,7 @@ function ausrichten(g){
   const re=$(".s-start>.rechts"), rr=re?R(re):null, glas=rr&&o.left>=rr.left&&o.left<=rr.right&&o.top>=rr.top&&o.top<=rr.bottom?farbe(re):"";
   for(const w of g.children)for(const d of w.querySelectorAll(":scope>.kzf")){
     const i=d.firstElementChild, L=[d.dataset.art==="p"?farbe(g._wirt):"",glas].filter(Boolean);
-    i.style.cssText=`left:${(-(o.left+w._x)).toFixed(1)}px;top:${(-(o.top+w._y)).toFixed(1)}px;width:${W}px;height:${Hh}px;background:${L.map(c=>`linear-gradient(${c},${c})`).concat("var(--himmel)").join(",")}`;}
+    i.style.cssText=`left:${(-(o.left+w._x)).toFixed(1)}px;top:${(-(o.top+w._y)).toFixed(1)}px;width:${W}px;height:${Hh}px;background:${L.map(c=>`linear-gradient(${c},${c})`).concat("var(--himmel)").join(",")};background-blend-mode:${L.map(()=>"normal").concat("soft-light","normal").join(",")}`;}
 }
 
 /* ----- Anlässe: je Anlass eine Liste möglicher Stellen {id, gr: Größen, bau(h), pl(h): Anker [x,y] in Fensterkoordinaten,

@@ -1,11 +1,7 @@
-# 3. Dächer, ferne Stadt und Olympiaturm rechnen: python rechnen.py tag morgen abend grau nacht → zwischen/<ebene>_<zeit>.exr
-from aufbau import *
-from wege import zw
-M,O=bau(("kir","nah","fern","oly"))
-SP=int(os.environ.get("SP","64")); K=2
-for n in sys.argv[1:]:
-    t=time.time(); g=n=="grau"
-    licht(n,dict(boden=.24 if not g else .4)); kamera(2400,112,82,S_NAH,HOCH,0,K); nur(O,"nah"); rendere(zw(f"nah_{n}.exr"),SP)
-    licht(n); kamera(2400,150,82,S_NAH,HOCH,0,K); nur(O,"fern","theat"); rendere(zw(f"fern_{n}.exr"),SP)
-    licht(n,dict(d0=3250.,boden=.3)); kamera(330,300,82,S_OLY,HOCH,(165-52)/S_OLY,K); nur(O,"oly","zelt","baeume"); rendere(zw(f"oly_{n}.exr"),SP)
-    print("fertig",n,round(time.time()-t),flush=True)
+# Ebenen rechnen (Blender Cycles, je Ebene eigener Vorgang): python rechnen.py <zeit> [fern nah oly kir] → zwischen/<zeit>_<ebene>.exr
+import subprocess,sys,os
+from wege import HIER,zw
+z=sys.argv[1]; SP=float(os.environ.get("SP","1"))   # SP=.25: weniger Strahlen zum Ausprobieren
+for e in sys.argv[2:] or("fern","nah","oly","kir"):
+    n=lambda k:str(max(4,int(k*SP))); a=dict(fern=["stadt.py",z,"2","2400","fern",n(32),zw(f"{z}_fern.exr"),"160"],nah=["stadt.py",z,"2","2400","nah",n(40),zw(f"{z}_nah.exr"),"90"],oly=["olympiapark.py",z,"3",n(40),zw(f"{z}_oly.exr")],kir=["kirchen.py",z,"3",n(48),zw(f"{z}_kir.exr")])[e]
+    subprocess.run([sys.executable,os.path.join(HIER,a[0]),*a[1:]],check=True)

@@ -227,7 +227,9 @@ async function ausfall(p) {
 // ---------- Übersicht: „Regen beginnt“ in „Heute“
 async function uebersicht(p) {
   const u = p.UHR;
-  const heute = async (regen, o = {}) => { const s = await p.seite({ ...o, welt: { regen, ...(o.welt || {}) } }); await s.zeit(7 * SEK); await s.zeit(10 * SEK); const r = await regenHeute(s); const pille = await s.sichtbar("#pill-rain"); await s.zu(); return [r, pille]; };
+  // Abruf 6 s nach dem Start; entpackt wird in echter Zeit – erst danach die Uhr weiterstellen, damit die Übersicht es zeigt
+  const geladen = async s => { await s.zeit(7 * SEK); await s.warte(() => !!radarRegen(), { was: "Radar entpackt" }); await s.zeit(10 * SEK); };
+  const heute = async (regen, o = {}) => { const s = await p.seite({ ...o, welt: { regen, ...(o.welt || {}) } }); await geladen(s); const r = await regenHeute(s); const pille = await s.sichtbar("#pill-rain"); await s.zu(); return [r, pille]; };
   p.eq("Übersicht: Regen laut Radar ab 11:00 – genauere Zeit mit Stärke statt der Stundenwerte", await heute(ueberall(2, u + 30 * MIN)), [["11:00 ☂ Regen beginnt mäßig · Radar"], false]);
   p.eq("Übersicht: Regen laut Radar erst in 1 h 50 min – trotzdem früher als die Stundenwerte", await heute(ueberall(0.5, u + 110 * MIN)), [["12:20 ☂ Regen beginnt leicht · Radar"], false]);
   p.eq("Übersicht: regnet laut Radar gerade – kein Beginn", await heute(ueberall(0.5)), [[], false]);
@@ -240,8 +242,7 @@ async function uebersicht(p) {
   await s.zu();
   // die Zeit rückt weiter: 20 min später ist der Beginn genauer (neuer Abruf nach 10 min)
   const s2 = await p.seite({ welt: { regen: ueberall(2, u + 47 * MIN) } });
-  await s2.zeit(7 * SEK);
-  await s2.zeit(10 * SEK);
+  await geladen(s2);
   p.eq("Übersicht: Beginn 11:20 (5-min-Schritte, Regen ab 11:17)", await regenHeute(s2), ["11:20 ☂ Regen beginnt mäßig · Radar"]);
   await s2.zeit(50 * MIN);
   p.eq("Übersicht: regnet inzwischen – kein Beginn mehr", await regenHeute(s2), []);

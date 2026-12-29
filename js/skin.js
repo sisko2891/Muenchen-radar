@@ -32,10 +32,10 @@ function himmelAn(h){
   document.documentElement.dataset.himmel=h;
   var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",HIMMEL_FARBE[h]);
 }
-// Bilder des Panoramas zu einem Himmel – dieselben wie in index.html (--p-alpen … --p-sterne)
+// Bilder des Panoramas zu einem Himmel – dieselben wie in index.html (--p-wolken … --p-sterne); die trübe Nacht hat nur eigene Wolken
 function panoBilder(h){
   var l=["fern","oly","kirchen","nah"];if(!/grau$/.test(h))l.unshift("alpen");
-  l=l.map(function(e){return "img/pano-"+e+"-"+h.replace(/^nachtgrau$/,"nacht")+".webp";});if(h==="nacht")l.push("img/pano-sterne.webp");return l;
+  l=l.map(function(e){return "img/pano-"+e+"-"+h.replace(/^nachtgrau$/,"nacht")+"-2.webp";});l.unshift("img/pano-wolken-"+h+"-2.webp");if(h==="nacht")l.push("img/pano-sterne.webp");return l;
 }
 function panoZuSehen(){var p=document.getElementById("pano");return !!p&&!document.hidden&&getComputedStyle(p).display!=="none";}
 // erst laden und entpacken, dann wechseln – sonst stünde der neue Himmel kurz ohne Stadt da; nach 10 s wechselt er auch ohne sie
