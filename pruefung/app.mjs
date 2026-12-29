@@ -13,7 +13,7 @@ export const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // Reihenfolge im zusammengefügten Skript (zählt: siehe oben); „seiten“ zuletzt – dort startet die Seite und meldet sich bereit
 export const TEILE = ["grund", "geraet", "speicher", "dienst", "s4-statistik", "heizung", "datenstand", "licht", "sauger", "termine", "weg",
-  "wetter", "s4", "kino", "haushalt", "wand", "zuhause", "notizen", "lage", "uebersicht", "homeoffice", "absenkung", "bus", "warnung",
+  "wetter", "s4", "kino", "haushalt", "silvester", "wand", "zuhause", "notizen", "lage", "uebersicht", "homeoffice", "absenkung", "bus", "warnung",
   "musik", "seiten"];
 
 const KOPF = "// Programm der Seite – zusammengefügt aus js/app/ (pruefung/app.mjs). Nicht hier ändern, sondern im jeweiligen Teil.\n";

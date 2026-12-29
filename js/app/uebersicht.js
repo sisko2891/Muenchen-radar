@@ -159,6 +159,7 @@ function zlRand(e){
 // unter gut der Hälfte fallen sie weg (Größe 0). Am Handy stehen sie fest am Ende der Seite (index.html).
 const PANO_RECHTS=":scope>:not(.zuhause),.zuhause>*";
 function panoPassen(){
+  svUebersicht();   // Silvester: Feuerwerk im Himmel unter den Kästen (app/silvester.js)
   const p=$("#pano"), re=$(".rechts");if(HANDY.matches||getComputedStyle(p).display==="none")return;
   const unten=l=>Math.max(0,...[...l].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom+scrollY));
   const setze=(k,frei,h,max)=>{const g=Math.min(max,frei/h), v=g<.55?"0":g.toFixed(3);if(p.style.getPropertyValue(k)!==v)p.style.setProperty(k,v);};   // h: Höhe des höchsten Turms im Bild

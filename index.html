@@ -93,6 +93,9 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 :root:is([data-himmel="morgen"],[data-himmel="tag"],[data-himmel="grau"]) .pano .rot{display:none}
 :root:is([data-himmel="nacht"],[data-himmel="nachtgrau"],[data-himmel="abend"],[data-himmel="morgen"]) .pano svg{stroke:#2a1c10}   /* beleuchtetes Zifferblatt: dunkle Zeiger */
 html.nacht .pano .rot{animation:none}   /* unter der schwarzen Nachtanzeige */
+/* Silvester: Leinwand des Feuerwerks (js/feuerwerk.js) – auf der Übersicht nur der freie Himmel unter den Kästen (--o: Beginn von oben), oben weich auslaufend */
+.pano .fw{position:absolute;left:0;top:var(--o,0px);width:100%;height:calc(100% - var(--o,0px));-webkit-mask-image:linear-gradient(transparent,#000 34px);mask-image:linear-gradient(transparent,#000 34px)}
+.pano .fw.gross{-webkit-mask-image:none;mask-image:none}
 :root{--p-wolken:url(img/pano-wolken-abend-2.webp);--p-alpen:url(img/pano-alpen-abend-2.webp);--p-fern:url(img/pano-fern-abend-2.webp);--p-oly:url(img/pano-oly-abend-2.webp);--p-kirchen:url(img/pano-kirchen-abend-2.webp);--p-nah:url(img/pano-nah-abend-2.webp);--p-sterne:none}
 :root[data-himmel="morgen"]{--p-wolken:url(img/pano-wolken-morgen-2.webp);--p-alpen:url(img/pano-alpen-morgen-2.webp);--p-fern:url(img/pano-fern-morgen-2.webp);--p-oly:url(img/pano-oly-morgen-2.webp);--p-kirchen:url(img/pano-kirchen-morgen-2.webp);--p-nah:url(img/pano-nah-morgen-2.webp)}
 :root[data-himmel="tag"]{--p-wolken:url(img/pano-wolken-tag-2.webp);--p-alpen:url(img/pano-alpen-tag-2.webp);--p-fern:url(img/pano-fern-tag-2.webp);--p-oly:url(img/pano-oly-tag-2.webp);--p-kirchen:url(img/pano-kirchen-tag-2.webp);--p-nah:url(img/pano-nah-tag-2.webp)}
@@ -1327,6 +1330,34 @@ html.abgemeldet body>*:not(.abgemeldet){display:none!important}
 .nt-it span{font-size:.92rem;color:#4c5664}
 .nt-it svg{width:30px;height:30px;opacity:.45;filter:saturate(.5)}
 .nt-hint{margin-top:30px;font-size:.78rem;color:#2f3843}
+/* ---------- Silvesternacht: Bühne (html.fest, js/app/silvester.js) – das Panorama mit Feuerwerk über den ganzen Schirm, davor nur Schrift ----------
+   Überschrift und Uhr stehen, wo sie auf der Übersicht stehen; .spaet: zur Zeit der Nachtanzeige ist die Schrift gedämpft */
+.app{transition:opacity .9s}
+html.fest .app{opacity:0;visibility:hidden;transition:opacity .9s,visibility 0s .9s}
+html.fest :is(.mu-g,.mu-s){visibility:hidden}
+html.fest .pano{display:block;position:fixed;inset:0;height:auto;--st-r:1.1!important;--st-o:1.08!important}   /* nichts verdeckt sie: Türme und Kirchen immer ganz da */
+html.fest .pano .rot{animation:st-rot 3s step-end infinite}
+html.fest #night{display:block;place-items:normal;padding:0;background:none;color:var(--ink);cursor:default;touch-action:none;text-shadow:0 0 3px rgba(4,7,16,.55),0 1px 14px rgba(4,7,16,.8)}
+#night.spaet :is(.nt,.sv-k,.sv-hin){opacity:.6}
+html.fest .nt{position:absolute;top:calc(28px + env(safe-area-inset-top,0px) + var(--oben,0px));left:calc(100% - 308px);width:290px;justify-items:start;gap:0;text-align:left;cursor:pointer;transform:translate(var(--sx,0px),var(--sy,0px))}
+html.fest .nt-clock{font:290 4.75rem/1 var(--f);letter-spacing:-.045em;margin-left:-4px;color:var(--ink)}
+html.fest .nt-date{margin-top:6px;font:500 1rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu2)}
+html.fest .nt-rows{display:grid;gap:7px;margin-top:14px;justify-content:start}
+html.fest .nt-it{display:flex;align-items:center;flex-wrap:wrap;gap:0 7px;min-width:0;font-size:.86rem}
+html.fest .nt-it small{flex-basis:100%;font:500 .76rem var(--f);letter-spacing:0;text-transform:none;color:var(--mu)}
+html.fest .nt-it b{font:600 1rem var(--f);color:var(--ink);gap:5px} html.fest .nt-it span{font-size:.86rem;color:var(--mu2)}
+html.fest .nt-it svg{width:22px;height:22px;opacity:1;filter:none}
+html.fest .nt-hint{display:none}
+html.fest .nz-nacht{justify-items:start;margin:14px 0 0;text-align:left} html.fest .nz-n-t{font-size:1.15rem;color:#f2c25c} html.fest .nz-n-k{gap:7px;letter-spacing:.06em;text-transform:none;white-space:nowrap;color:#e0b04a} html.fest .nz-n-k::before,html.fest .nz-n-k::after{display:none}
+.sv-k{position:absolute;top:calc(22px + env(safe-area-inset-top,0px) + var(--oben,0px));left:104px;right:330px;transform:translate(var(--sx,0px),var(--sy,0px));pointer-events:none}
+.sv-k .lab{color:var(--lab)} .sv-k h1{margin:1px 0 0;font:340 2.6rem/1.08 var(--f);letter-spacing:-.028em;text-wrap:balance;font-variant-numeric:tabular-nums} .sv-k h1 b{font-weight:640;color:var(--licht)}
+.sv-k .sub{color:var(--mu2);font-size:1rem;margin-top:3px}
+.sv-z{position:absolute;left:0;right:0;top:24%;text-align:center;font:200 17rem/1 var(--f);letter-spacing:-.04em;color:#fff;pointer-events:none}
+.sv-z.an{animation:sv-z 1s ease-out both}
+.sv-z.jahr{top:33%;font-size:14.2rem;animation:sv-j 7s ease-out both}
+@keyframes sv-z{0%{opacity:0;transform:scale(1.12)}18%{opacity:.95;transform:scale(1)}70%{opacity:.8}100%{opacity:.1;transform:scale(.97)}}
+@keyframes sv-j{0%{opacity:0;transform:scale(1.1)}9%{opacity:1}60%{opacity:.95}100%{opacity:0;transform:scale(1)}}
+.sv-hin{position:absolute;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom,0px));text-align:center;font-size:.82rem;color:#c3cbdc;pointer-events:none}
 
 /* ============================================================
    Notiz an der Wand – „Spruchband aus der Burg“
@@ -1595,6 +1626,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   body{position:relative;min-height:100vh}
   :root[data-seite="start"] .pano{display:block;position:absolute;inset:auto 0 calc(58px + env(safe-area-inset-bottom,0px));height:320px}
   .pano .ol{left:-6px;transform:scale(.62)} .pano .ki{right:-4px;transform:scale(.74)} .pano .st{display:none}
+  :root.fest[data-seite] .pano{position:fixed;inset:0;height:auto} html.fest .pano .st{display:block}
+  html.fest #night{padding:calc(20px + env(safe-area-inset-top,0px)) 22px 0} html.fest .nt{position:relative;top:auto;left:auto;width:auto} html.fest .nt-clock{font-size:3.6rem} html.fest .nt-rows{gap:3px;margin-top:8px}
+  .sv-k{position:relative;top:auto;left:auto;right:auto;margin-top:26px} .sv-k h1{font-size:1.9rem} .sv-z{font-size:11rem;top:46%} .sv-z.jahr{top:47%;font-size:8.4rem} .sv-hin{font-size:.7rem}
   :root[data-seite="start"] .haupt{padding-bottom:calc(286px + env(safe-area-inset-bottom,0px))}
   /* Homeoffice-Auswahl: je Tag eine Zeile, Knöpfe nebeneinander (HO statt Homeoffice) */
   .wahl{padding:12px}
@@ -1679,7 +1713,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .kzg.malt .hoch{animation:kz-runter .7s .1s cubic-bezier(.6,0,.8,.4) forwards} @keyframes kz-runter{to{transform:translateY(72px)}}
 .kzg.malt .hoch :is(.innen,.deko){animation:none} .kzg.malt :is(.p-guck,.p-zeig,.p-lupe,.p-versteck) .pfote{animation:kz-aus .3s .7s forwards}
 /* ohne Bewegung: zum Messen, in der Nachtanzeige, unter der Nachtanzeige und wenn das Gerät weniger Bewegung wünscht */
-.kzg.mess,.kzg.mess *,#night .kzg,#night .kzg *,html.nacht #kz .kzg,html.nacht #kz .kzg *{animation:none!important}
+.kzg.mess,.kzg.mess *,html:not(.fest) #night .kzg,html:not(.fest) #night .kzg *,html.nacht #kz .kzg,html.nacht #kz .kzg *{animation:none!important}
 @media (prefers-reduced-motion:reduce){.kzg,.kzg *{animation:none!important}
   .kzg.auf :is(.innen,.pfote,.kzf,.herz,.deko){opacity:1} .kzg.auf .umr{stroke-dashoffset:0} .kzg.auf .koer{fill-opacity:1}}
 /* ---------- Seite „Auslastung“, Teil „Bäder“ (js/baeder.js) ----------
@@ -1898,7 +1932,9 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <div class="mu-s-meld" id="mu-s-meld" role="status" hidden></div>
 </div></div>
 <div class="toast" id="toast" hidden><span id="toast-t"></span><button type="button" id="toast-undo">Rückgängig</button></div>
-<div id="night" hidden aria-hidden="true"><div class="nt"><div class="nt-clock" id="nt-clock"></div><div class="nt-date" id="nt-date"></div><div class="nz-nacht" id="nz-nacht" hidden></div><div class="nt-rows" id="nt-rows"></div><div class="nt-hint">Antippen für 2 Minuten volle Ansicht</div></div></div>
+<div id="night" hidden aria-hidden="true"><div class="nt"><div class="nt-clock" id="nt-clock"></div><div class="nt-date" id="nt-date"></div><div class="nz-nacht" id="nz-nacht" hidden></div><div class="nt-rows" id="nt-rows"></div><div class="nt-hint">Antippen für 2 Minuten volle Ansicht</div></div>
+  <!-- Silvesternacht: Bühne mit Feuerwerk (js/app/silvester.js) -->
+  <div class="sv" id="sv" hidden><div class="sv-k"><div class="lab" id="sv-l"></div><h1 id="sv-h"></h1><div class="sub" id="sv-s"></div></div><div class="sv-z" id="sv-z" hidden></div><div class="sv-hin">Himmel antippen: Rakete&ensp;·&ensp;Uhr antippen: normale Ansicht</div></div></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <radialGradient id="g-sun" cx="40%" cy="38%" r="70%"><stop offset="0" stop-color="#FFE47A"/><stop offset="1" stop-color="#FFB21E"/></radialGradient>
@@ -2302,6 +2338,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 <script src="js/baeder.js"></script>
 <script src="js/pr.js"></script>
 <script src="js/radar.js"></script>
+<script src="js/feuerwerk.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

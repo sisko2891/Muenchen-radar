@@ -46,10 +46,10 @@ function petBurst(b,art){
     s.style.cssText=`left:${cx}px;top:${cy}px;--dx:${Math.cos(ang)*dist}px;--dy:${Math.sin(ang)*dist+18}px;--rot:${(Math.random()-.5)*60}deg;animation-delay:${i*35}ms`;
     document.body.appendChild(s);setTimeout(()=>s.remove(),1200);});
 }
-function toast(text,undo){
+function toast(text,undo,knopf="Rückgängig"){
   if(!$("#toast")||!$("#toast-t")||!$("#toast-undo"))return;
   $("#toast-t").textContent=text;$("#toast").hidden=false;clearTimeout(toastTimer);
-  $("#toast-undo").hidden=!undo;$("#toast-undo").onclick=async()=>{$("#toast").hidden=true;try{await undo();}catch(e){toast("Rückgängig nicht gespeichert: "+errTxt(e));}};
+  $("#toast-undo").hidden=!undo;$("#toast-undo").textContent=knopf;$("#toast-undo").onclick=async()=>{$("#toast").hidden=true;try{await undo();}catch(e){toast("Rückgängig nicht gespeichert: "+errTxt(e));}};
   toastTimer=setTimeout(()=>{$("#toast").hidden=true;},10000);
 }
 // Ein Tipp auf Futter/Klo – auf „Haushalt“ (.petb) und auf der Übersicht (.pk) derselbe Weg: Eintrag im Lichtdienst, Hinweis mit

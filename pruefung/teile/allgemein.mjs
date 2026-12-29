@@ -251,7 +251,7 @@ async function uhr(p) {
   p.eq("Tageswechsel: auch der Fokus nennt den neuen Tag", await s.js(() => document.querySelector("#fokus .lab")?.textContent), "Montag");
   await s.zu();
   t = berlin(2027, 12, 31, 23, 59, 40);
-  s = await p.seite({ uhr: t });
+  s = await p.seite({ uhr: t, speicher: { svAus: "2028" } });   // ohne Feuerwerk (feuerwerk.mjs)
   await bis(s, t + 30 * SEK);
   p.eq("Jahreswechsel: Samstag, 1. Januar – mit Feiertag im Kopf von „Heute“", [...await zeigt(s), await s.text("#heute-ft")], ["00:00", "Samstag, 1. Januar", "Neujahr"]);
   await s.zu();

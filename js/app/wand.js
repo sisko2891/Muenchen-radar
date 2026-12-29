@@ -22,7 +22,8 @@ async function pageText(){const r=await fetchT(location.pathname,{cache:"no-cach
 // Bedienung ab – siehe Takt der Seiten am Ende), laufende Heizungs-/Lichtbefehle, offene Fenster (Notiz, WLAN,
 // Rückgängig) oder ein laufendes „Pausieren“ – dann weder neu laden noch zur Übersicht zurückspringen. Eine offene Auswahl der
 // Abrufpause schließt der Takt der Seiten nach 2 min ohne Bedienung selbst (sonst bliebe die Wand für immer auf „Dienst“).
-const inBedienung=()=>Date.now()-lastTouch<120000||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||"")
+const inBedienung=()=>Date.now()-lastTouch<120000||inArbeit();
+const inArbeit=()=>/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||"")   // … ohne die 2 min
   ||Object.keys(heatPending).length>0||Object.keys(lichtBusy).length>0||offen("toast")||offen("wlan")
   ||offen("nz-schreib")||offen("nz-pop")||offen("hh-ed")||offen("besuch-ende")||!!dnWahl?.busy||besuchWechsel   // (ein offener Notiz-Entwurf ginge sonst verloren)
   ||Object.keys(hoAenderung||{}).length>0||!!hoSpeichert||namenOffen   // Homeoffice-Auswahl bzw. Namen noch nicht gespeichert
@@ -61,26 +62,28 @@ function dienstBald(){try{const l=losfahrMs();return l!=null&&Date.now()>=l-RG.n
 const nachtAktiv=()=>isNight()&&Date.now()>wakeUntil;   // Nachtanzeige gerade an (nicht kurz geweckt); nur zur Laufzeit aufrufen
 const isNight=()=>{if(!RG.nachtAb||!RG.nachtBis)return false;   // ohne Regeln keine Nachtanzeige
   const m=berlinMinutes(), ab=rgMin(RG.nachtAb), bis=rgMin(RG.nachtBis);return (ab>bis?m>=ab||m<bis:m>=ab&&m<bis)&&!dienstBald();};
-function updateNight(){const on=nachtAktiv(), n=$("#night");if(!n)return;
+function updateNight(){const n=$("#night");if(!n)return;
+  let fest=svSoll();const on=fest||nachtAktiv();   // Silvesternacht: statt der schwarzen Nachtanzeige die Bühne mit Feuerwerk (app/silvester.js)
   if(on&&n.hidden){   // offen gelassene Notiz-Fenster stünden sonst über der Nachtanzeige
     if(offen("nz-schreib"))nzSchreibZu();const p=$("#nz-pop");if(p)p.hidden=true;if(offen("besuch-ende")&&!besuchPruefe)besuchEndeZu();saFrageZu();
     hhInfoZu();if(offen("hh-ed")&&!hhEd?.busy)hhEdZu();}
-  document.documentElement.classList.toggle("nacht",on);   // Animationen unter der Nachtanzeige anhalten (siehe index.html)
   const war=!n.hidden;n.hidden=!on;
+  if(!svStellen(fest)&&fest&&!nachtAktiv())return updateNight();   // Feuerwerk geht hier nicht: doch die normale Ansicht
+  document.documentElement.classList.toggle("nacht",on);   // Animationen unter der Nachtanzeige anhalten (siehe index.html)
   if(on)renderNight();else if(war){try{muLaden().catch(()=>{});}catch{}if(uebBereit&&seite==="start")uebersichtZeigen();anzeigeNachholen();}
   katzinger();}   // Nachtanzeige endet: Musik gleich abfragen (nachts gilt der 5-min-Takt)
 // Aufwecken mit „click“ (beim Loslassen): So landet das Antippen sicher auf der Nachtanzeige und nicht auf einem
 // Knopf darunter (Licht, Heizung, Futter). Danach sofort frische Abfahrten holen.
-binde("#night","click",()=>{wakeUntil=Date.now()+2*60000;updateNight();loadDeps();loadPet();});
+binde("#night","click",e=>{if(svTipp(e))return;wakeUntil=Date.now()+2*60000;updateNight();loadDeps();loadPet();});
 // Nachtanzeige: Uhr, Wetter, nächste S4, nächster Dienst – gedimmt
 function nightRefresh(){const n=document.getElementById("night");if(n&&!n.hidden)renderNight();}
 function renderNight(){
   dbVeraltet();
   const setz=setzT;
-  setz("#nt-clock",nowHM());
-  setz("#nt-date",new Date().toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"}));
+  if(!svBuehne){setz("#nt-clock",nowHM());setz("#nt-date",F_LANG.format(new Date()));}   // auf der Bühne: svZeigen
   const it=(l,b,sub)=>`<div class="nt-it"><small>${l}</small><b>${b}</b>${sub?`<span>${sub}</span>`:""}</div>`;
   const rows=[];
+  if(svBuehne&&uebBereit){const x=warnListe(Date.now()).L[0];if(x)rows.push(it("Warnung",esc(x.b),esc(x.k)));}   // die Bühne steht auch, wenn sonst die Übersicht zu sehen wäre
   if(typeof wxState!=="undefined"&&wxState){const w=wxState;
     // vor Mittag (nach Mitternacht) zählt der angebrochene Tag: „Heute“ statt „Morgen“; das Datum entscheidet, nicht der Platz in der Vorhersage
     const vm=bMin(Date.now())<720, dy=wxDaily, i=dy?.time?dy.time.indexOf(vm?berlinDay():dnPlus(berlinDay(),1)):-1, pp=i<0?0:dy.precipitation_probability_max?.[i]||0;

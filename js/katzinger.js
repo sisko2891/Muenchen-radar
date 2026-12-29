@@ -802,13 +802,21 @@ async function geste(z,art){
 function nachtFigur(an){
   const z=Z.n, uhr=$("#nt-clock"), nt=uhr?.parentElement;
   if(!an||!uhr||!nt){if(z.el){z.el.remove();z.el=null;z.sig="";}return;}
-  const fs=parseFloat(getComputedStyle(uhr).fontSize)||160, r=R(uhr), o=R(nt), sil=silvesterAbend(), mond=vollmond(), art=sil?"silvester":mond?"vollmond":"schlaeft";
-  const h=Math.round((sil?.4:.49)*fs), sig="n|"+h+"|"+art+"|"+mond;
+  const fs=parseFloat(getComputedStyle(uhr).fontSize)||160, r=R(uhr), o=R(nt), mond=vollmond();
+  if(document.documentElement.classList.contains("fest"))return buehnenFigur(uhr,nt,fs,r,o);
+  const sil=silvesterAbend(), art=sil?"silvester":mond?"vollmond":"schlaeft", h=Math.round((sil?.4:.49)*fs), sig="n|"+h+"|"+art+"|"+mond;
   if(z.sig!==sig||!z.el||!z.el.isConnected){z.el?.remove();z.el=nachtGruppe(h,art,sil&&mond);z.el.dataset.stelle="nacht-"+art+(sil&&mond?"-mond":"");nt.append(z.el);z.sig=sig;}
   let x=r.right-o.left-.325*fs, y=r.top-o.top+.169*fs;
   if(sil){const t=uhr.firstChild;if(t&&t.nodeType===3&&t.length){const g=document.createRange();g.setStart(t,t.length-1);g.setEnd(t,t.length);const b=g.getBoundingClientRect();x=(b.left+b.right)/2-o.left;}
     y-=18*h/118;}   // Saum auf der Ziffer
   z.el.style.left=x.toFixed(1)+"px";z.el.style.top=y.toFixed(1)+"px";
+}
+// Silvesterbühne (app/silvester.js): rechts neben der Uhr auf ihrer Grundlinie, in den Farben der Übersicht – bis 1 Uhr mit Wunderkerze, danach schläft er
+function buehnenFigur(uhr,nt,fs,r,o){
+  const z=Z.n, std=+(turmUhren.vor||fmtT(Date.now())).slice(0,2), wach=std>=12||std<1, h=Math.round((wach?.84:.62)*fs), sig="b|"+h+"|"+wach;
+  if(z.sig!==sig||!z.el||!z.el.isConnected){z.el?.remove();z.el=gruppe([wach?teil("sitz",0,0,{h,st:"silvester"}):teil("lieg",0,0,{h})]);z.el.dataset.stelle="buehne-"+(wach?"silvester":"schlaeft");nt.append(z.el);z.sig=sig;}
+  const t=document.createRange();t.selectNodeContents(uhr);
+  z.el.style.left=(t.getBoundingClientRect().right-o.left+(wach?.62:.8)*fs).toFixed(1)+"px";z.el.style.top=(r.top-o.top+.862*fs-(wach?18*h/118:0)).toFixed(1)+"px";
 }
 function zeigen(){
   bald=0;const t0=performance.now();

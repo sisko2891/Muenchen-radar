@@ -24,7 +24,7 @@ function himmelPhase(n,z){var M=6e4;return n<z[0]-40*M||n>=z[1]+40*M?"nacht":n<z
 function themaSetzen(){
   var z=sonneHeute(),n=Date.now(),p=himmelPhase(n,z),r=document.documentElement,g=null;
   try{g=JSON.parse(localStorage.getItem("himmel")||"null");}catch(e){}
-  var grau=!!(g&&g.grau===true&&isFinite(g.t)&&n>=g.t&&n-g.t<2*3600e3), h=grau?(p==="nacht"?"nachtgrau":"grau"):p;
+  var grau=!!(g&&g.grau===true&&isFinite(g.t)&&n>=g.t&&n-g.t<2*3600e3), h=window.himmelVorschau||(grau?(p==="nacht"?"nachtgrau":"grau"):p);   // himmelVorschau: app/silvester.js
   if(h!==himmelZiel){himmelZiel=h;if(r.dataset.himmel&&panoZuSehen())panoLaden(h);else himmelAn(h);}
 }
 var himmelZiel="",panoGeladen=[];

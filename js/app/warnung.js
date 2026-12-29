@@ -30,14 +30,18 @@ const dwdAktuell=()=>dwd&&Date.now()-dwdOk<3*3600e3?dwd:[];
 // Höhe), orange und Glätte kurz unter der Uhr · „Wetter“: oben mit dem ganzen Text. Beim Seitenwechsel zeichnet route() neu.
 function warnungOrt(){const el=$("#warnung"), sb=$("#sa-band");if(el&&sb&&el.nextElementSibling!==sb)sb.before(el);}
 const WARN_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>';
-function warnungZeigen(){
-  const el=$("#warnung");if(!el)return;
-  const jetzt=Date.now(), w=warnungBerechnen(jetzt,dwdAktuell(),wxRoh);
+// was gerade gilt: w (warnungBerechnen) und je Hinweis L: b Titel, s Text (Band, „Wetter“), k kurz (Hinweis unter der Uhr), t ganzer Text
+function warnListe(jetzt){
+  const w=warnungBerechnen(jetzt,dwdAktuell(),wxRoh);
   const wann=a=>[a.von&&a.von>jetzt?"ab "+(bTag(a.von)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(a.von))]+" ")+fmtT(a.von):"",a.bis?"bis "+(bTag(a.bis)===bTag(jetzt)?"":WT_KURZ[wTag(bTag(a.bis))]+" ")+fmtT(a.bis):""].filter(Boolean).join(" ");
   const kurz=t=>t.length>160?t.slice(0,159).replace(/\s+\S*$/,"")+" …":t;
-  // je Hinweis: Titel, Text (Band, „Wetter“) und kurz (Hinweis unter der Uhr)
   const L=w.alerts.map(a=>({b:a.titel,s:[wann(a),kurz(a.text)].filter(Boolean).join(" · "),k:wann(a)||"amtliche Warnung",t:a.text}));
   if(w.glatt)L.push({b:`Glätte möglich${w.glatt.t>jetzt+5*60e3?" ab "+fmtT(w.glatt.t):""}`,s:`um ${w.glatt.temp}° und Niederschlag – Wege, Brücken und Bahnsteige vorsichtig`,k:`um ${w.glatt.temp}° und Niederschlag`});
+  return {w,L};
+}
+function warnungZeigen(){
+  const el=$("#warnung");if(!el)return;
+  const jetzt=Date.now(), {w,L}=warnListe(jetzt);
   const z=L.map(x=>`<span><b>${esc(x.b)}</b> <small${x.t?` title="${esc(x.t)}"`:""}>${esc(x.s)}</small></span>`);
   const p=seite||"start", ort=!L.length?"":p==="start"?(w.stufe==="rot"?"band":"uhr"):p==="wetter"?"wetter":"";
   const h=ort==="band"?`<a class="warn-a" href="#wetter">${z.join("")}</a>`:"";

@@ -16,7 +16,7 @@ export default async function (p) {
   // Übersicht mit PIN um „uhr“, dazu weitere Quellen (mehr: quellen, speicher, warte; welt: Warnungen – sie kommen nach 5 s)
   const abend = async (uhr, mehr = {}) => {
     const d = speicher({ uhr, privat: dienste(uhr, [[0, ...FRUEH], [1, ...FRUEH]], { regeln: {} }), eigen: eigen(uhr) });   // ohne Regeln: keine Nachtanzeige
-    const s = await p.seite({ uhr, quellen: [...d.quellen, ...(mehr.quellen || [])], speicher: { ...angemeldet(), ...(mehr.speicher || {}) }, welt: mehr.welt });
+    const s = await p.seite({ uhr, quellen: [...d.quellen, ...(mehr.quellen || [])], speicher: { ...angemeldet(), svAus: "2027", ...(mehr.speicher || {}) }, welt: mehr.welt });   // svAus: Silvester ohne Feuerwerk (feuerwerk.mjs)
     if (mehr.welt) await s.zeit(6000);
     await s.warte(() => document.querySelector("#werwo")?.children.length, { frist: 15000, was: "Übersicht mit Diensten" }).catch(() => {});
     await bereit(s); await sichtbar(s, ...(mehr.warte || []));

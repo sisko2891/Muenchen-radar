@@ -8,6 +8,7 @@ import { kz, paarFig, an, bereit, neu, wx, platz, verdeckt, schmuck, sichtbar, b
 
 const am = (j, m, t, h = 10, mi = 30) => Date.UTC(j, m - 1, t, h - 1, mi);   // Berliner Winterzeit
 const RUHE = "ruhe-h [p-sitz s-ruhig]";
+const OHNE_FW = { svAus: "2027" };   // Silvester 2026 ohne Feuerwerk (hat eigene Prüfungen: feuerwerk.mjs) – sonst stünde nach 2 min die Bühne da
 export const eigen = (U, wochen = {}) => ({ v: 1, wochen, geaendert: U - 5000, namen: { du: "Alex", sie: "Kim" } });
 // Platz auf „Heute“: auf der Oberkante oder (kein Platz darüber) unten darin
 const inHeute = async s => { const k = await platz(s, "#heute"); return k === "ok" ? k : await platz(s, "#heute", "innen"); };
@@ -104,7 +105,7 @@ export default async function (p) {
 
   // ---------- Silvester auf „Heute“: 31.12. ab 18 Uhr bis 1.1. 1 Uhr mit Hütchen und Wunderkerze
   {
-    let s = await p.seite({ uhr: am(2026, 12, 31, 17, 59) });
+    let s = await p.seite({ uhr: am(2026, 12, 31, 17, 59), speicher: OHNE_FW });
     await bereit(s);
     p.eq("31.12., 17:59: ruhig mit Hütchen", [await an(s, "ruhe-h"), await schmuck(s)], [RUHE, ["deko-huetchen"]]);
     await s.zeit(MIN);
@@ -116,7 +117,7 @@ export default async function (p) {
       p.eq(`Silvester (${b}×${h}): auf bzw. in „Heute“, verdeckt nichts`, [await an(s, "silvester"), await inHeute(s), await verdeckt(s)], ["silvester [p-sitz s-silvester]", "ok", []]);
     }
     await s.zu();
-    s = await p.seite({ uhr: am(2027, 1, 1, 0, 59) });
+    s = await p.seite({ uhr: am(2027, 1, 1, 0, 59), speicher: OHNE_FW });
     await bereit(s);
     p.eq("1.1., 00:59: noch Silvester", await an(s, "silvester"), "silvester [p-sitz s-silvester]");
     await s.zeit(MIN);
@@ -127,7 +128,7 @@ export default async function (p) {
   // ---------- Nachtanzeige: Vollmond (±1 Tag, berechnet) über ihm · Silvesternacht bis 1 Uhr wach mit Wunderkerze · beides 2028
   {
     const nacht = async uhr => {
-      const s = await p.seite({ uhr, speicher: { regeln: REGELN } });   // gespeicherte Regeln: Nachtanzeige (auch ohne PIN)
+      const s = await p.seite({ uhr, speicher: { regeln: REGELN, svAus: String(new Date(uhr + 864e5).getUTCFullYear()) } });   // gespeicherte Regeln: Nachtanzeige (auch ohne PIN); Silvester ohne Feuerwerk, sonst stünde statt ihrer die Bühne da
       await s.warte(() => document.querySelector("#night .kzg"), { frist: 15000, was: "Katze an der Nachtuhr" }).catch(() => {});
       return s;
     };
@@ -166,7 +167,7 @@ export default async function (p) {
     const frei = async (uhr, kal, mehr = {}) => {   // mehr: quellen, speicher, warte, breite, hoehe
       const h = berlinTag(uhr), mo = tagPlus(h, -((new Date(h + "T12:00:00Z").getUTCDay() + 6) % 7)), wt = (new Date(h + "T12:00:00Z").getUTCDay() + 6) % 7 + 1;
       const d = speicher({ uhr, privat: dienste(uhr, [[0, "O"], [1, ...FRUEH]], { regeln: {} }), kalender: kal ? termine(uhr, kal) : null, eigen: eigen(uhr, { [mo]: { [wt]: "F" } }) });   // ohne Regeln: keine Nachtanzeige
-      const s = await p.seite({ uhr, breite: mehr.breite, hoehe: mehr.hoehe, quellen: [...d.quellen, ...(mehr.quellen || [])], speicher: { ...angemeldet({ kal: !!kal }), ...(mehr.speicher || {}) } });
+      const s = await p.seite({ uhr, breite: mehr.breite, hoehe: mehr.hoehe, quellen: [...d.quellen, ...(mehr.quellen || [])], speicher: { ...angemeldet({ kal: !!kal }), ...OHNE_FW, ...(mehr.speicher || {}) } });
       await s.warte(() => document.querySelector("#kz .kzg:not(.ab) .kzw + .kzw") && document.querySelector("#werwo")?.children.length, { frist: 15000, was: "Katzenpaar" }).catch(() => {});
       if (kal) await s.warte(t => document.querySelector("#heute").textContent.includes(t), { frist: 15000, was: "Termin" }, kal[0][1]).catch(() => {});
       await bereit(s); await sichtbar(s, ...(mehr.warte || []));

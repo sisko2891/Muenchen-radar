@@ -101,7 +101,7 @@ function uhrSkript(start) {
 export async function browserStarten() {
   const profil = mkdtempSync(join(tmpdir(), "pruefung-"));
   const kind = spawn(chromePfad(), ["--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profil, "--no-sandbox", "--no-first-run",
-    "--no-default-browser-check", "--disable-gpu", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update",
+    "--no-default-browser-check", "--disable-gpu", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update",
     "--disable-sync", "--disable-default-apps", "--disable-extensions", "--metrics-recording-only", "--mute-audio", "--hide-scrollbars",
     "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>", "--disable-features=Translate,MediaRouter,OptimizationHints,InterestFeedContentSuggestions",
     "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
