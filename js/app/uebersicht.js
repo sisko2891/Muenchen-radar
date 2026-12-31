@@ -154,17 +154,33 @@ function zlRand(e){
   // beim Blättern Katzinger erst setzen, wenn es ruht (sonst ein voller Lauf je Bild – ruckelt auf dem iPad)
   if(e?.type==="scroll"){clearTimeout(zlRand.t);zlRand.t=setTimeout(katzinger,150);}else katzinger();
 }
-// Panorama hinter der Seite (#pano, index.html): Türme und Kirchen nur dort, wo nichts darüber liegt – rechts unter dem letzten Kasten der Spalte
-// („Zuhause“ selbst reicht bis ganz unten: sein Inhalt zählt), links unter dem letzten Knopf der Leiste. Wird es eng, werden sie kleiner;
-// unter gut der Hälfte fallen sie weg (Größe 0). Am Handy stehen sie fest am Ende der Seite (index.html).
-const PANO_RECHTS=":scope>:not(.zuhause),.zuhause>*";
+// Panorama hinter der Seite (#pano, index.html): Türme und Kirchen stehen dort, wo nichts darüber liegt – rechts unter dem letzten Kasten der Spalte
+// („Zuhause“ selbst reicht bis ganz unten: sein Inhalt zählt), links unter dem letzten Knopf der Leiste. Wird es rechts eng (Regen-Pille, Fenster-Hinweise …),
+// rückt erst die ganze Stadt samt Himmel tiefer (--tief, bis 40 px), dann werden die Kirchen kleiner – sie bleiben immer im Bild. Am Handy stehen sie fest
+// am Ende der Seite (index.html).
+const PANO_RECHTS=":scope>:not(.zuhause),.zuhause>*", PANO_TIEF=40;
+// iPad als Web-App: Die Seite endet dort um die Höhe der Statusleiste zu früh, darunter bleibt ein dunkler Streifen (Fehler in WebKit) – die Stadt reicht so weit hinunter
+function panoRand(){
+  if(!navigator.standalone)return 0;
+  const {width:b,height:h}=screen, px=(innerWidth>innerHeight?Math.min(b,h):Math.max(b,h))-innerHeight;   // screen gilt dort immer hochkant
+  return px>0&&px<=PANO_TIEF?px:0;
+}
 function panoPassen(){
-  svUebersicht();   // Silvester: Feuerwerk im Himmel unter den Kästen (app/silvester.js)
-  const p=$("#pano"), re=$(".rechts");if(HANDY.matches||getComputedStyle(p).display==="none")return;
+  const p=$("#pano"), re=$(".rechts"), zeigt=!HANDY.matches&&getComputedStyle(p).display!=="none";
   const unten=l=>Math.max(0,...[...l].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom+scrollY));
-  const setze=(k,frei,h,max)=>{const g=Math.min(max,frei/h), v=g<.55?"0":g.toFixed(3);if(p.style.getPropertyValue(k)!==v)p.style.setProperty(k,v);};   // h: Höhe des höchsten Turms im Bild
-  if(re.clientHeight)setze("--st-r",innerHeight-unten(re.querySelectorAll(PANO_RECHTS))-18,232,Math.min(1.25,re.clientWidth/330));   // nur die Übersicht zeigt die Kirchen
-  setze("--st-o",innerHeight-unten($("#nav").querySelectorAll("a"))-14-82,190,1.15);   // der Olympiaturm ragt 190 px über den Horizont (82 px über dem unteren Rand)
+  const setze=(e,k,v)=>{const neu=e.style.getPropertyValue(k)!==v;if(neu)e.style.setProperty(k,v);return neu;};
+  const tiefer=px=>{if(setze(document.documentElement,"--tief",px+"px"))katzinger();};   // hinter Katzinger liegt ein Stück desselben Himmels
+  if(!zeigt)tiefer(0);
+  else{
+    const rand=panoRand();
+    if(re.clientHeight){   // nur die Übersicht zeigt die Kirchen; ihr höchster Turm ist 232 px hoch
+      const frei=innerHeight-unten(re.querySelectorAll(PANO_RECHTS))-18, max=Math.min(1.25,re.clientWidth/330), tief=Math.round(Math.max(rand,Math.min(PANO_TIEF,.75*max*232-frei)));
+      tiefer(tief);setze(p,"--st-r",Math.min(max,Math.max(.3,(frei+tief)/232)).toFixed(3));
+    }
+    const l=(innerHeight+rand-unten($("#nav").querySelectorAll("a"))-14-60)/212;   // der Olympiaturm ragt 212 px über die Unterkante seines Bildes (60 px über dem unteren Rand der Stadt)
+    setze(p,"--st-o",l<.3?"0":Math.min(1.15,l).toFixed(3));   // hinter den Knöpfen ist kein Glas: ohne Platz bleibt er weg
+  }
+  svUebersicht();   // Silvester: Feuerwerk im Himmel unter den Kästen (app/silvester.js)
 }
 // passt sich an, sobald rechts etwas kommt, geht oder größer wird, sich das Fenster ändert oder die Übersicht wieder zu sehen ist
 if(window.ResizeObserver&&$("#pano")){const b=new ResizeObserver(panoPassen);for(const e of [$(".rechts"),$("#nav"),...$(".rechts").querySelectorAll(PANO_RECHTS)])b.observe(e);}

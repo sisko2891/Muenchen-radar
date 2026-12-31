@@ -69,20 +69,21 @@
 [hidden]{display:none!important}
 html{background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}
 /* Der Himmel steht fest hinter allem (auch beim Blättern langer Seiten): eigene Ebene statt Hintergrund der Seite */
-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--himmel);background-blend-mode:soft-light,normal}
+body::before{content:"";position:fixed;inset:0 0 calc(-1*var(--tief,0px));z-index:-1;pointer-events:none;background:var(--himmel);background-blend-mode:soft-light,normal}
 /* Panorama hinter allem (Aufbau im HTML bei #pano): München mit den Alpen, fest am unteren Rand. Von hinten nach vorn: Sterne · Alpen ·
    Olympiapark · ferne Stadt mit Theatinerkirche · Rathaus und Kirchen · Dächer davor; der Horizont liegt 82 px über dem unteren Rand. --st-o/--st-r:
-   Größe links/rechts nach dem freien Platz (0 = keiner, app/uebersicht.js panoPassen). Je Himmel eigene Bilder (img/pano-<Ebene>-<Himmel>-2.webp;
+   Größe links/rechts nach dem freien Platz, --tief: So weit reichen Himmel und Stadt unten über den Rand hinaus, wenn rechts wenig Platz ist
+   (app/uebersicht.js panoPassen). Je Himmel eigene Bilder (img/pano-<Ebene>-<Himmel>-2.webp;
    js/skin.js lädt sie vor dem Wechsel); bei trübem Wetter liegen die Alpen im Dunst, nachts leuchten Fenster, Kirchen, Turmuhren und das Blinklicht
    am Olympiaturm */
-.pano{display:none;position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.pano{display:none;position:fixed;inset:0 0 calc(-1*var(--tief,0px));z-index:-1;overflow:hidden;pointer-events:none}
 @media (min-width:700px) and (min-height:600px){.pano{display:block}}
 .pano i{position:absolute;bottom:0;display:block;background:none center bottom/100% 100% no-repeat}
 .pano :is(.al,.fe,.na){left:min(50% - 1200px,0px);width:max(2400px,100%)}   /* Fenster über 2400 px: etwas gestreckt statt Kanten am Rand */
 .pano .al{bottom:45.5px;height:141.4px;background-image:var(--p-alpen)}
 .pano .fe{height:160px;background-image:var(--p-fern)}
 .pano .na{height:90px;background-image:var(--p-nah)}
-.pano .ol{left:0;width:490px;height:300px;background-image:var(--p-oly);transform:scale(var(--st-o,1));transform-origin:0 218px}   /* wächst vom Horizont aus: Der Fuß steckt hinter der Stadt */
+.pano .ol{left:0;width:490px;height:300px;background-image:var(--p-oly);transform:scale(var(--st-o,1));transform-origin:0 240px}   /* wächst von seiner Unterkante aus: Die steckt in jeder Größe hinter der Stadt */
 .pano .ki{right:0;width:400px;height:300px;background-image:var(--p-kirchen);transform:scale(var(--st-r,1));transform-origin:100% 100%;transition:opacity .6s}
 :root:not([data-seite="start"]) .pano .ki{opacity:0}   /* Unterseiten: ruhiger – sonst schienen die Türme dunkel durch die Kästen */
 .pano .st{inset:0 0 auto;height:62%;background:var(--p-sterne) center top/1180px 500px repeat-x}
@@ -1335,6 +1336,7 @@ html.abgemeldet body>*:not(.abgemeldet){display:none!important}
 .app{transition:opacity .9s}
 html.fest .app{opacity:0;visibility:hidden;transition:opacity .9s,visibility 0s .9s}
 html.fest :is(.mu-g,.mu-s){visibility:hidden}
+html.fest{--tief:0px!important}
 html.fest .pano{display:block;position:fixed;inset:0;height:auto;--st-r:1.1!important;--st-o:1.08!important}   /* nichts verdeckt sie: Türme und Kirchen immer ganz da */
 html.fest .pano .rot{animation:st-rot 3s step-end infinite}
 html.fest #night{display:block;place-items:normal;padding:0;background:none;color:var(--ink);cursor:default;touch-action:none;text-shadow:0 0 3px rgba(4,7,16,.55),0 1px 14px rgba(4,7,16,.8)}

@@ -104,6 +104,23 @@ export default async function (p) {
     await s.zu();
   }
 
+  // ---------- Rechte Spalte lang (Regen-Pille, Fenster-Hinweise): Die Stadt liegt tiefer (app/uebersicht.js panoPassen), das Feuerwerk geht mit ----------
+  {
+    const s = await auf(am(17, 5)); await s.zeit(3 * SEK);
+    await s.js(() => { const e = document.createElement("div"); e.style.cssText = "flex:none;width:100%"; document.querySelector("#status").append(e);   // unter der rechten Spalte genau 150 px frei lassen
+      for (let h = 0, i = 0; i < 3; i++) { h += innerHeight - 150 - Math.max(...[...document.querySelectorAll(".rechts>:not(.zuhause),.zuhause>*")].map(e => e.getBoundingClientRect()).filter(r => r.height).map(r => r.bottom)); e.style.height = h + "px"; } });
+    const platz = () => s.js(() => { const P = document.querySelector("#pano").getBoundingClientRect(), r = document.querySelector(".fw").getBoundingClientRect(), k = document.querySelector("#pano .ki").getBoundingClientRect();
+      return { frei: Math.round(innerHeight - r.top), unten: [P.bottom, r.bottom, k.bottom, parseFloat(getComputedStyle(document.body, "::before").height)].map(x => x - innerHeight), hor: Math.round(P.bottom - r.top - 82) - feuerwerk.stand.hor, kirchen: +(k.width / 400).toFixed(3) }; });
+    await s.warte(() => document.querySelector("#pano").getBoundingClientRect().bottom > innerHeight, { was: "Stadt tiefer" }); await s.zeit(2 * SEK);
+    p.eq("150 px frei: Feuerwerk über der tieferen Stadt, Horizont stimmt", [await bild(s), await platz()], [UEBERSICHT, { frei: 150, unten: [40, 40, 40, 40], hor: 0, kirchen: .741 }]);
+    await s.zeit(131 * SEK); await s.warte(() => getComputedStyle(document.querySelector(".app")).visibility === "hidden", { was: "Kästen ausgeblendet" });
+    p.eq("Bühne danach: Stadt wieder am unteren Rand, Kirchen in voller Größe", [await bild(s), await platz()], [BUEHNE, { frei: 820, unten: [0, 0, 0, 0], hor: 0, kirchen: 1.1 }]);
+    await uhrTippen(s); await s.zeit(2 * SEK);
+    const z = await platz();   // der Schutz vor dem Einbrennen darf die Spalte inzwischen um ein paar Pixel verschoben haben
+    p.eq("zurück auf der Übersicht: wieder tiefer", [await bild(s), z.unten, z.hor, Math.abs(z.frei - 150) <= 4, Math.abs(z.kirchen - .741) <= .02], [UEBERSICHT, [40, 40, 40, 40], 0, true, true]);
+    await s.zu();
+  }
+
   // ---------- Nacht, Mitternacht und Morgen ----------
   {
     let s = await buehne(am(22, 20));

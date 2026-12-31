@@ -43,7 +43,7 @@ function svUebersicht(){
   let oben=null;
   if(seite==="start"&&!offen("night")){
     if(HANDY.matches)oben=svImBild?0:null;
-    else{const u=Math.max(0,...[...document.querySelectorAll(".mitte>*,.rechts>:not(.zuhause),.zuhause>*")].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom));if(innerHeight-82-u>=100)oben=u;}
+    else{const u=Math.max(0,...[...document.querySelectorAll(".mitte>*,.rechts>:not(.zuhause),.zuhause>*")].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom));if($("#pano").getBoundingClientRect().bottom-82-u>=100)oben=u;}
   }
   if(oben==null)feuerwerk.ruhen();else feuerwerk.an($("#pano"),{oben,zeit:svJetzt});
 }

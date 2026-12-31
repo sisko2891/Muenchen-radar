@@ -1,5 +1,5 @@
 // Prüft das Münchner Panorama hinter der Seite (index.html #pano, app/uebersicht.js panoPassen, app/grund.js turmUhren, js/skin.js panoLaden):
-// Türme und Kirchen nur auf freiem Platz und nie hinter einem Kasten, Bilder je Himmel, echte Zeit an den Turmuhren, sanfter Wechsel des
+// Türme und Kirchen auf freiem Platz unter den Kästen und immer im Bild, Bilder je Himmel, echte Zeit an den Turmuhren, sanfter Wechsel des
 // Himmels, Handy. Alle Daten erfunden.
 import { readdirSync, readFileSync } from "node:fs";
 import { datei } from "../welt.mjs";
@@ -11,22 +11,25 @@ const BILD = n => new URL("../../" + n, import.meta.url);
 const ruhig = async s => { await s.ruhe(); await s.js(() => new Promise(r => { let n = 4; const f = () => n-- ? requestAnimationFrame(f) : r(); f(); })); };
 const OHNE_WETTER = [[/open-meteo\.com/, "aus"]];
 const HIMMEL = ["morgen", "tag", "abend", "nacht", "grau", "nachtgrau"];
-// Höhe der Bauten im Bild (px bei Größe 1): rechts 232 von 300 (höchster Turm), links ragt der Olympiaturm 190 über den Horizont. Der liegt 82 px über
-// dem unteren Rand; der Turm wächst von dort aus (h: Horizont im Bild des Olympiaparks)
+// Höhe der Bauten im Bild (px bei Größe 1): rechts 232 von 300 (höchster Turm), links 272 (Olympiaturm). Der Olympiapark wächst von seiner Unterkante aus
+// (kante: 60 px über dem unteren Rand der Stadt, sonst schwebte er über den Häusern). tief: So weit liegt die Stadt unter dem Fensterrand, himmel: der Himmel
 const lage = s => s.js(() => {
-  const p = document.querySelector("#pano"), q = (x, breite, hoch) => { const r = p.querySelector(x).getBoundingClientRect(), k = r.width / breite; return { k: +k.toFixed(3), o: r.bottom - hoch * k, u: r.bottom, h: Math.round(r.bottom - 82 * k), l: r.left, r: r.right }; };
+  const p = document.querySelector("#pano"), q = (x, breite, hoch) => { const r = p.querySelector(x).getBoundingClientRect(), k = r.width / breite; return { k: +k.toFixed(3), o: r.bottom - hoch * k, u: r.bottom, kante: Math.round(r.bottom - 60 * k), l: r.left, r: r.right }; };
   const u = l => Math.max(...[...document.querySelectorAll(l)].map(e => e.getBoundingClientRect()).filter(r => r.height).map(r => r.bottom));
   const re = document.querySelector(".rechts").getBoundingClientRect();
   return { zeigt: getComputedStyle(p).display !== "none", ki: q(".ki", 400, 232), ol: q(".ol", 490, 272), hoehe: innerHeight, breite: innerWidth,
+    tief: p.getBoundingClientRect().bottom - innerHeight, himmel: parseFloat(getComputedStyle(document.body, "::before").height) - innerHeight,
     kasten: u(".rechts>:not(.zuhause),.zuhause>*"), knopf: u("#nav a"), re: re.left, quer: document.documentElement.scrollWidth > innerWidth };
 });
 const himmel = s => s.js(() => document.documentElement.dataset.himmel);
 
 export default async function (p) {
   const auf = async o => { const s = await p.seite({ breite: 1180, hoehe: 820, uhr: um(12), quellen: OHNE_WETTER, ...o }); await s.zeit(3000); await ruhig(s); return s; };
-  // rechts: groß genug, unter dem letzten Kasten, am unteren und rechten Rand · links: groß genug, unter dem letzten Knopf, am Horizont · nichts ragt quer hinaus
-  const frei = m => [m.ki.k >= .55, m.ki.o >= m.kasten + 10, m.ki.u === m.hoehe && m.ki.r === m.breite, m.ol.k >= .55, m.ol.o >= m.knopf + 8, m.ol.h === m.hoehe - 82 && m.ol.l === 0, !m.quer];
-  const GUT = [true, true, true, true, true, true, true];
+  // rechts: groß genug, unter dem letzten Kasten, am unteren und rechten Rand · links: groß genug, unter dem letzten Knopf, in der Stadt verankert ·
+  // Stadt und Himmel liegen gleich tief, höchstens 40 px · nichts ragt quer hinaus
+  const frei = m => [m.ki.k >= .55, m.ki.o >= m.kasten + 10, m.ki.u === m.hoehe + m.tief && m.ki.r === m.breite, m.ol.k >= .55, m.ol.o >= m.knopf + 8, m.ol.kante === m.hoehe + m.tief - 60 && m.ol.l === 0,
+    m.tief >= 0 && m.tief <= 40 && m.himmel === m.tief, !m.quer];
+  const GUT = Array(8).fill(true);
 
   for (const [b, h] of [[1180, 820], [1024, 768], [820, 1180], [1366, 1024]]) {
     const s = await auf({ breite: b, hoehe: h }), m = await lage(s);
@@ -39,14 +42,21 @@ export default async function (p) {
   const weit = await auf({ breite: 2560, hoehe: 1300 });
   p.eq("2560×1300: Berge, Stadt und Dächer reichen von Rand zu Rand", await weit.js(() => ["al", "fe", "na"].map(k => { const r = document.querySelector("#pano ." + k).getBoundingClientRect(); return r.left <= 0 && r.right >= innerWidth; })), [true, true, true]); await weit.zu();
 
-  // rechts wird es voller: kleiner, dann weg – und wieder da, sobald Platz ist
-  let s = await auf({});
+  // rechts wird es voller (Regen-Pille, Fenster-Hinweise …): Erst rückt die Stadt samt Himmel tiefer, dann werden die Kirchen kleiner – weg fallen sie nie
+  let s = await auf({}), m, zusatz = 0;
   const voll = async px => { await s.js(px => { let e = document.querySelector("#probe-voll"); if (!e) { e = document.createElement("div"); e.id = "probe-voll"; document.querySelector("#status").append(e); } e.style.cssText = `flex:none;width:100%;height:${px}px`; }, px); await ruhig(s); };
-  const leer = await lage(s), platz = leer.hoehe - leer.kasten;
-  await voll(platz - 180); let m = await lage(s);
-  p.eq("wenig Platz: Kirchen kleiner, weiter unter dem Kasten", [m.ki.k >= .55 && m.ki.k < leer.ki.k, m.ki.o >= m.kasten + 10], [true, true]);
-  await voll(platz - 100); p.eq("kein Platz: Kirchen weg, Olympiaturm bleibt", await lage(s).then(m => [m.ki.k, m.ol.k >= .55]), [0, true]);
-  await voll(0); p.eq("wieder Platz: Kirchen zurück", frei(await lage(s)), GUT);
+  // die rechte Spalte so weit füllen, dass darunter genau so viele px frei bleiben
+  const nochFrei = async px => { let m = await lage(s); for (let i = 0; i < 4 && Math.abs(m.hoehe - m.kasten - px) > .1; i++) { zusatz += m.hoehe - m.kasten - px; await voll(zusatz); m = await lage(s); } return m; };
+  const leer = await lage(s); p.eq("viel Platz: die Stadt steht am unteren Rand", [leer.tief, frei(leer)], [0, GUT]);
+  const turm = [];
+  for (const [px, was, tief, k] of [[180, "Stadt etwas tiefer, Kirchen gleich groß", 12, .75], [117, "Stadt tiefer, Kirchen kleiner", 40, .599]]) {
+    m = await nochFrei(px); turm.push(m.ol.k); p.eq(`${px} px frei: ${was}, alles unter dem Kasten`, [m.tief, m.ki.k, frei(m)], [tief, k, GUT]);
+  }
+  p.eq("Katzinger: der Himmel hinter ihm geht mit", await s.js(() => { const h = getComputedStyle(document.body, "::before").height, l = [...document.querySelectorAll(".s-start .kzf>i")]; return [l.length > 0, l.filter(e => e.style.height !== h).length]; }), [true, 0]);
+  m = await nochFrei(60); turm.push(m.ol.k); p.eq("60 px frei: Kirchen klein, weiter unter dem Kasten", [m.tief, m.ki.k, m.ki.o >= m.kasten + 10], [40, .353, true]);
+  m = await nochFrei(15); turm.push(m.ol.k); p.eq("kaum Platz: Kirchen noch da", [m.tief, m.ki.k], [40, .3]);
+  p.eq("der Olympiaturm bleibt dabei gleich groß", turm, turm.map(() => leer.ol.k));
+  await voll(0); m = await lage(s); p.eq("wieder Platz: alles wie vorher", [m.tief, m.ki.k >= .75, frei(m)], [0, true, GUT]);
 
   // andere Seiten: Berge, Stadt und Olympiaturm bleiben, die Kirchen (dort lägen Kästen darüber) blenden aus
   const kirchen = o => s.warte(o => getComputedStyle(document.querySelector("#pano .ki")).opacity === o, { frist: 4000, was: "Kirchen " + o }, o).then(() => true, () => false);
@@ -94,11 +104,23 @@ export default async function (p) {
     offen.splice(0).forEach(r => r()); await s.zu();
   }
 
+  // iPad als Web-App: Die Seite endet um die Höhe der Statusleiste zu früh – Stadt und Himmel reichen bis zum Rand des Bildschirms (820×1180, immer hochkant gemeldet)
+  const ALS_APP = `() => { Object.defineProperty(navigator, "standalone", { value: true }); Object.defineProperty(screen, "width", { value: 820 }); Object.defineProperty(screen, "height", { value: 1180 }); }`;
+  for (const [b, h, soll, was] of [[1180, 796, 24, "quer"], [820, 1156, 24, "hochkant"], [1180, 820, 0, "ohne Lücke"], [1180, 700, 0, "kleineres Fenster"]]) {
+    s = await auf({ breite: b, hoehe: h, vorher: ALS_APP }); m = await lage(s);
+    p.eq(`Web-App ${was} (${b}×${h}): Stadt und Himmel ${soll} px weiter hinunter`, [m.tief, frei(m)], [soll, GUT]); await s.zu();
+  }
+
   // mit Räumen rechts, auch wenn sie erst nach dem Laden kommen
   const hz = heizung(["Wohnzimmer", "Küche", "Bad", "Arbeitszimmer", "Gästezimmer"].map((n, i) => raum(i + 1, n)));
   s = await auf({ quellen: [...OHNE_WETTER, datei("heizung", { url: H }), hz.quelle], speicher: { heizungPass: sp(HP) } });
   await s.warte(() => document.querySelectorAll("#zuhause-r .zr").length === 5, { was: "Räume" }); await ruhig(s);
   p.eq("mit fünf Räumen: Kirchen unter den Räumen", frei(await lage(s)), GUT); await s.zu();
+  // … an der Wand mit Statusleiste, Fenster-Pausen und einem Hinweis rechts (Regenwetter): Früher fielen die Kirchen hier weg
+  const pause = { pause: { bis: um(12, 40), seit: um(12) } }, hp = heizung(["Wohnzimmer", "Küche", "Bad", "Arbeitszimmer", "Gästezimmer"].map((n, i) => raum(i + 1, n, i > 1 ? pause : {}))); hp.t = um(12);
+  s = await auf({ hoehe: 796, quellen: [...OHNE_WETTER, datei("heizung", { url: H }), hp.quelle], speicher: { heizungPass: sp(HP) } });
+  await s.warte(() => document.querySelectorAll("#zuhause-r .zr-st.fe").length === 3, { was: "Räume mit Fenster-Pause" }); await s.js(() => document.documentElement.style.setProperty("--oben", "40px"));
+  zusatz = 0; m = await nochFrei(125); p.eq("Regenwetter mit Fenster-Hinweisen: Kirchen und Olympiaturm bleiben im Bild", [frei(m), m.tief], [GUT, 40]); await s.zu();
 
   // Handy: Abschluss der Übersicht unter dem letzten Kasten, über der Leiste; andere Seiten ohne
   s = await auf({ breite: 390, hoehe: 844 });
