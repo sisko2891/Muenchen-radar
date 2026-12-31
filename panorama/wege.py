@@ -1,4 +1,4 @@
-# Ordner: Zwischenstände (geholte Daten, Raster, gerechnete Ebenen – nicht im Projekt, siehe .gitignore) und Ziel der fertigen Bilder
+# Ordner: Zwischenstände (geholte Fotos, gerechnete Ebenen – nicht im Projekt, siehe .gitignore) und Ziel der fertigen Bilder
 import os
 HIER=os.path.dirname(os.path.abspath(__file__))
 ZW=os.environ.get("ZWISCHEN") or os.path.join(HIER,"zwischen")

@@ -6,7 +6,7 @@ node_modules/
 _site/
 # wird aus js/app/ zusammengefügt (pruefung/app.mjs) – nie ins Projekt
 /js/app.js
-# Zwischenstände der Panorama-Bilder (Höhendaten, gerechnete Ebenen; panorama/wege.py)
+# Zwischenstände der Panorama-Bilder (geholte Fotos, gerechnete Ebenen; panorama/wege.py)
 /panorama/zwischen/
 # nie ins öffentliche Projekt: lokale Zugangsdaten, verschlüsselte Ablagen, Berichte und Zwischenstände
 .env*
