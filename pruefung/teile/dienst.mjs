@@ -325,7 +325,8 @@ export default async function (p) {
     p.eq("Stand unlesbar: keine Zeile, Dienste bleiben", [await neu({ ...plan(U), stand: "gestern" }, "Stand unlesbar"), (await zeilen(s)).length], [["", false], 10]);
     p.eq("schwache PIN und fehlende Regeln: Warnung", await neu({ ...plan(U), pinSchwach: true, regeln: {} }, "Warnungen"),
       ["Stand Mi., 13.01. 09:50 · ⚠ Dienst-PIN zu schwach – bitte in GitHub ändern (mind. 10 Zeichen, Buchstaben und Ziffern) · ⚠ Regeln fehlen – Secret REGELN setzen (siehe README)", true]);
-    p.eq("Bemerkungen gesperrter Tage älter als die Dienste", await neu({ ...plan(U), bemStand: new Date(U - 14 * 3600e3).toISOString() }, "Bemerkungen alt"), ["Stand Mi., 13.01. 09:50 · Bemerkungen gesperrter Tage: Stand Di., 12.01. 20:30", true]);
+    p.eq("Bemerkungen gesperrter Tage über 18 Stunden älter als die Dienste", await neu({ ...plan(U), bemStand: new Date(U - 20 * 3600e3).toISOString() }, "Bemerkungen alt"), ["Stand Mi., 13.01. 09:50 · Bemerkungen gesperrter Tage: Stand Di., 12.01. 14:30", true]);
+    p.eq("Bemerkungen gesperrter Tage vom Vorabend: kein Hinweis", await neu({ ...plan(U), bemStand: new Date(U - 14 * 3600e3).toISOString() }, "Bemerkungen vom Vorabend"), ["Stand Mi., 13.01. 09:50", false]);
     // kaputtes Stundenkonto, überlange und böse Texte, Unsinn in den Einträgen
     await neu(dienste(U, [[0, lang, "06:13", "14:27", { bem: lang }], [1, BOESE, null, null, { bem: BOESE }], [2, "", null, null, { gesperrt: true, bem: BOESE, bemAlt: BOESE, bemSeit: sek(U) }], [3, "Änd", null, null, { bem: BOESE }]],
       { konto: { stand: "nie", zeitraum: BOESE, z: [{ k: BOESE, m: 61, t: BOESE }, { k: "Z9", m: "viel" }, null, { k: "Z2", m: 1e9 }, { k: "Z3", m: 0 }], n: "nichts" } }), "böse Texte");
@@ -396,7 +397,7 @@ export default async function (p) {
     await frisch(s); await offen(s); await s.warte(() => document.querySelector("#dn-abruf .ab-an"), { was: "Pause nach Neuladen" });
     p.eq("Pause bleibt nach Neuladen (kommt vom Speicher)", await abruf(s), "Automatischer Abruf pausiert wieder ab Mi., 27.01. · seit Mi., 13.01. Fortsetzen");
     await s.tippe('[data-ab="fortsetzen"]'); await s.warte(() => document.querySelector("#dn-abruf .ab-aus"), { was: "läuft wieder" });
-    p.eq("Fortsetzen: Auftrag, Anzeige, Meldung", [d.pauseGesetzt.at(-1), await abruf(s), await meldung(s)], [{ aus: true }, "Dienste werden automatisch abgerufen Pausieren", "Dienstabruf läuft wieder – die Dienste kommen mit dem nächsten Abgleich"]);
+    p.eq("Fortsetzen: Auftrag, Anzeige, Meldung", [d.pauseGesetzt.at(-1), await abruf(s), await meldung(s)], [{ aus: true }, "Dienste werden automatisch abgerufen Pausieren", "Dienstabruf läuft wieder – die Dienste kommen mit dem nächsten Abruf"]);
     // bis Datum
     await s.tippe('[data-ab="wahl"]'); await s.tippe('[data-ab-art="tag"]');
     p.eq("Datum: vorbelegt in 14 Tagen, frühestens morgen, höchstens 400 Tage", await s.js(() => { const i = document.querySelector("#ab-tag"); return [i.value, i.min, i.max]; }), [T(14), T(1), T(400)]);

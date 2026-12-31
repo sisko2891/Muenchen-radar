@@ -108,24 +108,31 @@ def ablauf_pruefen(t, repo, token, jetzt):
     neuester = min((a for a in (alter_h(l.get("created_at"), jetzt) for l in anst or []) if a is not None), default=None)
     if 5 <= jetzt.hour <= 22:
         t.p("zeitgeber", neuester is not None and neuester < 2.5, "Zeitgeber stößt den Abgleich an" if neuester is not None and neuester < 2.5 else "Zeitgeber stößt den Abgleich nicht mehr an")
-    # letzter Lauf, der wirklich gearbeitet hat (Auftrag „update“ nicht übersprungen)
+    # „update“ arbeitet etwa alle 3 h, „privat“ (Dienste und Termine) startet stündlich, fragt aber nicht jedes Mal wirklich ab:
+    # Dort zählt deshalb jeder Fehlschlag der letzten 4 h, nicht nur der letzte Lauf. Nachts ruhen beide (knapp 7 h).
+    upd, priv = None, []
+    for name, gut, alter in gearbeitet(laeufe, repo, kopf, jetzt):
+        if name == "update":
+            upd = upd or (gut, alter)
+        elif name == "privat":
+            priv.append((gut, alter))
+        if upd and priv and not (priv[-1][1] is not None and priv[-1][1] <= 4):
+            break
+    for k, was, grenze, letzter, gut in (("abgleich", "Datenabgleich", 6, upd, bool(upd and upd[0])),
+                                         ("privat", "Abgleich der Dienste und Termine", 8, priv[0] if priv else None, all(g for i, (g, a) in enumerate(priv) if not i or (a is not None and a <= 4)))):
+        frisch = letzter is not None and letzter[1] is not None and letzter[1] <= grenze
+        t.p(k, frisch and gut, f"{was} läuft" if frisch and gut else f"{was} zuletzt gescheitert" if letzter and not gut else f"{was} lief länger nicht")
+
+
+def gearbeitet(laeufe, repo, kopf, jetzt):
+    """Aufträge, die wirklich gearbeitet haben (nicht übersprungen), neueste zuerst: (Name, geklappt, Alter in h)"""
     for l in laeufe:
         if l.get("status") != "completed":
             continue
         c, _, j = holen(f"https://api.github.com/repos/{repo}/actions/runs/{l.get('id')}/jobs", kopf)
-        jobs = (json_von(j) or {}).get("jobs") if c == 200 else None
-        upd = next((x for x in jobs or [] if x.get("name") == "update"), None)
-        if not upd or upd.get("conclusion") == "skipped":
-            continue
-        a = alter_h(upd.get("completed_at") or l.get("updated_at"), jetzt)
-        if upd.get("conclusion") != "success":
-            t.p("abgleich", False, "Datenabgleich zuletzt gescheitert (Dienste, Termine oder Events)")
-        elif a is None or a > 6:
-            t.p("abgleich", False, "Datenabgleich lief länger nicht")
-        else:
-            t.p("abgleich", True, "Datenabgleich läuft")
-        return
-    t.p("abgleich", False, "Datenabgleich lief länger nicht")
+        for x in (json_von(j) or {}).get("jobs") or [] if c == 200 else []:
+            if x.get("conclusion") != "skipped":
+                yield x.get("name"), x.get("conclusion") == "success", alter_h(x.get("completed_at") or l.get("updated_at"), jetzt)
 
 
 def dienste_pruefen(t, dienste, herkunft, jetzt, s4):

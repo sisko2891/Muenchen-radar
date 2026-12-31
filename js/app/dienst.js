@@ -78,7 +78,7 @@ function dienstFeld(){
   const neu=dienstNeu()>(+store.get(DN_GESEHEN,0)||0), pause=!!pauseAktiv(), stand=Date.parse(privData.stand||""), f=[];
   if(neu)f.push("Dienstplan geändert");
   if(pause)f.push("Abruf pausiert");
-  // Dienste werden tagsüber etwa alle 3 Stunden geholt: Ist der Stand älter als 18 Stunden, klappt der Abruf nicht (pausiert: gewollt)
+  // Dienste werden mehrmals am Tag geholt, nachts nicht: Ist der Stand älter als 18 Stunden, klappt der Abruf nicht (pausiert: gewollt)
   else if(stand&&Date.now()-stand>DN_ALT)f.push("⚠ Stand "+fmtD(stand));
   kn.dataset.today=f.join(" · ");kn.classList.toggle("pausiert",pause);kn.classList.toggle("aend",neu);
   const t=kn.dataset.label||kn.dataset.today, pt=kn.querySelector(".pt");
@@ -133,8 +133,8 @@ function dienstZeigen(){
   const box=$("#dn-inhalt"), st=$("#dn-stand");if(!box||!st)return;
   if(box._html!==html){box.innerHTML=html;box._html=html;}
   const stand=Date.parse(privData.stand||""), alt=stand&&Date.now()-stand>DN_ALT;
-  // Bemerkungen gesperrter Tage kommen aus der Druckansicht; ist sie seit über 12 h nicht lesbar, steht ihr Stand dabei
-  const bemSt=Date.parse(privData.bemStand||""), bemAlt=!!(stand&&bemSt&&stand-bemSt>12*3600e3&&ein.some(e=>e.gesperrt&&e.d>=today));
+  // Bemerkungen gesperrter Tage kommen aus der Druckansicht; ist sie seit über 18 h nicht lesbar, steht ihr Stand dabei
+  const bemSt=Date.parse(privData.bemStand||""), bemAlt=!!(stand&&bemSt&&stand-bemSt>DN_ALT&&ein.some(e=>e.gesperrt&&e.d>=today));
   const pz=pauseAktiv();
   // Der Abgleich merkt (nur verschlüsselt) an, wenn die Dienst-PIN schwach ist – ältere Kopien des Projekts (vor dem Bereinigen des
   // Verlaufs) können noch alte Ablagen enthalten, an denen sich eine kurze PIN ohne Sperre durchprobieren ließe
@@ -235,7 +235,7 @@ function kontoZeigen(){
 }
 async function abrufSetzen(body){
   try{const p=await pauseRuf(body);if(besuch)return;dnPause=p;dnWahl=null;dnFehler="";renderDuty();dienstZeigen();pauseFolgen();
-    toast(dnPause?"Dienstabruf pausiert":"Dienstabruf läuft wieder – die Dienste kommen mit dem nächsten Abgleich");}
+    toast(dnPause?"Dienstabruf pausiert":"Dienstabruf läuft wieder – die Dienste kommen mit dem nächsten Abruf");}
   catch(e){if(besuch)return;if(e.status===401){pinUngueltig();toast("PIN passt nicht mehr – bitte neu eingeben");return;}
     const t="Nicht gespeichert: "+(e.status===429?"gesperrt":errTxt(e));
     if(dnWahl){dnWahl.busy=false;dnWahl.fehler=t;}else dnFehler=t;abrufZeigen();}

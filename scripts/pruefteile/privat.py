@@ -73,6 +73,7 @@ OHNE_SPEICHER = "übersprungen: geschützter Speicher ist noch nicht veröffentl
 OHNE_DIENSTE = "übersprungen: DIENSTPLAN_URL, Zugangsdaten oder DIENSTE_PIN fehlen (PIN mindestens 6 Zeichen)\n"
 OHNE_TERMINE = "übersprungen: TimeTree-Zugangsdaten oder KALENDER_PASS fehlen (Passwort mindestens 8 Zeichen)\n"
 TERMINE_DA = "Termine gespeichert (verschlüsselt, im geschützten Speicher)\n"
+TERMINE_FRISCH = "Termine sind noch frisch – übersprungen\n"
 
 
 def rot(grund):
@@ -108,6 +109,11 @@ def stempel(t):
 
 
 T0 = sek(2031, 3, 12, 8, 0)   # ein Mittwoch, 9 Uhr in München
+
+
+def fester_plan(tag):
+    """Abrufzeiten für die nachgestellten Läufe: 7:30, 11:30 (T0 + 9000 s), 14:00 (T0 + 18000 s) und 16:30 (T0 + 27000 s)"""
+    return [sek(tag.year, tag.month, tag.day, *z, zone=BERLIN) for z in ((7, 30), (11, 30), (14, 0), (16, 30))]
 STUNDE = 3600
 
 
@@ -460,8 +466,10 @@ def lauf(p):
         m.fk = p.modul("fetch_kalender", neu=True)
         with p.setze(m.fp, "datetime", Uhr), p.setze(m.fk, "datetime", Uhr):
             try:
-                for teil in (daten_pruefen, privat_teile, privat_portal, privat_ablauf, privat_pause, privat_start, kalender_teile, kalender_ablauf):
-                    teil(p, m)
+                privat_abrufzeiten(p, m)      # mit den echten Abrufzeiten, alles andere mit einem festen Tagesplan
+                with p.setze(m.fp, "abrufzeiten", fester_plan):
+                    for teil in (daten_pruefen, privat_teile, privat_portal, privat_ablauf, privat_pause, privat_start, kalender_teile, kalender_ablauf):
+                        teil(p, m)
             finally:
                 Uhr.t = None
                 m.daten.zugangsschluessel.cache_clear()
@@ -945,7 +953,69 @@ def privat_teile(p, m):
             p.eq("Laden: ohne Adresse, geplanter Lauf", (frisch.BASE, frisch.SOFORT), ("/", False))
     finally:
         sys.modules["fetch_privat"] = geladen
-    p.eq("Takt: 2,5 h Mindestabstand, 6 h Pause nach einem Fehler", (fp.MIN_ABSTAND_H, fp.FEHLER_PAUSE_H, m.fk.KAL_MIN_ABSTAND_H, m.fk.FEHLER_PAUSE_H), (2.5, 6, 2, 6))
+    p.eq("Takt der Termine: 2,5 h Mindestabstand, 6 h Pause nach einem Fehler", (m.fk.KAL_MIN_ABSTAND_H, m.fk.FEHLER_PAUSE_H), (2.5, 6))
+
+
+# ---------- fetch_privat.py: Abrufzeiten – jeden Tag andere, nachts keine
+def privat_abrufzeiten(p, m):
+    fp = m.fp
+    ort = lambda t: datetime.fromtimestamp(t, BERLIN)
+    minute = lambda t: ort(t).hour * 60 + ort(t).minute + ort(t).second / 60
+    tage = [datetime(2031, 1, 1).date() + timedelta(days=i) for i in range(800)]
+    with p.umgebung(DATEN_INTERN=INTERN):
+        plaene = [fp.abrufzeiten(d) for d in tage]
+        p.eq("Abrufzeiten: drei oder vier am Tag, aufsteigend, am richtigen Tag", (sorted({len(z) for z in plaene}), all(z == sorted(z) for z in plaene), all(ort(t).date() == d for d, z in zip(tage, plaene) for t in z)), ([3, 4], True, True))
+        falsch = [str(d) for d, z in zip(tage, plaene) if not (7 * 60 <= minute(z[0]) <= 9 * 60 and all(10.5 * 60 <= minute(t) <= 16.5 * 60 for t in z[1:-1]) and 17.5 * 60 <= minute(z[-1]) <= 20 * 60)]
+        p.eq("Abrufzeiten: eine morgens, eine abends, der Rest dazwischen – auch an den Tagen der Zeitumstellung", falsch, [])
+        p.eq("Abrufzeiten: zwei tagsüber mindestens 90 min auseinander, keine zwei näher als 60 min", [str(d) for d, z in zip(tage, plaene) if (len(z) == 4 and z[2] - z[1] < 90 * 60 - 1) or min(b - a for a, b in zip(z, z[1:])) < 60 * 60 - 1], [])
+        p.eq("Abrufzeiten: kein Tag wie der andere", len({tuple(round(minute(t)) for t in z) for z in plaene}), len(tage))
+        spanne = [max(w) - min(w) for w in ([minute(z[i]) for z in plaene] for i in (0, 1, -1))]
+        p.eq("Abrufzeiten: über das ganze Fenster verteilt", [s > g for s, g in zip(spanne, (110, 200, 140))], [True] * 3)
+        p.eq("Abrufzeiten: für denselben Tag immer dieselben (nichts zu merken)", [fp.abrufzeiten(d) for d in tage[:50]], plaene[:50])
+    with p.umgebung(DATEN_INTERN=INTERN[::-1]):
+        andere = [fp.abrufzeiten(d) for d in tage]
+    p.eq("Abrufzeiten: ohne das interne Geheimnis nicht auszurechnen", (sum(a == b for a, b in zip(andere, plaene)), sum(len(set(a) & set(b)) for a, b in zip(andere, plaene)) < 10), (0, True))
+
+    # Tage mit einem Lauf je Stunde (4–22 Uhr Weltzeit, wechselnde Viertelstunde und einige Minuten Verzug wie in update.yml)
+    def laeufe(tag):
+        for h in range(4, 23):
+            wahl = int(hashlib.sha256(f"{tag:%Y%m%d}{h:02d}\n".encode()).hexdigest()[:6], 16) % 4
+            yield sek(tag.year, tag.month, tag.day, h, 8 + 15 * wahl) + (h * 97 + tag.day * 31) % 420
+    with p.umgebung(DATEN_INTERN=INTERN):
+        zuletzt, abrufe = 0, {}
+        for d in tage:
+            for t in laeufe(d):
+                Uhr.t = t
+                if fp.faellig(zuletzt):
+                    zuletzt = t
+                    abrufe.setdefault(ort(t).date(), []).append(t)
+        je_tag = [len(abrufe.get(d, [])) for d in tage]
+        p.eq("ein Lauf je Stunde: höchstens vier Abrufe am Tag, nie weniger als zwei", (max(je_tag), min(je_tag) >= 2, sum(je_tag) / len(je_tag) > 3.4), (4, True, True))
+        p.eq("ein Lauf je Stunde: kein Abruf zwischen 22 und 7 Uhr", [ort(t).isoformat() for z in abrufe.values() for t in z if not 7 <= ort(t).hour < 22], [])
+        abstand = [b - a for a, b in zip(sum(abrufe.values(), []), sum(abrufe.values(), [])[1:])]
+        p.eq("ein Lauf je Stunde: der Stand wird im Normalfall nie 18 Stunden alt (sonst warnte die Seite)", max(abstand) < 18 * STUNDE, True)
+        # was am Abend liegen bleibt (Zeitgeber ausgefallen), verfällt – die Obergrenze gilt auch dann
+        d = tage[70]
+        abend, morgen = fp.abrufzeiten(d)[-1], fp.abrufzeiten(d + timedelta(days=1))
+        erg = []
+        for t in (sek(d.year, d.month, d.day, 21, 59, zone=BERLIN), sek(d.year, d.month, d.day, 22, 0, zone=BERLIN), sek(d.year, d.month, d.day, 23, 59, zone=BERLIN), morgen[0] - 1, morgen[0], morgen[-1] + 60):
+            Uhr.t = t
+            erg.append(fp.faellig(abend - 1))
+        p.eq("verpasste Abrufzeit am Abend: bis 22 Uhr nachgeholt, danach erst wieder zur ersten des nächsten Tages", erg, [True, False, False, False, True, True])
+        Uhr.t = morgen[-1] + 60
+        p.eq("mehrere verpasste Abrufzeiten: ein Abruf genügt", (fp.faellig(0), fp.faellig(Uhr.t)), (True, False))
+
+    # drei ganze Tage mit den Skripten selbst: gezählt werden die Anmeldungen beim nachgestellten Portal
+    with welt(p, m):
+        sp, portal, anmeldungen, ausgaben = Speicher(), Portal(fp), {}, set()
+        for d in tage[70:73]:       # ab dem 12.03. (Tag von T0)
+            for t in laeufe(d):
+                r = dienste(p, m, sp, portal, t)
+                ausgaben.add((r.aus, r.ende))
+                if "signIn" in r.portal:
+                    anmeldungen.setdefault(ort(t).date(), []).append(ort(t).hour)
+        p.eq("drei Tage am Stück: je Tag drei oder vier Anmeldungen, keine nachts, jeder Lauf mit derselben Zeile",
+             (len(anmeldungen), all(3 <= len(z) <= 4 for z in anmeldungen.values()), all(7 <= h < 22 for z in anmeldungen.values() for h in z), ausgaben), (3, True, True, {(GRUEN, None)}))
 
 
 # ---------- fetch_privat.py: Abrufe beim nachgestellten Portal
@@ -1106,22 +1176,22 @@ def privat_ablauf(p, m):
              [("2031-03-17", "T-1", None), ("2031-03-18", "T-2", None), ("2031-03-19", "T-3", None), ("2031-03-20", "T-4", None)])
         sauber(p, "Lauf", r)
 
-        # Mindestabstand 2,5 h: dazwischen keine Anmeldung, nach außen dieselbe Zeile
+        # zwischen zwei Abrufzeiten: keine Anmeldung, nach außen dieselbe Zeile
         stand = dict(sp.b["privat"])
         r2 = dienste(p, m, sp, portal, T0 + 9000 - 1)
-        p.eq("Abstand: vor 2,5 h kein Abruf, Ablage unberührt, gleiche Zeile", (r2.aus, r2.ende, r2.portal, sp.b["privat"]), (GRUEN, None, [], stand))
+        p.eq("Abrufzeiten: davor kein Abruf, Ablage unberührt, gleiche Zeile", (r2.aus, r2.ende, r2.portal, sp.b["privat"]), (GRUEN, None, [], stand))
         r3 = dienste(p, m, sp, portal, T0 + 9000 - 1, ORT_HALTE=json.dumps(HALTE_NEU), REGELN="{}")
-        p.eq("Abstand: geänderte Haltestellen und Regeln werden gleich nachgezogen – still, ohne Portal", (r3.aus, r3.ende, r3.portal), (GRUEN, None, []))
+        p.eq("Abrufzeiten: dazwischen geänderte Haltestellen und Regeln werden gleich nachgezogen – still, ohne Portal", (r3.aus, r3.ende, r3.portal), (GRUEN, None, []))
         nachgezogen = {k: w for k, w in ablage_soll(T0, tage, ort={"halte": HALTE_NEU}).items() if k != "regeln"}
-        p.eq("Abstand: nachgezogene Ablage, Dienste und Stand bleiben", (sp.lies("privat", PIN), sp.lies("verlauf", INTERN)["letzte"], sp.lies("verlauf", INTERN)["t"]), (nachgezogen, nachgezogen, T0))
+        p.eq("Abrufzeiten: nachgezogene Ablage, Dienste und Stand bleiben", (sp.lies("privat", PIN), sp.lies("verlauf", INTERN)["letzte"], sp.lies("verlauf", INTERN)["t"]), (nachgezogen, nachgezogen, T0))
         stand = dict(sp.b["privat"])
         r4 = dienste(p, m, sp, portal, T0 + 9000 - 1, ORT_HALTE="kein JSON", REGELN="[1]")
-        p.eq("Abstand: unbrauchbare Angaben ändern nichts", (r4.aus, r4.ende, r4.portal, sp.b["privat"]), (GRUEN, None, [], stand))
+        p.eq("Abrufzeiten: unbrauchbare Angaben ändern nichts", (r4.aus, r4.ende, r4.portal, sp.b["privat"]), (GRUEN, None, [], stand))
         r5 = dienste(p, m, sp, portal, T0 + 9000)
-        p.eq("Abstand: nach 2,5 h wird wieder abgerufen", (r5.aus, r5.ende, len(r5.portal), sp.lies("privat", PIN)), (GRUEN, None, 14, ablage_soll(T0 + 9000, tage)))
+        p.eq("Abrufzeiten: mit der nächsten wird wieder abgerufen", (r5.aus, r5.ende, len(r5.portal), sp.lies("privat", PIN)), (GRUEN, None, 14, ablage_soll(T0 + 9000, tage)))
         r6 = dienste(p, m, sp, portal, T0 + 9060, sofort=True)
-        p.eq("Abstand: manueller Start ruft sofort ab", (r6.aus, r6.ende, len(r6.portal), sp.lies("privat", PIN)["stand"]), (GRUEN, None, 14, stempel(T0 + 9060)))
-        sauber(p, "Abstand", r2, r3, r4, r5, r6)
+        p.eq("Abrufzeiten: manueller Start ruft sofort ab", (r6.aus, r6.ende, len(r6.portal), sp.lies("privat", PIN)["stand"]), (GRUEN, None, 14, stempel(T0 + 9060)))
+        sauber(p, "Abrufzeiten", r2, r3, r4, r5, r6)
 
         # nächster Tag: gestern bleibt sichtbar, geänderte Bemerkungen sind markiert
         t1 = T0 + 24 * STUNDE
@@ -1143,6 +1213,19 @@ def privat_ablauf(p, m):
         p.eq("PIN-Wechsel: nur noch der neue Zugang", sp.b["privat"]["zugang"], {"p": zugang_soll(PIN_STARK, "privat", RUNDEN)[1]})
         p.wirft("PIN-Wechsel: alte PIN entschlüsselt nichts mehr", lambda: sp.lies("privat", PIN), InvalidTag)
         sauber(p, "PIN-Wechsel", r)
+        nacht = T0 + 13 * STUNDE     # 22 Uhr
+        r = dienste(p, m, sp, portal, nacht, DIENSTE_PIN=PIN_NEU)
+        r2 = dienste(p, m, sp, portal, nacht + 9 * STUNDE - 1, DIENSTE_PIN=PIN_NEU)
+        p.eq("PIN-Wechsel in der Nacht: bis 7 Uhr keine Anmeldung beim Portal, gleiche Zeile", [(x.aus, x.ende, x.portal) for x in (r, r2)] + [sp.lies("privat", PIN_STARK)["stand"]], [(GRUEN, None, [])] * 2 + [stempel(T0 + 60)])
+        r3 = dienste(p, m, sp, portal, nacht + 9 * STUNDE, DIENSTE_PIN=PIN_NEU)
+        p.eq("PIN-Wechsel in der Nacht: ab 7 Uhr gleich, noch vor der ersten Abrufzeit", (r3.aus, r3.ende, len(r3.portal), sp.lies("privat", PIN_NEU)["stand"]), (GRUEN, None, 14, stempel(nacht + 9 * STUNDE)))
+        r4 = dienste(p, m, sp, portal, nacht + 9 * STUNDE + 60, DIENSTE_PIN=PIN_STARK, DIENSTPLAN_PASS="falsch-9")
+        r5 = dienste(p, m, sp, portal, nacht + 9 * STUNDE + 120, DIENSTE_PIN=PIN_STARK)
+        r6 = dienste(p, m, sp, portal, nacht + 9 * STUNDE + 1800, DIENSTE_PIN=PIN_STARK)
+        p.eq("PIN-Wechsel und Abruf gescheitert: neuer Versuch erst zur nächsten Abrufzeit", [(x.ende, len(x.portal)) for x in (r4, r5, r6)], [(rot("Login fehlgeschlagen"), 2), (None, 0), (None, 14)])
+        sauber(p, "PIN-Wechsel in der Nacht", r, r2, r3, r4, r5, r6)
+        sp, portal = neu()
+        dienste(p, m, sp, portal, T0, DIENSTE_PIN=PIN_STARK)
 
         # ohne Secrets für Haltestellen und Regeln bleibt der abgelegte Stand
         r = dienste(p, m, sp, portal, T0 + 9060, DIENSTE_PIN=PIN_STARK, ORT_HALTE=None, REGELN=None)
@@ -1153,25 +1236,26 @@ def privat_ablauf(p, m):
              {"stand": stempel(T0 + 18060), "bemStand": stempel(T0 + 18060), "konto": {"stand": stempel(T0 + 18060), **KONTO_SOLL},
               "eintraege": TAGE_1 + [{k: w for k, w in e.items() if k != "turbo"} for e in (dict(TAGE_2[0]), dict(TAGE_2[1], d="2031-03-18"), dict(TAGE_2[2], d="2031-03-19"), dict(TAGE_2[3], d="2031-03-20"))]})
 
-        # Anmeldung abgelehnt: sauberer Abbruch, 6 h Pause, der alte Stand bleibt
+        # Anmeldung abgelehnt: sauberer Abbruch, neuer Versuch erst zur nächsten Abrufzeit, der alte Stand bleibt
         sp, portal = neu()
         text = rot("Login fehlgeschlagen")
         r = dienste(p, m, sp, portal, T0, DIENSTPLAN_PASS="falsch-9")
         p.eq("falsches Passwort: roter Lauf mit neutraler Meldung, nichts abgelegt", (r.aus, r.ende, r.portal, sorted(sp.b)), ("", text, ["signin", "signIn"], ["verlauf"]))
         p.eq("falsches Passwort: Verlauf merkt Zeitpunkt und Ausgang", sp.lies("verlauf", INTERN), {"fehler_t": T0, "ausgang": {"zeilen": [], "exit": text, "fehler": True}})
-        r2 = dienste(p, m, sp, portal, T0 + 6 * STUNDE - 1)
-        p.eq("nach einem Fehler: 6 h kein neuer Versuch", (r2.aus, r2.ende, r2.portal), (WARTEN, None, []))
-        r3 = dienste(p, m, sp, portal, T0 + 6 * STUNDE - 1, sofort=True, DIENSTPLAN_PASS="falsch-9")
-        p.eq("nach einem Fehler: manueller Start versucht es sofort", (r3.aus, r3.ende, r3.portal), ("", text, ["signin", "signIn"]))
-        r4 = dienste(p, m, sp, portal, T0 + 6 * STUNDE)
-        p.eq("nach einem Fehler: die Pause zählt ab dem letzten Fehlschlag", (r4.aus, r4.ende, r4.portal), (WARTEN, None, []))
-        r5 = dienste(p, m, sp, portal, T0 + 12 * STUNDE - 1)
+        r2 = dienste(p, m, sp, portal, T0 + 9000 - 1)
+        p.eq("nach einem Fehler: bis zur nächsten Abrufzeit kein neuer Versuch, die übliche Zeile", (r2.aus, r2.ende, r2.portal), (GRUEN, None, []))
+        r3 = dienste(p, m, sp, portal, T0 + 9000, DIENSTPLAN_PASS="falsch-9")
+        r4 = dienste(p, m, sp, portal, T0 + 9060)
+        p.eq("nach einem Fehler: je Abrufzeit ein Versuch", [(x.aus, x.ende, x.portal) for x in (r3, r4)], [("", text, ["signin", "signIn"]), (GRUEN, None, [])])
+        r5 = dienste(p, m, sp, portal, T0 + 9120, sofort=True, DIENSTPLAN_PASS="falsch-9")
+        p.eq("nach einem Fehler: manueller Start versucht es sofort", (r5.aus, r5.ende, r5.portal), ("", text, ["signin", "signIn"]))
+        r6 = dienste(p, m, sp, portal, T0 + 18000)
         v = sp.lies("verlauf", INTERN)
-        p.eq("nach 6 h: neuer Versuch, Fehler vergessen", (r5.aus, r5.ende, len(r5.portal), "fehler_t" in v, v["ausgang"]["exit"]), (GRUEN, None, 14, False, ""))
+        p.eq("nächste Abrufzeit: neuer Versuch, Fehler vergessen", (r6.aus, r6.ende, len(r6.portal), "fehler_t" in v, v["ausgang"]["exit"]), (GRUEN, None, 14, False, ""))
         stand = dict(sp.b["privat"])
-        r6 = dienste(p, m, sp, portal, T0 + 15 * STUNDE, DIENSTPLAN_PASS="falsch-9")
-        p.eq("falsches Passwort später: der bisherige Stand bleibt", (r6.aus, r6.ende, sp.b["privat"]), ("", text, stand))
-        sauber(p, "falsches Passwort", r, r2, r3, r4, r5, r6)
+        r7 = dienste(p, m, sp, portal, T0 + 27000, DIENSTPLAN_PASS="falsch-9")
+        p.eq("falsches Passwort später: der bisherige Stand bleibt", (r7.aus, r7.ende, sp.b["privat"]), ("", text, stand))
+        sauber(p, "falsches Passwort", r, r2, r3, r4, r5, r6, r7)
 
         # veränderte Seiten, abgelaufene Sitzung, Störungen: rot mit grober Klasse, nichts wird überschrieben
         faelle = (("Wochenliste zeigt die Anmeldeseite (Sitzung abgelaufen)", fp.READ, SEITE_ANMELDUNG, "Antwort unerwartet"),
@@ -1263,13 +1347,13 @@ def privat_pause(p, m):
     fp = m.fp
     with welt(p, m, ORT_HALTE=json.dumps(HALTE), REGELN=json.dumps(REGELN)):
         tage, pause = TAGE_1 + TAGE_2, {"seit": 5, "bis": None}
-        # gleiche Dauer in allen Zweigen (öffentliches Protokoll): echter Abruf, noch frisch, pausiert, pausiert und fällig,
-        # gescheitert – je genau ein Auffüllen auf eine Dauer im Band (die Uhr der Laufzeit steht hier still)
+        # gleiche Dauer in allen Zweigen (öffentliches Protokoll): echter Abruf, nicht fällig, pausiert, pausiert und fällig,
+        # gescheitert – erst ein zufälliger Versatz, am Ende ein Auffüllen auf eine Dauer im Band (die Uhr der Laufzeit steht hier still)
         def dauer(sp, portal, uhr, **k):
             SCHLAF.clear()
             with p.setze(time, "monotonic", lambda: 500.0):
-                r = dienste(p, m, sp, portal, uhr, GITHUB_ACTIONS="true", RUHIG_WARTEN=None, **k)
-            return [fp.RUHIG_BAND[0] <= s <= fp.RUHIG_BAND[1] for s in SCHLAF], r
+                r = dienste(p, m, sp, portal, uhr, **{"GITHUB_ACTIONS": "true", "RUHIG_WARTEN": None, **k})
+            return [fp.RUHIG_BAND[0] <= s <= fp.RUHIG_BAND[1] if i == len(SCHLAF) - 1 else 0 <= s <= fp.RUHIG_VERSATZ for i, s in enumerate(SCHLAF)], r
         sp, portal = Speicher(), Portal(fp)
         zweige = [dauer(sp, portal, T0)[0], dauer(sp, portal, T0 + 60)[0]]
         sp.pause = pause
@@ -1278,17 +1362,24 @@ def privat_pause(p, m):
         sp2, portal2 = Speicher(), Portal(fp)
         z, r = dauer(sp2, portal2, T0, DIENSTPLAN_PASS="falsch-erfunden")
         zweige.append(z)
-        p.eq("gleiche Dauer: echt, noch frisch, pausiert, pausiert und fällig, gescheitert – je ein Auffüllen im Band", (zweige, r.ende is not None), ([[True]] * 5, True))
+        p.eq("gleiche Dauer: echt, nicht fällig, pausiert, pausiert und fällig, gescheitert – je ein Versatz und ein Auffüllen im Band", (zweige, r.ende is not None), ([[True, True]] * 5, True))
+        p.eq("Start von Hand: ohne Versatz, nur auffüllen; außerhalb von GitHub oder mit RUHIG_WARTEN=0 gar nicht warten",
+             [dauer(sp, portal, T0 + 9060, **k)[0] for k in (dict(sofort=True), dict(GITHUB_ACTIONS=None), dict(RUHIG_WARTEN="0"))], [[True], [], []])
+        versatz = []
+        for i in range(40):
+            dauer(sp, portal, T0 + 9120 + i)
+            versatz.append(SCHLAF[0])
+        p.eq("Versatz: bis zu 5 min, jedes Mal anders", (fp.RUHIG_VERSATZ, len(set(versatz)), max(versatz) - min(versatz) > 120), (300, 40, True))
         sp, portal = Speicher(), Portal(fp)
         dienste(p, m, sp, portal, T0)
         ohne = dienste(p, m, sp, portal, T0 + 60)
         sp.pause = pause
         stand, wege = dict(sp.b["privat"]), len(portal.gefragt)
         r = dienste(p, m, sp, portal, T0 + 60)
-        p.eq("Pause: innerhalb des Abstands wie ohne Pause", (r.aus, r.ende), (ohne.aus, ohne.ende))
+        p.eq("Pause: zwischen den Abrufzeiten wie ohne Pause", (r.aus, r.ende), (ohne.aus, ohne.ende))
         r2 = dienste(p, m, sp, portal, T0 + 9000)
         v = sp.lies("verlauf", INTERN)
-        p.eq("Pause: danach dieselbe Zeile wie nach einem Abruf, eigener Takt, echter Stand unberührt", (r2.aus, r2.ende, v["pause_t"], v["t"], sp.b["privat"]), (GRUEN, None, T0 + 9000, T0, stand))
+        p.eq("Pause: zur Abrufzeit dieselbe Zeile wie nach einem Abruf, eigener Zeitpunkt, echter Stand unberührt", (r2.aus, r2.ende, v["pause_t"], v["t"], sp.b["privat"]), (GRUEN, None, T0 + 9000, T0, stand))
         r3 = dienste(p, m, sp, portal, T0 + 9060, sofort=True)
         p.eq("Pause: gilt auch für den manuellen Start", (r3.aus, r3.ende, sp.lies("verlauf", INTERN)["pause_t"]), (GRUEN, None, T0 + 9060))
         r4 = dienste(p, m, sp, portal, T0 + 9120, ORT_HALTE=json.dumps(HALTE_NEU))
@@ -1303,7 +1394,7 @@ def privat_pause(p, m):
         p.eq("Pause: in keinem der Läufe eine Anmeldung beim Portal", len(portal.gefragt), wege)
         sp.pause = None
         r7 = dienste(p, m, sp, portal, T0 + 9300, DIENSTE_PIN=PIN_NEU)
-        p.eq("Pause beendet: im grünen Normalfall sofort wieder abrufen", (r7.aus, r7.ende, len(r7.portal), sp.lies("privat", PIN_NEU)["stand"]), (GRUEN, None, 14, stempel(T0 + 9300)))
+        p.eq("Pause beendet: im grünen Normalfall gleich wieder abrufen (seit dem letzten echten Abruf war eine Abrufzeit)", (r7.aus, r7.ende, len(r7.portal), sp.lies("privat", PIN_NEU)["stand"]), (GRUEN, None, 14, stempel(T0 + 9300)))
         sauber(p, "Pause", r, r2, r3, r4, r5, r6, r7)
 
         # Pause ohne gemerkten Stand: die PIN wird nicht umgestellt
@@ -1320,31 +1411,31 @@ def privat_pause(p, m):
         echt = [dienste(p, m, sp, portal, T0 + i * 9000) for i in range(3)][-1]
         sp.pause, wege = pause, len(portal.gefragt)
         r = dienste(p, m, sp, portal, T0 + 18060)
-        p.eq("Pause nach rotem Lauf: innerhalb des Abstands die übliche Zeile", (r.aus, r.ende), (GRUEN, None))
+        p.eq("Pause nach rotem Lauf: zwischen den Abrufzeiten die übliche Zeile", (r.aus, r.ende), (GRUEN, None))
         r2 = dienste(p, m, sp, portal, T0 + 27000)
         p.eq("Pause nach rotem Lauf: Zeilen und Ausgang des letzten echten Laufs", (r2.aus, r2.ende, len(portal.gefragt) - wege), (echt.aus, echt.ende, 0))
         v = sp.lies("verlauf", INTERN)
         p.eq("Pause nach rotem Lauf: Zähler bleiben, kein Fehler-Takt", (v["druck_fehl"], v["pause_t"], "pause_fehler_t" in v), (3, T0 + 27000, False))
         sp.pause = None
         r3 = dienste(p, m, sp, portal, T0 + 27060)
-        p.eq("Pause nach rotem Lauf beendet: der Takt der nachgebildeten Läufe gilt weiter", (r3.aus, r3.ende, len(portal.gefragt) - wege), (GRUEN, None, 0))
+        p.eq("Pause nach rotem Lauf beendet: die nachgebildeten Läufe zählen als Versuch", (r3.aus, r3.ende, len(portal.gefragt) - wege), (GRUEN, None, 0))
         sauber(p, "Pause nach rotem Lauf", r, r2, r3)
 
-        # Pause nach gescheitertem Abruf: 6-Stunden-Takt und Meldung wie beim echten Fehler
+        # Pause nach gescheitertem Abruf: zu den Abrufzeiten rot wie beim echten Fehler
         sp, portal = Speicher(), Portal(fp)
         echt = dienste(p, m, sp, portal, T0, DIENSTPLAN_PASS="falsch-9")
         sp.pause, wege = pause, len(portal.gefragt)
         r = dienste(p, m, sp, portal, T0 + 60)
-        r2 = dienste(p, m, sp, portal, T0 + 6 * STUNDE)
+        r2 = dienste(p, m, sp, portal, T0 + 9000)
         v = sp.lies("verlauf", INTERN)
-        p.eq("Pause nach Fehler: erst die Wartezeile, nach 6 h derselbe rote Ausgang", ((r.aus, r.ende), (r2.aus, r2.ende), v["pause_fehler_t"], v["fehler_t"]),
-             ((WARTEN, None), (echt.aus, echt.ende), T0 + 6 * STUNDE, T0))
-        r3 = dienste(p, m, sp, portal, T0 + 6 * STUNDE + 60)
+        p.eq("Pause nach Fehler: erst die übliche Zeile, zur nächsten Abrufzeit derselbe rote Ausgang", ((r.aus, r.ende), (r2.aus, r2.ende), v["pause_fehler_t"], v["fehler_t"]),
+             ((GRUEN, None), (echt.aus, echt.ende), T0 + 9000, T0))
+        r3 = dienste(p, m, sp, portal, T0 + 9060)
         sp.pause = None
-        r4 = dienste(p, m, sp, portal, T0 + 6 * STUNDE + 120)
-        p.eq("Pause nach Fehler: der Takt läuft weiter, auch nach dem Fortsetzen; kein Abruf beim Portal", ((r3.aus, r3.ende), (r4.aus, r4.ende), len(portal.gefragt) - wege), ((WARTEN, None), (WARTEN, None), 0))
-        r5 = dienste(p, m, sp, portal, T0 + 12 * STUNDE)
-        p.eq("Pause nach Fehler: 6 h nach dem letzten nachgebildeten Fehler wieder ein echter Abruf", (r5.aus, r5.ende, len(r5.portal)), (GRUEN, None, 14))
+        r4 = dienste(p, m, sp, portal, T0 + 9120)
+        p.eq("Pause nach Fehler: der nachgebildete Fehler zählt als Versuch, auch nach dem Fortsetzen; kein Abruf beim Portal", ((r3.aus, r3.ende), (r4.aus, r4.ende), len(portal.gefragt) - wege), ((GRUEN, None), (GRUEN, None), 0))
+        r5 = dienste(p, m, sp, portal, T0 + 18000)
+        p.eq("Pause nach Fehler: zur nächsten Abrufzeit wieder ein echter Abruf", (r5.aus, r5.ende, len(r5.portal)), (GRUEN, None, 14))
         sauber(p, "Pause nach Fehler", r, r2, r3, r4, r5)
 
 
@@ -1544,15 +1635,15 @@ def kalender_ablauf(p, m):
         p.wirft("Termine: mit anderem Passwort nicht lesbar", lambda: sp.lies("kalender", PIN), InvalidTag)
         p.eq("Termine: abgeschaltete Kalender werden nicht gelesen", sorted({w.split("/")[4] for _, w, _ in r.fern if "/calendar/" in w}), ["11", "12"])
         stand = dict(sp.b["kalender"])
-        r2 = termine(p, m, sp, tt, KT + 2 * STUNDE - 1)
-        p.eq("Termine: jünger als 2 h – kein Abruf", (r2.aus, r2.ende, r2.fern, sp.b["kalender"]), ("Termine sind jünger als 2 h – übersprungen\n", None, [], stand))
-        r3 = termine(p, m, sp, tt, KT + 2 * STUNDE)
-        p.eq("Termine: nach 2 h wieder", (r3.aus, r3.ende, len(r3.fern), sp.lies("kalender", KAL_PASS)["stand"]), (TERMINE_DA, None, 9, stempel(KT + 2 * STUNDE)))
-        r4 = termine(p, m, sp, tt, KT + 2 * STUNDE + 60, sofort=True)
+        r2 = termine(p, m, sp, tt, KT + 9000 - 1)
+        p.eq("Termine: jünger als 2,5 h – kein Abruf", (r2.aus, r2.ende, r2.fern, sp.b["kalender"]), (TERMINE_FRISCH, None, [], stand))
+        r3 = termine(p, m, sp, tt, KT + 9000)
+        p.eq("Termine: nach 2,5 h wieder", (r3.aus, r3.ende, len(r3.fern), sp.lies("kalender", KAL_PASS)["stand"]), (TERMINE_DA, None, 9, stempel(KT + 9000)))
+        r4 = termine(p, m, sp, tt, KT + 9060, sofort=True)
         p.eq("Termine: manueller Start sofort", (r4.aus, r4.ende, len(r4.fern)), (TERMINE_DA, None, 9))
-        r5 = termine(p, m, sp, tt, KT + 2 * STUNDE + 120, KALENDER_PASS="00000000")
+        r5 = termine(p, m, sp, tt, KT + 9120, KALENDER_PASS="00000000")
         p.eq("Termine: Passwort geändert – sofort neu, schwaches Passwort bekommt den Hinweis", (r5.aus, r5.ende, sp.lies("kalender", "00000000"), sp.b["kalender"]["zugang"]),
-             (TERMINE_DA, None, {"stand": stempel(KT + 2 * STUNDE + 120), "termine": TERMINE_SOLL, "pwSchwach": True}, {"k": zugang_soll("00000000", "kalender", RUNDEN)[1]}))
+             (TERMINE_DA, None, {"stand": stempel(KT + 9120), "termine": TERMINE_SOLL, "pwSchwach": True}, {"k": zugang_soll("00000000", "kalender", RUNDEN)[1]}))
         sauber(p, "Termine", r, r2, r3, r4, r5)
 
         # Zeitraum zur Winterzeit-Umstellung: Tagesgrenze und Uhrzeiten bleiben Münchner Zeit
@@ -1571,7 +1662,7 @@ def kalender_ablauf(p, m):
         r = dienste(p, m, sp, portal, KT + 60)
         r2 = termine(p, m, sp, tt, KT + 120)
         v = sp.lies("verlauf", INTERN)
-        p.eq("Verlauf: Dienste und Termine überschreiben sich nicht", (r.ende, r2.aus, v["t"], v["kal_t"]), (None, "Termine sind jünger als 2 h – übersprungen\n", KT + 60, KT))
+        p.eq("Verlauf: Dienste und Termine überschreiben sich nicht", (r.ende, r2.aus, v["t"], v["kal_t"]), (None, TERMINE_FRISCH, KT + 60, KT))
 
         # Fehler: sauberer Abbruch, der bisherige Stand bleibt, 6 h Pause
         stand = dict(sp.b["kalender"])

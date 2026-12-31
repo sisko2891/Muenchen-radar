@@ -10,13 +10,20 @@
 - Abläufe für Pull Requests ohne Schreibrecht und ohne Geheimnisse, jeder Auftrag nur für Pull Requests aus dem Projekt
   selbst, und ein Pull Request bricht keinen Lauf auf main ab,
 - Dependabot (.github/dependabot.yml) deckt Actions, werkzeug/ und alle Paketlisten ab, jeweils mit Wartezeit,
+- Dienste und Termine laufen in einem eigenen Auftrag ohne Schreibrecht; nur er bekommt Geheimnisse, und nur ein Start von
+  Hand umgeht die Abrufzeiten,
 - Datenstand (data/quellen.json): jeder Auftrag, der ein eintragendes Skript startet, speichert die Datei danach; der Vollauf
   veröffentlicht sie, holt sie nie von FETCH_HEAD; der Zählauftrag holt sie genau einmal, vor seinem ersten Skript; der
   Fahrplan speichert auch nach einem gescheiterten Abruf (und wird erst danach rot).
 
 Bewusst ohne YAML-Bibliothek (die Prüfläufe installieren nur das Nötigste): Die Abläufe sind einheitlich eingerückt
 (Aufträge 2, Schritte 6 Leerzeichen); ein abweichend eingerückter Ablauf fällt als „keine Aufträge erkannt“ auf."""
+import hashlib
+import json
+import os
 import re
+import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 WURZEL = Path(__file__).resolve().parents[2]
@@ -271,6 +278,104 @@ def verstoesse_pr(text):
     return v
 
 
+# ---------- Dienste und Termine (Auftrag „privat“)
+NUR_VON_HAND = "${{ inputs.anlass == 'hand' && '1' || '0' }}"
+
+
+def verstoesse_privat(text):
+    """update.yml: Dienste und Termine nur im Auftrag „privat“ – ohne Schreibrecht, nacheinander (beide schreiben denselben
+    internen Verlauf), eigene Warteschlange, sofortiger Abruf nur von Hand, ein Fehlschlag färbt den Lauf rot; die anderen
+    Aufträge bekommen keine Geheimnisse."""
+    jobs = {j["name"]: j for j in zerlegen(text)[1]}
+    v = [f"{n}: bekommt Geheimnisse" for n, j in jobs.items() if n != "privat" and SECRET.search("\n".join([j["kopf"], *(s["text"] for s in j["schritte"])]))]
+    v += [f"{n}: ruft Dienste oder Termine ab" for n, j in jobs.items() if n != "privat" and any(re.search(r"fetch_(privat|kalender)\.py", s["text"]) for s in j["schritte"])]
+    j = jobs.get("privat")
+    if not j:
+        return v + ["privat: Auftrag fehlt"]
+    if j["schreibt"] or re.search(r":[ \t]*write(-all)?\b", j["kopf"]) or any(TOKEN.search(s["text"]) for s in j["schritte"]):
+        v.append("privat: Schreibrecht oder Schlüssel fürs Projekt")
+    if not re.search(r"^    if: needs\.takt\.outputs\.privat == '1'$", j["kopf"], re.M):
+        v.append("privat: startet nicht nach dem Takt")
+    if not re.search(r"^      group: privat$", j["kopf"], re.M) or not re.search(r"^      cancel-in-progress: false$", j["kopf"], re.M):
+        v.append("privat: ohne eigene Warteschlange (zwei Läufe gleichzeitig verlören den Verlauf)")
+    abruf = [(m.group(1), i, s["text"]) for i, s in enumerate(j["schritte"]) for m in [re.search(r"\bpython scripts/fetch_(privat|kalender)\.py$", s["text"], re.M)] if m]
+    if [a for a, _, _ in abruf] != ["privat", "kalender"]:
+        return v + ["privat: Dienste und Termine nicht genau einmal nacheinander"]
+    for a, _, t in abruf:
+        if f"          PRIVAT_SOFORT: {NUR_VON_HAND}\n" not in t + "\n":
+            v.append(f"privat: fetch_{a}.py ruft nicht nur von Hand sofort ab")
+        if not re.search(r"^        continue-on-error:\s*true\b", t, re.M):
+            v.append(f"privat: fetch_{a}.py ohne continue-on-error")
+    ids = [m.group(1) for _, _, t in abruf for m in [re.search(r"^        id:\s*([\w-]+)", t, re.M)] if m]
+    ende = j["schritte"][-1]["text"]
+    if len(ids) != 2 or len(j["schritte"]) - 1 <= abruf[-1][1] or not all(f"steps.{i}.outcome == 'failure'" in ende for i in ids) or not re.search(r"\bexit 1\b", ende):
+        v.append("privat: gescheiterter Abruf färbt den Lauf nicht rot")
+    return v
+
+
+def takt_schritt(text):
+    """Skript des Schritts „Takt bestimmen“ aus update.yml"""
+    t = next(s["text"] for j in zerlegen(text)[1] if j["name"] == "takt" for s in j["schritte"] if s["name"] == "Takt bestimmen")
+    zeilen = t.split("        run: |\n", 1)[1].split("\n")
+    return "\n".join(z[10:] for z in zeilen)
+
+
+def takt(p, skript, faelle, alt_min=None):
+    """„Takt bestimmen“ in bash laufen lassen; faelle: [{Umgebung}] -> [{Ausgabe: Wert}]; je acht Fälle nebeneinander (schnell)"""
+    with p.ordner() as d:
+        (d / "data").mkdir()
+        if alt_min is not None:
+            stand = datetime.now(timezone.utc) - timedelta(minutes=alt_min)
+            (d / "data" / "programm.json").write_text(json.dumps({"stand": stand.strftime("%Y-%m-%dT%H:%M:%SZ")}), encoding="utf-8")
+        (d / "takt.sh").write_text(skript, encoding="utf-8")
+        (d / "alle.sh").write_text("".join(
+            " ".join(f"{k}='{w}'" for k, w in {"GEPLANT": 0, "PUSH": 0, "ZAEHLEN": 0, "IMMER": 0, "GITHUB_OUTPUT": f"aus{i}", **f}.items())
+            + f" bash -eo pipefail takt.sh > /dev/null || echo fehler=1 >> aus{i} &\n" + "wait\n" * (i % 8 == 7) for i, f in enumerate(faelle)) + "wait\n", encoding="utf-8")
+        subprocess.run(["bash", "alle.sh"], cwd=d, check=True, capture_output=True, timeout=120, env={"PATH": os.environ["PATH"], "TZ": "Asia/Tokyo"})
+        return [dict(z.split("=", 1) for z in (d / f"aus{i}").read_text(encoding="utf-8").split()) if (d / f"aus{i}").exists() else {} for i in range(len(faelle))]
+
+
+def takt_pruefen(p, upd):
+    """Dienste und Termine: einmal je Stunde in wechselnder Viertelstunde, von Hand immer, bei einem Push nie"""
+    p.eq("Abläufe privat: eigener Auftrag, nur dort Geheimnisse, kein Schreibrecht, sofort nur von Hand", verstoesse_privat(upd), [])
+    vollauf = sorted({m + ".py" for j in zerlegen(upd)[1] if j["name"] == "update" for s in j["schritte"] for m in ABRUF_SKRIPT.findall(s["text"])})
+    p.eq("Abläufe: Skripte des Vollaufs nur mit Standardbibliothek (dort werden keine Pakete installiert)",
+         (len(vollauf) >= 8, {n: nur_standard(WURZEL / "scripts" / n) for n in vollauf if nur_standard(WURZEL / "scripts" / n)}, "pip install" in upd.split("\n  update:\n", 1)[1]), (True, {}, False))
+    # schiefe Fassungen
+    p.eq("Abläufe privat: jeder Anstoß des Zeitgebers riefe sofort ab – fällt auf", verstoesse_privat(upd.replace(NUR_VON_HAND, "${{ github.event_name == 'workflow_dispatch' && inputs.anlass != 'zeitplan' && '1' || '0' }}")),
+         ["privat: fetch_privat.py ruft nicht nur von Hand sofort ab", "privat: fetch_kalender.py ruft nicht nur von Hand sofort ab"])
+    kopf, rest = upd.split("\n  privat:\n", 1)
+    schief = lambda alt, neu: verstoesse_privat(kopf + "\n  privat:\n" + rest.replace(alt, neu, 1))
+    p.eq("Abläufe privat: Schreibrecht, gemeinsame Warteschlange, stiller Fehlschlag und Geheimnis im Vollauf fallen auf", [
+        schief("    needs: takt\n", "    needs: takt\n    permissions:\n      contents: write\n"), schief("      group: privat\n", "      group: pages\n"),
+        schief("steps.dienste.outcome == 'failure' || ", ""), schief("        run: python scripts/fetch_kalender.py\n", "        run: echo\n"),
+        verstoesse_privat(upd.replace("      - name: Schulferien Bayern\n", "      - name: Schulferien Bayern\n        env:\n          K: ${{ secrets.REGELN }}\n", 1))], [
+        ["privat: Schreibrecht oder Schlüssel fürs Projekt"], ["privat: ohne eigene Warteschlange (zwei Läufe gleichzeitig verlören den Verlauf)"],
+        ["privat: gescheiterter Abruf färbt den Lauf nicht rot"], ["privat: Dienste und Termine nicht genau einmal nacheinander"], ["update: bekommt Geheimnisse"]])
+
+    # der Schritt selbst, in bash
+    skript = takt_schritt(upd)
+    beginn = int(datetime(2031, 3, 29, 4, tzinfo=timezone.utc).timestamp())
+    stunden = [beginn + 86400 * tag + 3600 * h for tag in (0, 1, 8) for h in range(19)]     # 4–22 Uhr Weltzeit, auch am Tag der Umstellung
+    anstoss = lambda i: {"GEPLANT": 1} if i == 1 else {"ZAEHLEN": 1}                        # :23 „zeitplan“, sonst „zaehlen“
+    faelle = [{"JETZT": h + (8 + 15 * i) * 60 + verzug, **anstoss(i)} for verzug in (5, 600) for h in stunden for i in range(4)]
+    aus = takt(p, skript, faelle, alt_min=20)
+    je = [[a.get("privat") == "1" for a in aus[k:k + 4]] for k in range(0, len(aus), 4)]
+    n = len(stunden)
+    p.eq("Takt: je Stunde genau ein Lauf mit Diensten und Terminen, auch 10 min verspätet derselbe", (sorted({sum(x) for x in je}), je[:n] == je[n:]), ([1], True))
+    soll = [int(hashlib.sha256((datetime.fromtimestamp(h, timezone.utc).strftime("%Y%m%d%H") + "\n").encode()).hexdigest()[:6], 16) % 4 for h in stunden]
+    p.eq("Takt: die Viertelstunde wechselt (Prüfsumme aus Tag und Stunde)", ([x.index(True) for x in je[:n]] == soll, sorted(set(soll)), len({tuple(soll[k:k + 19]) for k in (0, 19, 38)})), (True, [0, 1, 2, 3], 3))
+    p.eq("Takt: Datenabgleich und Zählen wie bisher (Daten 20 min alt: nichts zu tun)", {json.dumps({k: w for k, w in a.items() if k != "privat"}) for a in aus}, {'{"arbeit": "0"}'})
+    t = stunden[0] + 480
+    viertel = [{"JETZT": t + 900 * i} for i in range(4)]
+    p.eq("Takt: von Hand und bei GitHubs eigenem Zeitplan immer, bei einem Push nie",
+         [[a.get("privat") for a in takt(p, skript, [{**f, **art} for f in viertel], alt_min=20)] for art in ({"IMMER": 1}, {"IMMER": 1, "GEPLANT": 1}, {"PUSH": 1})], [["1"] * 4, ["1"] * 4, [None] * 4])
+    alt = [takt(p, skript, [{"GEPLANT": 1}, {"PUSH": 1}, {"IMMER": 1}, {"ZAEHLEN": 1}], alt_min=x) for x in (10, 100, 160, None)]
+    p.eq("Takt: Vollauf ab gut 2,5 h (geplant), bei Push und von Hand immer; Push kurz nach einem Abgleich nur neu veröffentlichen",
+         [[(a.get("arbeit"), a.get("frisch")) for a in x] for x in alt],
+         [[("0", None), ("1", "1"), ("1", None), ("0", None)], [("0", None), ("1", None), ("1", None), ("0", None)], [("1", None), ("1", None), ("1", None), ("0", None)], [("1", None), ("1", None), ("1", None), ("0", None)]])
+
+
 PUFFER = 3          # min, die ein Auftrag über die Summe seiner Schrittlimits hinaus mindestens hat
 VORGABE_LIMIT = 360 # min: Limit eines Auftrags ohne eigenes (Vorgabe von GitHub)
 
@@ -472,9 +577,9 @@ def lauf(p):
     kaputt = zaehl_pr[0] + "\n  zaehlen:\n" + zaehl_pr[1].replace("timeout-minutes: 3", "timeout-minutes: 9", 1).replace('"Auslastung gezählt"', '"P+R gezählt"')
     p.eq("Abläufe P+R: zu langes Zeitlimit und verräterischer Commit-Text fallen auf", verstoesse_pr(kaputt),
          ["zaehlen: P+R ohne Zeitlimit bis 3 min", "zaehlen: Commit-Text nicht „Auslastung gezählt“"])
-    p.eq("Abläufe: Vollauf mit dem alten Limit (45 min) fällt auf, Zählauftrag mit zu langem P+R-Schritt auch",
-         verstoesse_zeit(upd.replace("\n    timeout-minutes: 50\n", "\n    timeout-minutes: 45\n", 1)) + verstoesse_zeit(kaputt), [
-        "update: Schrittlimits zusammen 46 min, mit 3 min Puffer über dem Limit des Auftrags (45 min)",
+    p.eq("Abläufe: Vollauf mit zu knappem Limit (30 min) fällt auf, Zählauftrag mit zu langem P+R-Schritt auch",
+         verstoesse_zeit(upd.replace("\n    timeout-minutes: 35\n", "\n    timeout-minutes: 30\n", 1)) + verstoesse_zeit(kaputt), [
+        "update: Schrittlimits zusammen 28 min, mit 3 min Puffer über dem Limit des Auftrags (30 min)",
         "zaehlen: Schrittlimits zusammen 13 min, mit 3 min Puffer über dem Limit des Auftrags (10 min)"])
     zaehl = upd.split("\n  zaehlen:\n", 1)
     for name, ersatz in (("ohne Zurücksetzen", lambda t: re.sub(r"\n +# die Ereignisse liest dieser Auftrag nur.*?\n +exit \$rc\n", "\n", t, flags=re.S)),
@@ -500,6 +605,7 @@ def lauf(p):
          ["update: P+R holt data/pr nicht von FETCH_HEAD", "update: Rohverlauf der P+R-Auslastung käme auf die Seite",
           "update: Ausfall von P+R oder Ereignissen nicht im Hinweis"])
     datenstand_pruefen(p, upd, dateien)
+    takt_pruefen(p, upd)
     ohne = re.sub(r"\n      - name: P\+R \(Auslastung\)\n(?:        .*\n|[ \t]*\n|      #.*\n)*?(?=      - )", "\n", upd)
     p.eq("Abläufe P+R: fehlende Schritte fallen auf", verstoesse_pr(ohne),
          ["update: kein eigener Schritt „P+R (Auslastung)“", "zaehlen: kein eigener Schritt „P+R (Auslastung)“",

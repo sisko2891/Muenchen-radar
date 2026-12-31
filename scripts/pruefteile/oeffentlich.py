@@ -1640,7 +1640,9 @@ def pruefe_selbsttest(p):
             return (mit, inhalt or {"ok": True}, cors) if kopf["x-castle-pass"] == passwort else (401, "", cors)
         return antwort
 
-    jobs = lambda ergebnis="success", fertig=vor(hours=2): {"jobs": [{"name": "takt", "conclusion": "success"}, {"name": "update", "conclusion": ergebnis, "completed_at": iso(fertig)}]}
+    auftrag = lambda name, ergebnis="success", fertig=vor(hours=2): {"name": name, "conclusion": ergebnis, "completed_at": iso(fertig)}
+    jobs = lambda *a, privat=(): {"jobs": [auftrag("takt"), auftrag("update", *a), auftrag("privat", *privat)]}
+    nur = lambda *a: {"jobs": [auftrag("takt"), auftrag("update", "skipped"), auftrag("zaehlen"), *([auftrag("privat", *a)] if a else [])]}
     api = r"^https://api\.github\.com/repos/Beispiel/radar/actions/"
     adr = lambda name: rf"^https://{name}\.{re.escape(konto)}\.workers\.dev"
     import datenstand
@@ -1656,7 +1658,7 @@ def pruefe_selbsttest(p):
         **{"adr_" + n: (rf"/radar/data/{n}\.json$", {"url": f"https://{n}.{konto}.workers.dev"}) for n in ("daten", "heizung", "licht", "weg", "sauger", "musik")},
         "laeufe": (api + r"workflows/update\.yml/runs\?per_page=40$", {"workflow_runs": [{"id": 3, "status": "in_progress"}, {"id": 2, "status": "completed"}, {"id": 1, "status": "completed"}]}),
         "anstoesse": (api + r"workflows/update\.yml/runs\?event=workflow_dispatch&per_page=5$", {"workflow_runs": [{"created_at": iso(vor(hours=4))}, {"created_at": iso(vor(minutes=40))}]}),
-        "jobs2": (api + r"runs/2/jobs$", {"jobs": [{"name": "update", "conclusion": "skipped"}]}), "jobs1": (api + r"runs/1/jobs$", jobs()),
+        "jobs2": (api + r"runs/2/jobs$", nur()), "jobs1": (api + r"runs/1/jobs$", jobs()),
         "s4": (adr("daten") + "/s4$", s4()), "blob": (adr("daten") + "/blob/privat$", (401, "", cors)),
         "eigen": (adr("daten") + "/eigen/privat$", (401, "", cors_put)), "pause": (adr("daten") + "/pause/privat$", (401, "", cors_put)),
         "heizung": (adr("heizung") + "/status$", dienst(geheim["HEIZUNG_PASS"])), "licht": (adr("licht") + "/status$", dienst(geheim["LICHT_PASS"])),
@@ -1664,7 +1666,7 @@ def pruefe_selbsttest(p):
         "sauger": (adr("sauger") + "/check$", dienst(geheim["LICHT_PASS"], {"eingerichtet": True, "kontakt": ms(vor(hours=1))})),
         "musik": (adr("musik") + "/status$", dienst(geheim["LICHT_PASS"], {"verbunden": True}))}
     GRUEN = [("seite", True, "Seite erreichbar, Skripte passen"), ("veroeffentlichung", True, "Seite wird regelmäßig veröffentlicht"), ("zeitgeber", True, "Zeitgeber stößt den Abgleich an"),
-             ("abgleich", True, "Datenabgleich läuft"), ("s4", True, "S4-Zähler läuft"), ("speicher", True, "Datenspeicher erreichbar und geschützt"), ("eigen", True, "Eigene Daten geschützt"),
+             ("abgleich", True, "Datenabgleich läuft"), ("privat", True, "Abgleich der Dienste und Termine läuft"), ("s4", True, "S4-Zähler läuft"), ("speicher", True, "Datenspeicher erreichbar und geschützt"), ("eigen", True, "Eigene Daten geschützt"),
              ("freigabe", True, "Freigabe zum Schreiben nur für Pause und eigene Daten"), ("heizung", True, "Heizung: in Ordnung"), ("licht", True, "Licht: in Ordnung"),
              ("weg", True, "Arbeitsweg: in Ordnung"), ("sauger", True, "Saugroboter: in Ordnung"), ("musik", True, "Musik: in Ordnung"), ("fahrplan", True, "Soll-Fahrplan der S4 aktuell"),
              ("dbecht", True, "Echtzeit der DB (Reserve des S4-Zählers) erreichbar"), ("datenstand", True, "Datenquellen aktuell")]
@@ -1700,7 +1702,7 @@ def pruefe_selbsttest(p):
     # alles in Ordnung
     punkte, r, abrufe, aus, datei, gemeldet = lauf()
     p.eq("selbsttest grün: alle Punkte", punkte, GRUEN)
-    p.eq("selbsttest grün: Datei, Rückgabe, Meldung an den Ablauf", (datei and (datei["t"], datei["ok"], sorted(datei)), r, gemeldet, "16 von 16" in aus),
+    p.eq("selbsttest grün: Datei, Rückgabe, Meldung an den Ablauf", (datei and (datei["t"], datei["ok"], sorted(datei)), r, gemeldet, "17 von 17" in aus),
          (("2027-01-11T10:00:00Z", True, ["ok", "punkte", "t"]), 0, "geprueft=1\n", True))
     p.eq("selbsttest grün: Passwörter nur an den jeweils eigenen Dienst", sorted({(re.match(r"https://([^./]+)", a["url"]).group(1), a["kopf"]["x-castle-pass"]) for a in abrufe if "x-castle-pass" in a["kopf"]}),
          sorted([("heizung", geheim["HEIZUNG_PASS"]), ("licht", geheim["LICHT_PASS"]), ("weg", geheim["WEG_PASS"]), ("sauger", geheim["LICHT_PASS"]), ("musik", geheim["LICHT_PASS"])]))
@@ -1719,6 +1721,7 @@ def pruefe_selbsttest(p):
     veraltet = (False, "Soll-Fahrplan der S4 veraltet (Ablauf „Soll-Fahrplan der S4 holen“ prüfen)")
     holt_nicht, kein_plan, kein_echt = (False, "S4-Zähler holt den Soll-Fahrplan nicht mehr"), (False, "S4-Zähler bekommt den Fahrplan der DB (Reserve) nicht mehr"), (False, "S4-Zähler bekommt keine Echtzeit der DB (Reserve) mehr")
     fremd = (False, "Heizung: Adresse des Dienstes auf der Seite ist unerwartet")
+    priv_rot, priv_lang = (False, "Abgleich der Dienste und Termine zuletzt gescheitert"), (False, "Abgleich der Dienste und Termine lief länger nicht")
     leer_tage = {"tage": {tag(7): [[1, 0]], tag(-1): [[minute(vor(hours=24)), 0]], tag(): [[minute(montag) + 120, 0]]}}
     faelle = [
         ("Seite gestört", {"seite": (500, "")}, {}, dict(seite=(False, "Seite nicht erreichbar"), **ohne_seite)),
@@ -1734,15 +1737,21 @@ def pruefe_selbsttest(p):
             f"https://a.b.{konto}.workers.dev")],
         ("Dienst nicht eingerichtet", {"adr_heizung": (404, "")}, {}, dict(heizung=None)),
         ("Speicher mit fremder Adresse", {"adr_daten": {"url": "https://daten.fremd.example"}}, {}, {k: v for k, v in ohne_seite.items() if k in ("s4", "speicher", "eigen", "freigabe", "fahrplan", "dbecht")}),
-        ("kein Zugang zu den Abläufen", {}, {"GH_TOKEN": None}, dict(zeitgeber=None, abgleich=(False, "Datenabgleich nicht prüfbar (kein Zugang zu den Abläufen)"))),
-        ("Abläufe nicht lesbar", {"laeufe": (500, "")}, {}, dict(zeitgeber=None, abgleich=(False, "Datenabgleich nicht prüfbar (Abläufe nicht lesbar)"))),
+        ("kein Zugang zu den Abläufen", {}, {"GH_TOKEN": None}, dict(zeitgeber=None, privat=None, abgleich=(False, "Datenabgleich nicht prüfbar (kein Zugang zu den Abläufen)"))),
+        ("Abläufe nicht lesbar", {"laeufe": (500, "")}, {}, dict(zeitgeber=None, privat=None, abgleich=(False, "Datenabgleich nicht prüfbar (Abläufe nicht lesbar)"))),
         ("Zeitgeber 2,5 h still", {"anstoesse": {"workflow_runs": [{"created_at": iso(vor(hours=2, minutes=30))}]}}, {}, dict(zeitgeber=(False, "Zeitgeber stößt den Abgleich nicht mehr an"))),
         ("Zeitgeber knapp unter 2,5 h", {"anstoesse": {"workflow_runs": [{"created_at": iso(vor(hours=2, minutes=29))}]}}, {}, {}),
         ("Anstöße nicht lesbar", {"anstoesse": (500, "")}, {}, dict(zeitgeber=(False, "Zeitgeber stößt den Abgleich nicht mehr an"))),
-        ("Abgleich gescheitert", {"jobs1": jobs("failure")}, {}, dict(abgleich=(False, "Datenabgleich zuletzt gescheitert (Dienste, Termine oder Events)"))),
-        ("Abgleich über 6 h her", {"jobs1": jobs(fertig=vor(hours=6, minutes=1))}, {}, dict(abgleich=(False, "Datenabgleich lief länger nicht"))),
-        ("Abgleich genau 6 h her", {"jobs1": jobs(fertig=vor(hours=6))}, {}, {}),
-        ("nur übersprungene Läufe", {"jobs1": (500, "")}, {}, dict(abgleich=(False, "Datenabgleich lief länger nicht"))),
+        ("Abgleich gescheitert", {"jobs1": jobs("failure")}, {}, dict(abgleich=(False, "Datenabgleich zuletzt gescheitert"))),
+        ("Abgleich über 6 h her", {"jobs1": jobs("success", vor(hours=6, minutes=1))}, {}, dict(abgleich=(False, "Datenabgleich lief länger nicht"))),
+        ("Abgleich genau 6 h her", {"jobs1": jobs("success", vor(hours=6))}, {}, {}),
+        ("nur übersprungene Läufe", {"jobs1": (500, "")}, {}, dict(abgleich=(False, "Datenabgleich lief länger nicht"), privat=priv_lang)),
+        ("Dienste und Termine gescheitert", {"jobs2": nur("failure", vor(minutes=30))}, {}, dict(privat=priv_rot)),
+        ("Dienste und Termine vor 4 h gescheitert, danach grün", {"jobs2": nur("success", vor(minutes=30)), "jobs1": jobs(privat=("failure", vor(hours=4)))}, {}, dict(privat=priv_rot)),
+        ("Dienste und Termine vor über 4 h gescheitert, danach grün", {"jobs2": nur("success", vor(minutes=30)), "jobs1": jobs(privat=("failure", vor(hours=4, minutes=1)))}, {}, {}),
+        ("Dienste und Termine genau 8 h her", {"jobs1": jobs(privat=("success", vor(hours=8)))}, {}, {}),
+        ("Dienste und Termine über 8 h her", {"jobs1": jobs(privat=("success", vor(hours=8, minutes=1)))}, {}, dict(privat=priv_lang)),
+        ("Dienste und Termine immer übersprungen", {"jobs1": jobs(privat=("skipped",))}, {}, dict(privat=priv_lang)),
         ("Zähler steht seit 20 min", {"s4": s4(vor(minutes=20))}, {}, dict(s4=(False, "S4-Zähler steht"))), ("Zähler 19 min", {"s4": s4(vor(minutes=19))}, {}, {}),
         ("Ablage ungeschützt", {"blob": (200, "{}", cors)}, {}, dict(speicher=spe)), ("Zähler ohne Freigabe für die Seite", {"s4": s4(kopf={"Access-Control-Allow-Origin": "https://fremd.example"})}, {}, dict(speicher=spe)),
         ("eigene Daten ungeschützt", {"eigen": (200, "{}", cors_put)}, {}, dict(eigen=eig)), ("eigene Daten: fremde Freigabe", {"eigen": (401, "", {**cors_put, "Access-Control-Allow-Origin": "*"})}, {}, dict(eigen=eig)),
@@ -1778,9 +1787,9 @@ def pruefe_selbsttest(p):
         ("Adresse als Liste", {"adr_heizung": [{"url": f"https://heizung.{konto}.workers.dev"}]}, {}, dict(heizung=fremd)),
         ("Adresse unlesbar", {"adr_heizung": "kaputt"}, {}, dict(heizung=fremd)),
         ("Speicher-Adresse als Liste", {"adr_daten": [1]}, {}, {k: v for k, v in ohne_seite.items() if k in ("s4", "speicher", "eigen", "freigabe", "fahrplan", "dbecht")}),
-        ("Abläufe als Liste", {"laeufe": [{"id": 1}]}, {}, dict(zeitgeber=None, abgleich=(False, "Datenabgleich nicht prüfbar (Abläufe nicht lesbar)"))),
+        ("Abläufe als Liste", {"laeufe": [{"id": 1}]}, {}, dict(zeitgeber=None, privat=None, abgleich=(False, "Datenabgleich nicht prüfbar (Abläufe nicht lesbar)"))),
         ("Anstöße als Liste", {"anstoesse": [1]}, {}, dict(zeitgeber=(False, "Zeitgeber stößt den Abgleich nicht mehr an"))),
-        ("Aufträge als Liste", {"jobs1": [1]}, {}, dict(abgleich=(False, "Datenabgleich lief länger nicht"))),
+        ("Aufträge als Liste", {"jobs1": [1]}, {}, dict(abgleich=(False, "Datenabgleich lief länger nicht"), privat=priv_lang)),
         ("Zähler antwortet mit Liste", {"s4": (200, [1], cors)}, {}, dict(s4=(False, "S4-Zähler steht"), fahrplan=(False, "S4-Zähler kennt den Soll-Fahrplan nicht"), dbecht=kein_echt)),
         ("Fahrplan als Liste", {"soll": [1]}, {}, dict(fahrplan=veraltet)),
         # Datenstand: nicht lesbar (Projekt und Seite) -> ein Punkt; nur das Projekt gestört -> die veröffentlichte Fassung zählt
@@ -1829,7 +1838,7 @@ def pruefe_selbsttest(p):
         punkte, r, abrufe, aus, datei, gemeldet = lauf(alt=alt, SELBSTTEST_ANLASS=anlass)
         p.eq("selbsttest: es wird geprüft – " + name, (punkte, r, gemeldet), (GRUEN, 0, "geprueft=1\n"))
     punkte, *_ = lauf(GITHUB_REPOSITORY=None, GH_TOKEN=None, SELBSTTEST_SEITE=seite)
-    p.eq("selbsttest: Adresse der Seite aus der Umgebung", punkte, soll(zeitgeber=None, abgleich=(False, "Datenabgleich nicht prüfbar (kein Zugang zu den Abläufen)")))
+    p.eq("selbsttest: Adresse der Seite aus der Umgebung", punkte, soll(zeitgeber=None, privat=None, abgleich=(False, "Datenabgleich nicht prüfbar (kein Zugang zu den Abläufen)")))
 
     # öffentlich bleibt nur Neutrales: keine Adressen, keine Geheimnisse – in keinem der Läufe oben
     verboten = list(geheim.values()) + ["falsch", "://", "workers.dev", konto, "github.io", "fremd.example"]

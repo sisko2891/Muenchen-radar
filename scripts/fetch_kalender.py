@@ -20,8 +20,8 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import daten  # noqa: E402 – geschützter Speicher
-from fetch_privat import (FEHLER_PAUSE_H, SOFORT, encrypt, grund_neutral, jetzt,  # noqa: E402 – gleiche Verschlüsselung wie bei den Diensten
-                          verlauf_lesen, verlauf_schreiben)
+from fetch_privat import (SOFORT, encrypt, grund_neutral, jetzt, verlauf_lesen,  # noqa: E402 – gleiche Verschlüsselung wie bei den Diensten
+                          verlauf_schreiben)
 
 BASE = "https://timetreeapp.com"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
@@ -216,7 +216,8 @@ def build():
     return {"stand": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "termine": out}
 
 
-KAL_MIN_ABSTAND_H = 2   # kürzer als der normale Takt (etwa 3 h): verhindert nur doppelte Abrufe
+KAL_MIN_ABSTAND_H = 2.5   # der Auftrag „privat“ startet etwa stündlich: ergibt einen Abruf etwa alle 3 h
+FEHLER_PAUSE_H = 6        # nach einem gescheiterten Abruf (z. B. Anmeldung abgelehnt) so lange nicht erneut versuchen
 
 
 def main():
@@ -244,7 +245,7 @@ def abgleich(pw):
         return
     # starten zwei Läufe fast gleichzeitig (Zeitplan bei GitHub und Zeitgeber bei Cloudflare), meldet sich nur der erste bei TimeTree an
     if not SOFORT and 0 <= jetzt() - (verlauf.get("kal_t") or 0) < KAL_MIN_ABSTAND_H * 3600 and daten.lesen("kalender", pw)[0] is not None:
-        print(f"Termine sind jünger als {KAL_MIN_ABSTAND_H} h – übersprungen")
+        print("Termine sind noch frisch – übersprungen")
         daten.bild_pflegen("k", pw)
         return
     try:

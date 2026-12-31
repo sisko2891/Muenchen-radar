@@ -733,7 +733,7 @@ def bisher_klar(verlauf, vorhanden, pin):
 
 
 def ort_nachziehen(pin, verlauf, vorhanden):
-    """Zwischen zwei Abrufen (Mindestabstand, Pause nach einem Fehler, Abrufpause): Weichen ORT_HALTE oder REGELN von der
+    """Zwischen zwei Abrufen (noch keine Abrufzeit, Abrufpause): Weichen ORT_HALTE oder REGELN von der
     Ablage ab, wird sie gleich neu geschrieben – ohne Anmeldung beim Portal, Dienste und ihr Stand bleiben unverändert.
     Nur wenn die Ablage mit dieser PIN lesbar ist; still und ohne Fehler nach außen (das Protokoll sieht aus wie ohne
     Änderung). Rückgabe: der (ggf. ergänzte) Verlauf."""
@@ -755,39 +755,83 @@ def ort_nachziehen(pin, verlauf, vorhanden):
     return verlauf
 
 
-MIN_ABSTAND_H = 2.5  # das Portal bei jedem planmäßigen Datenabgleich abfragen (tagsüber etwa alle 3 Stunden)
-FEHLER_PAUSE_H = 6   # nach einem gescheiterten Abruf (z. B. Anmeldung abgelehnt) so lange nicht erneut versuchen
 DRUCK_FEHL_MAX = 3   # so oft in Folge darf die Druckansicht unlesbar sein, bevor der Lauf als gescheitert gemeldet wird
 LUECKE_MAX = 2       # dito für nicht abrufbare Folgewochen (ein einzelner Aussetzer bleibt still)
 SOFORT = os.environ.get("PRIVAT_SOFORT") == "1"   # manueller Start: ohne Wartezeiten
 
 
+ORT = ZoneInfo("Europe/Berlin")
+
+
 def heute():
     """Kalendertag in München (der Abgleich läuft auf Rechnern mit Weltzeit)."""
-    return datetime.now(ZoneInfo("Europe/Berlin")).date()
+    return datetime.now(ORT).date()
 
 
 def jetzt():
     return int(datetime.now(timezone.utc).timestamp())
 
 
-# Jeder Lauf dauert gleich lang (zufällig in diesem Band, Sekunden) – echt abgerufen, noch frisch, pausiert oder gescheitert.
+# Abrufzeiten: je Tag drei oder vier – eine am Morgen, eine am Abend, dazwischen ein oder zwei –, nachts keine. Sie ergeben
+# sich aus dem internen Geheimnis und dem Datum und sind jeden Tag andere: Aus dem öffentlichen Projekt und Protokoll lässt
+# sich nicht ablesen, wann abgerufen wird, und zu merken ist nichts. Abgerufen wird je Abrufzeit höchstens einmal, beim ersten
+# Lauf danach (der Auftrag „privat“ in update.yml startet etwa stündlich); ein gescheiterter Versuch zählt mit.
+MORGENS, TAGS, ABENDS = (7 * 60, 9 * 60), (10 * 60 + 30, 16 * 60 + 30), (17 * 60 + 30, 20 * 60)   # Minuten seit Mitternacht (München)
+TAGS_ABSTAND = 90          # min zwischen den beiden Abrufzeiten tagsüber
+OFFEN = range(7, 22)       # nur in diesen Stunden (München) meldet sich ein geplanter Lauf an; was am Abend liegen bleibt, verfällt
+
+
+def abrufzeiten(tag):
+    """Abrufzeiten eines Tages (Sekunden seit 1970, aufsteigend)"""
+    z = random.Random(f"abrufzeiten/{tag.isoformat()}/{os.environ.get('DATEN_INTERN', '')}")
+    minuten = [z.uniform(*MORGENS), z.uniform(*ABENDS)]
+    if z.random() < 2 / 3:
+        a, b = sorted(z.uniform(TAGS[0], TAGS[1] - TAGS_ABSTAND) for _ in range(2))
+        minuten += [a, b + TAGS_ABSTAND]
+    else:
+        minuten.append(z.uniform(*TAGS))
+    beginn = datetime(tag.year, tag.month, tag.day, tzinfo=ORT)
+    return sorted(int((beginn + timedelta(minutes=m)).timestamp()) for m in minuten)
+
+
+def tagsueber():
+    return datetime.now(ORT).hour in OFFEN
+
+
+def faellig(zuletzt):
+    """Ist seit dem letzten Versuch (Sekunden seit 1970) eine Abrufzeit von heute vorbei – und nicht Nacht?"""
+    return tagsueber() and any(zuletzt < t <= jetzt() for t in abrufzeiten(heute()))
+
+
+# Jeder Lauf dauert gleich lang (zufällig in diesem Band, Sekunden) – echt abgerufen, nicht fällig, pausiert oder gescheitert.
 # Das Band liegt klar über der Dauer eines echten Abrufs; sonst verriete die Schrittdauer im öffentlichen Protokoll, wann
-# wirklich abgerufen wurde und damit auch eine Pause. Ein ungewöhnlich langer echter Lauf bleibt erkennbar (selten).
+# wirklich abgerufen wurde und damit auch eine Pause. Geplante Läufe beginnen außerdem zufällig bis zu 5 min später – vor
+# jeder Entscheidung, also in allen Zweigen gleich; darin geht auch ein ungewöhnlich langer echter Lauf unter.
 RUHIG_BAND = (40, 55)
+RUHIG_VERSATZ = 300
+
+
+def ruhig():
+    """Wartezeiten nur in GitHub Actions; RUHIG_WARTEN=0 schaltet sie ab."""
+    return os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUHIG_WARTEN", "1") == "1"
+
+
+def ruhig_versetzen():
+    if ruhig() and not SOFORT:
+        time.sleep(random.uniform(0, RUHIG_VERSATZ))
 
 
 def ruhig_auffuellen(t0):
-    """Bis zur zufälligen Zieldauer warten (nur in GitHub Actions; RUHIG_WARTEN=0 schaltet es ab)."""
-    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUHIG_WARTEN", "1") == "1":
+    """Bis zur zufälligen Zieldauer warten."""
+    if ruhig():
         rest = random.uniform(*RUHIG_BAND) - (time.monotonic() - t0)
         if rest > 0:
             time.sleep(rest)
 
 
 def ruhig_melden():
-    """Eine einzige, neutrale Zeile fürs öffentliche Protokoll – egal ob abgerufen, noch frisch oder pausiert. Sonst ließe
-    sich dort ablesen, wann jemand krank oder im Urlaub ist. (Die gleiche Dauer sorgt main über ruhig_auffuellen.)"""
+    """Eine einzige, neutrale Zeile fürs öffentliche Protokoll – egal ob abgerufen, noch nicht fällig oder pausiert. Sonst
+    ließe sich dort ablesen, wann jemand krank oder im Urlaub ist. (Für die gleiche Dauer sorgt main über ruhig_auffuellen.)"""
     print("Dienste: erledigt")
 
 
@@ -819,19 +863,13 @@ def pause_lauf(verlauf, pin):
     """Pausiert: keine Anmeldung beim Portal. Nach außen (Protokoll, Ausgang, Takt) sieht der Lauf aus wie ohne Pause –
     wie der letzte echte Lauf, auch wenn der rot war (z. B. Stundenkonto dauerhaft unlesbar). Sonst verriete das
     öffentliche Protokoll durch ausbleibende Fehlermeldungen, wann jemand krank oder im Urlaub ist."""
-    if not SOFORT:
-        if jetzt() - max(verlauf.get("fehler_t") or 0, verlauf.get("pause_fehler_t") or 0) < FEHLER_PAUSE_H * 3600:
-            print(f"Letzter Abruf ist gescheitert – nächster Versuch frühestens {FEHLER_PAUSE_H} h danach (oder manuell starten)")
-            return
-        daten.bild_pflegen("p", pin)
-        if jetzt() - max(verlauf.get("t") or 0, verlauf.get("pause_t") or 0) < MIN_ABSTAND_H * 3600:
-            ruhig_melden()
-            return
-    else:
-        daten.bild_pflegen("p", pin)
+    daten.bild_pflegen("p", pin)
+    if not SOFORT and not faellig(max(verlauf.get(k) or 0 for k in ("t", "fehler_t", "pause_t", "pause_fehler_t"))):
+        ruhig_melden()
+        return
     a = verlauf.get("ausgang") if isinstance(verlauf.get("ausgang"), dict) else {}
-    # Takt wie bei echten Abrufen – mit eigenen Zeitpunkten: der echte Stand („t“, „fehler_t“) bleibt unberührt, damit
-    # nach dem Fortsetzen im Normalfall (letzter Lauf grün) sofort wieder abgerufen wird
+    # zu denselben Abrufzeiten wie echte Abrufe – mit eigenen Zeitpunkten: der echte Stand („t“, „fehler_t“) bleibt unberührt,
+    # damit nach dem Fortsetzen im Normalfall (letzter Lauf grün) gleich wieder abgerufen wird
     neu = {**verlauf, "pause_t": jetzt()}
     if a.get("fehler"):
         neu["pause_fehler_t"] = jetzt()
@@ -859,6 +897,7 @@ def main():
         return
     if not daten.aktiv() or not daten.intern():
         raise SystemExit("Schlüssel für den geschützten Speicher fehlen (werden aus CLOUDFLARE_API_TOKEN abgeleitet)")
+    ruhig_versetzen()
     t0 = time.monotonic()
     try:
         abgleich(pin)
@@ -895,18 +934,17 @@ def abgleich(pin):
             pass
         pause_lauf(verlauf, pin)
         return
-    vorhanden, _ = daten.lesen("privat", pin)   # None: noch nichts abgelegt oder PIN geändert -> sofort abrufen
+    vorhanden, _ = daten.lesen("privat", pin)   # None: noch nichts abgelegt oder PIN geändert
     if not SOFORT:
-        # Takt: Hat eine Pause zuletzt rote Läufe nachgebildet, gilt deren Takt weiter – ein vorzeitiger Lauf würde sonst
-        # im Protokoll verraten, dass die roten Läufe davor nur nachgebildet waren. Im grünen Normalfall wird nach dem
-        # Fortsetzen sofort abgerufen.
+        # Hat eine Pause zuletzt rote Läufe nachgebildet, zählen auch deren Zeitpunkte – ein vorzeitiger Lauf würde sonst im
+        # Protokoll verraten, dass die roten Läufe davor nur nachgebildet waren. Im grünen Normalfall wird nach dem
+        # Fortsetzen beim nächsten Lauf abgerufen, sobald eine Abrufzeit des Tages vorbei ist.
         rot = isinstance(verlauf.get("ausgang"), dict) and bool(verlauf["ausgang"].get("exit"))
-        if jetzt() - max(verlauf.get("fehler_t") or 0, verlauf.get("pause_fehler_t") or 0) < FEHLER_PAUSE_H * 3600:
+        zuletzt = max(verlauf.get(k) or 0 for k in ("t", "fehler_t", *(("pause_t", "pause_fehler_t") if rot else ())))
+        # ohne lesbare Ablage nicht erst auf die nächste Abrufzeit warten – außer der letzte Versuch ist gescheitert
+        eilig = not vorhanden and not verlauf.get("fehler_t") and tagsueber()
+        if not eilig and not faellig(zuletzt):
             ort_nachziehen(pin, verlauf, vorhanden)   # geänderte Haltestellen warten nicht auf den nächsten Abruf
-            print(f"Letzter Abruf ist gescheitert – nächster Versuch frühestens {FEHLER_PAUSE_H} h danach (oder manuell starten)")
-            return
-        if vorhanden and jetzt() - max(verlauf.get("t") or 0, (verlauf.get("pause_t") or 0) if rot else 0) < MIN_ABSTAND_H * 3600:
-            ort_nachziehen(pin, verlauf, vorhanden)
             daten.bild_pflegen("p", pin)
             ruhig_melden()
             return

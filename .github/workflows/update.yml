@@ -5,8 +5,8 @@ on:
     # GitHub lässt geplante Läufe oft ausfallen oder startet sie stundenlang gar nicht. Deshalb stößt zusätzlich ein
     # Zeitgeber bei Cloudflare (Dienst daten/) den Ablauf stündlich an. Gearbeitet wird in beiden Fällen nur, wenn die
     # Daten älter als gut 2,5 Stunden sind (Auftrag „takt“). In den Viertelstunden dazwischen startet der Zeitgeber den
-    # Ablauf mit anlass „zaehlen“: Dann läuft nur der Auftrag „zaehlen“ (Auslastung der Bäder und der P+R-Anlagen), sonst nichts.
-    # Dienste (Dienstplan-Portal) werden dabei jedes Mal mit geholt, sofern der letzte Abruf mindestens 2,5 Stunden her ist.
+    # Ablauf mit anlass „zaehlen“: Dann läuft nur der Auftrag „zaehlen“ (Auslastung der Bäder und der P+R-Anlagen).
+    # Dienste und Termine haben ihren eigenen Auftrag („privat“), einmal je Stunde in wechselnder Viertelstunde.
     # versetzt zum Zeitgeber bei Cloudflare (:23): sonst starteten oft zwei Volläufe gleichzeitig; so läuft dieser meist
     # leer durch (Daten frisch) und springt nur ein, wenn der Zeitgeber ausfällt
     - cron: "53 4-22 * * *"
@@ -32,6 +32,7 @@ jobs:
     outputs:
       arbeit: ${{ steps.takt.outputs.arbeit }}
       frisch: ${{ steps.takt.outputs.frisch }}
+      privat: ${{ steps.takt.outputs.privat }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +47,17 @@ jobs:
           PUSH: ${{ github.event_name == 'push' && '1' || '0' }}
           # die Anstöße des Zeitgebers zwischen den Stunden: nur die Auslastung zählen, auch wenn die Daten alt sind
           ZAEHLEN: ${{ inputs.anlass == 'zaehlen' && '1' || '0' }}
+          # Start von Hand oder GitHubs eigener Zeitplan (Reserve, springt nur selten ein)
+          IMMER: ${{ (github.event_name == 'schedule' || inputs.anlass == 'hand') && '1' || '0' }}
         run: |
+          # Dienste und Termine (Auftrag „privat“): einmal je Stunde, in wechselnder Viertelstunde – welche, ergibt die
+          # Prüfsumme aus Tag und Stunde. Der Zeitgeber startet um :08, :23, :38 und :53; 8 min abgezogen, liegt jeder Anstoß
+          # am Anfang seiner Viertelstunde (auch einige Minuten verspätet). Bei einem Push nie, siehe auch IMMER.
+          T=$(( ${JETZT:-$(date +%s)} - 480 ))
+          WAHL=$(( 0x$(date -u -d "@$T" +%Y%m%d%H | sha256sum | cut -c1-6) % 4 ))
+          if [ "$IMMER" = "1" ] || { [ "$PUSH" != "1" ] && [ $(( T / 900 % 4 )) -eq "$WAHL" ]; }; then
+            echo "privat=1" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$ZAEHLEN" = "1" ]; then
             echo "nur Auslastung zählen"
             echo "arbeit=0" >> "$GITHUB_OUTPUT"
@@ -73,11 +84,80 @@ jobs:
             echo "frisch=1" >> "$GITHUB_OUTPUT"
           fi
 
+  # Dienste und Termine: eigener Auftrag ohne Schreibrecht fürs Projekt, nur er bekommt die Zugangsdaten. Abgelegt wird nur
+  # verschlüsselt im geschützten Speicher (Dienst daten/), nichts davon im Projekt oder Protokoll. Wann er startet, steht in
+  # „takt“; ob dabei wirklich abgerufen wird, entscheiden die Skripte.
+  privat:
+    needs: takt
+    if: needs.takt.outputs.privat == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    # immer nur ein Lauf gleichzeitig: beide Skripte schreiben denselben internen Verlauf
+    concurrency:
+      group: privat
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Pakete installieren (feste Versionen mit Prüfsummen, ohne Zugriff auf Geheimnisse)
+        timeout-minutes: 5
+        run: pip install -q --require-hashes -r scripts/requirements.txt
+      - name: Schlüssel für den geschützten Speicher ableiten
+        id: schluessel
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Cloudflare-Token fehlt – private Daten werden übersprungen"; exit 0; }
+          for art in upload intern; do
+            K=$(printf 'katzingers-daten/%s/v1:%s' "$art" "$CLOUDFLARE_API_TOKEN" | sha256sum | cut -d' ' -f1)
+            echo "::add-mask::$K"
+            echo "$art=$K" >> "$GITHUB_OUTPUT"
+          done
+      - name: Dienste (verschlüsselt)
+        id: dienste
+        continue-on-error: true       # die Termine kommen trotzdem dran; gemeldet wird am Ende
+        timeout-minutes: 14
+        run: python scripts/fetch_privat.py
+        env:
+          DIENSTPLAN_URL: ${{ secrets.DIENSTPLAN_URL }}
+          DIENSTPLAN_USER: ${{ secrets.DIENSTPLAN_USER }}
+          DIENSTPLAN_PASS: ${{ secrets.DIENSTPLAN_PASS }}
+          DIENSTE_PIN: ${{ secrets.DIENSTE_PIN }}
+          # Haltestellen der Bus-Alternative (optional): nur verschlüsselt mit den Diensten, nie im Projekt oder Protokoll
+          ORT_HALTE: ${{ secrets.ORT_HALTE }}
+          # Zeiten rund um Arbeitsweg, Absenkung, Nachtanzeige und Schichtfolge (optional, JSON): ebenfalls nur verschlüsselt
+          REGELN: ${{ secrets.REGELN }}
+          DATEN_UPLOAD_KEY: ${{ steps.schluessel.outputs.upload }}
+          DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
+          # nur ein Start von Hand holt sofort; sonst gelten die Abrufzeiten im Skript
+          PRIVAT_SOFORT: ${{ inputs.anlass == 'hand' && '1' || '0' }}
+      - name: Termine (verschlüsselt)
+        id: termine
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python scripts/fetch_kalender.py
+        env:
+          TIMETREE_EMAIL: ${{ secrets.TIMETREE_EMAIL }}
+          TIMETREE_PASS: ${{ secrets.TIMETREE_PASS }}
+          KALENDER_PASS: ${{ secrets.KALENDER_PASS }}
+          DATEN_UPLOAD_KEY: ${{ steps.schluessel.outputs.upload }}
+          DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
+          PRIVAT_SOFORT: ${{ inputs.anlass == 'hand' && '1' || '0' }}
+      - name: Gescheiterte Abrufe melden
+        if: always() && (steps.dienste.outcome == 'failure' || steps.termine.outcome == 'failure')
+        run: |
+          echo "::error::Nicht alles hat geklappt – Dienste: ${{ steps.dienste.outcome }}, Termine: ${{ steps.termine.outcome }}. Die Seite zeigt den bisherigen Stand."
+          exit 1
+
   update:
     needs: takt
     if: needs.takt.outputs.arbeit == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 35
     # immer nur ein Lauf gleichzeitig; Läufe ohne Arbeit (siehe „takt“) reihen sich gar nicht erst ein
     concurrency:
       group: pages
@@ -101,65 +181,11 @@ jobs:
         continue-on-error: true
         with:
           node-version: "22"
-      # Fällt die Paketquelle aus, wird die Seite trotzdem veröffentlicht; nur die privaten Abrufe (brauchen die Pakete)
-      # entfallen dann, und der Lauf meldet es am Ende.
-      - name: Pakete installieren (feste Versionen mit Prüfsummen, ohne Zugriff auf Geheimnisse)
-        id: pakete
-        continue-on-error: true
-        timeout-minutes: 5
-        run: pip install -q --require-hashes -r scripts/requirements.txt
-
       # ---------- öffentliche Daten ----------
-      # zuerst die privaten Daten (kurz, eigener Takt): eine hängende öffentliche Quelle kann sie so nicht mehr abschneiden
-      - name: Schlüssel für den geschützten Speicher ableiten
-        id: schluessel
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Cloudflare-Token fehlt – private Daten werden übersprungen"; exit 0; }
-          for art in upload intern; do
-            K=$(printf 'katzingers-daten/%s/v1:%s' "$art" "$CLOUDFLARE_API_TOKEN" | sha256sum | cut -d' ' -f1)
-            echo "::add-mask::$K"
-            echo "$art=$K" >> "$GITHUB_OUTPUT"
-          done
-      - name: Dienste (verschlüsselt)
-        id: privat
-        if: steps.pakete.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 8
-        run: python scripts/fetch_privat.py
-        env:
-          DIENSTPLAN_URL: ${{ secrets.DIENSTPLAN_URL }}
-          DIENSTPLAN_USER: ${{ secrets.DIENSTPLAN_USER }}
-          DIENSTPLAN_PASS: ${{ secrets.DIENSTPLAN_PASS }}
-          DIENSTE_PIN: ${{ secrets.DIENSTE_PIN }}
-          # Haltestellen der Bus-Alternative (optional): nur verschlüsselt mit den Diensten, nie im Projekt oder Protokoll
-          ORT_HALTE: ${{ secrets.ORT_HALTE }}
-          # Zeiten rund um Arbeitsweg, Absenkung, Nachtanzeige und Schichtfolge (optional, JSON): ebenfalls nur verschlüsselt
-          REGELN: ${{ secrets.REGELN }}
-          DATEN_UPLOAD_KEY: ${{ steps.schluessel.outputs.upload }}
-          DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
-          # nur ein manueller Start holt sofort; Push und Zeitplan halten den Mindestabstand ein (2,5 Stunden)
-          PRIVAT_SOFORT: ${{ github.event_name == 'workflow_dispatch' && inputs.anlass != 'zeitplan' && '1' || '0' }}
-      - name: Termine (verschlüsselt)
-        id: kalender
-        if: steps.pakete.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 5
-        run: python scripts/fetch_kalender.py
-        env:
-          TIMETREE_EMAIL: ${{ secrets.TIMETREE_EMAIL }}
-          TIMETREE_PASS: ${{ secrets.TIMETREE_PASS }}
-          KALENDER_PASS: ${{ secrets.KALENDER_PASS }}
-          DATEN_UPLOAD_KEY: ${{ steps.schluessel.outputs.upload }}
-          DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
-          PRIVAT_SOFORT: ${{ github.event_name == 'workflow_dispatch' && inputs.anlass != 'zeitplan' && '1' || '0' }}
-
-      # Zeitlimits: alle Schrittlimits zusammen (46 min) mindestens 3 min unter dem Limit des Auftrags (50 min) – der Rest
+      # Zeitlimits: alle Schrittlimits zusammen (28 min) mindestens 3 min unter dem Limit des Auftrags (35 min) – der Rest
       # bleibt für die Schritte ohne eigenes Limit (Auschecken, Speichern, Zusammenstellen); sonst bräche der Auftrag vor
-      # „Daten speichern“ und dem Veröffentlichen ab (geprüft in scripts/pruefteile/ablaeufe.py). Üblich sind Programm ca. 30 s
-      # und Dienste knapp 1 min (der Abgleich füllt seine Dauer zufällig auf, damit pausierte, nicht fällige und echte Läufe im
-      # öffentlichen Protokoll gleich lang aussehen), alles andere Sekunden.
+      # „Daten speichern“ und dem Veröffentlichen ab (geprüft in scripts/pruefteile/ablaeufe.py). Üblich sind Programm ca. 30 s,
+      # alles andere Sekunden.
       - name: Programm (Kino-Events, Bergson)
         id: programm
         if: needs.takt.outputs.frisch != '1'
@@ -236,8 +262,6 @@ jobs:
           fi
           python scripts/fetch_pr.py
 
-      # ---------- private Daten: nur verschlüsselt in den geschützten Speicher, nichts davon ins Projekt oder Protokoll ----------
-
       - name: Daten speichern
         id: speichern
         env:
@@ -296,9 +320,9 @@ jobs:
         run: echo "::warning::Nebenquelle ausgefallen – Ferien ${{ steps.ferien.outcome }}, Pollen ${{ steps.pollen.outcome }}, Kinopreise ${{ steps.kino.outcome }}, Kino Germering ${{ steps.germering.outcome }}, Bäder ${{ steps.baeder.outcome }}, Ereignisse ${{ steps.ereignisse.outcome }}, P+R ${{ steps.pr.outcome }}. Die Seite zeigt dafür den bisherigen Stand."
 
       - name: Gescheiterte Abrufe melden
-        if: always() && (steps.pakete.outcome == 'failure' || steps.programm.outcome == 'failure' || steps.privat.outcome == 'failure' || steps.kalender.outcome == 'failure' || steps.speichern.outputs.fehler == '1')
+        if: always() && (steps.programm.outcome == 'failure' || steps.speichern.outputs.fehler == '1')
         run: |
-          echo "::error::Nicht alles hat geklappt – Pakete: ${{ steps.pakete.outcome }}, Programm: ${{ steps.programm.outcome }}, Dienste: ${{ steps.privat.outcome }}, Termine: ${{ steps.kalender.outcome }}, Speichern im Projekt: ${{ steps.speichern.outputs.fehler == '1' && 'gescheitert' || 'ok' }}. Die Seite zeigt den bisherigen Stand."
+          echo "::error::Nicht alles hat geklappt – Programm: ${{ steps.programm.outcome }}, Speichern im Projekt: ${{ steps.speichern.outputs.fehler == '1' && 'gescheitert' || 'ok' }}. Die Seite zeigt den bisherigen Stand."
           exit 1
 
   # Auslastung der Bäder und der P+R-Anlagen zwischen den Abgleichen (der Ablauf startet alle 15 min): nur der neue Wert wird
