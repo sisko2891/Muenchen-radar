@@ -23,11 +23,23 @@ OUT = WURZEL / "data" / "selbsttest.json"
 UA = "katzingers-castle-selbsttest/1.0"
 
 
+class _OhneWeiterleitung(urllib.request.HTTPRedirectHandler):
+    """Weiterleitungen nie folgen (wie in daten.py): das Passwort in der Kopfzeile ginge sonst mit an die neue Adresse."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
+
+
+_direkt = urllib.request.build_opener(_OhneWeiterleitung)
+GEHEIM = ("X-Castle-Pass", "Authorization")
+
+
 def holen(url, kopf=None, zeit=25):
     """(Status, Kopfzeilen, Inhalt als Bytes) – Netzfehler als Status 0, nie eine Ausnahme"""
     req = urllib.request.Request(url, headers={"User-Agent": UA, **(kopf or {})})
+    oeffnen = _direkt.open if any(k in (kopf or {}) for k in GEHEIM) else urllib.request.urlopen
     try:
-        with urllib.request.urlopen(req, timeout=zeit) as r:
+        with oeffnen(req, timeout=zeit) as r:
             return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(2_000_000)
     except urllib.error.HTTPError as e:
         return e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, b""

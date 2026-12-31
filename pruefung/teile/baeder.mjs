@@ -262,6 +262,10 @@ export default async function (p) {
   }
   {
     // nichts erreichbar bzw. unbrauchbar
+    const u = await p.seite({ hash: "baeder", speicher: wahl("musterbad"), quellen: [[ROH, () => ({ ...daten(U), stand: "kein Datum" })], datei("baeder", () => daten(U))] });
+    await u.warte(() => document.querySelector(".bad .bd-chw svg"), { was: "Verlauf aus der Reserve" });
+    p.wahr("Zeitstand unlesbar: die Reserve gilt", /30 %|150 von 500/.test(await u.js(() => document.querySelector(".bad .bd-ber").textContent)));
+    await u.zu();
     const s = await p.seite({ hash: "baeder", speicher: wahl("musterbad"), quellen: [[ROH, { stand: "x", baeder: "nein" }], datei("baeder", "kein JSON")] });
     await bereit(s);
     p.eq("unbrauchbare Daten: Hinweis statt Fehler", [await kopfzeile(s), await s.js(() => document.querySelectorAll(".bad").length)], ["Daten noch nicht da – sie kommen mit dem nächsten Abgleich", 0]);
@@ -441,6 +445,15 @@ export default async function (p) {
       document.querySelector(".bd-kopf b").textContent === b, document.querySelector(".bd-b .n").textContent === b, document.querySelector("#bd-wahl .chip").firstChild.textContent === b], boese), [true, 0, true, true, true]);
     p.eq("unsichere Adresse: kein Link", await s.js(() => document.querySelectorAll(".bd-oz a").length), 0);
     await s.zu();
+    // auch dort, wo Zahlen erwartet werden: Plätze eines Bereichs (ohne Live-Wert) und Zahl der gesammelten Tage
+    const d = daten(U, { wochen: 2, z: { 901: 150 } });
+    d.bereiche[901].anz = voll.map(() => boese); d.bereiche[902].max = boese; d.baeder[0].zeiten[0].name = [boese];
+    const z = await p.seite({ hash: "baeder", speicher: wahl("musterbad"), quellen: [[ROH, () => d]] });
+    await z.warte(() => document.querySelector(".bad .bd-chw svg"), { was: "Verlauf gezeichnet" });
+    const k = await kasten(z, "musterbad");
+    p.eq("HTML statt einer Zahl: Plätze und gesammelte Tage stehen als Text da", [k.kacheln[1], k.text.includes(`(bisher ${boese})`)], [`Sauna | – | ${boese} Plätze | gerade keine Angabe`, true]);
+    p.eq("HTML statt einer Zahl: nichts wird eingesetzt oder ausgeführt", await z.js(() => [window.__x === undefined, document.querySelectorAll('section[data-teil="baeder"] img').length]), [true, 0]);
+    await z.zu();
   }
 
   // ---------- Größen: nichts rollt seitlich, an der Wand passt alles auf den Schirm

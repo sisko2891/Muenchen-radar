@@ -36,7 +36,7 @@ const uhr=min=>Math.floor(min/60)+":"+String(min%60).padStart(2,"0");
 const wertMin=()=>{if(!live)return berlinMinutes();const p=fmtT(liveZeit).split(":");return +p[0]*60+ +p[1];};
 
 /* ---------- Daten ---------- */
-const brauchbar=d=>d&&typeof d.stand==="string"&&Array.isArray(d.baeder)&&d.bereiche&&Number.isInteger(d.h0)&&Number.isInteger(d.h1)?d:null;
+const brauchbar=d=>d&&typeof d.stand==="string"&&Number.isFinite(Date.parse(d.stand))&&Array.isArray(d.baeder)&&d.bereiche&&Number.isInteger(d.h0)&&Number.isInteger(d.h1)?d:null;
 function datenLaden(){
   if(D&&Date.now()-dZeit<5*60e3-5e3)return Promise.resolve();
   return dLaeuft||(dLaeuft=(async()=>{
@@ -116,7 +116,7 @@ function ruhigste(bad,ber,bars,wt,m,lv){
 function gruppeFuer(bad,ber){
   const g=bad.zeiten;if(!g.length)return null;
   const n=(ber?.name||"").toLowerCase();
-  return (n&&g.find(x=>x.name.toLowerCase()===n))||(ber?.art==="sauna"&&g.find(x=>/sauna/i.test(x.name)))||g.find(x=>!/sauna/i.test(x.name)&&x.z.some(z=>z.tage))||g[0];
+  return (n&&g.find(x=>String(x.name).toLowerCase()===n))||(ber?.art==="sauna"&&g.find(x=>/sauna/i.test(x.name)))||g.find(x=>!/sauna/i.test(x.name)&&x.z.some(z=>z.tage))||g[0];
 }
 // Sonderzeiten der SWM für alle Bäder (Pressemitteilung; auf den Seiten der Bäder steht dazu nur ein Verweis) – von Hand gepflegt:
 // bis/von in Minuten des Tages, kasse = Kassenschluss (min vor bis), ohne von/bis gelten die Zeiten des Wochentags.
@@ -283,7 +283,7 @@ function hinweisHtml(bad,s){
 function kachel(bad,b,an,wt,m){
   const info=D.bereiche[b.id], lv=live&&live[b.id], max=lv?lv.max:info.max, name=esc(b.name||info.name);
   const kopf=`<button type="button" class="bd-b${an?" an":""}`, daten=` data-bd="ber" data-k="${esc(bad.k)}" data-id="${esc(b.id)}" aria-pressed="${an}">`;
-  if(!lv)return `${kopf} zu"${daten}<span class="n">${name}</span><span class="p">–</span><span class="z">${max} Plätze</span><span class="bk"></span><span class="v">gerade keine Angabe</span></button>`;
+  if(!lv)return `${kopf} zu"${daten}<span class="n">${name}</span><span class="p">–</span><span class="z">${esc(max)} Plätze</span><span class="bk"></span><span class="v">gerade keine Angabe</span></button>`;
   const grund=lv.z===0?zuGrund(bad,b,wt,m):null;
   if(grund)return `${kopf} zu"${daten}<span class="n">${name}</span><span class="p">geschlossen</span><span class="z">0 von ${max} Plätzen</span><span class="bk"></span><span class="v">${esc(grund)}</span></button>`;
   const pz=lv.z/max*100, ue=ueblich(info,wt,wertMin()), up=ue==null?null:ue/max*100, d=up==null?0:pz-up;
@@ -364,7 +364,7 @@ function badHtml(bad,nr){
       const fut=v.bars.filter(b=>b.art==="prognose"&&b.v!=null).slice(0,2), r=v.bars.filter(b=>b.ue!=null), sp=r.length?r.reduce((a,b)=>b.ue>a.ue?b:a):null;
       const ruh=kannPrognose?ruhigste(bad,sel,v.bars,wt,m,lv):null;
       h+=`<div class="bd-pr"><span class="lg"><i class="g"></i>gemessen</span>${kannPrognose?'<span class="lg"><i class="p"></i>Prognose</span>':""}<span class="lg"><i class="s"></i>üblich</span><br>`+
-        (fut.length?"Prognose: "+fut.map((b,i)=>i?`${b.h} Uhr ≈ ${Math.round(b.v)} %`:`<b>${b.h} Uhr ≈ ${Math.round(b.v)} %</b>`).join(" · ")+" · ":kannPrognose?"":`Prognose ab ${AB_PROGNOSE} ${TGL[wt]}en (bisher ${anz[wt]}) · `)+
+        (fut.length?"Prognose: "+fut.map((b,i)=>i?`${b.h} Uhr ≈ ${Math.round(b.v)} %`:`<b>${b.h} Uhr ≈ ${Math.round(b.v)} %</b>`).join(" · ")+" · ":kannPrognose?"":`Prognose ab ${AB_PROGNOSE} ${TGL[wt]}en (bisher ${esc(anz[wt])}) · `)+
         (sp?`${TGS[wt]} am vollsten um ${sp.h} Uhr`:"")+
         (ruh?`<br><span class="bd-ruh">Am ruhigsten heute: <b>${ruh.jetzt?"jetzt":`${ruh.von}–${ruh.bis} Uhr`}</b> (${ruh.jetzt?"":"≈ "}${ruh.p} %)</span>`:"")+`</div>`;
     }else{

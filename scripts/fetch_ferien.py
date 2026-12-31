@@ -11,12 +11,21 @@ import datenstand
 OUT = Path(__file__).resolve().parent.parent / "data" / "ferien.json"
 UA = {"User-Agent": "Mozilla/5.0 (compatible; Datenabruf/1.0)", "Accept": "application/json"}
 ZURUECK, VORAUS = 400, 400      # Tage
+MAX_BYTES = 1024 * 1024         # größere Antworten gelten als Fehler (üblich sind wenige KB)
 von, bis = date.today() - timedelta(days=ZURUECK), date.today() + timedelta(days=VORAUS)
 
 
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
-        return json.loads(r.read().decode())
+        roh = r.read(MAX_BYTES + 1)
+        if len(roh) > MAX_BYTES:
+            raise ValueError("Antwort zu groß")
+        return json.loads(roh.decode())
+
+
+def eintrag(beginn, ende, name):
+    """nur echte Tage und ein kurzer Name kommen in die Datei; ein unlesbarer Tag ist ein Fehler der Quelle"""
+    return {"von": date.fromisoformat(beginn[:10]).isoformat(), "bis": date.fromisoformat(ende[:10]).isoformat(), "name": str(name or "Ferien")[:80]}
 
 
 def openholidays():
@@ -26,7 +35,7 @@ def openholidays():
     for x in d:
         names = x.get("name") or []
         name = next((n["text"] for n in names if n.get("language") == "DE"), names[0]["text"] if names else "Ferien")
-        out.append({"von": x["startDate"][:10], "bis": x["endDate"][:10], "name": name})
+        out.append(eintrag(x["startDate"], x["endDate"], name))
     return out
 
 
@@ -34,8 +43,7 @@ def ferienapi():
     out = []
     for y in range(von.year, bis.year + 1):   # alle Jahre des Zeitraums (im Januar sind es drei)
         for x in get(f"https://ferien-api.de/api/v1/holidays/BY/{y}"):
-            out.append({"von": x["start"][:10], "bis": (datetime.fromisoformat(x["end"][:19]).date()).isoformat(),
-                        "name": (x.get("name") or "Ferien").title()})
+            out.append(eintrag(x["start"], x["end"], (x.get("name") or "Ferien").title()))
     return out
 
 

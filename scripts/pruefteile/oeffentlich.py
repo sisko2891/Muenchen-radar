@@ -11,6 +11,7 @@ Wochentag und Zeitzone des Rechners).
 """
 import contextlib
 import csv
+import email.message
 import hashlib
 import http.client
 import io
@@ -24,6 +25,8 @@ import traceback
 import types
 import urllib.error
 import urllib.parse
+import urllib.request
+import urllib.response
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1525,6 +1528,9 @@ def pruefe_pollen(p):
             p.eq(f"pollen main: {name} -> Lauf scheitert, alte Datei bleibt", (isinstance(r, art), text in str(r), ziel.read_bytes() == vorher), (True, True, True))
             p.eq(f"pollen main: {name} -> Datenstand mit Fehlerart (trotz Abbruch)", ds_stand("pollen")[:3],
                  (False, *{"keine Werte": ("leer", None), "Region ohne Pollen": ("leer", None), "Fehlerstatus": ("http", 500), "Zeitüberschreitung": ("netz", None)}.get(name, ("format", None))))
+        with p.setze(po, "MAX_BYTES", 50):
+            aus, r, _ = lauf_main(antwort(region))
+        p.eq("pollen main: zu große Antwort -> Lauf scheitert, alte Datei bleibt, Datenstand „format“", (isinstance(r, ValueError), ziel.read_bytes() == vorher, ds_stand("pollen")[:3]), (True, True, (False, "format", None)))
         # Ausgabe von vorgestern: reicht nicht bis heute (in München schon der 1.1.) -> geschrieben, aber „zu_alt“
         aus, r, _ = lauf_main(antwort(region, ausgabe="2026-12-29 11:00 Uhr"))
         p.eq("pollen main: Ausgabe reicht nicht bis heute -> Datei geschrieben, Datenstand „zu_alt“", (r, max(lies(ziel)["tage"]), ds_stand("pollen")[:3]),
@@ -1570,6 +1576,12 @@ def pruefe_ferien(p):
     with netz(p, [(r".", {"ä": 1})]) as abrufe:
         p.eq("ferien get: JSON", f.get("https://quelle.example/a"), {"ä": 1})
     p.eq("ferien get: Kennung, erwartet JSON", (abrufe[0]["kopf"].get("user-agent"), abrufe[0]["kopf"].get("accept")), (f.UA["User-Agent"], "application/json"))
+    with p.setze(f, "MAX_BYTES", 10), netz(p, [(r"/passt$", b"[" + b"1" * 8 + b"]"), (r"/gross$", b"[" + b"1" * 9 + b"]")]):
+        p.eq("ferien get: Antwort bis zur Obergrenze", f.get("https://quelle.example/passt"), [11111111])
+        p.wirft("ferien get: zu große Antwort ist ein Fehler", lambda: f.get("https://quelle.example/gross"), ValueError)
+    p.eq("ferien eintrag: nur der Tag, Name höchstens 80 Zeichen, ohne Namen „Ferien“", [f.eintrag("2027-02-15T00:00:00", "2027-02-19", "x" * 500), f.eintrag("2027-02-15", "2027-02-19T00:00Z", None)],
+         [{"von": "2027-02-15", "bis": "2027-02-19", "name": "x" * 80}, {"von": "2027-02-15", "bis": "2027-02-19", "name": "Ferien"}])
+    p.wirft("ferien eintrag: unlesbarer Tag ist ein Fehler", lambda: f.eintrag("<b>2027</b>", "2027-02-19", "Ferien"), ValueError)
     with p.ordner() as d, p.setze(f, "OUT", d / "ferien.json"):
         ziel = d / "ferien.json"
         aus, r, urls = lauf_main(oh)
@@ -1579,7 +1591,7 @@ def pruefe_ferien(p):
         p.eq("ferien main: Datei lesbar eingerückt mit Umlauten", (ziel.read_text(encoding="utf-8").startswith('{\n "stand"'), "Frühjahrsferien" in ziel.read_text(encoding="utf-8")), (True, True))
         p.eq("ferien main: Datenstand gelungen", (ds_stand("ferien"), datenstand_eintrag("ferien").get("hinweis")), ((True, None, None, "2027-01-01T08:00:00Z", 4), None))
         for name, erste in (("Fehlerstatus", (500, "")), ("Zeitüberschreitung", TimeoutError("timed out")), ("leere Liste", []), ("anderer Aufbau", {"fehler": "x"}), ("Unsinn", "<html>"),
-                            ("nichts im Zeitraum", [oh[2], oh[3]]), ("Eintrag ohne Beginn", [{"endDate": "2027-01-08"}])):
+                            ("nichts im Zeitraum", [oh[2], oh[3]]), ("Eintrag ohne Beginn", [{"endDate": "2027-01-08"}]), ("Tag unlesbar", [oh[0], {"startDate": "2027-13-01", "endDate": "2027-13-05"}])):
             ziel.write_text("alt", encoding="utf-8")
             aus, r, urls = lauf_main(erste)
             p.eq(f"ferien main: erste Quelle – {name} -> zweite Quelle, alle Jahre des Zeitraums", (r, [u[-4:] for u in urls[1:]], lies(ziel)),
@@ -1694,6 +1706,29 @@ def pruefe_selbsttest(p):
         p.eq("selbsttest holen: Netzfehler als Status 0", st.holen("https://quelle.example/aus"), (0, {}, b""))
         p.eq("selbsttest holen: höchstens 2 MB", len(st.holen("https://quelle.example/gross")[2]), 2_000_000)
     p.eq("selbsttest holen: Kennung und eigene Kopfzeile", (abrufe[0]["kopf"].get("user-agent"), abrufe[0]["kopf"].get("x-eigen")), (st.UA, "1"))
+
+    # Weiterleitungen: mit Passwort oder Zugang in der Kopfzeile nie folgen, ohne schon (nachgestellt ist die unterste Ebene von
+    # urllib – so entscheidet der Opener des Skripts selbst)
+    def umgeleitet(kopf, code=302):
+        gefragt = []
+
+        def https_open(_handler, anfrage):
+            gefragt.append(anfrage.full_url)
+            k = email.message.Message()
+            k["Location"] = "https://fremd.example/sammeln"
+            erste = len(gefragt) == 1
+            antwort = urllib.response.addinfourl(io.BytesIO(b"{}"), k if erste else email.message.Message(), anfrage.full_url, code if erste else 200)
+            antwort.msg = "nachgestellt"
+            return antwort
+
+        with p.setze(urllib.request.HTTPSHandler, "https_open", https_open):
+            return st.holen("https://quelle.example/a", kopf)[0], gefragt
+
+    direkt, weiter = ["https://quelle.example/a"], ["https://quelle.example/a", "https://fremd.example/sammeln"]
+    p.eq("selbsttest holen: Weiterleitung mit Passwort – nicht gefolgt, der Status bleibt sichtbar", [umgeleitet({"Origin": herkunft, "X-Castle-Pass": "x"}, c) for c in (301, 302, 303, 307, 308)],
+         [(c, direkt) for c in (301, 302, 303, 307, 308)])
+    p.eq("selbsttest holen: Weiterleitung mit Zugang zu den Abläufen – nicht gefolgt", umgeleitet({"Authorization": "Bearer x"}), (302, direkt))
+    p.eq("selbsttest holen: Weiterleitung ohne Geheimnis – gefolgt", [umgeleitet(None), umgeleitet({"Origin": herkunft})], [(200, weiter)] * 2)
     p.eq("selbsttest json_von", [st.json_von(b'{"a":1}'), st.json_von(b"kaputt"), st.json_von(b"")], [{"a": 1}, None, None])
     p.eq("selbsttest json_von: nur Objekte", [st.json_von(x) for x in (b'[{"a":1}]', b"[]", b"7", b'"x"', b"null", b"true")], [None] * 6)
     p.eq("selbsttest alter_h", [st.alter_h("2027-01-11T09:00:00Z", montag), st.alter_h("2027-01-11T09:30:00+01:00", montag), st.alter_h("gestern", montag), st.alter_h(None, montag),

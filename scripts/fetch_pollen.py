@@ -14,6 +14,7 @@ URL = "https://opendata.dwd.de/climate_environment/health/alerts/s31fg.json"
 OUT = Path(__file__).resolve().parent.parent / "data" / "pollen.json"
 STUFE = {"0": 0, "0-1": 0.5, "1": 1, "1-2": 1.5, "2": 2, "2-3": 2.5, "3": 3}
 NAME = {"Graeser": "Gräser", "Beifuss": "Beifuß"}
+MAX_BYTES = 1024 * 1024         # größere Antworten gelten als Fehler (üblich sind etwa 30 KB)
 
 
 def laden():
@@ -21,7 +22,10 @@ def laden():
         return json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0 (compatible; Datenabruf/1.0)"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8"))
+        roh = r.read(MAX_BYTES + 1)
+        if len(roh) > MAX_BYTES:
+            raise ValueError("Antwort zu groß")
+        return json.loads(roh.decode("utf-8"))
 
 
 def main():
