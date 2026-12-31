@@ -2,8 +2,8 @@
 /* Jedes Jahr vom 31.12., 17:00 bis 1.1., 7:20 Uhr:
    - Bühne: das Panorama über den ganzen Schirm mit Feuerwerk, dazu Uhr, Wetter, nächste S4 und nächster Dienst. Sie ist in dieser Nacht die
      Ruheansicht und ersetzt auch die schwarze Nachtanzeige, deren Elemente sie benutzt (#night, updateNight in app/wand.js): Sie kommt,
-     sobald 2 min niemand bedient (rund um Mitternacht nach 20 s). Antippen zündet eine Rakete, ein Tipp auf die Uhr zeigt die normale Ansicht;
-     steht ein Dienst an, macht sie von selbst Platz.
+     sobald 2 min niemand bedient (rund um Mitternacht nach 20 s). Antippen zündet eine Rakete, ein Tipp auf die Uhr zeigt die normale Ansicht,
+     dort bringt ein Tipp auf die Uhr sie sofort zurück; steht ein Dienst an, macht sie von selbst Platz.
    - Übersicht: dasselbe Feuerwerk klein im freien Himmel unter den Kästen, auch hier zündet ein Tipp in den Himmel. Andere Seiten: keins.
    - Zur vollen Stunde grüßt ein Salut den Ort, an dem gerade das neue Jahr beginnt; oben steht, welcher als Nächstes dran ist.
    Ohne WebGL, bei „weniger Bewegung“ oder nach „Ausschalten“ (gilt auf diesem Gerät für diese Nacht; ein Tipp in den Himmel der Übersicht
@@ -43,7 +43,7 @@ function svUebersicht(){
   let oben=null;
   if(seite==="start"&&!offen("night")){
     if(HANDY.matches)oben=svImBild?0:null;
-    else{const u=Math.max(0,...[...document.querySelectorAll(".mitte>*,.rechts>:not(.zuhause),.zuhause>*")].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom));if($("#pano").getBoundingClientRect().bottom-82-u>=100)oben=u;}
+    else{const u=Math.max(0,...[...document.querySelectorAll(".mitte>*,.rechts>:not(.zuhause),.zuhause>*")].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom));if($("#pano").getBoundingClientRect().bottom-95-u>=85)oben=u;}
   }
   if(oben==null)feuerwerk.ruhen();else feuerwerk.an($("#pano"),{oben,zeit:svJetzt});
 }
@@ -79,12 +79,18 @@ document.addEventListener("pointerup",e=>{
   if(svBuehne||seite!=="start"||!svKann()||!e.target.matches?.("html,body,.app,.haupt,.seite,.s-start,.mitte,.rechts"))return;
   if(svAus())toast("Das Feuerwerk ist für heute Nacht aus",()=>{store.set("svAus",0);updateNight();},"Einschalten");else feuerwerk.zuenden(e.clientX,e.clientY);
 });
+// Uhr der Übersicht: sofort zurück auf die Bühne, auch nach „Ausschalten“
+binde("#clock","click",()=>{
+  if(svBuehne||!svKann())return;
+  if(dienstBald())return toast("Kurz vor dem Dienst bleibt die normale Ansicht");
+  store.set("svAus",0);$("#toast").hidden=true;wakeUntil=0;svBuehne=true;updateNight();
+});
 // Tipp auf #night (app/wand.js): true = die Bühne bleibt stehen (in den Himmel getippt)
 function svTipp(e){
   if(!svBuehne)return false;
   if(!e.target.closest(".nt"))return true;
   if(svVorschau)svEnde();
-  else toast("Feuerwerk bis 7:20 Uhr",()=>{store.set("svAus",feuerwerk.jahr(svJetzt()));updateNight();
+  else toast("Zurück zum Feuerwerk: Uhr antippen",()=>{store.set("svAus",feuerwerk.jahr(svJetzt()));updateNight();
     toast("Feuerwerk ist für heute Nacht aus",()=>{store.set("svAus",0);updateNight();});},"Ausschalten");
   return false;
 }

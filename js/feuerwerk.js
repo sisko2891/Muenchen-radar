@@ -314,9 +314,9 @@ function zeichne(t){
 }
 
 /* ---------- Umriss der Stadt: dieselben Bilder wie im Panorama, an derselben Stelle ---------- */
-const EBENEN=[[".ol","oly"],[".fe","fern"],[".ki","kirchen"],[".na","nah"]];
+const EBENEN=[[".fe","fern"],[".ol","oly"],[".ki","kirchen"],[".na","nah"]];
 let bilder=null, umriss="";
-const bilderLaden=()=>bilder||(bilder=Promise.all(EBENEN.map(([,n])=>new Promise(r=>{const b=new Image();b.onload=()=>(b.decode?b.decode():Promise.resolve()).then(()=>r(b),()=>r(b));b.onerror=()=>{bilder=null;r(null);};b.src="img/pano-"+n+"-grau-2.webp";}))));
+const bilderLaden=()=>bilder||(bilder=Promise.all(EBENEN.map(([,n])=>new Promise(r=>{const b=new Image();b.onload=()=>(b.decode?b.decode():Promise.resolve()).then(()=>r(b),()=>r(b));b.onerror=()=>{bilder=null;r(null);};b.src="img/pano-"+n+"-grau-3.webp";}))));
 // Lage der Ebenen auf der Leinwand; ändert sie sich (Fenster, Größe der Türme, Kirchen blenden aus), wird der Umriss neu gezeichnet
 const lage=()=>{const o=lw.getBoundingClientRect();return EBENEN.map(([q])=>{const e=lw.parentElement.querySelector(q),r=e.getBoundingClientRect(),s=getComputedStyle(e);return [r.left-o.left,r.top-o.top,r.width,r.height,s.display==="none"?0:+s.opacity].map(x=>Math.round(x*10)/10);});};
 async function stadt(sofort){
@@ -334,7 +334,7 @@ let uhr=Date.now, takt=0, stufe=0, letztes=0, lebhaft=false, traege=0, gemessen=
 const feinheit=()=>Math.min(2,window.devicePixelRatio||1,Math.sqrt(23e5/Math.max(1,raum.B*raum.H)))*[1,.74,.55,.55][stufe];
 function messen(){   // Leinwand an ihren Platz anpassen
   const r=lw.getBoundingClientRect(), b=Math.round(r.width), h=Math.round(r.height);if(!b||!h)return false;
-  const o=lw.parentElement.getBoundingClientRect(), hor=Math.round(o.bottom-r.top)-82, gross=lw.classList.contains("gross"), decke=gross?Math.round(h*.07):14;
+  const o=lw.parentElement.getBoundingClientRect(), hor=Math.round(o.bottom-r.top)-95, gross=lw.classList.contains("gross"), decke=gross?Math.round(h*.07):14;
   if(b!==raum.B||h!==raum.H||hor!==raum.hor||gross!==raum.gross){raum={B:b,H:h,hor,decke,gross};leeren();getippt=[];}
   const d=feinheit(), w=Math.round(b*d), hh=Math.round(h*d);if(lw.width!==w||lw.height!==hh){lw.width=w;lw.height=hh;dichte=d;}
   return true;

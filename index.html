@@ -48,61 +48,61 @@
   --haken:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 7l3 3 6-6.6'/%3E%3C/svg%3E");
   --film:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10.5h16V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM4 10.5 3.3 7.4 18.9 3.6l.7 3.1zM8.2 6.2l2.5 2.9M12.9 5.1l2.5 2.9'/%3E%3C/svg%3E");
   color-scheme:dark;
-  /* Himmel: ein Verlauf bis zum Horizont (82 px über dem unteren Rand, hinter den Häusern), darüber die Wolken einer echten Aufnahme als weiches
+  /* Himmel: ein Verlauf bis zum Horizont (95 px über dem unteren Rand, hinter den Häusern), darüber die Wolken einer echten Aufnahme als weiches
      Licht (--p-wolken; Mischung bei body::before) – so bleibt der Verlauf ohne Streifen und das Bild klein. Die oberste Farbe steht auch in
      js/skin.js (HIMMEL_FARBE). Abend – auch Grundwert, falls js/skin.js nicht lief */
   --himmel:var(--p-wolken) center bottom/cover no-repeat,var(--verlauf);
   --verlauf:linear-gradient(180deg,
-    #090f1e 0,#121a34 calc((100% - 82px)*.230),#1f2746 calc((100% - 82px)*.392),#32365b calc((100% - 82px)*.545),#474469 calc((100% - 82px)*.654),#51496e calc((100% - 82px)*.691),#715a79 calc((100% - 82px)*.778),#81627c calc((100% - 82px)*.810),#a7767f calc((100% - 82px)*.875),#d19480 calc((100% - 82px)*.947),#dc9f81 calc((100% - 82px)*.976),#e0a582 calc(100% - 82px));
+    #090f1e 0,#121a34 calc((100% - 95px)*.230),#1f2746 calc((100% - 95px)*.392),#32365b calc((100% - 95px)*.545),#474469 calc((100% - 95px)*.654),#51496e calc((100% - 95px)*.691),#715a79 calc((100% - 95px)*.778),#81627c calc((100% - 95px)*.810),#a7767f calc((100% - 95px)*.875),#d19480 calc((100% - 95px)*.947),#dc9f81 calc((100% - 95px)*.976),#e0a582 calc(100% - 95px));
 }
 :root[data-himmel="morgen"]{--verlauf:linear-gradient(180deg,
-    #0a1120 0,#111b36 calc((100% - 82px)*.230),#1b284a calc((100% - 82px)*.390),#2b3a63 calc((100% - 82px)*.531),#404f79 calc((100% - 82px)*.645),#4e5b84 calc((100% - 82px)*.699),#707699 calc((100% - 82px)*.797),#9d8ea3 calc((100% - 82px)*.885),#cca6a3 calc((100% - 82px)*.958),#d5ada2 calc((100% - 82px)*.980),#dab1a1 calc(100% - 82px))}
+    #0a1120 0,#111b36 calc((100% - 95px)*.230),#1b284a calc((100% - 95px)*.390),#2b3a63 calc((100% - 95px)*.531),#404f79 calc((100% - 95px)*.645),#4e5b84 calc((100% - 95px)*.699),#707699 calc((100% - 95px)*.797),#9d8ea3 calc((100% - 95px)*.885),#cca6a3 calc((100% - 95px)*.958),#d5ada2 calc((100% - 95px)*.980),#dab1a1 calc(100% - 95px))}
 :root[data-himmel="tag"]{--k:rgba(14,21,40,.72);--zl:#bcd4f2;--verlauf:linear-gradient(180deg,
-    #0a1120 0,#0f1c35 calc((100% - 82px)*.228),#142a47 calc((100% - 82px)*.358),#173153 calc((100% - 82px)*.421),#1f436c calc((100% - 82px)*.543),#2b5582 calc((100% - 82px)*.669),#406d9a calc((100% - 82px)*.756),#517eaa calc((100% - 82px)*.809),#769fc4 calc((100% - 82px)*.889),#93b5d2 calc((100% - 82px)*.943),#a1bed6 calc((100% - 82px)*.974),#a7c2d8 calc(100% - 82px))}
+    #0a1120 0,#0f1c35 calc((100% - 95px)*.228),#142a47 calc((100% - 95px)*.358),#173153 calc((100% - 95px)*.421),#1f436c calc((100% - 95px)*.543),#2b5582 calc((100% - 95px)*.669),#406d9a calc((100% - 95px)*.756),#517eaa calc((100% - 95px)*.809),#769fc4 calc((100% - 95px)*.889),#93b5d2 calc((100% - 95px)*.943),#a1bed6 calc((100% - 95px)*.974),#a7c2d8 calc(100% - 95px))}
 :root[data-himmel="grau"]{--k:rgba(18,24,35,.66);--zl:#bcd4f2;--verlauf:linear-gradient(180deg,
-    #0c121c 0,#141a26 calc((100% - 82px)*.213),#1c2430 calc((100% - 82px)*.379),#293542 calc((100% - 82px)*.551),#384352 calc((100% - 82px)*.676),#485463 calc((100% - 82px)*.786),#5d6877 calc((100% - 82px)*.888),#717d89 calc((100% - 82px)*.972),#75818e calc(100% - 82px))}
+    #0c121c 0,#141a26 calc((100% - 95px)*.213),#1c2430 calc((100% - 95px)*.379),#293542 calc((100% - 95px)*.551),#384352 calc((100% - 95px)*.676),#485463 calc((100% - 95px)*.786),#5d6877 calc((100% - 95px)*.888),#717d89 calc((100% - 95px)*.972),#75818e calc(100% - 95px))}
 :root[data-himmel="nacht"]{--k:rgba(14,22,45,.62);--zl:#bcd4f2;--verlauf:linear-gradient(180deg,
-    #060a14 0,#0c1428 calc((100% - 82px)*.491),#121c33 calc((100% - 82px)*.664),#18243f calc((100% - 82px)*.783),#1e2a46 calc((100% - 82px)*.840),#28334e calc((100% - 82px)*.901),#363d55 calc((100% - 82px)*.950),#49485b calc(100% - 82px))}
+    #060a14 0,#0c1428 calc((100% - 95px)*.491),#121c33 calc((100% - 95px)*.664),#18243f calc((100% - 95px)*.783),#1e2a46 calc((100% - 95px)*.840),#28334e calc((100% - 95px)*.901),#363d55 calc((100% - 95px)*.950),#49485b calc(100% - 95px))}
 :root[data-himmel="nachtgrau"]{--k:rgba(14,22,45,.62);--zl:#bcd4f2;--verlauf:linear-gradient(180deg,
-    #080b12 0,#0b0f19 calc((100% - 82px)*.243),#0f141d calc((100% - 82px)*.375),#131925 calc((100% - 82px)*.523),#1a202d calc((100% - 82px)*.663),#242937 calc((100% - 82px)*.789),#2d3240 calc((100% - 82px)*.875),#43424d calc(100% - 82px))}
+    #080b12 0,#0b0f19 calc((100% - 95px)*.243),#0f141d calc((100% - 95px)*.375),#131925 calc((100% - 95px)*.523),#1a202d calc((100% - 95px)*.663),#242937 calc((100% - 95px)*.789),#2d3240 calc((100% - 95px)*.875),#43424d calc(100% - 95px))}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}
 /* Der Himmel steht fest hinter allem (auch beim Blättern langer Seiten): eigene Ebene statt Hintergrund der Seite */
 body::before{content:"";position:fixed;inset:0 0 calc(-1*var(--tief,0px));z-index:-1;pointer-events:none;background:var(--himmel);background-blend-mode:soft-light,normal}
-/* Panorama hinter allem (Aufbau im HTML bei #pano): München mit den Alpen, fest am unteren Rand. Von hinten nach vorn: Sterne · Alpen ·
-   Olympiapark · ferne Stadt mit Theatinerkirche · Rathaus und Kirchen · Dächer davor; der Horizont liegt 82 px über dem unteren Rand. --st-o/--st-r:
+/* Panorama hinter allem (Aufbau im HTML bei #pano): München mit den Alpen aus echten Fotos, fest am unteren Rand. Von hinten nach vorn: Sterne ·
+   Alpen · ferne Stadt · Olympiapark · Rathaus und Kirchen · Dächer davor; der Horizont liegt 95 px über dem unteren Rand. --st-o/--st-r:
    Größe links/rechts nach dem freien Platz, --tief: So weit reichen Himmel und Stadt unten über den Rand hinaus, wenn rechts wenig Platz ist
-   (app/uebersicht.js panoPassen). Je Himmel eigene Bilder (img/pano-<Ebene>-<Himmel>-2.webp;
+   (app/uebersicht.js panoPassen). Je Himmel eigene Bilder (img/pano-<Ebene>-<Himmel>-3.webp, Wolken -2;
    js/skin.js lädt sie vor dem Wechsel); bei trübem Wetter liegen die Alpen im Dunst, nachts leuchten Fenster, Kirchen, Turmuhren und das Blinklicht
    am Olympiaturm */
 .pano{display:none;position:fixed;inset:0 0 calc(-1*var(--tief,0px));z-index:-1;overflow:hidden;pointer-events:none}
 @media (min-width:700px) and (min-height:600px){.pano{display:block}}
 .pano i{position:absolute;bottom:0;display:block;background:none center bottom/100% 100% no-repeat}
 .pano :is(.al,.fe,.na){left:min(50% - 1200px,0px);width:max(2400px,100%)}   /* Fenster über 2400 px: etwas gestreckt statt Kanten am Rand */
-.pano .al{bottom:45.5px;height:141.4px;background-image:var(--p-alpen)}
+.pano .al{bottom:83px;height:142px;background-image:var(--p-alpen)}
 .pano .fe{height:160px;background-image:var(--p-fern)}
 .pano .na{height:90px;background-image:var(--p-nah)}
-.pano .ol{left:0;width:490px;height:300px;background-image:var(--p-oly);transform:scale(var(--st-o,1));transform-origin:0 240px}   /* wächst von seiner Unterkante aus: Die steckt in jeder Größe hinter der Stadt */
-.pano .ki{right:0;width:400px;height:300px;background-image:var(--p-kirchen);transform:scale(var(--st-r,1));transform-origin:100% 100%;transition:opacity .6s}
+.pano .ol{left:0;width:600px;height:300px;background-image:var(--p-oly);transform:scale(var(--st-o,1));transform-origin:0 205px}   /* wächst vom Horizont aus: Der liegt in jeder Größe auf dem der Stadt, der untere Rand steckt hinter den Dächern */
+.pano .ki{right:0;width:450px;height:300px;background-image:var(--p-kirchen);transform:scale(var(--st-r,1));transform-origin:100% 100%;transition:opacity .6s}
 :root:not([data-seite="start"]) .pano .ki{opacity:0}   /* Unterseiten: ruhiger – sonst schienen die Türme dunkel durch die Kästen */
 .pano .st{inset:0 0 auto;height:62%;background:var(--p-sterne) center top/1180px 500px repeat-x}
 .pano svg{position:absolute;inset:0;width:100%;height:100%;stroke:#e2bd6d;stroke-linecap:round}   /* Zeiger der Turmuhren (app/grund.js turmUhren) */
 .pano .zs{stroke-width:.17} .pano .zm{stroke-width:.11}
-.pano .rot{left:50.3px;bottom:269px;width:3px;height:3px;border-radius:50%;background:#ff6a5e;box-shadow:0 0 6px 2px rgba(255,80,70,.75),0 0 16px 5px rgba(255,70,60,.32);animation:st-rot 3s step-end infinite}
+.pano .rot{left:49.7px;bottom:271.5px;width:3px;height:3px;border-radius:50%;background:#ff6a5e;box-shadow:0 0 6px 2px rgba(255,80,70,.75),0 0 16px 5px rgba(255,70,60,.32);animation:st-rot 3s step-end infinite}
 @keyframes st-rot{60%{opacity:.12}}
 :root:is([data-himmel="morgen"],[data-himmel="tag"],[data-himmel="grau"]) .pano .rot{display:none}
-:root:is([data-himmel="nacht"],[data-himmel="nachtgrau"],[data-himmel="abend"],[data-himmel="morgen"]) .pano svg{stroke:#2a1c10}   /* beleuchtetes Zifferblatt: dunkle Zeiger */
+:root:is([data-himmel="nacht"],[data-himmel="nachtgrau"]) .pano svg{stroke:#ffdf9c}   /* nachts leuchten die goldenen Zeiger im Flutlicht */
 html.nacht .pano .rot{animation:none}   /* unter der schwarzen Nachtanzeige */
 /* Silvester: Leinwand des Feuerwerks (js/feuerwerk.js) – auf der Übersicht nur der freie Himmel unter den Kästen (--o: Beginn von oben), oben weich auslaufend */
 .pano .fw{position:absolute;left:0;top:var(--o,0px);width:100%;height:calc(100% - var(--o,0px));-webkit-mask-image:linear-gradient(transparent,#000 34px);mask-image:linear-gradient(transparent,#000 34px)}
 .pano .fw.gross{-webkit-mask-image:none;mask-image:none}
-:root{--p-wolken:url(img/pano-wolken-abend-2.webp);--p-alpen:url(img/pano-alpen-abend-2.webp);--p-fern:url(img/pano-fern-abend-2.webp);--p-oly:url(img/pano-oly-abend-2.webp);--p-kirchen:url(img/pano-kirchen-abend-2.webp);--p-nah:url(img/pano-nah-abend-2.webp);--p-sterne:none}
-:root[data-himmel="morgen"]{--p-wolken:url(img/pano-wolken-morgen-2.webp);--p-alpen:url(img/pano-alpen-morgen-2.webp);--p-fern:url(img/pano-fern-morgen-2.webp);--p-oly:url(img/pano-oly-morgen-2.webp);--p-kirchen:url(img/pano-kirchen-morgen-2.webp);--p-nah:url(img/pano-nah-morgen-2.webp)}
-:root[data-himmel="tag"]{--p-wolken:url(img/pano-wolken-tag-2.webp);--p-alpen:url(img/pano-alpen-tag-2.webp);--p-fern:url(img/pano-fern-tag-2.webp);--p-oly:url(img/pano-oly-tag-2.webp);--p-kirchen:url(img/pano-kirchen-tag-2.webp);--p-nah:url(img/pano-nah-tag-2.webp)}
-:root[data-himmel="grau"]{--p-wolken:url(img/pano-wolken-grau-2.webp);--p-alpen:none;--p-fern:url(img/pano-fern-grau-2.webp);--p-oly:url(img/pano-oly-grau-2.webp);--p-kirchen:url(img/pano-kirchen-grau-2.webp);--p-nah:url(img/pano-nah-grau-2.webp)}
-:root:is([data-himmel="nacht"],[data-himmel="nachtgrau"]){--p-alpen:none;--p-fern:url(img/pano-fern-nacht-2.webp);--p-oly:url(img/pano-oly-nacht-2.webp);--p-kirchen:url(img/pano-kirchen-nacht-2.webp);--p-nah:url(img/pano-nah-nacht-2.webp)}
-:root[data-himmel="nacht"]{--p-wolken:url(img/pano-wolken-nacht-2.webp);--p-alpen:url(img/pano-alpen-nacht-2.webp);--p-sterne:url(img/pano-sterne.webp)}
+:root{--p-wolken:url(img/pano-wolken-abend-2.webp);--p-alpen:url(img/pano-alpen-abend-3.webp);--p-fern:url(img/pano-fern-abend-3.webp);--p-oly:url(img/pano-oly-abend-3.webp);--p-kirchen:url(img/pano-kirchen-abend-3.webp);--p-nah:url(img/pano-nah-abend-3.webp);--p-sterne:none}
+:root[data-himmel="morgen"]{--p-wolken:url(img/pano-wolken-morgen-2.webp);--p-alpen:url(img/pano-alpen-morgen-3.webp);--p-fern:url(img/pano-fern-morgen-3.webp);--p-oly:url(img/pano-oly-morgen-3.webp);--p-kirchen:url(img/pano-kirchen-morgen-3.webp);--p-nah:url(img/pano-nah-morgen-3.webp)}
+:root[data-himmel="tag"]{--p-wolken:url(img/pano-wolken-tag-2.webp);--p-alpen:url(img/pano-alpen-tag-3.webp);--p-fern:url(img/pano-fern-tag-3.webp);--p-oly:url(img/pano-oly-tag-3.webp);--p-kirchen:url(img/pano-kirchen-tag-3.webp);--p-nah:url(img/pano-nah-tag-3.webp)}
+:root[data-himmel="grau"]{--p-wolken:url(img/pano-wolken-grau-2.webp);--p-alpen:none;--p-fern:url(img/pano-fern-grau-3.webp);--p-oly:url(img/pano-oly-grau-3.webp);--p-kirchen:url(img/pano-kirchen-grau-3.webp);--p-nah:url(img/pano-nah-grau-3.webp)}
+:root:is([data-himmel="nacht"],[data-himmel="nachtgrau"]){--p-alpen:none;--p-fern:url(img/pano-fern-nacht-3.webp);--p-oly:url(img/pano-oly-nacht-3.webp);--p-kirchen:url(img/pano-kirchen-nacht-3.webp);--p-nah:url(img/pano-nah-nacht-3.webp)}
+:root[data-himmel="nacht"]{--p-wolken:url(img/pano-wolken-nacht-2.webp);--p-alpen:url(img/pano-alpen-nacht-3.webp);--p-sterne:url(img/pano-sterne.webp)}
 :root[data-himmel="nachtgrau"]{--p-wolken:url(img/pano-wolken-nachtgrau-2.webp)}
 body{margin:0;background:none;color:var(--ink);font:15px/1.4 var(--f);font-variant-numeric:tabular-nums;
   -webkit-tap-highlight-color:transparent;overscroll-behavior-y:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -1359,7 +1359,7 @@ html.fest .nz-nacht{justify-items:start;margin:14px 0 0;text-align:left} html.fe
 .sv-z.jahr{top:33%;font-size:14.2rem;animation:sv-j 7s ease-out both}
 @keyframes sv-z{0%{opacity:0;transform:scale(1.12)}18%{opacity:.95;transform:scale(1)}70%{opacity:.8}100%{opacity:.1;transform:scale(.97)}}
 @keyframes sv-j{0%{opacity:0;transform:scale(1.1)}9%{opacity:1}60%{opacity:.95}100%{opacity:0;transform:scale(1)}}
-.sv-hin{position:absolute;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom,0px));text-align:center;font-size:.82rem;color:#c3cbdc;pointer-events:none}
+.sv-hin{position:absolute;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom,0px));text-align:center;font-size:.82rem;color:#d8deea;text-shadow:0 0 3px #060a14,0 0 7px #060a14,0 0 12px #060a14,0 0 12px #060a14;pointer-events:none}
 
 /* ============================================================
    Notiz an der Wand – „Spruchband aus der Burg“
@@ -1865,7 +1865,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 <!-- Panorama hinter allen Seiten: München mit den Alpen (Gestaltung oben bei .pano, Größe der Türme app/uebersicht.js panoPassen). Die Bilder
      folgen dem Himmel (js/skin.js); an den Türmen von Frauenkirche, Rathaus und Altem Peter zeigen die Zeiger die echte Uhrzeit
      (app/grund.js turmUhren) – je Zifferblatt ein <g>, verzerrt wie die Wand, auf der es sitzt -->
-<div class="pano" id="pano" aria-hidden="true"><i class="st"></i><i class="al"></i><i class="ol"><i class="rot"></i></i><i class="fe"></i><i class="ki"><svg viewBox="0 0 400 300"><g transform="translate(362.85 206.48) scale(4.395 6.445)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(287.93 206.35) scale(4.768 6.52)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(315.42 206.35) scale(4.446 6.518)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(136.12 204.57) scale(5.39 5.9)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(119.83 204.58) scale(2.396 5.892)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(80.13 190.76) scale(5.055 5.726)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(100.24 190.77) scale(2.5 5.325)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g></svg></i><i class="na"></i></div>
+<div class="pano" id="pano" aria-hidden="true"><i class="st"></i><i class="al"></i><i class="fe"></i><i class="ol"><i class="rot"></i></i><i class="ki"><svg viewBox="0 0 450 300"><g transform="translate(362.73 181.42) scale(7.10 7.91)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(388.73 181.23) scale(3.48 8.58)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(419.28 181.84) scale(3.59 8.84)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(137.08 189.46) scale(4.02 5.09)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g><g transform="translate(153.29 188.79) scale(3.62 5.90)"><path class="zs" d="M0 .12V-.52"/><path class="zm" d="M0 .14V-.84"/></g></svg></i><i class="na"></i></div>
 <div class="grr" id="grr" hidden><div class="grr-in"><svg viewBox="0 0 200 190" aria-hidden="true"> <g stroke="#e5383b" stroke-width="5.5" stroke-linecap="round" fill="none"><path d="M158 16v9h-9M172 16v9h9M158 41v-9h-9M172 41v-9h9"/></g> <path d="M50 96 16 54l60 14z" fill="#4a5568"/><path d="M150 96 184 54l-60 14z" fill="#4a5568"/> <path d="M48 86 30 63l30 8z" fill="#f2a1b3"/><path d="M152 86 170 63l-30 8z" fill="#f2a1b3"/> <path d="M38 118c0-44 28-66 62-66s62 22 62 66c0 34-27 54-62 54s-62-20-62-54z" fill="#4a5568"/> <path d="M100 54c-6 0-10 16-11 34-12 4-23 16-24 34 0 28 17 46 35 46s35-18 35-46c-1-18-12-30-24-34-1-18-5-34-11-34z" fill="#fff"/> <path d="M60 100q16-9 30 3-14 8-30-3z" fill="#cfe3a8"/><path d="M140 100q-16-9-30 3 14 8 30-3z" fill="#cfe3a8"/> <ellipse cx="77" cy="101.5" rx="2.6" ry="4.6" fill="#1d2633"/><ellipse cx="123" cy="101.5" rx="2.6" ry="4.6" fill="#1d2633"/> <path d="M56 84l34 12M144 84l-34 12" stroke="#1d2633" stroke-width="7" stroke-linecap="round"/> <path d="M93 116h14l-7 8z" fill="#f08aa0"/> <path d="M80 133q20-12 40 0-4 22-20 24-16-2-20-24z" fill="#3a1820"/> <ellipse cx="100" cy="149" rx="9" ry="5.5" fill="#ff7a8a"/> <path d="M86 132l5 11 4-10zM114 132l-5 11-4-10z" fill="#fff"/> <g stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"><path d="M66 126 28 118M66 132 26 134M134 126l38-8M134 132l40 2"/></g></svg><div class="grr-t" id="grr-t"></div><div class="grr-s" id="grr-s"></div><div class="grr-acts" id="grr-acts"></div><small>Irgendwo antippen zum Schließen</small></div></div>
 <div class="wlan" id="wlan" hidden><div class="wlan-in">
   <div class="wlan-t">WLAN für Gäste</div>
@@ -2317,9 +2317,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <div class="ds-l" id="ds-l" role="list" aria-label="Quellen des Datenabgleichs"><p class="ds-leer">Lade …</p></div>
           <h3 id="ds-live-k" hidden>Live auf diesem Gerät</h3>
           <div class="ds-l" id="ds-live" role="list" aria-label="Live auf diesem Gerät"></div>
-          <!-- Pflichtangaben zu den Daten hinter dem Panorama (README „Panorama“): Satellitenbild, Höhendaten (Wortlaut der Lizenz, Artikel 6 b und c),
-               Häuser und Luftbild – nicht ändern -->
-          <p class="ds-bild">Bilder im Hintergrund, aus bearbeiteten Daten. Stadt: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, Lizenz CC BY 4.0 (creativecommons.org/licenses/by/4.0). Wolken: Poly Haven. Alpen: <span lang="en">Contains modified Copernicus Sentinel data 2026; produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</span></p>
+          <!-- Herkunft der Bilder hinter der Seite (README „Panorama“) -->
+          <p class="ds-bild">Bilder im Hintergrund: bearbeitete Fotos von Daniel Seßler, Nicolas Görmer, Julian Ostarek und Mohamed B. (Unsplash), Wolken von Poly Haven.</p>
         </section>
       </div>
     </section>

@@ -177,8 +177,8 @@ function panoPassen(){
       const frei=innerHeight-unten(re.querySelectorAll(PANO_RECHTS))-18, max=Math.min(1.25,re.clientWidth/330), tief=Math.round(Math.max(rand,Math.min(PANO_TIEF,.75*max*232-frei)));
       tiefer(tief);setze(p,"--st-r",Math.min(max,Math.max(.3,(frei+tief)/232)).toFixed(3));
     }
-    const l=(innerHeight+rand-unten($("#nav").querySelectorAll("a"))-14-60)/212;   // der Olympiaturm ragt 212 px über die Unterkante seines Bildes (60 px über dem unteren Rand der Stadt)
-    setze(p,"--st-o",l<.3?"0":Math.min(1.15,l).toFixed(3));   // hinter den Knöpfen ist kein Glas: ohne Platz bleibt er weg
+    const l=(innerHeight+rand-unten($("#nav").querySelectorAll("a"))-14-95)/179;   // der Olympiaturm ragt 179 px über den Horizont, der 95 px über dem unteren Rand der Stadt liegt
+    setze(p,"--st-o",l<.55?"0":Math.min(1.15,l).toFixed(3));   // hinter den Knöpfen ist kein Glas: ohne Platz bleibt er weg
   }
   svUebersicht();   // Silvester: Feuerwerk im Himmel unter den Kästen (app/silvester.js)
 }

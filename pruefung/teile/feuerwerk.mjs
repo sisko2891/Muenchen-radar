@@ -55,7 +55,8 @@ export default async function (p) {
     p.eq("Texte: der Zeitgeber trifft jeden Wechsel der Nacht", await s.js((von, bis) => { const f = t => { const { bis: _, ...x } = svText(t); return JSON.stringify(x); }; let n = 0, falsch = 0;
       for (let t = von; t < bis && n < 5e3; n++) { const x = svText(t), a = f(t); if (!(x.bis > 0) || [.3, .7].some(q => f(t + x.bis * q) !== a) || f(t + x.bis - 1) !== a) falsch++; t += Math.max(1, x.bis); }
       return [n > 900 && n < 2500, falsch]; }, am(17), am(7, 1, 30)), [true, 0]);
-    p.eq("16:30 Uhr: noch nichts davon", [await bild(s), await s.js(() => !!document.querySelector("canvas.fw"))], [OHNE, false]);
+    await s.tippe("#clock");
+    p.eq("16:30 Uhr: noch nichts davon, auch nicht mit einem Tipp auf die Uhr", [await bild(s), await s.js(() => !!document.querySelector("canvas.fw"))], [OHNE, false]);
     await s.zu();
   }
 
@@ -77,7 +78,7 @@ export default async function (p) {
       [["Als Nächstes", "Bangkok: 2027 in 58 min", "danach Dhaka, Malediven, Dubai"], ["Donnerstag, 31. Dezember", ""]]);
     await s.warte(() => getComputedStyle(document.querySelector(".app")).visibility === "hidden", { was: "Kästen ausgeblendet" });
     p.eq("Bühne: Kästen weg, Türme und Kirchen in voller Größe über dem ganzen Schirm", await s.js(() => { const r = document.querySelector(".fw").getBoundingClientRect(), k = document.querySelector("#pano .ki").getBoundingClientRect(), o = document.querySelector("#pano .ol").getBoundingClientRect();
-      return [r.top, r.left, r.width === innerWidth, r.height === innerHeight, k.width, k.bottom === innerHeight, Math.round(o.width)]; }), [0, 0, true, true, 440, true, 529]);
+      return [r.top, r.left, r.width === innerWidth, r.height === innerHeight, k.width, k.bottom === innerHeight, Math.round(o.width)]; }), [0, 0, true, true, 495, true, 648]);
     // jeder Punkt außerhalb der Uhr zündet – auch dort, wo auf der Übersicht Knöpfe liegen (Leiste links, Futter, Räume)
     const vor = await s.js(() => [location.hash, feuerwerk.stand.getippt]);
     for (const [x, y] of [[38, 110], [38, 400], [940, 460], [590, 300], [300, 790]]) await tipp(s, x, y);
@@ -86,9 +87,12 @@ export default async function (p) {
       return feuerwerk.stand.getippt; }), 14);
     await uhrTippen(s);
     const hinweis = () => s.js(() => { const t = document.querySelector("#toast"); return t.hidden ? "" : document.querySelector("#toast-t").textContent + " [" + document.querySelector("#toast-undo").textContent + "]"; });
-    p.eq("Tipp auf die Uhr: normale Ansicht, Hinweis mit „Ausschalten“", [await bild(s), await hinweis(), await s.sichtbar("#fokus")], [UEBERSICHT, "Feuerwerk bis 7:20 Uhr [Ausschalten]", true]);
+    p.eq("Tipp auf die Uhr: normale Ansicht, Hinweis mit „Ausschalten“", [await bild(s), await hinweis(), await s.sichtbar("#fokus")], [UEBERSICHT, "Zurück zum Feuerwerk: Uhr antippen [Ausschalten]", true]);
     await s.zeit(100 * SEK); p.eq("… 2 min lang", await bild(s), UEBERSICHT);
     await s.zeit(31 * SEK); p.eq("… dann wieder die Bühne", await bild(s), BUEHNE);
+    await uhrTippen(s); const weg = await bild(s); await s.tippe("#clock");
+    p.eq("Tipp auf die Uhr der Übersicht: sofort wieder die Bühne, Hinweis weg", [weg, await bild(s), await hinweis()], [UEBERSICHT, BUEHNE, ""]);
+    await s.zeit(25 * SEK); p.eq("… und sie bleibt stehen", await bild(s), BUEHNE);
     await s.neuLaden(); p.eq("Neuladen (neue Fassung, 3:30 Uhr): gleich wieder die Bühne", await bild(s), BUEHNE);
     await uhrTippen(s); await s.tippe("#toast-undo");
     p.eq("Ausschalten: Feuerwerk weg, Hinweis mit „Rückgängig“", [await bild(s), await hinweis()], [OHNE, "Feuerwerk ist für heute Nacht aus [Rückgängig]"]);
@@ -96,6 +100,9 @@ export default async function (p) {
     await s.neuLaden(); await s.zeit(140 * SEK); p.eq("… auch nach dem Neuladen", await bild(s), OHNE);
     await tipp(s, 640, 610); const angebot = await hinweis(); await s.tippe("#toast-undo");
     p.eq("ausgeschaltet, Tipp in den Himmel der Übersicht: „Einschalten“, dann läuft es wieder", [angebot, await bild(s)], ["Das Feuerwerk ist für heute Nacht aus [Einschalten]", UEBERSICHT]);
+    await s.js(() => { store.set("svAus", 2027); updateNight(); }); const aus = await bild(s); await s.tippe("#clock");
+    p.eq("ausgeschaltet, Tipp auf die Uhr der Übersicht: eingeschaltet und gleich die Bühne", [aus, await bild(s), await s.js(() => store.get("svAus", 0))], [OHNE, BUEHNE, 0]);
+    await uhrTippen(s);
     p.eq("andere Hinweise behalten ihren Knopf „Rückgängig“", await s.js(() => { toast("Probe", () => {}); return document.querySelector("#toast-undo").textContent; }), "Rückgängig");
     await s.js(() => { store.set("svAus", 2026); document.querySelector("#toast").hidden = true; }); await s.zeit(140 * SEK);
     p.eq("voriges Jahr ausgeschaltet: gilt dieses Jahr nicht mehr", await bild(s), BUEHNE);
@@ -110,7 +117,7 @@ export default async function (p) {
     await s.js(() => { const e = document.createElement("div"); e.style.cssText = "flex:none;width:100%"; document.querySelector("#status").append(e);   // unter der rechten Spalte genau 150 px frei lassen
       for (let h = 0, i = 0; i < 3; i++) { h += innerHeight - 150 - Math.max(...[...document.querySelectorAll(".rechts>:not(.zuhause),.zuhause>*")].map(e => e.getBoundingClientRect()).filter(r => r.height).map(r => r.bottom)); e.style.height = h + "px"; } });
     const platz = () => s.js(() => { const P = document.querySelector("#pano").getBoundingClientRect(), r = document.querySelector(".fw").getBoundingClientRect(), k = document.querySelector("#pano .ki").getBoundingClientRect();
-      return { frei: Math.round(innerHeight - r.top), unten: [P.bottom, r.bottom, k.bottom, parseFloat(getComputedStyle(document.body, "::before").height)].map(x => x - innerHeight), hor: Math.round(P.bottom - r.top - 82) - feuerwerk.stand.hor, kirchen: +(k.width / 400).toFixed(3) }; });
+      return { frei: Math.round(innerHeight - r.top), unten: [P.bottom, r.bottom, k.bottom, parseFloat(getComputedStyle(document.body, "::before").height)].map(x => x - innerHeight), hor: Math.round(P.bottom - r.top - 95) - feuerwerk.stand.hor, kirchen: +(k.width / 450).toFixed(3) }; });
     await s.warte(() => document.querySelector("#pano").getBoundingClientRect().bottom > innerHeight, { was: "Stadt tiefer" }); await s.zeit(2 * SEK);
     p.eq("150 px frei: Feuerwerk über der tieferen Stadt, Horizont stimmt", [await bild(s), await platz()], [UEBERSICHT, { frei: 150, unten: [40, 40, 40, 40], hor: 0, kirchen: .741 }]);
     await s.zeit(131 * SEK); await s.warte(() => getComputedStyle(document.querySelector(".app")).visibility === "hidden", { was: "Kästen ausgeblendet" });
@@ -163,6 +170,8 @@ export default async function (p) {
     await b.zu();
     await s.zeit(am(4, 24) - await s.jetzt());
     p.eq("50 min vor dem Losfahren: normale Übersicht mit „Gleich los“", [(await bild(s)).split(",")[0], await s.js(() => /Losfahren in/.test(document.querySelector("#fokus").innerText))], ["Übersicht", true]);
+    await s.tippe("#clock");
+    p.eq("… auch nach einem Tipp auf die Uhr, mit Hinweis", [(await bild(s)).split(",")[0], await s.text("#toast-t")], ["Übersicht", "Kurz vor dem Dienst bleibt die normale Ansicht"]);
     await s.zu();
 
     const x = await auf(am(18, 10));

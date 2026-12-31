@@ -11,13 +11,13 @@ const BILD = n => new URL("../../" + n, import.meta.url);
 const ruhig = async s => { await s.ruhe(); await s.js(() => new Promise(r => { let n = 4; const f = () => n-- ? requestAnimationFrame(f) : r(); f(); })); };
 const OHNE_WETTER = [[/open-meteo\.com/, "aus"]];
 const HIMMEL = ["morgen", "tag", "abend", "nacht", "grau", "nachtgrau"];
-// Höhe der Bauten im Bild (px bei Größe 1): rechts 232 von 300 (höchster Turm), links 272 (Olympiaturm). Der Olympiapark wächst von seiner Unterkante aus
-// (kante: 60 px über dem unteren Rand der Stadt, sonst schwebte er über den Häusern). tief: So weit liegt die Stadt unter dem Fensterrand, himmel: der Himmel
+// Höhe der Bauten im Bild (px bei Größe 1): rechts 232 von 300 (höchster Turm), links 274 (Olympiaturm). Der Olympiapark wächst vom Horizont aus
+// (hor: 95 px über dem unteren Rand der Stadt, sonst passte er nicht zur Ferne dahinter). tief: So weit liegt die Stadt unter dem Fensterrand, himmel: der Himmel
 const lage = s => s.js(() => {
-  const p = document.querySelector("#pano"), q = (x, breite, hoch) => { const r = p.querySelector(x).getBoundingClientRect(), k = r.width / breite; return { k: +k.toFixed(3), o: r.bottom - hoch * k, u: r.bottom, kante: Math.round(r.bottom - 60 * k), l: r.left, r: r.right }; };
+  const p = document.querySelector("#pano"), q = (x, breite, hoch) => { const r = p.querySelector(x).getBoundingClientRect(), k = r.width / breite; return { k: +k.toFixed(3), o: r.bottom - hoch * k, u: r.bottom, hor: Math.round(r.bottom - 95 * k), l: r.left, r: r.right }; };
   const u = l => Math.max(...[...document.querySelectorAll(l)].map(e => e.getBoundingClientRect()).filter(r => r.height).map(r => r.bottom));
   const re = document.querySelector(".rechts").getBoundingClientRect();
-  return { zeigt: getComputedStyle(p).display !== "none", ki: q(".ki", 400, 232), ol: q(".ol", 490, 272), hoehe: innerHeight, breite: innerWidth,
+  return { zeigt: getComputedStyle(p).display !== "none", ki: q(".ki", 450, 232), ol: q(".ol", 600, 274), hoehe: innerHeight, breite: innerWidth,
     tief: p.getBoundingClientRect().bottom - innerHeight, himmel: parseFloat(getComputedStyle(document.body, "::before").height) - innerHeight,
     kasten: u(".rechts>:not(.zuhause),.zuhause>*"), knopf: u("#nav a"), re: re.left, quer: document.documentElement.scrollWidth > innerWidth };
 });
@@ -25,9 +25,9 @@ const himmel = s => s.js(() => document.documentElement.dataset.himmel);
 
 export default async function (p) {
   const auf = async o => { const s = await p.seite({ breite: 1180, hoehe: 820, uhr: um(12), quellen: OHNE_WETTER, ...o }); await s.zeit(3000); await ruhig(s); return s; };
-  // rechts: groß genug, unter dem letzten Kasten, am unteren und rechten Rand · links: groß genug, unter dem letzten Knopf, in der Stadt verankert ·
+  // rechts: groß genug, unter dem letzten Kasten, am unteren und rechten Rand · links: groß genug, unter dem letzten Knopf, am Horizont verankert ·
   // Stadt und Himmel liegen gleich tief, höchstens 40 px · nichts ragt quer hinaus
-  const frei = m => [m.ki.k >= .55, m.ki.o >= m.kasten + 10, m.ki.u === m.hoehe + m.tief && m.ki.r === m.breite, m.ol.k >= .55, m.ol.o >= m.knopf + 8, m.ol.kante === m.hoehe + m.tief - 60 && m.ol.l === 0,
+  const frei = m => [m.ki.k >= .55, m.ki.o >= m.kasten + 10, m.ki.u === m.hoehe + m.tief && m.ki.r === m.breite, m.ol.k >= .55, m.ol.o >= m.knopf + 8, m.ol.hor === m.hoehe + m.tief - 95 && m.ol.l === 0,
     m.tief >= 0 && m.tief <= 40 && m.himmel === m.tief, !m.quer];
   const GUT = Array(8).fill(true);
 
@@ -71,9 +71,9 @@ export default async function (p) {
   // Turmuhren: Zeiger nach der Uhr der Seite, jede Minute weiter
   const zeiger = s => s.js(() => ["#pano .zs", "#pano .zm"].map(q => [...document.querySelectorAll(q)].map(e => /^rotate\(([\d.]+)\)$/.exec(e.getAttribute("transform"))?.[1])).map(l => [l.length, [...new Set(l)].join()]));
   s = await auf({ uhr: um(16, 34) });
-  p.eq("Turmuhren: alle sieben zeigen 16:34", await zeiger(s), [[7, String(4 * 30 + 17)], [7, String(34 * 6)]]);
+  p.eq("Turmuhren: alle fünf zeigen 16:34", await zeiger(s), [[5, String(4 * 30 + 17)], [5, String(34 * 6)]]);
   await s.zeit(60 * SEK);
-  p.eq("Turmuhren: eine Minute später 16:35", await zeiger(s), [[7, "137.5"], [7, "210"]]);
+  p.eq("Turmuhren: eine Minute später 16:35", await zeiger(s), [[5, "137.5"], [5, "210"]]);
   await s.zu();
 
   // Bilder je Himmel: js/skin.js lädt genau die, die index.html zeigt; alle liegen im Projekt. Lichter: Blinklicht nur ab der Dämmerung, Sterne nur bei klarer Nacht
