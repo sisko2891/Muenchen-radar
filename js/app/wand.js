@@ -83,7 +83,7 @@ function renderNight(){
   if(!svBuehne){setz("#nt-clock",nowHM());setz("#nt-date",F_LANG.format(new Date()));}   // auf der Bühne: svZeigen
   const it=(l,b,sub)=>`<div class="nt-it"><small>${l}</small><b>${b}</b>${sub?`<span>${sub}</span>`:""}</div>`;
   const rows=[];
-  if(svBuehne&&uebBereit){const x=warnListe(Date.now()).L[0];if(x)rows.push(it("Warnung",esc(x.b),esc(x.k)));}   // die Bühne steht auch, wenn sonst die Übersicht zu sehen wäre
+  if(svBuehne&&uebBereit){const x=warnListe(Date.now()).offen[0];if(x)rows.push(it("Warnung",esc(x.b),esc(x.k)));}   // die Bühne steht auch, wenn sonst die Übersicht zu sehen wäre
   if(typeof wxState!=="undefined"&&wxState){const w=wxState;
     // vor Mittag (nach Mitternacht) zählt der angebrochene Tag: „Heute“ statt „Morgen“; das Datum entscheidet, nicht der Platz in der Vorhersage
     const vm=bMin(Date.now())<720, dy=wxDaily, i=dy?.time?dy.time.indexOf(vm?berlinDay():dnPlus(berlinDay(),1)):-1, pp=i<0?0:dy.precipitation_probability_max?.[i]||0;

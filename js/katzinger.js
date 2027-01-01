@@ -9,8 +9,8 @@
                        Losfahren (nur mit PIN, nie im Besuchsmodus – lage.kz)
       2 S4 verspätet   sitzt neben den Abfahrten und tippt auf die Uhr (Abfahrtszeile: ab +3 min, Ausfall, endet vorher;
                        tagsüber nur die S4-Kachel: ab +5 min, nächste fällt aus oder endet vorher)
-      3 Störung        steht mit blauer Rundumleuchte auf dem Kopf daneben: rotes Unwetterband (amtliche Unwetterwarnung – nur sie steht auf der
-                       Übersicht als Band) oder S4 gestört im Fokus (rotes „… gestört“)
+      3 Störung        steht mit blauer Rundumleuchte auf dem Kopf daneben: rotes Unwetterband (amtliche Unwetterwarnung, bis sie quittiert
+                       ist – nur sie steht auf der Übersicht als Band) oder S4 gestört im Fokus (rotes „… gestört“)
       4 Futter fällig  sitzt mit leerem Napf auf dem Futter-Knopf
       5 Klo fällig     sitzt auf dem Klo-Knopf und hält sich die Nase zu (Knopf „fällig“ bzw. „alt“, wie beim Futter)
       6 Notiz          lugt mit einem Notizblatt über den ruhigen Zettel (bzw. die nächste Kante darunter, sonst über „Heute“) –
@@ -566,7 +566,7 @@ function katzingerStellen(L,paarDa){
     const ende=R(az).right, bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"genervt",bl:[-1,0],fuell:true,...x})]);
     S.push({id:"spaet",gr:[84,66,52],frei:[hb],bau,pl:h=>reihe(Math.max(rh.left+70*h/84,ende+24+62*h/84),rh.right-90*h/84,rh.top+1,20)});
     innen("spaet",hb,[56,44,36],bau);}
-  // neu – Störung: rotes Unwetterband (steht nur bei einer amtlichen Unwetterwarnung auf der Übersicht; orange steht als Hinweis unter
+  // neu – Störung: rotes Unwetterband (steht nur bei einer amtlichen Unwetterwarnung auf der Übersicht, bis sie quittiert ist; orange steht als Hinweis unter
   // der Uhr) oder S4 gestört im Fokus (rotes „… gestört“, app/lage.js s4Stoerung): steht mit blauer Rundumleuchte daneben. Band und Fokus
   // stehen oben in der Mitte, über dem Band ist kein Platz – auf der Oberkante von „Heute“, von links gesucht (gleich rechts neben
   // Kacheln bzw. Abfahrten, so nah am Fokus wie möglich), sonst unten rechts in „Heute“

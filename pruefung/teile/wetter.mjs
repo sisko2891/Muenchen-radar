@@ -107,7 +107,7 @@ async function kacheln(p) {
 async function warnungen(p) {
   const u = p.UHR;
   let s = await mitWarnungen(p, [], { welt: { frost: true } });
-  p.eq("Glätte (um 0 °C Niederschlag erwartet): Hinweis unter der Uhr, kein Band", await hinweise(s), { band: null, uhr: "Glätte möglich ab 15:00 um 1° und Niederschlag ›", wetter: null });
+  p.eq("Glätte (um 0 °C Niederschlag erwartet): Hinweis unter der Uhr, kein Band", await hinweise(s), { band: null, uhr: "Glätte möglich ab 15:00 um 1° und Niederschlag", wetter: null });
   p.eq("Glätte: in „Heute“ steht „Schnee beginnt“", (await liste(s, "#zeitleiste .e")).filter(x => /Schnee|Regen/.test(x)), ["15:00 ☂ Schnee beginnt 60 %"]);
   await s.tippe("#wx-hinweis");
   await s.warte(() => document.documentElement.dataset.seite === "wetter", { was: "Wetter offen" });
@@ -116,7 +116,7 @@ async function warnungen(p) {
   await s.zu();
 
   s = await mitWarnungen(p, [warnung(u, { expires: iso(u + 150 * MIN) })]);
-  p.eq("Warnung Stufe orange („markant“): Hinweis unter der Uhr mit Ende, kein Band", await hinweise(s), { band: null, uhr: "Amtliche WARNUNG vor STURMBÖEN bis 13:00 ›", wetter: null });
+  p.eq("Warnung Stufe orange („markant“): Hinweis unter der Uhr mit Ende, kein Band", await hinweise(s), { band: null, uhr: "Amtliche WARNUNG vor STURMBÖEN bis 13:00", wetter: null });
   p.eq("Abruf: Bright Sky mit gerundeter Lage", new URL(s.an(DWD)[0].url).search, "?lat=48.15&lon=11.41");
   await auf(s, "wetter");
   p.eq("Warnung orange: auf „Wetter“ oben mit ganzem Text", [await hinweise(s), await s.js(() => document.querySelector("#wx-warn").classList.contains("rot"))],
@@ -161,6 +161,91 @@ async function warnungen(p) {
   s.quellen.unshift([DWD, { alerts: [] }]);
   await s.zeit(MIN + SEK);
   p.eq("… nach einer Minute erneut gefragt (nicht erst nach zehn), der Hinweis ist weg", [s.an(DWD).length, (await hinweise(s)).wetter], [2, null]);
+  await s.zu();
+}
+
+// ---------- Quittieren: Haken am Band, am Hinweis und auf „Wetter“; rote Zahl am Symbol „Wetter“
+async function quittieren(p) {
+  const u = p.UHR, ORKAN = "Amtliche UNWETTERWARNUNG vor ORKANARTIGEN BÖEN", STURM = "Amtliche WARNUNG vor SCHWEREN STURMBÖEN";
+  const orkan = (o = {}) => warnung(u, { severity: "severe", event_de: "ORKANARTIGE BÖEN", headline_de: ORKAN, onset: iso(u + 8 * STD), expires: iso(u + 14 * STD),
+    description_de: "Es treten orkanartige Böen zwischen 90 km/h (25 m/s, 48 kn, Bft 10) und 110 km/h (31 m/s, 60 kn, Bft 11) auf.", ...o });
+  const sturm = (o = {}) => warnung(u, { id: 2, event_de: "SCHWERE STURMBÖEN", headline_de: STURM, onset: iso(u + 6 * STD), expires: iso(u + 18 * STD), description_de: "Es treten schwere Sturmböen auf. " + "Langer Text. ".repeat(20) + "Ende des Textes.", ...o });
+  // rote Zahl, ihr Name, und welche Warnungen die Übersicht noch zeigt
+  const leiste = s => s.js(() => { const e = document.querySelector("#nav-wetter"); return [e.dataset.n ?? null, e.getAttribute("aria-label")]; });
+  const zeigt = async s => { const h = await hinweise(s); return [h.band ?? h.uhr, (await leiste(s))[0]]; };
+  const neu = async (s, ...alerts) => { s.quellen.unshift([DWD, { alerts }]); await s.zeit(10 * MIN + SEK); };
+  const HAKEN = "#warnung .warn-ok";
+
+  let s = await mitWarnungen(p, [orkan(), sturm()]);
+  const band = `${ORKAN} ab 18:30 bis Do 00:30 · Es treten orkanartige Böen zwischen 90 km/h und 110 km/h auf. ${STURM} ab 16:30 bis Do 04:30 · Es treten schwere Sturmböen auf.`;
+  p.eq("zwei Warnungen: Band mit beiden (Geschwindigkeit nur in km/h), ohne Zahl in der Leiste", [(await hinweise(s)).band.startsWith(band), (await hinweise(s)).band.endsWith(" …"), await leiste(s)], [true, true, [null, "Wetter"]]);
+  p.eq("Haken am Band: Tippfläche mindestens 44 px, mit Namen", await s.js(w => { const e = document.querySelector(w), r = e.getBoundingClientRect(); return [r.width >= 44, r.height >= 44, e.getAttribute("aria-label")]; }, HAKEN),
+    [true, true, "2 Warnungen quittieren – danach nur noch auf „Wetter“"]);
+  await s.tippe(HAKEN);
+  p.eq("quittiert: Band weg, rote 2 an „Wetter“, Hinweis mit „Rückgängig“, weiter auf der Übersicht", [await hinweise(s), await leiste(s), await txt(s, "#toast"), await s.js(() => seite)],
+    [{ band: null, uhr: null, wetter: null }, ["2", "Wetter – 2 quittierte Warnungen gelten noch"], "2 Warnungen quittiert – nachlesen: rote 2 bei „Wetter“ Rückgängig", "start"]);
+  p.eq("rote Zahl: weiße Schrift auf kräftigem Rot, mindestens 20 px hoch", await s.js(() => { const c = getComputedStyle(document.querySelector("#nav-wetter"), "::after"); return [c.content, c.color, c.backgroundColor, parseFloat(c.height) >= 20]; }),
+    ['"2"', "rgb(255, 255, 255)", "rgb(214, 40, 57)", true]);
+  await s.tippe("#toast-undo");
+  p.eq("Rückgängig: beide wieder da, keine Zahl", [(await hinweise(s)).band.startsWith(band), (await leiste(s))[0], await s.js(() => store.get("warnOk"))], [true, null, []]);
+  await s.tippe(HAKEN); await s.tippe("#nav-wetter"); await s.warte(() => document.documentElement.dataset.seite === "wetter", { was: "Wetter offen" });
+  p.eq("Tipp auf die rote Zahl: „Wetter“ zeigt beide mit ganzem Text, ohne Haken", [(w => [w.includes(ORKAN), w.includes(STURM), w.includes("Ende des Textes.")])((await hinweise(s)).wetter), await s.sichtbar("#wx-warn .warn-ok"), await s.js(() => document.querySelector("#wx-warn").classList.contains("rot"))],
+    [[true, true, true], false, true]);
+  await s.neuLaden(); await s.zeit(6 * SEK); await auf(s, "start");
+  p.eq("nach dem Neuladen weiter quittiert", await zeigt(s), [null, "2"]);
+  // der Wetterdienst erneuert, ändert oder ergänzt
+  await neu(s, orkan({ id: 7, alert_id: "erfunden-7", onset: iso(u + 7 * STD), expires: iso(u + 16 * STD) }), sturm({ id: 8 }));
+  p.eq("erneuert, etwas früher und länger: bleibt quittiert", await zeigt(s), [null, "2"]);
+  await neu(s, sturm({ id: 9 }), warnung(u, { id: 10, onset: iso(u + 9 * STD), expires: iso(u + 16 * STD) }));
+  p.eq("abgeschwächt (Orkanböen → Sturmböen): bleibt quittiert", await zeigt(s), [null, "2"]);
+  await neu(s, orkan(), sturm(), warnung(u, { id: 11, severity: "severe", event_de: "SCHWERES GEWITTER", headline_de: "Amtliche UNWETTERWARNUNG vor SCHWEREM GEWITTER", description_de: "Blitz und Hagel.", expires: iso(u + 3 * STD) }));
+  p.eq("etwas Neues (Gewitter): nur das steht als Band da, die Zahl bleibt", await zeigt(s), ["Amtliche UNWETTERWARNUNG vor SCHWEREM GEWITTER bis 13:30 · Blitz und Hagel.", "2"]);
+  await auf(s, "wetter");
+  p.eq("„Wetter“ mit einer neuen: alle drei, mit Haken für die neue", [await liste(s, "#wx-warn b"), await s.js(() => document.querySelector("#wx-warn .warn-ok").getAttribute("aria-label"))],
+    [["Amtliche UNWETTERWARNUNG vor SCHWEREM GEWITTER", ORKAN, STURM], "Warnung quittieren – danach nur noch auf „Wetter“"]);
+  await s.tippe("#wx-warn .warn-ok");
+  p.eq("Haken auf „Wetter“: Zahl 3, der Text bleibt, der Haken ist weg", [(await leiste(s))[0], await s.js(() => document.querySelectorAll("#wx-warn b").length), await s.sichtbar("#wx-warn .warn-ok")], ["3", 3, false]);
+  await auf(s, "start");
+  await neu(s, orkan({ severity: "extreme", event_de: "EXTREME ORKANBÖEN", headline_de: "Amtliche UNWETTERWARNUNG vor EXTREMEN ORKANBÖEN" }), sturm());
+  p.eq("schwerer als quittiert: wieder als Band, die andere bleibt quittiert", [(await zeigt(s))[0].startsWith("Amtliche UNWETTERWARNUNG vor EXTREMEN ORKANBÖEN"), (await zeigt(s))[1]], [true, "1"]);
+  await neu(s, orkan({ expires: iso(u + 24 * STD) }));
+  p.eq("deutlich länger als quittiert: wieder als Band, keine Zahl", [(await zeigt(s))[0].startsWith(ORKAN), (await zeigt(s))[1]], [true, null]);
+  await neu(s);
+  p.eq("aufgehoben: nichts mehr, keine Zahl", [await zeigt(s), await leiste(s)], [[null, null], [null, "Wetter"]]);
+  await s.zu();
+
+  // Hinweis unter der Uhr: orange Warnung und Glätte zusammen quittieren; nach dem Ende der Warnung verschwindet auch die Zahl
+  s = await mitWarnungen(p, [warnung(u, { expires: iso(u + 45 * MIN) })], { welt: { frost: true, warnungen: [warnung(u, { expires: iso(u + 45 * MIN) })] } });
+  p.eq("orange und Glätte: ein Hinweis mit „+1“", await zeigt(s), ["Amtliche WARNUNG vor STURMBÖEN bis 11:15 · +1", null]);
+  await s.tippe("#wx-hinweis .warn-ok");
+  p.eq("Hinweis quittiert: weg, rote 2", [await zeigt(s), await s.js(() => seite)], [[null, "2"], "start"]);
+  await s.zeit(50 * MIN);
+  p.eq("Warnung abgelaufen: nur noch die Glätte zählt", [await zeigt(s), (await leiste(s))[1]], [[null, "1"], "Wetter – eine quittierte Warnung gilt noch"]);
+  await s.zu();
+
+  // wofür eine Quittung gilt (ohne Zeitablauf gerechnet): [Name, Stufe, Beginn, Ende in Stunden ab jetzt] quittiert → dieselben Angaben später
+  s = await mitWarnungen(p, [orkan(), sturm(), warnung(u, { id: 3, event_de: "FROST", headline_de: "Amtliche WARNUNG vor FROST" })], { speicher: { warnOk: [null, 7, "x", { g: "wind" }, { g: "wind", k: "ORKANARTIGE BÖEN", s: 3, ab: 0, bis: null }, { g: "wind", k: "ORKANARTIGE BÖEN", s: 3, ab: 0, bis: u - MIN }] } });
+  p.eq("Unsinn und Abgelaufenes im Speicher: nichts ist quittiert; drei Warnungen: zwei ausführlich, die dritte mit Namen", [(await hinweise(s)).band.endsWith(" außerdem: " + STURM), (await leiste(s))[0]], [true, null]);
+  const gilt = await s.js(faelle => faelle.map(([a, b, spaeter = 0]) => { const t = Date.now(), x = ([name, stufe, von, bis]) => ({ name, g: warnGruppe(name), stufe, von: von == null ? null : t + von * 36e5, bis: bis == null ? null : t + bis * 36e5 });
+    return warnDeckt(warnQuittung(x(a), t), x(b), t + spaeter * 36e5); }), [
+    [["STURMBÖEN", 2, 0, 12], ["STURMBÖEN", 2, 0, 17]], [["STURMBÖEN", 2, 0, 12], ["STURMBÖEN", 2, 0, 19]], [["STURMBÖEN", 2, 10, 16], ["STURMBÖEN", 2, 6, 16]],       // Spielraum: halbe Dauer
+    [["GEWITTER", 2, 0, 1], ["GEWITTER", 2, 0, 2]], [["GEWITTER", 2, 0, 1], ["GEWITTER", 2, 3, 4]], [["FROST", 2, 0, 48], ["FROST", 2, 0, 55]],                         // mindestens 1, höchstens 6 Stunden
+    [["SCHWERES GEWITTER mit ORKANBÖEN", 3, 0, 2], ["STARKES GEWITTER", 2, 0, 2]], [["STARKES GEWITTER", 2, 0, 2], ["SCHWERES GEWITTER mit ORKANBÖEN", 3, 0, 2]],        // schwächer ja, schwerer nein
+    [["ORKANARTIGE BÖEN", 3, 0, 8], ["ORKANBÖEN", 3, 0, 8]], [["STURMBÖEN", 3, 0, 8], ["DAUERREGEN", 2, 0, 8]],                                                        // gleich schwer, anderer Name · andere Gruppe
+    [["Glätte möglich", 1, 2, null], ["Glätte möglich", 1, 9, null], 9], [["Glätte möglich", 1, 2, null], ["Glätte möglich", 1, 12.5, null], 12.5], [["NEBEL", 2, 0, null], ["NEBEL", 2, 0, null], 11], [["NEBEL", 2, 0, null], ["NEBEL", 2, 0, null], 13]]);   // ohne Ende: 12 Stunden
+  p.eq("Quittung gilt für: erneuert, etwas länger, schwächer – nicht für: viel länger, neuer Abend, schwerer, anderes; ohne Ende 12 h", gilt, [true, false, false, true, false, false, true, false, false, false, true, false, true, false]);
+  await s.zu();
+
+  // Handy: Haken neben dem Text, Zahl in der unteren Leiste, Hinweis mit „Rückgängig“ passt ins Bild
+  s = await p.seite({ breite: 375, hoehe: 667, beruehrung: true, welt: { warnungen: [orkan(), sturm()] } }); await s.zeit(6 * SEK);
+  const lage = w => s.js(w => { const r = document.querySelector(w).getBoundingClientRect(); return [r.width >= 44, r.height >= 44, r.left >= 0 && r.right <= innerWidth, document.documentElement.scrollWidth <= innerWidth]; }, w);
+  p.eq("Handy: Haken am Band groß genug und im Bild", await lage(HAKEN), [true, true, true, true]);
+  await s.tippe(HAKEN);
+  p.eq("Handy: quittiert, rote 2 in der Leiste, Rückmeldung höchstens zwei Zeilen und im Bild", [await zeigt(s), await s.js(() => { const r = document.querySelector("#toast").getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth, r.height < 70]; })], [[null, "2"], [true, true, true]]);
+  await s.zu();
+  s = await p.seite({ breite: 375, hoehe: 667, beruehrung: true, welt: { warnungen: [sturm()] } }); await s.zeit(6 * SEK);
+  p.eq("Handy: Haken am Hinweis groß genug und im Bild", await lage("#wx-hinweis .warn-ok"), [true, true, true, true]);
+  await s.tippe("#wx-hinweis .warn-ok"); p.eq("Handy: Hinweis quittiert", await zeigt(s), [null, "1"]);
   await s.zu();
 }
 
@@ -267,5 +352,6 @@ export default async function (p) {
   await anzeige(p);
   await kacheln(p);
   await warnungen(p);
+  await quittieren(p);
   await ausfall(p);
 }

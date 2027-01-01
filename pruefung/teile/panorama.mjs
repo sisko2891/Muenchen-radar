@@ -104,12 +104,23 @@ export default async function (p) {
     offen.splice(0).forEach(r => r()); await s.zu();
   }
 
-  // iPad als Web-App: Die Seite endet um die Höhe der Statusleiste zu früh – Stadt und Himmel reichen bis zum Rand des Bildschirms (820×1180, immer hochkant gemeldet)
+  // iPad als Web-App: Die Seite endet um die Höhe der Statusleiste zu früh, den Streifen darunter füllt iOS mit der Farbe der Seite – die Stadt läuft in
+  // ihn aus (Bildschirm 820×1180, immer hochkant gemeldet)
   const ALS_APP = `() => { Object.defineProperty(navigator, "standalone", { value: true }); Object.defineProperty(screen, "width", { value: 820 }); Object.defineProperty(screen, "height", { value: 1180 }); }`;
-  for (const [b, h, soll, was] of [[1180, 796, 24, "quer"], [820, 1156, 24, "hochkant"], [1180, 820, 0, "ohne Lücke"], [1180, 700, 0, "kleineres Fenster"]]) {
+  const auslauf = s => s.js(() => { const a = getComputedStyle(document.querySelector("#pano"), "::after"), f = getComputedStyle(document.documentElement).backgroundColor;
+    return a.content !== "none" && [parseFloat(a.height) >= 60, a.backgroundImage.startsWith("linear-gradient(rgba(9, 15, 30, 0), ") && a.backgroundImage.endsWith(`, ${f})`), document.querySelector("#pano").getBoundingClientRect().bottom - parseFloat(a.bottom) === innerHeight]; });
+  for (const [b, h, soll, was] of [[1180, 796, true, "quer"], [820, 1156, true, "hochkant"], [1180, 820, false, "ohne Lücke"], [1180, 700, false, "kleineres Fenster"]]) {
     s = await auf({ breite: b, hoehe: h, vorher: ALS_APP }); m = await lage(s);
-    p.eq(`Web-App ${was} (${b}×${h}): Stadt und Himmel ${soll} px weiter hinunter`, [m.tief, frei(m)], [soll, GUT]); await s.zu();
+    p.eq(`Web-App ${was} (${b}×${h}): Stadt läuft unten ${soll ? "" : "nicht "}in die Farbe der Seite aus`, [await auslauf(s), m.tief, frei(m)], [soll && [true, true, true], 0, GUT]);
+    if (was === "quer") {
+      zusatz = 0; m = await nochFrei(117); p.eq("Web-App, rechts wenig Platz: Stadt tiefer, der Auslauf endet weiter am Rand der Seite", [m.tief, await auslauf(s)], [40, [true, true, true]]);
+      await s.groesse(1180, 820); await ruhig(s); p.eq("Web-App, Streifen fällt weg: kein Auslauf mehr", await auslauf(s), false);
+      p.eq("Nachtanzeige: der Streifen ist schwarz wie sie, auf der Silvester-Bühne nicht", await s.js(() => { const r = document.documentElement, f = () => getComputedStyle(r).backgroundColor, l = []; for (const k of ["nacht", "fest"]) { r.classList.add(k); l.push(f()); } r.classList.remove("nacht", "fest"); return [...l, f()]; }),
+        ["rgb(0, 0, 0)", "rgb(9, 15, 30)", "rgb(9, 15, 30)"]);
+    }
+    await s.zu();
   }
+  s = await auf({ hoehe: 796 }); p.eq("im Browser (keine Web-App): kein Auslauf", await auslauf(s), false); await s.zu();
 
   // mit Räumen rechts, auch wenn sie erst nach dem Laden kommen
   const hz = heizung(["Wohnzimmer", "Küche", "Bad", "Arbeitszimmer", "Gästezimmer"].map((n, i) => raum(i + 1, n)));

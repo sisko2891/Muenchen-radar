@@ -102,6 +102,8 @@ export default async function (p) {
   p.eq("Störung: die Strahlen blinken, links und rechts im Wechsel", [await bewegt(s, ".blau path"),
     await s.js(() => [...document.querySelectorAll('#kz .kzg:not(.ab)[data-stelle="stoerung"] .blau path')].map(e => getComputedStyle(e).animationDelay))], [["kz-blau"], ["0s", "-0.45s"]]);
   p.wahr("Durchlauf bleibt schnell (kzBald.ms unter 40 ms)", (await s.js(() => window.kzBald.ms)) < 40);
+  await s.tippe("#warnung .warn-ok"); await neu(s);
+  p.eq("Warnung quittiert: kein Band, keine Störung mehr", [await s.sichtbar("#warnung"), /^stoerung/.test(await kz(s) || "")], [false, false]);
   await s.zu();
   // im Dezember: die Rundumleuchte ist sein eigener Kopfschmuck – keine Weihnachtsmütze darunter
   { const D = am(2026, 12, 9); s = await blick(mit({ uhr: D }, rot(D)));

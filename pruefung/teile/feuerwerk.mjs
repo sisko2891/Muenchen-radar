@@ -180,9 +180,13 @@ export default async function (p) {
     await x.js(() => document.querySelector("#probe").remove()); await x.zeit(11 * SEK); p.eq("… danach schon", await bild(x), BUEHNE);
     await x.zu();
 
-    const w = await buehne(am(19, 40), { welt: { warnungen: [{ id: 1, severity: "moderate", event_de: "GLÄTTE", headline_de: "Amtliche WARNUNG vor GLÄTTE", description_de: "Es wird glatt.", onset: new Date(am(18)).toISOString(), expires: new Date(am(22)).toISOString() }] } });
+    const warnt = { welt: { warnungen: [{ id: 1, severity: "moderate", event_de: "GLÄTTE", headline_de: "Amtliche WARNUNG vor GLÄTTE", description_de: "Es wird glatt.", onset: new Date(am(18)).toISOString(), expires: new Date(am(22)).toISOString() }] } };
+    const w = await buehne(am(19, 40), warnt);
     p.eq("Unwetterwarnung steht auch auf der Bühne", await w.js(() => document.querySelector("#nt-rows .nt-it").innerText.replace(/\s+/g, " ")), "Warnung Amtliche WARNUNG vor GLÄTTE bis 22:00");
     await w.zu();
+    const q = await buehne(am(19, 40), { ...warnt, speicher: { warnOk: [{ g: "glatt", k: "GLÄTTE", s: 2, ab: am(16), bis: am(24) }] } });
+    p.eq("… quittiert nicht mehr", [await bild(q), await q.js(() => /GLÄTTE/.test(document.querySelector("#nt-rows").innerText))], [BUEHNE, false]);
+    await q.zu();
   }
 
   // ---------- Handy ----------

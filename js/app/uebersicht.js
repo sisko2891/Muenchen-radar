@@ -159,25 +159,26 @@ function zlRand(e){
 // rückt erst die ganze Stadt samt Himmel tiefer (--tief, bis 40 px), dann werden die Kirchen kleiner – sie bleiben immer im Bild. Am Handy stehen sie fest
 // am Ende der Seite (index.html).
 const PANO_RECHTS=":scope>:not(.zuhause),.zuhause>*", PANO_TIEF=40;
-// iPad als Web-App: Die Seite endet dort um die Höhe der Statusleiste zu früh, darunter bleibt ein dunkler Streifen (Fehler in WebKit) – die Stadt reicht so weit hinunter
+// iPad als Web-App: Die Seite endet dort um die Höhe der Statusleiste zu früh. Den Streifen darunter füllt iOS mit der Farbe der Seite, zeichnen lässt sich
+// dort nichts (WebKit-Fehler 313800) – die Stadt läuft deshalb nach unten in diese Farbe aus (index.html, html.rand)
 function panoRand(){
-  if(!navigator.standalone)return 0;
+  if(!navigator.standalone)return false;
   const {width:b,height:h}=screen, px=(innerWidth>innerHeight?Math.min(b,h):Math.max(b,h))-innerHeight;   // screen gilt dort immer hochkant
-  return px>0&&px<=PANO_TIEF?px:0;
+  return px>0&&px<=PANO_TIEF;
 }
 function panoPassen(){
   const p=$("#pano"), re=$(".rechts"), zeigt=!HANDY.matches&&getComputedStyle(p).display!=="none";
   const unten=l=>Math.max(0,...[...l].map(e=>e.getBoundingClientRect()).filter(r=>r.height).map(r=>r.bottom+scrollY));
   const setze=(e,k,v)=>{const neu=e.style.getPropertyValue(k)!==v;if(neu)e.style.setProperty(k,v);return neu;};
   const tiefer=px=>{if(setze(document.documentElement,"--tief",px+"px"))katzinger();};   // hinter Katzinger liegt ein Stück desselben Himmels
+  document.documentElement.classList.toggle("rand",zeigt&&panoRand());
   if(!zeigt)tiefer(0);
   else{
-    const rand=panoRand();
     if(re.clientHeight){   // nur die Übersicht zeigt die Kirchen; ihr höchster Turm ist 232 px hoch
-      const frei=innerHeight-unten(re.querySelectorAll(PANO_RECHTS))-18, max=Math.min(1.25,re.clientWidth/330), tief=Math.round(Math.max(rand,Math.min(PANO_TIEF,.75*max*232-frei)));
+      const frei=innerHeight-unten(re.querySelectorAll(PANO_RECHTS))-18, max=Math.min(1.25,re.clientWidth/330), tief=Math.round(Math.max(0,Math.min(PANO_TIEF,.75*max*232-frei)));
       tiefer(tief);setze(p,"--st-r",Math.min(max,Math.max(.3,(frei+tief)/232)).toFixed(3));
     }
-    const l=(innerHeight+rand-unten($("#nav").querySelectorAll("a"))-14-95)/179;   // der Olympiaturm ragt 179 px über den Horizont, der 95 px über dem unteren Rand der Stadt liegt
+    const l=(innerHeight-unten($("#nav").querySelectorAll("a"))-14-95)/179;   // der Olympiaturm ragt 179 px über den Horizont, der 95 px über dem unteren Rand der Stadt liegt
     setze(p,"--st-o",l<.55?"0":Math.min(1.15,l).toFixed(3));   // hinter den Knöpfen ist kein Glas: ohne Platz bleibt er weg
   }
   svUebersicht();   // Silvester: Feuerwerk im Himmel unter den Kästen (app/silvester.js)
