@@ -265,6 +265,7 @@ Der Dienst `musik/` (Cloudflare, mit dem Licht-Passwort) fragt bei der Sonos-Clo
 2. „Key“ und „Secret“ der Integration als GitHub-Secrets `SONOS_KEY` und `SONOS_SECRET` hinterlegen (nie in den Chat, nie ins Projekt).
 3. Ablauf „Musik-Dienst veröffentlichen“ starten (braucht den schon veröffentlichten Licht-Dienst und die Cloudflare-Secrets; schreibt die Adresse nach `data/musik.json` und veröffentlicht die Seite neu).
 4. Auf der Seite unter „Freizeit“ → „Musik“ → „Mit Sonos verbinden“: Anmeldung bei Sonos, zustimmen, zurück zur Seite. Der Zugang liegt danach nur im Speicher des Dienstes bei Cloudflare. „Trennen“ löscht ihn dort wieder.
+5. Damit Änderungen sofort ankommen (Musik am Handy gestartet, neuer Titel, Lautstärke am Gerät): in derselben Integration als „Event Callback URL“ eintragen: `https://katzingers-musik.katzingers-castle.workers.dev/ereignis`. Ohne diese Adresse geht alles genauso, nur einige Sekunden später – die Seite fragt dann öfter nach.
 
 **Grenzen:** Titelbilder, die nur der Lautsprecher im Heimnetz ausliefert (manche Radiosender, eigene Musiksammlung), erreicht der Dienst nicht – dann steht ein Platzhalter da. Bremst Sonos die Abfragen, pausiert der Dienst (1 min, dann länger, höchstens 10 min). Spielen mehrere Gruppen, zeigt die Seite die zuerst gestartete (wechseln: „Räume“ → „anzeigen“).
 

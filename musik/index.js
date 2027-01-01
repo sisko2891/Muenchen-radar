@@ -1,17 +1,21 @@
 // Katzingers Castle – Musik (Sonos): was gerade läuft, für die Anzeige auf der Seite, dazu Pause / weiter / Lautstärke,
-// Zufall / Wiederholen / Spulen und Räume (wählen, zusammenschalten, Lautstärke je Raum).
+// Zufall / Wiederholen / Spulen und Räume (wählen, zusammenschalten, Lautstärke je Raum). Solange die Seite offen ist, hält sie eine
+// Verbindung (WebSocket) hierher: Ändert sich etwas, bekommt sie den neuen Stand sofort geschickt.
 // Eigener Cloudflare-Dienst; die Seite fragt ihn mit dem Licht-Passwort ab (Kopfzeile X-Castle-Pass). Das Passwort prüft der
 // Licht-Dienst selbst (Bindung LICHT an seinen Speicher-Dienst, Weg /check): LICHT_PASS liegt nur dort, Fehlversuche zählen
 // dort gemeinsam mit denen am Licht.
 // Der Sonos-Zugang entsteht über die Seite („Mit Sonos verbinden“ → Anmeldung bei Sonos → Rücksprung hierher) und liegt nur
 // im Speicher dieses Dienstes (Durable Object) – nie im Projekt, nie in Protokollen. Titel und Raumnamen werden nur
-// durchgereicht und nicht aufbewahrt. Kein Zeitgeber: Sonos wird nur gefragt, wenn die Seite fragt (Einzelheiten: kern.js).
+// durchgereicht und nicht aufbewahrt. Kein Zeitgeber: Sonos wird nur gefragt, wenn die Seite fragt – oder wenn Sonos selbst eine
+// Änderung meldet (POST /ereignis, gilt nur mit der Unterschrift von Sonos). Einzelheiten: kern.js.
 import { DurableObject } from "cloudflare:workers";
-import { Musik } from "./kern.js";
+import { Musik, ereignisLesen } from "./kern.js";
 
 const ORIGINS = ["https://sisko2891.github.io"];
 const MAX_KOERPER = 512;        // Obergrenze für den Körper einer Anfrage (Byte)
 const PASS_GUT_MS = 5 * 60e3;   // ein eben geprüftes Passwort gilt so lange ohne neue Rückfrage beim Licht-Dienst
+const KARTE_MS = 30e3;          // so lange gilt die einmalige Eintrittskarte für die Verbindung der Seite
+const HOERER_MAX = 12, HOERER_STILL_MS = 150e3;   // so viele Seiten zugleich; wer so lange nicht „ping“ sagt (alle 30 s), ist weg
 
 async function kurzLesen(req, max) {
   if (!req.body) return "";
@@ -90,6 +94,21 @@ export default {
         return page("Anmeldung abgelaufen", "Bitte auf der Seite erneut „Mit Sonos verbinden“ tippen.");
       return stub(env).fetch(req);
     }
+    // Ereignis von Sonos (README „Musik“): ohne Passwort, gilt nur mit richtiger Unterschrift – geprüft, bevor der Speicher-Dienst
+    // geweckt wird. Der Inhalt bleibt ungelesen (er ist nicht unterschrieben). GET: nur ein Lebenszeichen für die Anmeldung der Adresse.
+    if (url.pathname === "/ereignis" || url.pathname.startsWith("/ereignis/")) {
+      try { await req.body?.cancel(); } catch {}
+      if (req.method === "GET" || req.method === "HEAD") return new Response(null, { status: 200 });
+      const e = req.method === "POST" ? await ereignisLesen(req.headers, env) : null;
+      if (!e) return new Response(null, { status: 403 });
+      return stub(env).fetch("https://musik.intern/ereignis", { method: "POST", headers: { "X-Art": e.art, "X-Ziel": e.ziel } });
+    }
+    // Verbindung der Seite: Ein Browser kann dabei kein Passwort mitschicken – sie gilt nur von der Seite aus und mit der einmaligen
+    // Karte, die es kurz vorher gegen das Passwort gab (POST /live)
+    if (url.pathname === "/live" && (req.headers.get("Upgrade") || "").toLowerCase() === "websocket") {
+      if (!ORIGINS.includes(req.headers.get("Origin") || "") || !/^[0-9a-f-]{36}$/.test(url.searchParams.get("karte") || "")) return new Response(null, { status: 403 });
+      return stub(env).fetch(req);
+    }
     // Anfragen ganz ohne Passwort sofort abweisen – sie wecken keinen Speicher-Dienst
     if (!req.headers.get("X-Castle-Pass")) return json(req, 401, { error: "Passwort fehlt" });
     const roh = req.method === "POST" ? req.headers.get("Content-Length") : null;
@@ -103,15 +122,52 @@ export default {
 export class MusikState extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.k = new Musik({ speicher: ctx.storage, env });
+    this.karten = new Map();
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));   // beantwortet Cloudflare selbst, der Dienst schläft dabei weiter
+    this.k = new Musik({ speicher: ctx.storage, env, bis: p => ctx.waitUntil(p), hoerer: {
+      zahl: () => this.hoerer().length,
+      senden: t => { for (const w of this.hoerer()) try { w.send(t); } catch {} },
+    } });
   }
-  // erreichbar nur über fetch() oben – das Passwort ist dort schon geprüft (Ausnahme: /callback, siehe dort)
+  // Seiten mit lebender Verbindung (ein Tablet, dem das WLAN wegbrach, meldet sich nicht ab – sein „ping“ bleibt aus)
+  hoerer() {
+    const now = Date.now();
+    return this.ctx.getWebSockets().filter(w => now - Math.max(this.ctx.getWebSocketAutoResponseTimestamp(w)?.getTime() || 0, w.deserializeAttachment()?.seit || 0) < HOERER_STILL_MS);
+  }
+  karte() {
+    const now = Date.now(), k = crypto.randomUUID();
+    for (const [x, bis] of this.karten) if (bis < now) this.karten.delete(x);
+    this.karten.set(k, now + KARTE_MS);
+    return { karte: k };
+  }
+  verbindung(karte) {
+    const bis = this.karten.get(karte) || 0;
+    this.karten.delete(karte);
+    if (bis < Date.now()) return new Response(null, { status: 403 });
+    const da = new Set(this.hoerer());
+    for (const w of this.ctx.getWebSockets()) if (!da.has(w)) try { w.close(1001, "still"); } catch {}
+    if (da.size >= HOERER_MAX) return new Response(null, { status: 429 });
+    const [seite, hier] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(hier);
+    hier.serializeAttachment({ seit: Date.now() });
+    return new Response(null, { status: 101, webSocket: seite });
+  }
+  webSocketMessage() {}   // die Seite hört nur zu (Befehle kommen über POST /befehl)
+  webSocketClose(w, code) { try { w.close(code >= 3000 && code < 5000 ? code : 1000, ""); } catch {} }
+  webSocketError() {}
+  // erreichbar nur über fetch() oben – das Passwort ist dort schon geprüft (Ausnahmen: /callback, /ereignis, Verbindung /live, siehe dort)
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname === "/callback") {
       try { const [t, x] = await this.k.rueck(url); return page(t, x); }
       catch { return page("Verbindung fehlgeschlagen", "Bitte später noch einmal versuchen."); }
     }
+    if (url.pathname === "/ereignis") {   // sofort antworten (Sonos wartet höchstens 1 s), nachgesehen wird danach. 410: Abo fallen lassen
+      let gut = true;
+      try { gut = await this.k.ereignis(req.headers.get("X-Art") || "", req.headers.get("X-Ziel") || ""); } catch {}
+      return new Response(null, { status: gut ? 200 : 410 });
+    }
+    if (url.pathname === "/live" && req.method === "GET") return this.verbindung(url.searchParams.get("karte") || "");
     try {
       let roh = null;
       if (req.method === "POST") {
@@ -125,6 +181,7 @@ export class MusikState extends DurableObject {
         case "/status": return json(req, 200, await this.k.status());
         case "/raeume": return json(req, 200, await this.k.raeume());
         case "/befehl": return json(req, 200, await nurPost(() => this.k.befehl(body)));
+        case "/live": return json(req, 200, await nurPost(async () => { await this.k.zuhoeren(body.neu === true); return this.karte(); }));
         case "/verbinden": return json(req, 200, await nurPost(() => this.k.verbinden(url.origin)));
         case "/trennen": return json(req, 200, await nurPost(() => this.k.trennen()));
         case "/bild": {

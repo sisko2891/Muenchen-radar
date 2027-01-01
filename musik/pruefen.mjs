@@ -1,5 +1,7 @@
 // Prüfung des Musik-Dienstes ohne Netz: Sonos ist nachgestellt, alle Daten sind erfunden.  Aufruf:  node musik/pruefen.mjs
-import { Musik, SONOS_LOGIN, SONOS_API, text, zustand, bildAdresse, kennung, titelAus } from "./kern.js";
+import { createHash } from "node:crypto";
+import { register } from "node:module";
+import { Musik, SONOS_LOGIN, SONOS_API, text, zustand, bildAdresse, kennung, titelAus, lautZiel, ereignisLesen } from "./kern.js";
 
 let ok = 0, fehl = 0;
 const eq = (name, ist, soll) => {
@@ -32,14 +34,17 @@ eq("Kennung stabil", kennung("abc") === kennung("abc") && kennung("abc") !== ken
 const META = {
   container: { name: "Atlas der Nächte", type: "album", service: { name: "Musikdienst" } },
   currentItem: { track: { type: "track", name: "Nordlicht über Aubing", imageUrl: "https://bilder.example.com/cover1.jpg", album: { name: "Atlas der Nächte" }, artist: { name: "Die Kartografen" }, service: { name: "Musikdienst" }, durationMillis: 221000 } },
-  nextItem: { track: { name: "Gleis ohne Ende", artist: { name: "Die Kartografen" } } },
+  nextItem: { track: { name: "Gleis ohne Ende", imageUrl: "https://bilder.example.com/cover2.jpg", artist: { name: "Die Kartografen" } } },
 };
-eq("Titel Musik", titelAus(META), { art: "musik", titel: "Nordlicht über Aubing", von: "Die Kartografen", album: "Atlas der Nächte", dienst: "Musikdienst", dauer: 221000, bildUrl: "https://bilder.example.com/cover1.jpg", naechstes: { titel: "Gleis ohne Ende", von: "Die Kartografen" } });
+eq("Titel Musik", titelAus(META), { art: "musik", titel: "Nordlicht über Aubing", von: "Die Kartografen", album: "Atlas der Nächte", dienst: "Musikdienst", dauer: 221000, bildUrl: "https://bilder.example.com/cover1.jpg", naechstes: { titel: "Gleis ohne Ende", von: "Die Kartografen", bildUrl: "https://bilder.example.com/cover2.jpg" } });
 const RADIO = { container: { name: "Radio Beispiel", type: "station.broadcast", imageUrl: "http://192.168.1.20:1400/getaa?x" }, streamInfo: "Die Kartografen - Nordlicht", currentItem: { track: { type: "track" } } };
 eq("Titel Radio", titelAus(RADIO), { art: "radio", titel: "Die Kartografen - Nordlicht", von: "Radio Beispiel", album: "", dienst: "", dauer: 0, bildUrl: "", naechstes: null });
 eq("Titel Fernsehton", titelAus({ container: { name: "TV Audio", type: "linein.homeTheater.hdmi" } }).art, "tv");
 eq("Titel Eingang", titelAus({ container: { type: "linein" } }), { art: "eingang", titel: "Eingang", von: "", album: "", dienst: "", dauer: 0, bildUrl: "", naechstes: null });
 eq("Titel leer", titelAus(null).titel, "");
+eq("Lautstärke: um", [lautZiel({ um: 3 }, 20), lautZiel({ um: -5 }, 2), lautZiel({ um: 20 }, 95), lautZiel({ um: -60 }, 80)], [23, 0, 100, 20]);
+eq("Lautstärke: auf einen Wert, hinauf höchstens 20 je Befehl", [lautZiel({ auf: 30 }, 20), lautZiel({ auf: 90 }, 20), lautZiel({ auf: 0 }, 70), lautZiel({ auf: 100 }, 85)], [30, 40, 0, 100]);
+for (const b of [{}, { um: 21 }, { um: -101 }, { um: 0 }, { um: 1.5 }, { um: "3" }, { um: null }, { auf: -1 }, { auf: 101 }, { auf: 5.5 }, { auf: "7" }, { auf: 20, um: 3 }]) await wirft("Lautstärke ungültig " + JSON.stringify(b), async () => lautZiel(b, 20), 400);
 
 // ---------- nachgestelltes Sonos
 function welt() {
@@ -54,7 +59,7 @@ function welt() {
     lage: { "G1:1": { playbackState: "PLAYBACK_STATE_IDLE", positionMillis: 0, playModes: { repeat: false, repeatOne: false, shuffle: false, crossfade: false }, availablePlaybackActions: { canPause: true, canSkip: true, canSkipToPrevious: true, canSeek: true, canShuffle: true, canRepeat: true } } },
     meta: { "G1:1": META, "G2:1": RADIO },
     laut: { "G1:1": { volume: 24, muted: false, fixed: false }, "G2:1": { volume: 10, muted: false, fixed: false } },
-    befehle: [], bild: { status: 200, art: "image/jpeg", daten: new Uint8Array([255, 216, 255, 1, 2, 3]) },
+    befehle: [], adresse: false, abos: [], hoerer: 0, post: [], gewartet: [], zufall: 1, bild: { status: 200, art: "image/jpeg", daten: new Uint8Array([255, 216, 255, 1, 2, 3]) },
   };
   const antwort = (status, body, kopf = {}) => new Response(body === undefined ? null : typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...kopf } });
   w.hole = async (u, o = {}) => {
@@ -75,6 +80,11 @@ function welt() {
       if (!w.gueltig.has(String(o.headers.Authorization).replace(/^Bearer /, ""))) return antwort(401, {});
       const pf = decodeURIComponent(url.pathname.slice("/control/api/v1".length));
       let x;
+      if (m === "POST" && pf.endsWith("/subscription")) {   // ohne hinterlegte Adresse lehnt Sonos ab; sonst Antwort ohne Inhalt
+        if (!w.adresse) return antwort(403, { errorCode: "ERROR_NOT_AUTHORIZED" });
+        if (w.aboNein && pf.includes(w.aboNein)) return antwort(400, { errorCode: "ERROR_UNSUPPORTED_COMMAND" });
+        w.abos.push(pf.replace(/\/subscription$/, "")); return new Response(null, { status: 200 });
+      }
       if (pf === "/households") return antwort(200, { households: w.haushalte });
       if ((x = pf.match(/^\/households\/([^/]+)\/groups$/))) return x[1] === "Sonos_H1" ? antwort(200, { groups: w.gruppen, players: w.spieler }) : antwort(404, { errorCode: "ERROR_RESOURCE_GONE" });
       if ((x = pf.match(/^\/players\/([^/]+)\/playerVolume$/))) {
@@ -139,8 +149,10 @@ function welt() {
     w.lage[g] = { ...(w.lage[g] || { availablePlaybackActions: {}, playModes: {} }), playbackState: "PLAYBACK_STATE_" + z, positionMillis: pos ?? w.lage[g]?.positionMillis ?? 0 };
   };
   const sp = { get: async k => (w.speicher.has(k) ? structuredClone(w.speicher.get(k)) : undefined), put: async (k, v) => { w.speicher.set(k, structuredClone(v)); }, delete: async k => w.speicher.delete(k) };
-  w.neu = (env = { SONOS_KEY: "schluessel", SONOS_SECRET: "geheim" }) => new Musik({ speicher: sp, env, hole: w.hole, jetzt: () => w.uhr, warte: async () => {} });
+  w.neu = (env = { SONOS_KEY: "schluessel", SONOS_SECRET: "geheim" }) => new Musik({ speicher: sp, env, hole: w.hole, jetzt: () => w.uhr, warte: ms => { w.gewartet.push(ms); return new Promise(r => setImmediate(r)); }, zufall: () => w.zufall,
+    hoerer: { zahl: () => w.hoerer, senden: x => w.post.push(JSON.parse(x)) } });
   w.k = w.neu();
+  w.still = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };   // bis die Nacharbeit (Räume, Abos, Verteilen) fertig ist
   w.seit = () => { const n = w.anfragen.length; return () => w.anfragen.slice(n).map(a => decodeURIComponent(a.replace(SONOS_API, "").replace("https://api.sonos.com", ""))); };
   return w;
 }
@@ -186,7 +198,8 @@ async function verbunden() {
 {
   const w = await verbunden();
   let n = w.seit();
-  eq("Ruhe", await w.k.status(), { verbunden: true, zustand: "aus", jetzt: w.uhr });
+  const raeume = (lage, laut = [null, null, null], stumm = false) => [{ id: "P1", name: "Wohnzimmer", dabei: true, lage, laut: laut[0], stumm: false }, { id: "P2", name: "Küche", dabei: false, lage: "aus", laut: laut[1], stumm: false }, { id: "P3", name: "Bad", dabei: false, lage: "weg", laut: laut[2], stumm }];
+  eq("Ruhe", await w.k.status(), { verbunden: true, zustand: "aus", jetzt: w.uhr, ziel: "Wohnzimmer", laeuft: false, raeume: raeume("aus") });
   eq("Ruhe: nur die Gruppenliste", n(), ["GET /households/Sonos_H1/groups"]);
   n = w.seit(); w.uhr += 3000; await w.k.status();
   eq("Ruhe: nach 3 s keine neue Anfrage", n(), []);
@@ -196,9 +209,12 @@ async function verbunden() {
   w.spiel("G1:1", "PLAYING", 84000); w.uhr += 9000; n = w.seit();
   const t0 = w.uhr, s = await w.k.status();
   eq("Start", s, { verbunden: true, zustand: "spielt", jetzt: t0, seit: t0, zuletzt: t0, raum: "Wohnzimmer", art: "musik", titel: "Nordlicht über Aubing", von: "Die Kartografen", album: "Atlas der Nächte", dienst: "Musikdienst",
-    dauer: 221000, pos: 84000, posZeit: t0, laut: 24, stumm: false, kann: { pause: true, weiter: true, zurueck: true, laut: true, spulen: true, zufall: true, wieder: true }, zufall: false, wieder: "aus", bild: kennung("https://bilder.example.com/cover1.jpg"), naechstes: { titel: "Gleis ohne Ende", von: "Die Kartografen" } });
-  eq("Start: Liste + drei Einzelheiten", n().sort(), ["GET /groups/G1:1/groupVolume", "GET /groups/G1:1/playback", "GET /groups/G1:1/playbackMetadata", "GET /households/Sonos_H1/groups"]);
-  eq("Sitzung gespeichert", w.speicher.get("sitzung"), { seit: t0, zuletzt: t0, gid: "G1:1" });
+    dauer: 221000, pos: 84000, posZeit: t0, laut: 24, stumm: false, kann: { pause: true, weiter: true, zurueck: true, laut: true, spulen: true, zufall: true, wieder: true }, zufall: false, wieder: "aus", bild: kennung("https://bilder.example.com/cover1.jpg"), naechstes: { titel: "Gleis ohne Ende", von: "Die Kartografen", bild: kennung("https://bilder.example.com/cover2.jpg") },
+    ziel: "Wohnzimmer", laeuft: true, raeume: raeume("spielt") });
+  await w.still();
+  eq("Start: Liste + drei Einzelheiten, danach die Räume", n().sort(), ["GET /groups/G1:1/groupVolume", "GET /groups/G1:1/playback", "GET /groups/G1:1/playbackMetadata", "GET /households/Sonos_H1/groups", "GET /players/P1/playerVolume", "GET /players/P2/playerVolume", "GET /players/P3/playerVolume"]);
+  eq("Räume: Lautstärke in der nächsten Antwort", (await w.k.status()).raeume, raeume("spielt", [24, 10, 15], true));
+  eq("Sitzung gespeichert", w.speicher.get("sitzung"), { seit: t0, zuletzt: t0, gid: "G1:1", lief: true });
   eq("Antwort ohne Bild-Adresse", JSON.stringify(s).includes("example.com"), false);
   n = w.seit(); w.uhr += 2000; await w.k.status();
   eq("Spielen: nach 2 s nichts Neues", n(), []);
@@ -206,7 +222,7 @@ async function verbunden() {
   eq("Spielen: nach 5 s Position neu", (await w.k.status()).pos, 89000);
   eq("Spielen: nur der Zustand", n(), ["GET /groups/G1:1/playback"]);
   w.uhr += 11000; n = w.seit(); await w.k.status();
-  eq("Spielen: nach 16 s auch Titelangaben", n().sort(), ["GET /groups/G1:1/playback", "GET /groups/G1:1/playbackMetadata"]);
+  eq("Spielen: nach 16 s auch Titelangaben und Lautstärke", n().sort(), ["GET /groups/G1:1/groupVolume", "GET /groups/G1:1/playback", "GET /groups/G1:1/playbackMetadata"]);
   // Titel laut Uhr zu Ende → Titelangaben sofort neu
   w.lage["G1:1"].positionMillis = 219000; w.uhr += 5000; await w.k.status();
   w.meta["G1:1"] = { ...META, currentItem: { track: { ...META.currentItem.track, name: "Gleis ohne Ende", durationMillis: 180000 } }, nextItem: null };
@@ -215,17 +231,17 @@ async function verbunden() {
   eq("Titelwechsel", [s2.titel, s2.dauer, s2.pos, s2.naechstes, s2.seit], ["Gleis ohne Ende", 180000, 2000, null, t0]);
   eq("Titelwechsel: Angaben vor Ablauf der 15 s geholt", n().includes("GET /groups/G1:1/playbackMetadata"), true);
 
-  // Pause: sofort erkannt, Kachel bleibt 10 min, „seit“ bleibt bei kurzer Unterbrechung
-  w.spiel("G1:1", "PAUSED"); w.uhr += 5000; const tp = w.uhr - 5000;
+  // Pause: sofort erkannt, bleibt 12 h abrufbar, „seit“ bleibt bei kurzer Unterbrechung
+  w.spiel("G1:1", "PAUSED"); w.uhr += 5000;
   const s3 = await w.k.status();
-  eq("Pause", [s3.zustand, s3.titel, s3.seit, s3.zuletzt], ["pause", "Gleis ohne Ende", t0, tp]);
+  eq("Pause", [s3.zustand, s3.titel, s3.seit, s3.zuletzt], ["pause", "Gleis ohne Ende", t0, w.uhr]);
   w.spiel("G1:1", "PLAYING"); w.uhr += 20000;
   eq("weiter nach 25 s: gleiche Sitzung", (await w.k.status()).seit, t0);
   w.spiel("G1:1", "PAUSED"); w.uhr += 5000; await w.k.status();
-  w.uhr += 9 * 60e3;
-  eq("Pause nach 9 min noch gezeigt", (await w.k.status()).zustand, "pause");
-  w.uhr += 2 * 60e3;
-  eq("Pause nach 11 min: aus", await w.k.status(), { verbunden: true, zustand: "aus", jetzt: w.uhr });
+  const tp = w.uhr; w.uhr += 11 * 3600e3; const s3b = await w.k.status();
+  eq("Pause nach 11 h noch abrufbar, mit der Zeit des letzten Spielens", [s3b.zustand, s3b.titel, s3b.zuletzt], ["pause", "Gleis ohne Ende", tp]);
+  w.uhr += 2 * 3600e3;
+  eq("Pause nach 13 h: aus", (await w.k.status()).zustand, "aus");
   w.spiel("G1:1", "PLAYING"); w.uhr += 10000;
   const s4 = await w.k.status();
   eq("Neustart nach langer Pause: neue Sitzung", [s4.zustand, s4.seit], ["spielt", w.uhr]);
@@ -237,7 +253,40 @@ async function verbunden() {
   w.spiel("G1:1", "PAUSED"); w.uhr += 5000; await w.k.status();
   w.k = w.neu(); w.uhr += 30000;
   const s5 = await w.k.status();
-  eq("nach Neustart in der Pause: Titel wieder da", [s5.zustand, s5.titel], ["pause", "Gleis ohne Ende"]);
+  eq("nach Neustart in der Pause: Titel wieder da, Lautstärke bedienbar", [s5.zustand, s5.titel, s5.kann.laut], ["pause", "Gleis ohne Ende", true]);
+}
+
+// ---------- „seit“ über Lücken ohne Nachsehen hinweg (Seite zu, Nachtanzeige fragt nur alle 5 min)
+{
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING"); w.uhr += 10000;
+  const t0 = (await w.k.status()).seit;
+  w.uhr += 5 * 60e3; eq("5 min nicht nachgesehen, spielt noch: gleiches Hören", (await w.k.status()).seit, t0);
+  w.uhr += 7 * 60e3; const t1 = (await w.k.status()).seit;
+  eq("7 min nicht nachgesehen: neuer Start", t1, w.uhr);
+  w.spiel("G1:1", "PAUSED"); w.uhr += 5000; await w.k.status(); w.uhr += 50000; w.spiel("G1:1", "PLAYING");
+  eq("50 s Pause: gleiches Hören", (await w.k.status()).seit, t1);
+  w.spiel("G1:1", "PAUSED"); w.uhr += 5000; await w.k.status(); w.uhr += 70000; w.spiel("G1:1", "PLAYING");
+  eq("70 s Pause: neuer Start", (await w.k.status()).seit, w.uhr);
+  w.spiel("G1:1", "PAUSED"); w.uhr += 2 * 3600e3; const s = await w.k.status();
+  eq("Pause erst nach 2 h bemerkt: als Ende gilt das letzte Nachsehen", [s.zustand, s.zuletzt], ["pause", w.uhr - 2 * 3600e3]);
+}
+
+// ---------- Titelwechsel vor der Zeit (am Handy weitergetippt): Die Stelle springt – Titelangaben gleich mit
+{
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING", 60000); w.uhr += 10000; await w.k.status(); await w.still();
+  const ANDERER = { ...META, currentItem: { track: { ...META.currentItem.track, name: "Gleis ohne Ende", durationMillis: 180000 } }, nextItem: null };
+  w.meta["G1:1"] = ANDERER; w.lage["G1:1"].positionMillis = 1000; w.uhr += 5000; let n = w.seit();
+  eq("Stelle springt: neuer Titel nach 5 s", (await w.k.status()).titel, "Gleis ohne Ende");
+  eq("… mit einer Anfrage mehr", n(), ["GET /groups/G1:1/playback", "GET /groups/G1:1/playbackMetadata"]);
+  // Sonos nennt beim ersten Mal noch den alten Titel: beim nächsten Abruf noch einmal
+  w.lage["G1:1"].positionMillis = 500; w.uhr += 5000; await w.k.status();
+  w.meta["G1:1"] = META; w.lage["G1:1"].positionMillis = 5500; w.uhr += 5000; n = w.seit();
+  eq("alter Titel trotz Sprung: beim nächsten Abruf der neue", [(await w.k.status()).titel, n().length], ["Nordlicht über Aubing", 2]);
+  w.lage["G1:1"].positionMillis = 10500; w.uhr += 5000; n = w.seit(); await w.k.status();
+  eq("… danach wieder nur der Zustand", n().filter(a => a.endsWith("playbackMetadata")), []);
+  // Radio nennt keine Stelle (immer 0): kein „Sprung“, Titelangaben nur im üblichen Takt
+  const r = await verbunden(); r.spiel("G2:1", "PLAYING", 0); r.uhr += 10000; await r.k.status(); await r.still(); r.uhr += 5000; n = r.seit(); await r.k.status(); r.uhr += 5000; await r.k.status();
+  eq("Radio: keine zusätzlichen Anfragen", n().filter(a => a.endsWith("playbackMetadata")), []);
 }
 
 // ---------- zwei Räume, Gruppenwechsel, Fernsehton, Radio
@@ -312,12 +361,28 @@ async function verbunden() {
   eq("lauter", [w.befehle.at(-1), s.laut], ["laut 27", 27]);
   s = await w.k.befehl({ was: "laut", um: -5 });
   eq("leiser", [w.befehle.at(-1), s.laut], ["laut 22", 22]);
-  for (const um of [6, -6, 0, 1.5, "3", null, 100]) await wirft("Lautstärke nur in kleinen Schritten: " + um, () => w.k.befehl({ was: "laut", um }), 400);
+  for (const um of [21, -101, 0, 1.5, "3", null]) await wirft("Lautstärke: ungültig " + um, () => w.k.befehl({ was: "laut", um }), 400);
   eq("kein Sprung ausgeführt", w.laut["G1:1"].volume, 22);
-  w.laut["G1:1"].volume = 99; s = await w.k.befehl({ was: "laut", um: 5 }); eq("oben begrenzt", s.laut, 100);
-  w.laut["G1:1"].volume = 2; s = await w.k.befehl({ was: "laut", um: -5 }); eq("unten begrenzt", s.laut, 0);
-  w.laut["G1:1"] = { volume: 10, muted: true, fixed: false }; await w.k.befehl({ was: "laut", um: 2 });
+  s = await w.k.befehl({ was: "laut", auf: 80 });
+  eq("auf 80: in einem Befehl höchstens 20 hinauf", [w.befehle.at(-1), s.laut], ["laut 42", 42]);
+  s = await w.k.befehl({ was: "laut", auf: 80 }); s = await w.k.befehl({ was: "laut", auf: 80 });
+  eq("auf 80: nach drei Befehlen da", s.laut, 80);
+  s = await w.k.befehl({ was: "laut", auf: 15 });
+  eq("auf 15: hinunter ohne Grenze", s.laut, 15);
+  await w.still(); let n = w.seit();
+  for (const auf of [16, 17, 18, 19]) await w.k.befehl({ was: "laut", auf });
+  eq("beim Wischen: eine Anfrage je Wert, ohne vorher nachzufragen", n().filter(a => a.startsWith("POST")).length, 4);
+  await w.still(); n = w.seit(); w.uhr += 3500; await w.k.befehl({ was: "laut", auf: 19 });
+  eq("nach 3,5 s wird vorher nachgesehen; gleicher Wert: kein Befehl", n().slice(0, 1).concat(n().filter(a => a.startsWith("POST"))), ["GET /groups/G1:1/groupVolume"]);
+  await w.still();
+  w.laut["G1:1"].volume = 99; w.uhr += 4000; s = await w.k.befehl({ was: "laut", um: 5 }); eq("oben begrenzt", s.laut, 100);
+  w.laut["G1:1"].volume = 2; w.uhr += 4000; s = await w.k.befehl({ was: "laut", um: -5 }); eq("unten begrenzt", s.laut, 0);
+  w.laut["G1:1"] = { volume: 10, muted: true, fixed: false }; w.uhr += 4000; await w.k.befehl({ was: "laut", um: 2 });
   eq("lauter hebt stumm auf", w.befehle.slice(-2), ["laut 12", "stumm false"]);
+  // mehrere Titel auf einmal (schnelle Tipps, gebündelt)
+  let vor = w.befehle.length; await w.k.befehl({ was: "weiter", n: 3 });
+  eq("drei Titel weiter", w.befehle.slice(vor), ["skipToNextTrack", "skipToNextTrack", "skipToNextTrack"]);
+  for (const n of [0, 11, 1.5, "2", null]) await wirft("Titel weiter: ungültige Zahl " + n, () => w.k.befehl({ was: "weiter", n }), 400);
   // Gruppe inzwischen umgebaut
   w.gruppen = [{ id: "G1:9", name: "Wohnzimmer", playbackState: "PLAYBACK_STATE_PLAYING" }];
   await wirft("Befehl an verschwundene Gruppe", () => w.k.befehl({ was: "pause" }), 409);
@@ -446,7 +511,7 @@ async function verbunden() {
 {
   const w = await verbunden();
   let n = w.seit(), r = await w.k.raeume();
-  eq("Räume in Ruhe", r, { ziel: "Wohnzimmer", laeuft: false, raeume: [
+  eq("Räume in Ruhe", r, { verbunden: true, zustand: "aus", jetzt: w.uhr, ziel: "Wohnzimmer", laeuft: false, raeume: [
     { id: "P1", name: "Wohnzimmer", dabei: true, lage: "aus", laut: 24, stumm: false }, { id: "P2", name: "Küche", dabei: false, lage: "aus", laut: 10, stumm: false }, { id: "P3", name: "Bad", dabei: false, lage: "weg", laut: 15, stumm: true }] });
   eq("Räume: Liste + Lautstärke je Raum", n().sort(), ["GET /households/Sonos_H1/groups", "GET /players/P1/playerVolume", "GET /players/P2/playerVolume", "GET /players/P3/playerVolume"]);
   n = w.seit(); w.uhr += 2000; await w.k.raeume();
@@ -458,9 +523,13 @@ async function verbunden() {
   eq("Raum lauter", [w.befehle.at(-1), r.raeume[1].laut], ["raum P2 13", 13]);
   r = await w.k.befehl({ was: "raumLaut", raum: "P3", um: 2 });
   eq("Raum lauter hebt stumm auf", [w.befehle.at(-1), r.raeume[2].laut, r.raeume[2].stumm], ["raum P3 17 stumm false", 17, false]);
-  for (const um of [6, 0, "2", null]) await wirft("Raum: nur kleine Schritte " + um, () => w.k.befehl({ was: "raumLaut", raum: "P1", um }), 400);
+  for (const um of [21, 0, "2", null]) await wirft("Raum: Lautstärke ungültig " + um, () => w.k.befehl({ was: "raumLaut", raum: "P1", um }), 400);
+  r = await w.k.befehl({ was: "raumLaut", raum: "P2", auf: 60 });
+  eq("Raum auf 60: höchstens 20 je Befehl", [w.befehle.at(-1), r.raeume[1].laut], ["raum P2 33", 33]);
+  r = await w.k.befehl({ was: "raumLaut", raum: "P2", auf: 13 });
+  eq("Raum auf 13", [w.befehle.at(-1), r.raeume[1].laut], ["raum P2 13", 13]);
   for (const raum of ["P9", "", null, 5, "../groups/G1:1"]) await wirft("Raum unbekannt: " + raum, () => w.k.befehl({ was: "raumLaut", raum, um: 1 }), 400);
-  w.rlaut.P1.fixed = true;
+  w.rlaut.P1.fixed = true; w.uhr += 4000;
   await wirft("Raum mit fester Lautstärke", () => w.k.befehl({ was: "raumLaut", raum: "P1", um: 1 }), 409);
   w.uhr += 9000; r = await w.k.raeume();
   eq("feste Lautstärke: ohne Wert", r.raeume[0].laut, null);
@@ -555,6 +624,260 @@ async function verbunden() {
   w.uhr += 10000; const n = w.seit(); await w.k.status();
   eq("401 mit altem Schlüssel: der neue bleibt liegen", w.speicher.get("access")?.t, "neu-1");
   eq("… und es gab keine neue Anmeldung", n().filter(a => /login/.test(a)), []);
+}
+
+// ---------- Ereignisse: Unterschrift
+const unterschrift = (k, schluessel = "schluessel", geheim = "geheim") => createHash("sha256").update(k.join("") + schluessel + geheim).digest("base64url");
+const meldung = (art, ziel, o = {}) => {
+  const k = [o.nr || "1234", art, o.typ || art, o.zielArt || (art === "playerVolume" ? "playerId" : art === "groups" ? "householdId" : "groupId"), ziel];
+  return new Headers({ "X-Sonos-Event-Seq-Id": k[0], "X-Sonos-Namespace": k[1], "X-Sonos-Type": k[2], "X-Sonos-Target-Type": k[3], "X-Sonos-Target-Value": k[4], "X-Sonos-Household-Id": "Sonos_H1", "X-Sonos-Event-Signature": o.sig ?? unterschrift(k) });
+};
+{
+  const env = { SONOS_KEY: "schluessel", SONOS_SECRET: "geheim" };
+  eq("Unterschrift: unabhängig gerechneter Wert", await ereignisLesen(meldung("groupVolume", "G1:1", { sig: "RrUFCN-58p29WNg_AZvFIKNX7ydqZ3k-MbOUOJ-nBSo" }), env), { art: "groupVolume", ziel: "G1:1" });
+  eq("Unterschrift mit Auffüllzeichen gilt auch", await ereignisLesen(meldung("groupVolume", "G1:1", { sig: "RrUFCN-58p29WNg_AZvFIKNX7ydqZ3k-MbOUOJ-nBSo=" }), env), { art: "groupVolume", ziel: "G1:1" });
+  for (const art of ["groups", "global", "playback", "playbackMetadata", "playerVolume"]) eq("Ereignis " + art, await ereignisLesen(meldung(art, "Z9"), env), { art, ziel: "Z9" });
+  const nein = async (name, h, e = env) => eq("abgelehnt: " + name, await ereignisLesen(h, e), null);
+  await nein("falsche Unterschrift", meldung("playback", "G1:1", { sig: unterschrift(["1234", "playback", "playback", "groupId", "G1:1"], "schluessel", "anderes") }));
+  await nein("ohne Unterschrift", meldung("playback", "G1:1", { sig: "" }));
+  await nein("zu kurze Unterschrift", meldung("playback", "G1:1", { sig: "abc" }));
+  const h = meldung("playback", "G1:1"); h.set("X-Sonos-Target-Value", "G2:1"); await nein("Ziel nachträglich geändert", h);
+  const h2 = meldung("playback", "G1:1"); h2.set("X-Sonos-Event-Seq-Id", "1235"); await nein("Nummer nachträglich geändert", h2);
+  await nein("unbekannte Art", meldung("favorites", "Sonos_H1"));
+  await nein("ohne Ziel", meldung("playback", ""));
+  await nein("überlange Angabe", meldung("playback", "G".repeat(300)));
+  await nein("ohne Zugangsdaten im Dienst", meldung("playback", "G1:1", { sig: unterschrift(["1234", "playback", "playback", "groupId", "G1:1"], "", "") }), {});
+  await nein("leere Kopfzeilen", new Headers());
+}
+
+// ---------- Abos: nur wenn eine Seite zuhört; ohne hinterlegte Adresse lehnt Sonos ab
+const ABO = a => a.startsWith("POST") && a.endsWith("/subscription");
+{
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING"); w.uhr += 10000;
+  let n = w.seit(); await w.k.status(); await w.still();
+  eq("keine Seite hört zu: kein Abo", n().filter(ABO), []);
+  w.hoerer = 1; w.uhr += 5000; n = w.seit(); let s = await w.k.status(); await w.still();
+  eq("Adresse fehlt bei Sonos: nach der ersten Ablehnung Schluss", n().filter(ABO), ["POST /households/Sonos_H1/groups/subscription"]);
+  eq("… die Musik stört das nicht", [s.zustand, s.live], ["spielt", undefined]);
+  w.uhr += 5 * 60e3; n = w.seit(); await w.k.status(); await w.still();
+  eq("… 10 min kein neuer Versuch", n().filter(ABO), []);
+  w.uhr += 6 * 60e3; n = w.seit(); await w.k.status(); await w.still();
+  eq("… dann wieder einer", n().filter(ABO).length, 1);
+  w.adresse = true; w.uhr += 30000; await w.k.zuhoeren(false); await w.k.status(); await w.still();
+  eq("Seite öffnet sich 30 s danach: noch nicht", w.abos, []);
+  w.uhr += 31000; await w.k.zuhoeren(false); n = w.seit(); await w.k.status(); await w.still();
+  eq("Adresse hinterlegt, Seite neu geöffnet: alle Abos", w.abos.sort(), ["/groups/G1:1/groupVolume", "/groups/G1:1/playback", "/groups/G1:1/playbackMetadata", "/groups/G2:1/playback", "/households/Sonos_H1/groups", "/players/P1/playerVolume", "/players/P2/playerVolume", "/players/P3/playerVolume"]);
+  eq("Abos gespeichert, nur Kennung und Zeit", [w.speicher.get("abos").da.length, w.speicher.get("abos").da[0], w.speicher.get("abos").live], [8, ["groups Sonos_H1", w.uhr], false]);
+  w.uhr += 10000; n = w.seit(); await w.k.status(); await w.still();
+  eq("danach keine weiteren", n().filter(ABO), []);
+  // andere Gruppe wird gezeigt, eine neue kommt dazu
+  w.abos = []; w.spiel("G1:1", "IDLE"); w.spiel("G2:1", "PLAYING"); w.gruppen.push({ id: "G3:1", name: "Bad", playbackState: "PLAYBACK_STATE_IDLE", playerIds: ["P3"] }); w.uhr += 30000; await w.k.status(); await w.still();
+  eq("Wechsel: nur was fehlt", w.abos.sort(), ["/groups/G2:1/groupVolume", "/groups/G2:1/playbackMetadata", "/groups/G3:1/playback"]);
+  // Erneuern vor Ablauf; ein einzelnes wird abgelehnt: nach 10 min wieder
+  w.abos = []; w.aboNein = "G3:1"; w.uhr += 21 * 3600e3; await w.k.status(); await w.still();
+  eq("nach 21 h erneuert, auch wenn eines abgelehnt wird", w.abos.length, 8);
+  w.abos = []; w.aboNein = ""; w.uhr += 5 * 60e3; await w.k.status(); await w.still();
+  eq("abgelehntes: nach 5 min noch nicht", w.abos, []);
+  w.uhr += 6 * 60e3; await w.k.status(); await w.still();
+  eq("abgelehntes: nach 11 min noch einmal", w.abos, ["/groups/G3:1/playback"]);
+  // Dienst neu geladen: weiß noch, was abonniert ist; Seite war länger weg: alles neu
+  w.k = w.neu(); w.abos = []; w.uhr += 5000; await w.k.status(); await w.still();
+  eq("nach Neustart des Dienstes: nichts doppelt", w.abos, []);
+  w.hoerer = 0; w.uhr += 3600e3; await w.k.zuhoeren(false); w.hoerer = 1; await w.k.status(); await w.still();
+  eq("Seite war länger weg: alle neu", w.abos.length, 9);
+  w.abos = []; w.uhr += 5000; await w.k.zuhoeren(true); await w.k.status(); await w.still();
+  eq("Seite meldet verpasste Änderungen: alle neu", w.abos.length, 9);
+  eq("Trennen löscht auch die Abos", [await w.k.trennen(), w.speicher.has("abos")], [{ ok: true }, false]);
+  await wirft("Zuhören ohne Zugang", () => w.k.zuhoeren(false), 409);
+}
+
+// ---------- Ereignis → nachsehen → verteilen
+{
+  const w = await verbunden(); w.adresse = true; w.hoerer = 1; w.spiel("G1:1", "PLAYING", 1000); w.uhr += 10000;
+  let s = await w.k.status(); await w.still();
+  eq("eine Seite fragt: der Stand geht an alle, mit den Räumen", [w.post.length, w.post[0].titel, w.post.at(-1).raeume.map(r => r.laut)], [2, "Nordlicht über Aubing", [24, 10, 15]]);
+  eq("noch kein Ereignis: nicht „live“", s.live, undefined);
+  w.post = []; w.uhr += 5000; w.lage["G1:1"].positionMillis = 6000; await w.k.status(); await w.still();
+  eq("nur die Uhr lief weiter: nichts zu verteilen", w.post.length, 0);
+  // Titelwechsel am Handy
+  w.meta["G1:1"] = { ...META, currentItem: { track: { ...META.currentItem.track, name: "Gleis ohne Ende", durationMillis: 180000 } }, nextItem: null }; w.lage["G1:1"].positionMillis = 300; w.uhr += 1000;
+  let n = w.seit(); w.gewartet = [];
+  eq("Ereignis angenommen", [await w.k.ereignis("playbackMetadata", "G1:1"), await w.k.ereignis("playback", "G1:1")], [true, true]);
+  await w.still();
+  eq("Titelwechsel: einmal nachgesehen (gesammelt), einmal verteilt", [n().sort(), w.post.map(x => [x.titel, x.pos, x.live])], [["GET /groups/G1:1/playback", "GET /groups/G1:1/playbackMetadata"], [["Gleis ohne Ende", 300, true]]]);
+  eq("kurz gesammelt", w.gewartet, [120]);
+  eq("„live“ gespeichert", w.speicher.get("abos").live, true);
+  // jetzt fragt der Dienst selbst nur noch selten
+  w.uhr += 26000; w.lage["G1:1"].positionMillis = 26300; await w.k.status(); await w.still();
+  w.uhr += 20000; n = w.seit(); await w.k.status(); await w.still();
+  eq("live: nach 20 s keine Anfrage", n(), []);
+  w.uhr += 6000; w.lage["G1:1"].positionMillis = 52300; n = w.seit(); await w.k.status(); await w.still();
+  eq("live: nach 26 s einmal alles zur Kontrolle", n().sort(), ["GET /groups/G1:1/groupVolume", "GET /groups/G1:1/playback", "GET /groups/G1:1/playbackMetadata", "GET /households/Sonos_H1/groups"]);
+  // Lautstärke am Gerät
+  w.post = []; w.laut["G1:1"].volume = 31; w.rlaut.P1.volume = 31; w.uhr += 1000; n = w.seit();
+  await w.k.ereignis("groupVolume", "G1:1"); await w.k.ereignis("playerVolume", "P1"); await w.still();
+  eq("Lautstärke: Gruppe und Raum", [n().sort(), w.post.at(-1).laut, w.post.at(-1).raeume[0].laut], [["GET /groups/G1:1/groupVolume", "GET /players/P1/playerVolume"], 31, 31]);
+  // Pause am Handy, dann Start in einem anderen Raum
+  w.post = []; w.spiel("G1:1", "PAUSED"); w.uhr += 1000; await w.k.ereignis("playback", "G1:1"); await w.still();
+  eq("Pause", w.post.map(x => x.zustand), ["pause"]);
+  w.post = []; w.spiel("G2:1", "PLAYING"); w.uhr += 1000; await w.k.ereignis("playback", "G2:1"); await w.still();
+  eq("Start in der Küche", [w.post[0].zustand, w.post[0].raum], ["spielt", "Küche"]);
+  w.post = []; w.spiel("G2:1", "IDLE"); w.uhr += 1000; await w.k.ereignis("playback", "G2:1"); await w.still();
+  eq("Ende in der Küche: wieder die Pause im Wohnzimmer?", w.post.at(-1).zustand, "aus");
+  // Räume zusammengelegt
+  w.spiel("G1:1", "PLAYING"); w.uhr += 1000; await w.k.ereignis("playback", "G1:1"); await w.still(); w.post = [];
+  w.gruppen = [{ id: "G1:1", name: "Wohnzimmer + 1", playbackState: "PLAYBACK_STATE_PLAYING", playerIds: ["P1", "P2"] }]; w.uhr += 1000;
+  await w.k.ereignis("groups", "Sonos_H1"); await w.still();
+  eq("Gruppe geändert", [w.post[0].raum, w.post[0].raeume.map(r => r.dabei)], ["Wohnzimmer + 1", [true, true, false]]);
+  eq("Ereignis einer Gruppe, die es nicht mehr gibt: Abo fallen lassen", [await w.k.ereignis("playback", "G2:1"), w.speicher.get("abos").da.some(x => x[0] === "playback G2:1")], [false, false]);
+  eq("Titelangaben einer anderen Gruppe: Abo fallen lassen", await w.k.ereignis("playbackMetadata", "G7:1"), false);
+  // niemand hört mehr zu
+  w.hoerer = 0; n = w.seit();
+  eq("keine Seite mehr offen: Abo fallen lassen, nichts fragen", [await w.k.ereignis("playback", "G1:1"), n()], [false, []]);
+  eq("ohne Zuhörer gilt „live“ nicht", (await w.k.status()).live, undefined);
+  // Adresse bei Sonos wieder entfernt: nach der nächsten Ablehnung wieder wie ohne
+  w.hoerer = 1; w.adresse = false; w.uhr += 61000; await w.k.zuhoeren(true); await w.k.status(); await w.still(); w.uhr += 1000;
+  eq("Adresse entfernt: nicht mehr „live“", [(await w.k.status()).live, w.speicher.get("abos").live], [undefined, false]);
+  // aufgewacht ohne Arbeitsspeicher: das Ereignis holt alles neu
+  w.adresse = true; w.k = w.neu(); w.post = []; w.uhr += 61000; eq("nach dem Aufwachen", await w.k.ereignis("playback", "G1:1"), true); await w.still();
+  eq("… voller Stand verteilt", [w.post.at(-1).zustand, w.post.at(-1).titel, w.post.at(-1).raeume.length], ["spielt", "Gleis ohne Ende", 3]);
+}
+
+// ---------- Befehle und laufende Abfragen kommen sich nicht in die Quere
+{
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING", 1000); w.uhr += 10000; w.hoerer = 1; await w.k.status(); await w.still();
+  // Lautstärke geändert, während eine Abfrage noch den alten Wert liest
+  w.uhr += 11000; const lauf = w.k.status(); const b = await w.k.befehl({ was: "laut", auf: 30 }); const s = await lauf;
+  eq("Abfrage überholt den Befehl nicht", [b.laut, s.laut === 24 || s.laut === 30, w.k.m.laut], [30, true, 30]);
+  w.rlaut.P1.volume = 30; await w.still();
+  eq("danach die Räume neu", w.k.rlaut.get("P1").laut, 30);
+  w.gewartet = []; await w.k.befehl({ was: "laut", auf: 28 }); await w.still();
+  eq("nachgesehen wird erst nach der Folge von Befehlen", w.gewartet.slice(0, 2), [120, 900]);
+  // Sonos nennt nach dem Befehl noch den alten Zustand
+  const hole = w.k.hole; let traege = 2; w.uhr += 2000;
+  w.k.hole = async (u, o) => { const r = await hole(u, o); if (traege > 0 && /\/(groups|playback)$/.test(u) && (o.method || "GET") === "GET") { const d = await r.json(); if (d.groups) d.groups[0].playbackState = "PLAYBACK_STATE_PLAYING"; else d.playbackState = "PLAYBACK_STATE_PLAYING"; traege--; return new Response(JSON.stringify(d)); } return r; };
+  const p = await w.k.befehl({ was: "pause" });
+  eq("Pause gilt, auch wenn Sonos noch „spielt“ sagt", p.zustand, "pause");
+  await w.still(); eq("… und bleibt nach dem Nachsehen", w.k.m.zustand, "pause");
+  // … und nach „weiter“ noch den alten Titel
+  await w.k.befehl({ was: "spielen" }); await w.still(); w.k.hole = hole;
+  w.k.hole = async (u, o) => { const r = await hole(u, o); if (/skipToNextTrack$/.test(u)) setImmediate(() => { w.meta["G1:1"] = { ...META, currentItem: { track: { ...META.currentItem.track, name: "Gleis ohne Ende" } } }; }); return r; };
+  w.post = []; await w.k.befehl({ was: "weiter" }); await w.still(); await w.still();
+  eq("neuer Titel kommt gleich hinterher", w.post.at(-1).titel, "Gleis ohne Ende");
+  eq("Befehl einer Seite geht an alle", w.post.length > 0, true);
+}
+// ---------- Pause hier, Musik woanders: Die Anzeige bleibt bei der Pause (10 min), danach gilt wieder, was spielt
+{
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING"); w.spiel("G2:1", "PLAYING"); w.uhr += 10000; await w.k.status();
+  let s = await w.k.befehl({ was: "pause" });
+  eq("Pause im Wohnzimmer, Küche spielt: Pause bleibt stehen", [s.zustand, s.raum], ["pause", "Wohnzimmer"]);
+  w.uhr += 9 * 60e3; s = await w.k.status(); eq("… auch nach 9 min", [s.zustand, s.raum], ["pause", "Wohnzimmer"]);
+  w.uhr += 2 * 60e3; s = await w.k.status(); eq("… nach 11 min die Küche", [s.zustand, s.raum], ["spielt", "Küche"]);
+}
+// ---------- Tageskontingent: gezählt als Stichprobe, ab 15.000 Anfragen sparsam, am nächsten Tag (UTC) wieder wie üblich
+{
+  const w = await verbunden(); w.zufall = 0; w.spiel("G1:1", "PLAYING"); w.uhr += 10000; await w.k.status(); await w.still();
+  eq("jede gezählte Anfrage zählt 25-fach", [w.speicher.get("tag").n % 25, w.speicher.get("tag").n >= 25, /^\d{4}-\d\d-\d\d$/.test(w.speicher.get("tag").d)], [0, true, true]);
+  w.zufall = 1; const d = w.speicher.get("tag").d; w.speicher.set("tag", { d, n: 15000 }); w.k = w.neu(); w.uhr += 5000; await w.k.status(); await w.still();
+  w.uhr += 10000; let n = w.seit(); await w.k.status(); await w.still();
+  eq("sparsam: nach 10 s keine Anfrage", n(), []);
+  w.uhr += 6000; w.lage["G1:1"].positionMillis += 16000; n = w.seit(); await w.k.status(); await w.still();
+  eq("sparsam: nach 16 s nur der Zustand", n(), ["GET /groups/G1:1/playback"]);
+  w.uhr += 24 * 3600e3;
+  for (let i = 0; i < 2; i++) { await w.k.status(); await w.still(); w.uhr += 5000; w.lage["G1:1"].positionMillis += 5000; }
+  n = w.seit(); await w.k.status(); await w.still();
+  eq("nächster Tag: wieder alle 5 s", n().includes("GET /groups/G1:1/playback"), true);
+  const dauer = async (stufe, sek) => {   // Anfragen je Stunde beim Spielen, eine Seite fragt alle „sek“ Sekunden
+    const v = await verbunden(); v.zufall = 1; if (stufe === 1) { v.hoerer = 1; v.adresse = true; } v.spiel("G1:1", "PLAYING", 0); v.meta["G1:1"] = { ...META, currentItem: { track: { ...META.currentItem.track, durationMillis: 36e5 * 3 } } }; v.uhr += 10000; await v.k.status(); await v.still();
+    if (stufe === 1) { await v.k.ereignis("playback", "G1:1"); await v.still(); } if (stufe === 2) { v.k.tag.n = 15000; }
+    const m = v.seit(); for (let i = 0; i < 3600 / sek; i++) { v.uhr += sek * 1000; v.lage["G1:1"].positionMillis += sek * 1000; await v.k.status(); await v.still(); }
+    return m().length;
+  };
+  const [a, b, c] = [await dauer(0, 5), await dauer(1, 60), await dauer(2, 5)];
+  eq(`Anfragen je Stunde: üblich ${a}, live ${b}, sparsam ${c}`, a <= 1750 && b <= 260 && c <= 500, true);
+}
+
+// ---------- Bild zum nächsten Titel, Bild nach dem Aufwachen
+{
+  const w = await verbunden(); w.spiel("G1:1", "PLAYING"); w.uhr += 10000; const s = await w.k.status();
+  let n = w.seit(); eq("Bild des nächsten Titels vorab", [(await w.k.bild(s.naechstes.bild)).art, n()], ["image/jpeg", ["GET https://bilder.example.com/cover2.jpg"]]);
+  await w.k.bild(s.bild); n = w.seit(); await w.k.bild(s.bild); await w.k.bild(s.naechstes.bild);
+  eq("beide im Zwischenspeicher", n(), []);
+  w.k = w.neu(); eq("nach dem Aufwachen: Bild kommt trotzdem", (await w.k.bild(s.bild)).art, "image/jpeg");
+  w.k = w.neu(); n = w.seit(); await wirft("keine Kennung: weckt Sonos nicht", () => w.k.bild("../x"), 404); eq("… wirklich nicht", n(), []);
+}
+
+// ---------- Dienst im Prozess: Wege, Passwort, Karte, Verbindung, Ereignis-Adresse (cloudflare:workers ersetzt, ohne Netz)
+register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript," + encodeURIComponent("export class DurableObject { constructor(c, e) { this.ctx = c; this.env = e; } }"), shortCircuit: true } : n(s, c); }`));
+{
+  const echtJetzt = Date.now, echtResponse = globalThis.Response, echtFetch = globalThis.fetch;
+  let uhr = 1_800_000_000_000; Date.now = () => uhr;
+  // Response mit Status 101 und Verbindung kennt nur Cloudflare
+  globalThis.Response = class extends echtResponse { constructor(b, o = {}) { super(b, o.status === 101 ? { ...o, status: 200 } : o); if (o.status === 101) { Object.defineProperty(this, "status", { value: 101 }); this.webSocket = o.webSocket; } } };
+  globalThis.WebSocketRequestResponsePair = class { constructor(a, b) { this.request = a; this.response = b; } };
+  const buchse = () => ({ post: [], zu: null, beilage: null, send(x) { if (this.zu) throw new Error("zu"); this.post.push(x); }, close(c) { this.zu = c; }, serializeAttachment(x) { this.beilage = structuredClone(x); }, deserializeAttachment() { return this.beilage; } });
+  globalThis.WebSocketPair = class { constructor() { this[0] = buchse(); this[1] = buchse(); } };
+  const { default: weg, MusikState } = await import("./index.js");
+  const w = welt(); w.adresse = true; w.uhr = uhr;
+  globalThis.fetch = (u, o) => w.hole(u, o);
+  const buchsen = [], ctx = { storage: { get: async k => (w.speicher.has(k) ? structuredClone(w.speicher.get(k)) : undefined), put: async (k, v) => { w.speicher.set(k, structuredClone(v)); }, delete: async k => w.speicher.delete(k) },
+    waitUntil() {}, setWebSocketAutoResponse(p) { this.antwort = p; }, acceptWebSocket(x) { buchsen.push(x); }, getWebSockets: () => buchsen.filter(x => !x.zu), getWebSocketAutoResponseTimestamp: x => x.ping || null };
+  let geweckt = 0, gefragt = 0;
+  const env = { SONOS_KEY: "schluessel", SONOS_SECRET: "geheim" }, d = new MusikState(ctx, env);
+  env.MUSIK = { idFromName: x => x, get: () => ({ fetch: (u, o) => { geweckt++; return d.fetch(u instanceof Request ? u : new Request(u, o)); } }) };
+  env.LICHT = { idFromName: x => x, get: () => ({ fetch: async (u, o) => { gefragt++; const gut = new Headers(o.headers).get("X-Castle-Pass") === "test-passwort"; return new echtResponse(JSON.stringify(gut ? { ok: true } : { rest: 4 }), { status: gut ? 200 : 401 }); } }) };
+  const H = "https://sisko2891.github.io", ruf = (pfad, o = {}) => weg.fetch(new Request("https://musik.example" + pfad, { ...o, headers: { Origin: H, ...(o.ohne ? {} : { "X-Castle-Pass": "test-passwort" }), ...o.headers } }), env);
+  const still = () => w.still();
+  try {
+    d.k.warte = () => new Promise(r => setImmediate(r));
+    eq("„ping“ beantwortet Cloudflare selbst", [ctx.antwort.request, ctx.antwort.response], ["ping", "pong"]);
+    eq("ohne Passwort: 401, niemand geweckt", [(await ruf("/status", { ohne: true })).status, geweckt, gefragt], [401, 0, 0]);
+    eq("falsches Passwort", [(await ruf("/live", { method: "POST", headers: { "X-Castle-Pass": "falsch" } })).status, geweckt], [401, 0]);
+    eq("Karte ohne Sonos-Zugang: 409", (await ruf("/live", { method: "POST" })).status, 409);
+    const { link } = await (await ruf("/verbinden", { method: "POST" })).json();
+    w.tokenOk = true; const st = new URL(link).searchParams.get("state");
+    // (der Ersatz für Sonos kennt nur diese Rücksprung-Adresse)
+    eq("Rücksprung", (await (await ruf("/callback?state=" + st + "&code=code-1", { ohne: true })).text()).includes("Sonos verbunden"), true);
+    w.spiel("G1:1", "PLAYING", 1000); uhr += 10000; w.uhr = uhr;
+    eq("Stand über den ganzen Weg", (await (await ruf("/status")).json()).titel, "Nordlicht über Aubing");
+    eq("Karte nur mit POST", (await ruf("/live")).status, 403);
+    // Verbindung
+    const karte = async (body) => (await (await ruf("/live", { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) })).json()).karte;
+    const auf = (k, kopf = {}) => ruf("/live?karte=" + k, { ohne: true, headers: { Upgrade: "websocket", ...kopf } });
+    const k1 = await karte();
+    eq("Karte", /^[0-9a-f-]{36}$/.test(k1), true);
+    let g = geweckt;
+    eq("Verbindung von fremder Seite: 403, niemand geweckt", [(await auf(k1, { Origin: "https://boese.example" })).status, geweckt], [403, g]);
+    eq("Unsinn statt Karte: 403, niemand geweckt", [(await auf("../../x")).status, geweckt], [403, g]);
+    eq("erfundene Karte: 403", (await auf("00000000-0000-4000-8000-000000000000")).status, 403);
+    eq("richtige Karte: Verbindung", [(await auf(k1)).status, buchsen.length], [101, 1]);
+    eq("Karte gilt nur einmal", (await auf(k1)).status, 403);
+    const k2 = await karte(); uhr += 31000; w.uhr = uhr;
+    eq("Karte nach 31 s abgelaufen", (await auf(k2)).status, 403);
+    // Verteilen und Ereignis
+    const k3 = await karte(); await auf(k3); await ruf("/status"); await still();
+    eq("neuer Stand geht an beide Seiten", buchsen.map(x => JSON.parse(x.post.at(-1)).titel), ["Nordlicht über Aubing", "Nordlicht über Aubing"]);
+    g = geweckt;
+    eq("Ereignis mit falscher Unterschrift: 403, niemand geweckt", [(await weg.fetch(new Request("https://musik.example/ereignis", { method: "POST", headers: meldung("playback", "G1:1", { sig: unterschrift(["x"]) }), body: "{}" }), env)).status, geweckt], [403, g]);
+    eq("Lebenszeichen der Adresse", [(await weg.fetch(new Request("https://musik.example/ereignis"), env)).status, geweckt], [200, g]);
+    for (const x of buchsen) x.post = [];
+    w.spiel("G1:1", "PAUSED"); uhr += 1000; w.uhr = uhr;
+    eq("Ereignis von Sonos: 200", (await weg.fetch(new Request("https://musik.example/ereignis/playback", { method: "POST", headers: meldung("playback", "G1:1"), body: '{"playbackState":"erfunden"}' }), env)).status, 200);
+    await still();
+    eq("… und beide Seiten wissen es", buchsen.map(x => x.post.map(y => JSON.parse(y).zustand)), [["pause"], ["pause"]]);
+    // verwaiste Verbindung (kein „ping“ mehr)
+    uhr += 200e3; w.uhr = uhr; buchsen[1].ping = new Date(uhr - 20e3);
+    eq("nur wer sich meldet, zählt", d.hoerer().length, 1);
+    await auf(await karte()); eq("verwaiste Verbindung wird beim nächsten Öffnen geschlossen", [buchsen[0].zu, buchsen[1].zu], [1001, null]);
+    for (let i = 0; i < 12; i++) await auf(await karte());
+    eq("höchstens 12 Seiten", d.hoerer().length, 12);
+    eq("die 13.: 429", (await auf(await karte())).status, 429);
+    for (const x of buchsen) x.close(1000);
+    eq("keine Seite mehr offen: 410", (await weg.fetch(new Request("https://musik.example/ereignis", { method: "POST", headers: meldung("playback", "G1:1") }), env)).status, 410);
+    d.webSocketMessage(); d.webSocketError(); const x = buchse(); d.webSocketClose(x, 1006); eq("Verbindung sauber geschlossen", x.zu, 1000);
+    eq("zu großer Befehl: 413", (await ruf("/befehl", { method: "POST", body: "x".repeat(600) })).status, 413);
+    eq("unbekannter Weg: 404", (await ruf("/favoriten")).status, 404);
+  } finally { Date.now = echtJetzt; globalThis.Response = echtResponse; globalThis.fetch = echtFetch; }
 }
 
 console.log(`Musik-Dienst: ${ok} Prüfungen in Ordnung, ${fehl} Fehler`);
