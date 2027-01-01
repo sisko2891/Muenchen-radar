@@ -183,7 +183,7 @@ export default async function (p) {
     p.eq("Ferientag: Vergleich mit Ferien- und Brückentagen (60 %), nicht mit Mittwochen (20 %)", k.kacheln[0], "Hallenbad | 30% | 150 von 500 Plätzen belegt | deutlich ruhiger als üblich (60 %)");
     // jetzt 150 statt üblich 300 (Faktor 0,5): 11:30 ist 64 min voraus → 300·(0,5+0,5·0,267) = 190 = 38 %
     p.eq("Ferientag: Überschrift, Legende und Prognose", [k.titel, k.text],
-      ["Heute · Ferien Hallenbad", "gemessenPrognoseüblich an Ferien- und BrückentagenPrognose: 11 Uhr ≈ 38 % · 12 Uhr ≈ 46 % · am vollsten um 15 UhrAm ruhigsten heute: jetzt (30 %)"]);
+      ["Heute · Ferien Hallenbad", "gemessenPrognoseüblich an Ferien- und BrückentagenPrognose: 11 Uhr ≈ 38 % · 12 Uhr ≈ 46 % · meist am vollsten um 15 UhrAm ruhigsten heute: jetzt (30 %)"]);
     p.eq("Punkt an Ferien-, Feier- und Brückentag (Knöpfe und Woche), erklärt in der Überschrift der Woche", [k.punkte, k.wochentitel], [["Mi Do Fr", "Mi Do Fr"], "aus 3 Wochen ·  Feiertag, Ferien"]);
     p.eq("angetippt: Feiertag, Brückentag, Samstag, Sonntag und zurück zu heute – je mit ihren Vergleichstagen", k.mehr2, [
       ["Do 14.1. · Musterfest Hallenbad", "Am vollsten um 15 Uhr (45 %) · Durchschnitt aus 3 Sonn- und Feiertagen"],

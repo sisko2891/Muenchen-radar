@@ -396,7 +396,7 @@ function badHtml(bad,nr){
       const fut=bars.filter(b=>b.art==="prognose"&&b.v!=null), sp=spitze(b=>b.ue), ruh=ruhigste(bad,sel,bars,m,lv);
       h+=`<div class="bd-pr"><span class="lg"><i class="g"></i>gemessen</span>${fut.length?'<span class="lg"><i class="p"></i>Prognose</span>':""}<span class="lg"><i class="s"></i>üblich${ART_WANN[heute.art]||""}</span><br>`+
         (fut.length?"Prognose: "+fut.slice(0,2).map((b,i)=>i?`${b.h} Uhr ≈ ${Math.round(b.v)} %`:`<b>${b.h} Uhr ≈ ${Math.round(b.v)} %</b>`).join(" · ")+" · ":"")+
-        (sp?`${heute.art<SO?TGS[heute.art]+" ":""}am vollsten um ${sp.h} Uhr`:"")+
+        (sp?`${heute.art<SO?TGS[heute.art]:"meist"} am vollsten um ${sp.h} Uhr`:"")+
         (ruh?`<br><span class="bd-ruh">Am ruhigsten heute: <b>${ruh.jetzt?"jetzt":`${ruh.von}–${ruh.bis} Uhr`}</b> (${ruh.jetzt?"":"≈ "}${ruh.p} %)</span>`:"")+`</div>`;
     }else{
       const seit=/^\d{4}-\d{2}-\d{2}$/.test(D.seit||"")?(D.seit===heute.d?"heute":+D.seit.slice(8)+"."+ +D.seit.slice(5,7)+"."):"";
