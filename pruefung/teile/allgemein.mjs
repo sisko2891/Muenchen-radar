@@ -190,7 +190,9 @@ async function ruecksprung(p) {
   await s.taste("Shift");
   await s.zeit(110 * SEK);
   p.eq("Rücksprung: ein Tastendruck dazwischen ebenso", await wo(s), "wetter");
+  await s.js(() => { window.__rad = new Promise(r => addEventListener("wheel", () => r(1), { once: true, passive: true })); });
   await s.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: 600, y: 400, deltaX: 0, deltaY: 30 });
+  await Promise.race([s.js(() => window.__rad), new Promise(r => setTimeout(r, 5000))]);      // das Mausrad kommt erst mit dem nächsten Bild an – vorher darf die Uhr nicht weiter
   await s.zeit(110 * SEK);
   p.eq("Rücksprung: das Mausrad ebenso", await wo(s), "wetter");
   await s.zeit(30 * SEK);
