@@ -364,10 +364,14 @@ def _nah(a, b, spanne):
     return abs(m(a) - m(b)) <= spanne
 
 
+def _beginn(e):
+    """Beginn eines Dienstes, bei gesperrten Tagen der vermutete; None = unbekannt"""
+    return e["von"] or (e.get("vm") or {}).get("von")
+
+
 def _turbo_idx(e):
-    """Position einer Dienstzeile in der Turbo-Abfolge (0–3) oder None; 30 min Toleranz. Bei gesperrten Tagen zählt die
-    vermutete Uhrzeit."""
-    von = e["von"] or (e.get("vm") or {}).get("von")
+    """Position einer Dienstzeile in der Turbo-Abfolge (0–3) oder None; 30 min Toleranz"""
+    von = _beginn(e)
     return next((k for k, t in enumerate(TURBO) if _nah(von, t, 30)), None) if von else None
 
 
@@ -469,53 +473,86 @@ def muster_mit(muster, plan):
 
 
 def _ist_folge(zellen):
-    return sum(1 for x in zellen if x) >= 2 and all(_turbo_idx(x) == i for i, x in enumerate(zellen) if x)
+    """Gehört der Block zur Schichtfolge (Turbo)? Die gibt es nur im Ganzen: Es genügt ein Dienst, dessen Uhrzeit an seine Stelle
+    passt, sofern keine andere widerspricht – auf die Nummern kommt es nicht an, einzelne werden ersetzt."""
+    da = [(i, x) for i, x in enumerate(zellen) if x and _beginn(x)]
+    return bool(da) and all(_turbo_idx(x) == i for i, x in da)
 
 
-def _muster_voll(zellen, muster):
-    """Gehört der Block zur Schichtfolge, gelten für fehlende Plätze die Zeiten, die der jüngste andere solche Block dort hatte."""
-    if not _ist_folge(zellen):
-        return zellen
-    andere = [v for v in muster.values() if _ist_folge(v)]
-    jung = [max((v[i] for v in andere if v[i]), key=lambda x: x["d"], default=None) for i in range(BLOCK)]
-    return [x or (j and {**j, "bem": ""}) for x, j in zip(zellen, jung)]
+def _folge_zeiten(muster):
+    """Zeiten der Schichtfolge ohne Plätze: je Stelle die jüngsten, die ein solcher Block dort hatte"""
+    folgen = [v for v in muster.values() if _ist_folge(v)]
+    jung = [max((v[i] for v in folgen if v[i]), key=lambda x: x["d"], default=None) for i in range(BLOCK)]
+    return [x and {**x, "bem": ""} for x in jung]
+
+
+def _schluss(muster):
+    """Letzter Dienst der gewöhnlichen Blöcke, wenn die gemerkten darin übereinstimmen"""
+    letzte = {(v[-1]["von"], v[-1]["bis"]) for v in muster.values() if v[-1] and not _ist_folge(v)}
+    if not TURBO or len(letzte) != 1:
+        return None
+    von, bis = letzte.pop()
+    return {"von": von, "bis": bis}
+
+
+def _dazwischen(block, i, schluss):
+    """Gewöhnliche Blöcke laufen rückwärts: Kein Dienst beginnt später als der am Tag davor, der letzte am frühesten (schluss).
+    Liefert den Dienst, dessen Zeiten damit auch am gesperrten Tag i gelten – wenn der offene davor und der danach gleich beginnen."""
+    offen = [e for e in block if e["von"]]
+    if not block[-1]["von"] and schluss:
+        offen.append(schluss)
+    if any(a["von"] < b["von"] for a, b in zip(offen, offen[1:])):
+        return None
+    davor = next((e for e in reversed(block[:i]) if e["von"]), None)
+    danach = next((e for e in block[i + 1:] if e["von"]), schluss)
+    return danach if danach and (i == BLOCK - 1 or davor and davor["von"] == danach["von"]) else None
 
 
 def vermuten(zeilen, muster):
-    """Trägt bei gesperrten Tagen „vm“ ein: {"von", "bis"[, "bem"]}. Welcher Block es ist, sagen die Nummern der offenen Dienste
-    daneben; fehlen sie, die Bemerkungen (mindestens drei von vier wie gemerkt). Passen mehrere Blöcke gleich gut, zählt nur, worin
-    sie übereinstimmen. Nennt die eigene Bemerkung einen anderen Platz als gemerkt, gibt es keine Vermutung – außer in der
-    Schichtfolge, dort hängt die Uhrzeit nur an der Stelle im Block –, bei Schulung, Urlaub oder Tausch (_ANDERS) nie."""
-    voll = {k: _muster_voll(v, muster) for k, v in muster.items()}
+    """Trägt bei gesperrten Tagen „vm“ ein: {"von", "bis"[, "bem"]}. Welcher Block es ist, sagen die Bemerkungen (mindestens drei von
+    vier wie gemerkt), sonst die Nummern der offenen Dienste; passen mehrere gleich gut, zählt nur, worin sie übereinstimmen.
+    In der Schichtfolge stehen die Zeiten fest, sobald ein Dienst offen ist (_ist_folge); der Block nennt nur noch die Plätze.
+    Gewöhnliche Blöcke sind freier gemischt: Was nur aus einer Nummer folgt, muss dort die eigene Bemerkung bestätigen – sonst gilt
+    allein, was zwischen den offenen Tagen feststeht (_dazwischen). Bei Schulung, Urlaub oder Tausch (_ANDERS) nie."""
+    folge, schluss = _folge_zeiten(muster), _schluss(muster)
+    voll = {k: [x or y for x, y in zip(v, folge)] if _ist_folge(v) else v for k, v in muster.items()}
     for block in bloecke(zeilen):
         if not any(e["gesperrt"] for e in block):
             continue
-        moeglich = {k: v for k, v in voll.items() if all(_nah(e["von"], x["von"], 60) for e, x in zip(block, v) if e["von"] and x)}
-        passend = [moeglich[k] for k in map(str, _block_nummern(block)[0]) if k in moeglich]
-        if not passend:
-            gleich = {k: sum(1 for e, x in zip(block, v) if x and x["bem"] and x["bem"] == _platz(e)) for k, v in moeglich.items()}
-            n = max(gleich.values(), default=0)
-            passend = [moeglich[k] for k in gleich if gleich[k] == n] if n >= BLOCK - 1 else []
+        offen, turbo = any(e["von"] for e in block), _ist_folge(block)
+        moeglich = {k: v for k, v in voll.items() if (not offen or _ist_folge(v) == turbo)
+                    and all(_nah(e["von"], x["von"], 60) for e, x in zip(block, v) if e["von"] and x)}
+        gleich = {k: sum(1 for e, x in zip(block, v) if x and x["bem"] and x["bem"] == _platz(e)) for k, v in moeglich.items()}
+        n = max(gleich.values(), default=0)
+        erkannt = [moeglich[k] for k in gleich if gleich[k] == n] if n >= BLOCK - 1 else []
+        passend = erkannt or [moeglich[k] for k in map(str, _block_nummern(block)[0]) if k in moeglich] or ([folge] if turbo else [])
+        reihe = bool(passend) and all(map(_ist_folge, passend))
         for i, e in enumerate(block):
-            platz = _platz(e)
-            gilt = lambda v: v[i] and (not platz or v[i]["bem"] in ("", platz) or _ist_folge(v))
-            if not e["gesperrt"] or _ANDERS.search(e["bem"]) or not passend or not all(map(gilt, passend)):
+            if not e["gesperrt"] or _ANDERS.search(e["bem"]):
                 continue
-            zeiten, plaetze = {(v[i]["von"], v[i]["bis"]) for v in passend}, {v[i]["bem"] for v in passend}
+            platz, zellen = _platz(e), [v[i] for v in passend]
+            passt = lambda x: x and (reihe or x["bem"] == platz != "" or erkannt and "" in (platz, x["bem"]))
+            zeiten = {(x["von"], x["bis"]) for x in zellen} if all(map(passt, zellen)) else set()
+            if reihe and folge[i] and len(zeiten) != 1:   # Schichtfolge mit alten und neuen Zeiten: die jüngsten
+                zeiten = {(folge[i]["von"], folge[i]["bis"])}
             if len(zeiten) == 1:
                 von, bis = zeiten.pop()
+                plaetze = {x["bem"] for x in zellen}
                 bem = plaetze.pop() if len(plaetze) == 1 and not e["bem"] else ""
                 e["vm"] = {"von": von, "bis": bis, **({"bem": bem} if bem else {})}
+            elif offen and not turbo and (x := _dazwischen(block, i, schluss)):
+                e["vm"] = {"von": x["von"], "bis": x["bis"]}
 
 
 def fix_turbo(entries):
     """Turbo-Woche: 4 Dienste in 3 Tagen (Beginnzeiten aus den Regeln, Schlüssel „turbo“). Das Portal führt jeden Dienst in einer
     eigenen Tageszeile, tatsächlich beginnen Dienst 2–4 aber einen Kalendertag früher.
-    Erkennung über die Nachbarn: Ein Dienst gehört zur Folge, wenn er mit seinen Nachbartagen eine lückenlose Folge
-    von mindestens drei passenden Tagen bildet (gesperrte Tage zählen als passend, aber nur, wenn mindestens zwei Tage
-    der Folge eine passende Uhrzeit haben – die eines offenen Dienstes oder die vermutete, siehe vermuten()). Reicht die Folge
-    bis an den Rand der Daten (sie kann davor bzw. danach weitergehen, das Portal liefert erst ab heute), genügen zwei. Ein
-    einzelnes passendes Paar in einer normalen Woche (zwei Beginnzeiten der Folge an aufeinanderfolgenden Tagen) bleibt so täglich.
+    Ganze Blöcke erkennt _ist_folge(). Fehlt etwas davon (Rand der Daten, krank, Urlaub), entscheiden die Nachbarn: Ein Dienst gehört
+    zur Folge, wenn er mit seinen Nachbartagen eine lückenlose Folge von mindestens drei passenden Tagen bildet (gesperrte Tage
+    zählen als passend, aber nur, wenn mindestens zwei Tage der Folge eine passende Uhrzeit haben – die eines offenen Dienstes oder
+    die vermutete, siehe vermuten()). Reicht die Folge bis an den Rand der Daten (sie kann davor bzw. danach weitergehen, das Portal
+    liefert erst ab heute), genügen zwei. Ein einzelnes passendes Paar in einer normalen Woche (zwei Beginnzeiten der Folge an
+    aufeinanderfolgenden Tagen) bleibt so täglich.
     Gesperrte Tage der Folge rücken mit vor; der Tag, der dadurch leer wird, ist nur vermutlich frei."""
     by_day = {}
     for e in entries:
@@ -551,10 +588,11 @@ def fix_turbo(entries):
         offen |= bis < 3 and shift(d, bis - k) == last
         return range(ab, bis + 1), echt, offen
 
-    rolle = {}  # Tag -> Position in der Folge (1–3 werden vorgezogen)
+    # Tag -> Position in der Folge (1–3 werden vorgezogen)
+    rolle = {e["d"]: i for block in bloecke(entries) if _ist_folge(block) for i, e in enumerate(block) if e["von"] or not _ANDERS.search(e["bem"])}
     for d in days:
         k = k_of(d)
-        if k is None:
+        if k is None or d in rolle:
             continue
         plaetze, echt, offen = kette(d, k)
         # gesperrte Tage zählen nur mit mindestens zwei bekannten Uhrzeiten (sonst würde ein einzelner Dienst neben gesperrten
