@@ -1784,12 +1784,16 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 .s-bad .bd-ck .h3{margin:0}
 .bd-tg{display:flex;gap:3px} .bd-tg button{all:unset;box-sizing:border-box;min-width:30px;padding:6px 0;border-radius:9px;text-align:center;font:600 .72rem/1 var(--f);color:var(--mu);background:var(--k2);cursor:pointer;touch-action:manipulation}
 .bd-tg button.an{background:var(--ac);color:#06131f} .bd-tg button:disabled{opacity:.35;cursor:default}
+/* Feier-, Ferien- und Brückentage: Punkt am Wochentag (Knöpfe, Zeilen der Woche) und in deren Überschrift */
+.s-bad .bes{position:relative} .s-bad .bes::after{content:"";position:absolute;width:4px;height:4px;border-radius:50%;background:var(--gelb)}
+.bd-tg .bes::after{top:3px;right:3px} .bd-tg .an.bes::after{background:currentColor} .bd-wo .bes::after{top:0;right:3px}
+.h3 small .bes{display:inline-block;width:6px;height:6px} .h3 small .bes::after{inset:0;width:auto;height:auto}
 /* Fläche des Verlaufs: feste Höhe, damit der Kasten niedrig und das Panorama frei bleibt; gezeichnet wird passend dazu (js) */
 .s-bad .bad>.bd-chw{position:relative;flex:none;height:118px}
 .bd-ch{position:absolute;inset:0;display:block;width:100%;height:100%}
 .bd-ch text{font:500 10px var(--f);fill:var(--mu)} .bd-ch text.jetzt{fill:var(--ink);font-weight:700}
 .bd-pr{font:500 .82rem/1.35 var(--f);color:var(--mu2)} .bd-pr b{color:var(--ink);font-weight:700}
-.bd-pr .lg{display:inline-flex;align-items:center;gap:5px;margin-right:12px;font-size:.72rem;color:var(--mu)} .bd-pr .lg i{width:12px;height:9px;border-radius:2px;display:inline-block}
+.bd-pr .lg{display:inline-flex;align-items:center;gap:5px;margin-right:12px;font-size:.72rem;color:var(--mu);vertical-align:middle} .bd-pr .lg i{width:12px;height:9px;border-radius:2px;display:inline-block}
 .bd-pr .lg i.g{background:var(--ac);opacity:.6} .bd-pr .lg i.s{height:2px;background:var(--ink)}
 .bd-pr .lg i.p{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--ac) 60%,transparent) 0 2px,color-mix(in srgb,var(--ac) 22%,transparent) 2px 5px)}
 .bd-wo{display:grid;grid-template-columns:22px repeat(var(--n,16),1fr);gap:2px;align-items:center}
@@ -1803,6 +1807,10 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .haupt>.s-bad{grid-template-rows:auto;grid-auto-rows:minmax(0,1fr)}
   .haupt>.s-bad.wahl-auf{grid-template-rows:auto auto}
   .haupt>.s-bad>.bd-wahl{max-height:44vh}
+  /* Überschrift des Verlaufs: eine Zeile neben den Wochentagen – der Name des Bereichs entfällt, wenn er nicht mehr daneben passt */
+  .s-bad .bd-ck{flex-wrap:nowrap} .bd-tg{flex:none}
+  .s-bad .bd-ck .h3{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;height:1.3em;overflow:hidden}
+  .bd-ck .h3>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 @media (max-width:999px){.s-bad{grid-template-columns:minmax(0,1fr)} .s-bad .bad>.bd-chw{height:150px}}
 /* Handy: Kacheln sind schmal – Name über die ganze Breite, Zahl kleiner */

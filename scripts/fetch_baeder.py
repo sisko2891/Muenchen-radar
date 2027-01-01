@@ -12,14 +12,16 @@ Gelesen werden alle Bäder der Liste SEITEN. Welche davon die Seite zeigt, wähl
               „derzeit geschlossen“ markiert ist; höchstens alle SEITEN_ALT min (öfter wird ohnehin nicht veröffentlicht).
               Scheinen die Seiten umgebaut (keine mehr mit Öffnungszeiten, siehe umbau), bleiben die letzten Fassungen mit
               Zeiten höchstens ZEITEN_HALTEN Tage stehen (Vermerk „zeiten_stand“; Datenstand „format“ bis zur Behebung)
-  Auswertung  je Stunde das Mittel ihrer Messungen (18 Uhr = 18:00 bis 18:59); daraus der Durchschnitt je Wochentag und
-              Stunde aus den letzten FENSTER Tagen (ohne heute) und die Stundenwerte von heute
+  Auswertung  je Stunde das Mittel ihrer Messungen (18 Uhr = 18:00 bis 18:59); daraus der Durchschnitt je Tagesart und
+              Stunde – Mo, Di … Sa, Sonn- und Feiertage, Ferien- und Brückentage (tagesart) – aus ihren jüngsten JE_ART
+              Tagen (ohne heute, ohne Tage mit verkürzten Zeiten, KURZ) und die Stundenwerte von heute. Welcher der
+              nächsten Tage nicht mit seinem Wochentag verglichen wird und warum, steht in „besonders“
 
 Ohne neuen Wert und ohne neu gelesene Seite schreibt der Lauf nichts (kein leerer Commit).
 
 Aufruf:  fetch_baeder.py              -> von swm.de
          fetch_baeder.py --test DIR   -> Zählung aus DIR/zaehlung.json, Seiten aus DIR/<Pfad, „/“ als „__“>.html (Test)
-Umgebung (nur Test): BAEDER_OUT (Zielordner statt data/), BAEDER_JETZT (Zeitpunkt, ISO, Ortszeit München)
+Umgebung (nur Test): BAEDER_OUT (Zielordner statt data/; dort auch ferien.json), BAEDER_JETZT (Zeitpunkt, ISO, Ortszeit München)
 Datenstand beim Test: QUELLEN_DATEI, sonst BAEDER_OUT/quellen.json, sonst nichts (nie data/quellen.json – datenstand.py)
 """
 import contextlib, html, json, os, re, sys, time, urllib.request
@@ -28,6 +30,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import datenstand
+from feiertage import brueckentag, feiertag
 
 OUT = Path(os.environ.get("BAEDER_OUT") or Path(__file__).resolve().parent.parent / "data")
 BASIS = "https://www.swm.de"
@@ -48,7 +51,14 @@ FEHLER_FOLGE = 4    # so viele Fehler hintereinander (Bereiche bzw. Bad-Seiten):
 ABSTAND = 10        # min zwischen zwei Werten im Verlauf (der Ablauf startet alle 15 min; ein Lauf dicht dahinter zählt nicht noch einmal)
 SEITEN_ALT = 150    # min, bis eine Bad-Seite erneut gelesen wird
 ZEITEN_HALTEN = 14  # Tage: so lange bleiben die letzten Öffnungszeiten stehen, wenn die Seiten umgebaut scheinen (umbau)
-FENSTER = 56        # Tage, aus denen der Durchschnitt gerechnet wird (8 Wochen – folgt so der Jahreszeit)
+JE_ART = 8          # Tage, aus denen der Durchschnitt einer Tagesart gerechnet wird: die jüngsten (bei Wochentagen 8 Wochen –
+                    # folgt so der Jahreszeit) …
+FENSTER = 120       # … höchstens so viele Tage zurück (weit genug über sechs Wochen Sommerferien), …
+JAHR = 400          # … Ferientage bis zu den Ferien im Jahr davor: Zwischen zwei Ferien desselben Halbjahrs liegen Monate
+SOMMER = range(5, 10)                   # Mai–September: Da füllen Ferien die Freibäder, sonst die Hallenbäder – beides mischt sich nicht
+SO, FREI = 6, 7     # Tagesarten: 0 … 5 Mo–Sa, dann Sonn- und Feiertage, Ferien- und Brückentage
+KURZ = {"12-24", "12-31", "01-01"}      # an diesen Tagen öffnen die Bäder kürzer: kein Maßstab für andere Tage
+VORAUS = 7          # Tage, für die „besonders“ vorausblickt (die Seite zeigt die nächsten sieben, auch kurz nach Mitternacht)
 H0, H1 = 6, 23      # Stunden der Auswertung (6 … 23 Uhr; jede reicht von h:00 bis h:59)
 LUECKE = 130        # min: weiter auseinander liegende Werte werden nicht verbunden (ein ausgefallener Lauf ist erlaubt)
 NAH = 35            # min: Stunde ohne eigene Messung – ein einzelner Wert gilt für sie, wenn er so nah an ihrer Mitte liegt
@@ -300,6 +310,9 @@ def seite_lesen(pfad, zeit):
     bad = {"k": pfad.rsplit("/", 1)[-1], "name": name, "kurz": re.split(r"\s+[–-]\s+|:\s", name)[0],
            "url": f"{BASIS}/baeder/{pfad}", "stand": zeit.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "bereiche": bereiche[:6], "zeiten": zeiten(t), "hinweise": hinweise(t), "zu": derzeit_zu(t)}
+    # Zeiten an Feiertagen: sagt die Seite selbst (Ausnahmen sind Heiligabend, Silvester und Neujahr – dafür gibt es Pressemitteilungen)
+    if re.search(r"An Feiertagen gelten die für den jeweiligen Wochentag üblichen (?:Öffnungsz|Z)eiten", flach):
+        bad["feiertage"] = "wochentag"
     for feld, muster in (("kasse", r"Kassenschluss:\s*(\d{1,3})\s*Minuten vor"), ("schluss", r"(?:Bade|Sauna)[^.:]{0,30}schluss:\s*(\d{1,3})\s*Minuten vor")):
         m = re.search(muster, flach)
         if m:
@@ -400,36 +413,71 @@ def datum_ok(k):
         return False
 
 
-def auswerten(zeit, namen):
+def ferien_lesen():
+    """Schulferien aus data/ferien.json: [(erster Tag, letzter Tag, Name)]"""
+    liste = lesen(OUT / "ferien.json", {}).get("ferien")
+    return [(f["von"], f["bis"], str(f.get("name") or "Ferien")[:40]) for f in (liste if isinstance(liste, list) else [])
+            if isinstance(f, dict) and all(isinstance(f.get(x), str) and datum_ok(f[x]) for x in ("von", "bis"))]
+
+
+def tagesart(d, ferien):
+    """Womit ein Tag verglichen wird (0 … 5 Mo–Sa, SO, FREI) und der Name des Anlasses, wenn es nicht nur sein Wochentag ist.
+    Feiertage verlaufen wie Sonntage; in den Ferien ist es an jedem Wochentag ähnlich voll, auch am Wochenende, und viel voller
+    als sonst. Der Sonntag vor einem Feiertag (Ostern) bleibt ein Sonntag."""
+    name = feiertag(d)
+    if name:
+        return SO, name
+    if d.weekday() == 6 and feiertag(d + timedelta(days=1)):
+        return SO, ""
+    k = d.isoformat()
+    name = next(("Ferien" if n.endswith("ferien") else n for von, bis, n in ferien if von <= k <= bis), "") or ("Brückentag" if brueckentag(d) else "")
+    return (FREI, name) if name else (d.weekday(), "")
+
+
+def besondere_tage(heute, ferien):
+    """heute und die nächsten VORAUS Tage, soweit sie einen Anlass haben: {JJJJ-MM-TT: [Tagesart, Name]}"""
+    tage = [heute + timedelta(days=n) for n in range(VORAUS + 1)]
+    return {d.isoformat(): [art, name] for d in tage for art, name in [tagesart(d, ferien)] if name}
+
+
+def mittel(werte):
+    """Durchschnitt einer Stunde über die Vergleichstage. Tage, an denen zu dieser Stunde niemand da war, zählen nur, wenn es alle
+    waren: Unter Feier- und Ferientagen sind verschiedene Wochentage, und manches Bad öffnet nicht an allen gleich lang."""
+    werte = [w for w in werte if w is not None]
+    belebt = [w for w in werte if w]
+    return round(sum(belebt) / len(belebt), 1) if belebt else 0.0 if werte else None
+
+
+def auswerten(zeit, namen, ferien=()):
     heute = zeit.date()
-    monate, tage = sorted({(heute - timedelta(days=n)).strftime("%Y-%m") for n in range(FENSTER + 1)}), {}
+    monate, tage = sorted({(heute - timedelta(days=n)).strftime("%Y-%m") for n in range(JAHR + 1)}), {}
     maxe = {}
     for m in monate:
         d = monat_lesen(m)
-        maxe.update({k: v for k, v in d["max"].items() if isinstance(v, int) and v > 0})
+        if m >= (heute - timedelta(days=FENSTER)).strftime("%Y-%m"):   # Bereiche, die es länger nicht mehr gibt, bleiben weg
+            maxe.update({k: v for k, v in d["max"].items() if isinstance(v, int) and v > 0})
         for k, v in d["tage"].items():
             if isinstance(v, dict) and datum_ok(k):
                 tage[k] = v
-    fenster = {k: v for k, v in tage.items() if 0 < (heute - date.fromisoformat(k)).days <= FENSTER}
+    alter = {k: (heute - date.fromisoformat(k)).days for k in sorted(tage, reverse=True)}   # jüngste zuerst
+    arten = {k: tagesart(date.fromisoformat(k), ferien)[0] for k, n in alter.items() if 0 < n <= JAHR and k[5:] not in KURZ}
+    arten = {k: art for k, art in arten.items() if art == FREI or alter[k] <= FENSTER}
     bereiche = {}
     for nr in sorted(maxe, key=int):
-        summe = [[0.0] * (H1 - H0 + 1) for _ in range(7)]
-        zahl = [[0] * (H1 - H0 + 1) for _ in range(7)]
-        anz = [0] * 7
-        for k, tag in fenster.items():
-            werte, wt = stunden(tag, nr), date.fromisoformat(k).weekday()
-            if not any(werte):          # kein Wert oder den ganzen Tag 0 (geschlossen): zählt nicht als „üblich“
-                continue
-            anz[wt] += 1
-            for i, w in enumerate(werte):
-                if w is not None:
-                    summe[wt][i] += w
-                    zahl[wt][i] += 1
+        vergleich, andere = [[] for _ in range(FREI + 1)], []     # andere: Ferientage aus dem anderen Halbjahr
+        for k, art in arten.items():
+            reihe = andere if art == FREI and (int(k[5:7]) in SOMMER) != (heute.month in SOMMER) else vergleich[art]
+            if len(reihe) < JE_ART:
+                werte = stunden(tage[k], nr)
+                if any(werte):          # kein Wert oder den ganzen Tag 0 (geschlossen): zählt nicht als „üblich“
+                    reihe.append(werte)
+        if len(vergleich[FREI]) < 2:    # noch nichts Passendes: lieber andere Ferientage als keine
+            vergleich[FREI] = (vergleich[FREI] + andere)[:JE_ART]
         tag_heute = tage.get(heute.isoformat())
-        b = {"max": maxe[nr], "name": namen.get(nr, ""), "anz": anz,
+        b = {"max": maxe[nr], "name": namen.get(nr, ""), "anz": [len(v) for v in vergleich],
              "heute": [None if w is None else round(w) for w in stunden(tag_heute, nr, zeit.hour * 60 + zeit.minute)] if tag_heute else [None] * (H1 - H0 + 1)}
-        if any(anz):
-            b["schnitt"] = [[round(summe[wt][i] / zahl[wt][i], 1) if zahl[wt][i] else None for i in range(H1 - H0 + 1)] for wt in range(7)]
+        if any(vergleich):
+            b["schnitt"] = [[mittel([werte[i] for werte in v]) for i in range(H1 - H0 + 1)] for v in vergleich]
         bereiche[nr] = b
     erste = sorted((OUT / "baeder").glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].json"))
     seit = min((k for k in monat_lesen(erste[0].stem)["tage"] if datum_ok(k)), default=None) if erste else None
@@ -443,7 +491,7 @@ def auswerten(zeit, namen):
         letzter = {"zeit": wann.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                    "z": {nr: r[-1] for nr, r in sorted(tage[k]["a"].items(), key=lambda x: int(x[0]))
                          if isinstance(r, list) and len(r) == len(tage[k]["t"]) and isinstance(r[-1], int)}}
-    return bereiche, seit, len(fenster) + (1 if heute.isoformat() in tage else 0), letzter
+    return bereiche, seit, sum(1 for n in alter.values() if 0 <= n <= FENSTER), letzter
 
 
 def main():
@@ -536,9 +584,11 @@ def main():
             if "letzter" in alt:           # (ohne „letzter“: Datei eines älteren Stands, einmal neu schreiben)
                 print("nichts Neues – nichts geschrieben")
                 return
-        bereiche, seit, tage, letzter = auswerten(zeit, namen)
+        ferien = ferien_lesen()
+        bereiche, seit, tage, letzter = auswerten(zeit, namen, ferien)
         schreiben(OUT / "baeder.json", {"stand": zeit.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "h0": H0, "h1": H1,
-                                        "seit": seit, "tage": tage, "letzter": letzter, "baeder": baeder, "bereiche": bereiche})
+                                        "seit": seit, "tage": tage, "besonders": besondere_tage(zeit.date(), ferien), "letzter": letzter,
+                                        "baeder": baeder, "bereiche": bereiche})
         print("gespeichert:", len(baeder), "Bäder,", len(bereiche), "Bereiche, Verlauf seit", seit, f"({tage} Tage im Fenster)")
 
 

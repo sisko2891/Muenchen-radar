@@ -400,7 +400,36 @@ def pruefe_baeder(p):
                          ("Werte sind kein Objekt (Liste)", {"t": [600], "a": [[1]]}), ("Werte sind kein Objekt (Text)", {"t": [600], "a": "x"})):
         p.eq("baeder stunden: " + name, b.stunden(schief, "2"), [None] * 18)
 
-    # Auswertung: Fenster, „üblich“ je Wochentag und Stunde, heute, letzter Wert
+    # Tagesarten: womit ein Tag verglichen wird und warum
+    ferien = [("2026-12-24", "2027-01-08", "Weihnachtsferien"), ("2027-03-22", "2027-04-02", "Osterferien"), ("2027-11-17", "2027-11-17", "Buß- und Bettag")]
+    for name, tag_, soll in (("gewöhnlicher Montag", (2027, 1, 11), (0, "")), ("gewöhnlicher Samstag", (2027, 1, 16), (5, "")), ("gewöhnlicher Sonntag", (2027, 1, 17), (6, "")),
+                             ("Feiertag in den Ferien wie ein Sonntag", (2027, 1, 6), (6, "Heilige Drei Könige")), ("Feiertag am Samstag", (2027, 5, 1), (6, "Tag der Arbeit")),
+                             ("erster Ferientag", (2026, 12, 24), (7, "Ferien")), ("Samstag in den Ferien", (2027, 1, 2), (7, "Ferien")), ("Sonntag in den Ferien", (2027, 1, 3), (7, "Ferien")),
+                             ("letzter Ferientag", (2027, 1, 8), (7, "Ferien")), ("Tag nach den Ferien", (2027, 1, 9), (5, "")), ("Karfreitag", (2027, 3, 26), (6, "Karfreitag")),
+                             ("Ostersonntag bleibt Sonntag", (2027, 3, 28), (6, "")), ("Ostermontag", (2027, 3, 29), (6, "Ostermontag")), ("schulfreier Tag mit eigenem Namen", (2027, 11, 17), (7, "Buß- und Bettag")),
+                             ("Freitag nach einem Feiertag am Donnerstag", (2027, 5, 7), (7, "Brückentag")), ("Montag vor einem Feiertag am Dienstag", (2028, 10, 2), (7, "Brückentag")),
+                             ("Donnerstag nach einem Feiertag am Mittwoch ist kein Brückentag", (2026, 1, 8), (3, ""))):
+        p.eq("baeder tagesart: " + name, b.tagesart(date(*tag_), ferien), soll)
+    p.eq("baeder tagesart: ohne Ferienliste gelten Feiertage und Brückentage weiter", [b.tagesart(date(*x), []) for x in ((2027, 1, 4), (2027, 1, 6), (2027, 5, 7))],
+         [(0, ""), (6, "Heilige Drei Könige"), (7, "Brückentag")])
+    ft = p.modul("feiertage")
+    p.eq("feiertage: Brückentage 2026 bis 2028", [x.isoformat() for x in (date(2026, 1, 1) + timedelta(days=n) for n in range(1096)) if ft.brueckentag(x)],
+         ["2026-01-02", "2026-01-05", "2026-05-15", "2026-06-05", "2027-05-07", "2027-05-28", "2028-01-07", "2028-05-26", "2028-06-16", "2028-08-14", "2028-10-02"])
+    p.eq("baeder besondere_tage: heute und die nächsten sieben mit ihrem Anlass", b.besondere_tage(date(2027, 1, 1), ferien),
+         {"2027-01-01": [6, "Neujahr"], **{f"2027-01-0{n}": [7, "Ferien"] for n in (2, 3, 4, 5, 7, 8)}, "2027-01-06": [6, "Heilige Drei Könige"]})
+    p.eq("baeder besondere_tage: eine gewöhnliche Woche hat keine", b.besondere_tage(date(2027, 1, 11), ferien), {})
+    with p.ordner() as d, p.setze(b, "OUT", d):
+        p.eq("baeder ferien_lesen: ohne Datei", b.ferien_lesen(), [])
+        for inhalt in ("kaputt", "[]", '{"ferien": {"von": "2027-01-01"}}'):
+            (d / "ferien.json").write_text(inhalt, encoding="utf-8")
+            p.eq("baeder ferien_lesen: unbrauchbare Datei " + inhalt[:12], starte(p, b.ferien_lesen)[1], [])
+        (d / "ferien.json").write_text(json.dumps({"ferien": [{"von": "2027-02-08", "bis": "2027-02-12", "name": "Frühjahrsferien"}, {"von": "2027-13-45", "bis": "2027-02-12", "name": "x"},
+                                                              {"von": "2027-02-08"}, "x", {"von": "2027-05-18", "bis": "2027-05-28"}]}), encoding="utf-8")
+        p.eq("baeder ferien_lesen: nur vollständige Einträge", b.ferien_lesen(), [("2027-02-08", "2027-02-12", "Frühjahrsferien"), ("2027-05-18", "2027-05-28", "Ferien")])
+    for name, werte, soll in (("ohne Werte", [None, None], None), ("keine Tage", [], None), ("an allen Tagen niemand", [0.0, None, 0.0], 0.0), ("Tage ohne Besucher zählen sonst nicht", [0.0, 10.0, 21.0, None], 15.5)):
+        p.eq("baeder mittel: " + name, b.mittel(werte), soll)
+
+    # Auswertung: Fenster, „üblich“ je Tagesart und Stunde, heute, letzter Wert
     def verlauf(d, monate):
         for monat, inhalt in monate.items():
             (d / "baeder").mkdir(exist_ok=True)
@@ -409,10 +438,10 @@ def pruefe_baeder(p):
     with p.ordner() as d, p.setze(b, "OUT", d):
         p.eq("baeder auswerten: ohne Verlauf", b.auswerten(datetime(2027, 1, 11, 10, 20, tzinfo=BERLIN), {}), ({}, None, 0, None))
         verlauf(d, {
-            "2026-10": {"v": 1, "max": {"7": 50}, "tage": {"2026-10-20": {"t": [600], "a": {"7": [9]}}}},        # vor dem Fenster: nur für „seit“
-            "2026-11": {"v": 1, "max": {"1": 90}, "tage": {
-                "2026-11-15": {"t": [600], "a": {"1": [99]}},                                                    # Sonntag vor 57 Tagen: zu alt
-                "2026-11-16": {"t": [600, 615], "a": {"1": [20, 40]}}}},                                         # Montag vor 56 Tagen: zählt noch
+            "2026-08": {"v": 1, "max": {"7": 50}, "tage": {"2026-08-20": {"t": [600], "a": {"7": [9]}}}},        # vor dem Fenster: nur für „seit“
+            "2026-09": {"v": 1, "max": {"1": 90}, "tage": {
+                "2026-09-12": {"t": [600], "a": {"1": [99]}},                                                    # Samstag vor 121 Tagen: zu alt
+                "2026-09-14": {"t": [600, 615], "a": {"1": [20, 40]}}}},                                         # Montag vor 119 Tagen: zählt noch
             "2026-12": {"v": 1, "max": {"1": 100, "3": 0, "5": "viele"}, "tage": {
                 "2026-12-28": {"t": [610], "a": {"1": [60]}},                                                    # Montag
                 "2026-12-29": {"t": [600, 660], "a": {"1": [0, 0]}},                                             # Dienstag, den ganzen Tag 0: geschlossen
@@ -425,21 +454,53 @@ def pruefe_baeder(p):
         p.eq("baeder auswerten: Bereiche mit Plätzen, nach Nummer geordnet", list(bereiche), ["1", "3", "12"])
         eins = bereiche.get("1") or {}
         p.eq("baeder auswerten: Plätze (jüngster Monat) und Name", (eins.get("max"), eins.get("name"), bereiche["3"]["name"]), (100, "Musterbad Halle", ""))
-        p.eq("baeder auswerten: Tage je Wochentag (ohne heute, ohne zu alte, ohne geschlossene)", eins.get("anz"), [3, 0, 0, 0, 0, 0, 1])
-        schnitt = eins.get("schnitt") or [[]] * 7
+        p.eq("baeder auswerten: Tage je Wochentag (ohne heute, ohne zu alte, ohne geschlossene)", eins.get("anz"), [3, 0, 0, 0, 0, 0, 1, 0])
+        schnitt = eins.get("schnitt") or [[]] * 8
         p.eq("baeder auswerten: üblich am Montag = Durchschnitt je Stunde", schnitt[0], std({9: 15.0, 10: 33.3, 11: 30.0}))
         p.eq("baeder auswerten: üblich am Sonntag (nur gestern)", schnitt[6], std({11: 50.0, 12: 50.0}))
-        p.eq("baeder auswerten: Wochentag ohne Werte bleibt leer", schnitt[1:6], [[None] * 18] * 5)
+        p.eq("baeder auswerten: Tagesart ohne Werte bleibt leer", [*schnitt[1:6], *schnitt[7:]], [[None] * 18] * 6)
         p.eq("baeder auswerten: heute bis zur laufenden Stunde, gerundet", eins.get("heute"), std({8: 10, 9: 15, 10: 31}))
         p.eq("baeder auswerten: Bereich ohne Vergangenheit hat kein „üblich“", ("schnitt" in bereiche["12"], bereiche["12"]["anz"], bereiche["12"]["heute"]),
-             (False, [0] * 7, std({9: 5, 10: 5})))
-        p.eq("baeder auswerten: Verlauf seit (älteste Monatsdatei)", seit, "2026-10-20")
+             (False, [0] * 8, std({9: 5, 10: 5})))
+        p.eq("baeder auswerten: Verlauf seit (älteste Monatsdatei)", seit, "2026-08-20")
         p.eq("baeder auswerten: Tage im Fenster (mit heute)", tage, 6)
         p.eq("baeder auswerten: letzter Wert mit Zeitpunkt, nur vollständige Reihen mit Zahl", letzter, {"zeit": "2027-01-11T09:00:00Z", "z": {"1": 31, "12": 5}})
         bereiche, _, tage, letzter = b.auswerten(datetime(2027, 1, 12, 5, 0, tzinfo=BERLIN), {})
         p.eq("baeder auswerten: am nächsten Morgen ist gestern Vergangenheit", (bereiche["1"]["anz"], bereiche["1"]["heute"], tage, letzter["zeit"]),
-             ([3, 0, 0, 0, 0, 0, 1], [None] * 18, 5, "2027-01-11T09:00:00Z"))
-        p.eq("baeder auswerten: der Montag von gestern zählt mit, der vor 57 Tagen nicht mehr", bereiche["1"]["schnitt"][0], std({8: 10.0, 9: 12.5, 10: 33.7, 11: 30.0}))
+             ([4, 0, 0, 0, 0, 0, 1, 0], [None] * 18, 6, "2027-01-11T09:00:00Z"))
+        p.eq("baeder auswerten: der Montag von gestern zählt mit", bereiche["1"]["schnitt"][0], std({8: 10.0, 9: 15.0, 10: 32.8, 11: 30.0}))
+        bereiche, _, tage, _ = b.auswerten(datetime(2027, 1, 13, 5, 0, tzinfo=BERLIN), {})
+        p.eq("baeder auswerten: der Montag vor 121 Tagen zählt nicht mehr", (bereiche["1"]["anz"][0], tage), (3, 5))
+    # Feiertage zählen zu den Sonntagen, Ferientage zusammen; Tage mit verkürzten Zeiten gar nicht; je Art nur die jüngsten acht
+    with p.ordner() as d, p.setze(b, "OUT", d):
+        wert = lambda *paare: {k: {"t": [600], "a": {"1": [n]}} for k, n in paare}
+        montage = [(date(2026, 10, 12) + timedelta(days=7 * n)).isoformat() for n in range(11)]                  # 12.10. bis 21.12.2026
+        verlauf(d, {"2026-10": {"v": 1, "max": {"1": 900}, "tage": wert(*((k, 800) for k in montage if k < "2026-11"))},
+                    "2026-11": {"v": 1, "max": {"1": 900}, "tage": wert(*((k, 10) for k in montage if "2026-11" < k < "2026-12"))},
+                    "2026-12": {"v": 1, "max": {"1": 900}, "tage": wert(*((k, 20) for k in montage if k > "2026-12"), ("2026-12-13", 40), ("2026-12-20", 60), ("2026-12-24", 900), ("2026-12-25", 80),
+                                                                       ("2026-12-26", 100), ("2026-12-27", 300), ("2026-12-28", 200), ("2026-12-31", 900))},
+                    "2027-01": {"v": 1, "max": {"1": 900}, "tage": wert(("2027-01-01", 900), ("2027-01-02", 400), ("2027-01-06", 120))}})
+        zehn = lambda reihe: reihe[10 - b.H0]
+        eins = b.auswerten(datetime(2027, 1, 11, 9, 0, tzinfo=BERLIN), {}, ferien)[0]["1"]
+        p.eq("baeder auswerten: Tage je Tagesart", eins["anz"], [8, 0, 0, 0, 0, 0, 5, 3])
+        p.eq("baeder auswerten: Montage – nur die jüngsten acht, ohne den in den Ferien", zehn(eins["schnitt"][0]), 13.8)
+        p.eq("baeder auswerten: Sonn- und Feiertage zusammen, ohne Neujahr", zehn(eins["schnitt"][6]), 80.0)
+        p.eq("baeder auswerten: Ferientage zusammen, auch Samstag und Sonntag, ohne Heiligabend und Silvester", zehn(eins["schnitt"][7]), 300.0)
+        eins = b.auswerten(datetime(2027, 1, 11, 9, 0, tzinfo=BERLIN), {}, [])[0]["1"]
+        p.eq("baeder auswerten: ohne Ferienliste zählen die Ferientage zu ihrem Wochentag", (eins["anz"], zehn(eins["schnitt"][6])), ([8, 0, 0, 0, 0, 1, 6, 0], 116.7))
+    # Ferien im Winter- und im Sommerhalbjahr mischen sich nicht; passende Ferien zählen bis ins Vorjahr, notfalls helfen die anderen aus
+    with p.ordner() as d, p.setze(b, "OUT", d):
+        frei = [("2027-02-08", "2027-02-12", "Frühjahrsferien"), ("2027-08-02", "2027-09-13", "Sommerferien"), ("2027-11-02", "2027-11-05", "Herbstferien")]
+        verlauf(d, {"2027-02": {"v": 1, "max": {"1": 900, "2": 50}, "tage": wert(("2027-02-01", 500), ("2027-02-08", 300), ("2027-02-09", 320))},
+                    "2027-08": {"v": 1, "max": {"1": 900}, "tage": wert(("2027-08-02", 90), ("2027-08-03", 110))},
+                    "2027-09": {"v": 1, "max": {"1": 900}, "tage": wert(*((f"2027-09-{n:02}", 100) for n in range(1, 10)))}})
+        frueh = lambda m_, t_: b.auswerten(datetime(2027, m_, t_, 9, 0, tzinfo=BERLIN), {}, frei)[0]
+        ferien_am = lambda m_, t_: (lambda x: (x["anz"][7], zehn(x["schnitt"][7])))(frueh(m_, t_)["1"])
+        p.eq("baeder auswerten: Herbstferien wie die Winterferien, nicht wie der Sommer", ferien_am(11, 2), (2, 310.0))
+        p.eq("baeder auswerten: … gewöhnliche Tage nur aus den letzten 120 Tagen", frueh(11, 2)["1"]["anz"][:7], [0] * 7)
+        p.eq("baeder auswerten: Sommerferien nur untereinander, die jüngsten acht", ferien_am(9, 10), (8, 100.0))
+        p.eq("baeder auswerten: am zweiten Sommerferientag helfen die Winterferien noch aus, am dritten nicht mehr", [ferien_am(8, 3), ferien_am(8, 4)], [(3, 236.7), (2, 100.0)])
+        p.eq("baeder auswerten: ein Bereich, den es seit 120 Tagen nicht mehr gibt, bleibt weg", [sorted(frueh(*x)) for x in ((3, 1), (11, 2))], [["1", "2"], ["1"]])
     for name, monat, tag_, wann, soll in (("Winterzeit", "2027-01", "2027-01-11", datetime(2027, 1, 11, 12, 0, tzinfo=BERLIN), "2027-01-11T09:00:00Z"),
                                           ("Tag der Umstellung auf Sommerzeit", "2027-03", "2027-03-28", datetime(2027, 3, 28, 12, 0, tzinfo=BERLIN), "2027-03-28T08:00:00Z"),
                                           ("Sommerzeit", "2027-07", "2027-07-01", datetime(2027, 7, 1, 12, 0, tzinfo=BERLIN), "2027-07-01T08:00:00Z"),
@@ -456,7 +517,7 @@ def pruefe_baeder(p):
         erg = starte(p, b.auswerten, datetime(2027, 1, 11, 10, 20, tzinfo=BERLIN), {})[1]
         p.eq("baeder auswerten: beschädigte Tage übersprungen (unmögliches Datum, Werte kein Objekt)",
              (erg[0]["1"]["anz"], erg[1], erg[2], erg[3]) if isinstance(erg, tuple) else erg,
-             ([0, 1, 0, 0, 0, 0, 0], "2027-01-04", 3, {"zeit": "2027-01-11T09:00:00Z", "z": {"1": 30}}))
+             ([0, 1, 0, 0, 0, 0, 0, 0], "2027-01-04", 3, {"zeit": "2027-01-11T09:00:00Z", "z": {"1": 30}}))
 
     # main() von Anfang bis Ende: erfundene Bäder, nachgestellte Zählung und Seiten
     seiten = {"musterbad": bad_seite("Musterbad", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>"),
@@ -484,10 +545,10 @@ def pruefe_baeder(p):
         probebad = {"k": "probebad", "name": "Probebad – Freibad", "kurz": "Probebad", "url": "https://www.swm.de/baeder/freibaeder-beispiel/probebad",
                     "stand": "2027-01-11T09:00:00Z", "bereiche": [{"id": "9002", "art": "swim", "name": "Becken"}], "zeiten": [], "hinweise": [], "zu": []}
         p.eq("baeder main (1): baeder.json", lies(ziel), {
-            "stand": "2027-01-11T09:00:00Z", "h0": 6, "h1": 23, "seit": "2027-01-11", "tage": 1, "letzter": {"zeit": "2027-01-11T09:00:00Z", "z": {"9001": 40, "9002": 0}},
+            "stand": "2027-01-11T09:00:00Z", "h0": 6, "h1": 23, "seit": "2027-01-11", "tage": 1, "besonders": {}, "letzter": {"zeit": "2027-01-11T09:00:00Z", "z": {"9001": 40, "9002": 0}},
             "baeder": [musterbad, probebad],
-            "bereiche": {"9001": {"max": 200, "name": "Musterbad Halle", "anz": [0] * 7, "heute": std({9: 40, 10: 40})},
-                         "9002": {"max": 500, "name": "Probebad", "anz": [0] * 7, "heute": std({9: 0, 10: 0})}}})
+            "bereiche": {"9001": {"max": 200, "name": "Musterbad Halle", "anz": [0] * 8, "heute": std({9: 40, 10: 40})},
+                         "9002": {"max": 500, "name": "Probebad", "anz": [0] * 8, "heute": std({9: 0, 10: 0})}}})
         p.eq("baeder main (1): Verlauf des Monats", lies(d / "baeder" / "2027-01.json"),
              {"v": 1, "max": {"9001": 200, "9002": 500}, "tage": {"2027-01-11": {"t": [600], "a": {"9001": [40], "9002": [0]}}}})
         p.eq("baeder main (1): nur diese Dateien", sorted(str(x.relative_to(d)) for x in d.rglob("*") if x.is_file()), ["baeder.json", "baeder/2027-01.json"])
@@ -613,6 +674,23 @@ def pruefe_baeder(p):
         aus, r, urls = lauf_main("2027-07-01T00:30")
         p.eq("baeder main (erster Lauf, alles gestört): Abbruch mit Meldung, nichts geschrieben",
              (type(r), "alte Daten bleiben" in str(r), len(urls), sorted(str(x.relative_to(d)) for x in d.rglob("*"))), (SystemExit, True, 3, []))
+    del pausen[:]
+
+    # Ferien (data/ferien.json) und Feiertage: nächste besondere Tage; was die Seite eines Bades über Feiertage sagt
+    regeln[:] = [(r"/\.rest/bath/visitorCount\?", lambda a: zahl["antwort"]), (r"^https://www\.swm\.de/baeder/", lambda a: seiten[a.full_url.split("/baeder/", 1)[1]])]
+    satz = "<p>An Feiertagen gelten die für den jeweiligen Wochentag üblichen Öffnungszeiten. Ausnahmen gibt es nur an Heilig Abend, Silvester und Neujahr.</p>"
+    seiten.update({"musterbad": bad_seite("Musterbad", [(9001, "swim", "Halle")], zeiten="<p>Mo bis So: 8 bis 22 Uhr</p>", mitte=satz),
+                   "freibaeder-beispiel/probebad": bad_seite("Probebad – Freibad", [(9002, "swim", "Becken")], mitte="<p>An Feiertagen gelten eigene Öffnungszeiten.</p>")})
+    with p.ordner() as d, p.setze(b, "OUT", d), p.setze(b, "SEITEN", list(seiten)), p.setze(b, "time", zeit_ersatz), p.setze(b, "TEST", None), p.setze(sys, "argv", ["fetch_baeder.py"]):
+        (d / "ferien.json").write_text(json.dumps({"ferien": [{"von": "2026-12-24", "bis": "2027-01-08", "name": "Weihnachtsferien"}]}), encoding="utf-8")
+        verlauf(d, {"2026-12": {"v": 1, "max": {"9001": 200}, "tage": {k: {"t": [600], "a": {"9001": [n]}} for k, n in (("2026-12-28", 90), ("2026-12-29", 70), ("2026-12-21", 20))}}})
+        aus, r, urls = lauf_main("2027-01-05T10:00")
+        neu = lies(d / "baeder.json")
+        p.eq("baeder main (Ferien): besondere Tage von heute an", neu["besonders"],
+             {"2027-01-05": [7, "Ferien"], "2027-01-06": [6, "Heilige Drei Könige"], "2027-01-07": [7, "Ferien"], "2027-01-08": [7, "Ferien"]})
+        p.eq("baeder main (Ferien): Ferientage für sich, nicht beim Wochentag", (r, neu["bereiche"]["9001"]["anz"], neu["bereiche"]["9001"]["schnitt"][7][10 - b.H0], neu["bereiche"]["9001"]["schnitt"][0][10 - b.H0]),
+             (None, [1, 0, 0, 0, 0, 0, 0, 2], 80.0, 20.0))
+        p.eq("baeder Seite: Zeiten an Feiertagen nur, wenn die Seite die Regel nennt", [x.get("feiertage") for x in neu["baeder"]], ["wochentag", None])
     del pausen[:]
 
     # Seiten umgebaut: alle lesbar (Überschrift da), aber keine einzige mehr mit Öffnungszeiten, obwohl gelesene Seiten vorher

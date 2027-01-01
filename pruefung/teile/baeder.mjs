@@ -6,14 +6,15 @@ const MIN = 60e3, H0 = 6, H1 = 23, N = H1 - H0 + 1;
 const iso = t => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
 const voll = [0, 1, 2, 3, 4, 5, 6];
 const reihe = f => Array.from({ length: N }, (_, i) => f(H0 + i));
-const woche = f => voll.map(t => reihe(h => f(h, t)));
+const woche = f => [...voll, 7].map(t => reihe(h => f(h, t)));                  // je Tagesart: 0 … 5 Mo–Sa, 6 Sonn- und Feiertage, 7 Ferien- und Brückentage
 
-// Auswertung des Abgleichs (data/baeder.json) zum Zeitpunkt uhr. wochen: so viele Tage je Wochentag sind gesammelt.
-function daten(uhr, { wochen = 0, alt = 4, z = { 901: 150, 902: 30, 903: 79, 904: 20, 905: 10, 906: 5 }, hinweise = [], zu = [], heute = null, stand = uhr - 5 * MIN, seit = null, baeder = null, url = "https://www.swm.de/baeder/musterbad" } = {}) {
-  const anz = voll.map(() => wochen);
+// Auswertung des Abgleichs (data/baeder.json) zum Zeitpunkt uhr. wochen: so viele Tage je Wochentag sind gesammelt, frei: so viele
+// Ferien- und Brückentage; besonders: {Tag: [Tagesart, Name]} der nächsten Tage.
+function daten(uhr, { wochen = 0, frei = 0, besonders = {}, alt = 4, z = { 901: 150, 902: 30, 903: 79, 904: 20, 905: 10, 906: 5 }, hinweise = [], zu = [], heute = null, stand = uhr - 5 * MIN, seit = null, baeder = null, url = "https://www.swm.de/baeder/musterbad" } = {}) {
+  const anz = [...voll.map(() => wochen), frei];
   const ber = (name, max, schnitt) => ({ name, max, anz, ...(wochen ? { schnitt } : {}), heute: heute ?? reihe(h => h <= 10 ? 60 + (h - H0) * 10 : null) });
   return {
-    stand: iso(stand), h0: H0, h1: H1, seit: seit ?? berlinTag(uhr - wochen * 7 * 864e5), tage: wochen * 7 + 1,
+    stand: iso(stand), h0: H0, h1: H1, seit: seit ?? berlinTag(uhr - wochen * 7 * 864e5), tage: wochen * 7 + 1, besonders,
     letzter: { zeit: iso(uhr - alt * MIN), z },
     baeder: baeder ?? [
       { k: "musterbad", name: "Musterbad am Beispielpark", kurz: "Musterbad", url, stand: iso(stand), kasse: 30, schluss: 15, sauna: { damen: [0] },
@@ -96,7 +97,7 @@ export default async function (p) {
     p.eq("Bad: Name und „geöffnet“", [k.kopf, k.pille], ["Musterbad", "geöffnet · bis 23 Uhr"]);
     p.eq("Kacheln: Prozent, Plätze, noch kein Vergleich", k.kacheln, ["Hallenbad | 30% | 150 von 500 Plätzen belegt | Vergleich folgt mit den Daten", "Sauna | 30% | 30 von 100 Plätzen belegt | Vergleich folgt mit den Daten"]);
     p.eq("Verlauf heißt „Heute“ und nennt den Bereich", k.titel, "Heute Hallenbad");
-    p.eq("Hinweis zum Sammeln", k.text, "Durchschnitt nach 2 Wochen, Prognose nach 4 · gesammelt seit heute");
+    p.eq("Hinweis zum Sammeln", k.text, "Vergleich und Prognose ab 2 Mittwochen · gesammelt seit heute");
     p.eq("Verlauf ab 7 Uhr (Öffnung 7:30): drei vergangene Stunden, die laufende hell mit Zahl, keine Prognose, keine „üblich“-Striche", [k.balken, k.jetzt, k.striche], ["aaaj", ["30 %", "10"], 0]);
     p.eq("Verlauf füllt seine Fläche (mindestens 118 px hoch)", [k.bild[0], k.bild[1], k.bild[2] >= 118], [true, true, true]);
     p.eq("kein Wochentag wählbar, Wochenübersicht ist da", [k.tage, k.woche], [[], true]);
@@ -113,7 +114,18 @@ export default async function (p) {
     await s.zu();
   }
 
-  // ---------- drei Wochen: „üblich“ ja, Prognose noch nicht; anderer Wochentag
+  // ---------- eine Woche: noch kein Vergleich, aber die Woche zeigt schon Werte
+  {
+    const s = await p.seite({ hash: "baeder", speicher: wahl("musterbad"), quellen: [[ROH, () => daten(U, { wochen: 1 })]] });
+    await s.warte(() => document.querySelector(".bad .bd-chw svg"), { was: "Verlauf gezeichnet" });
+    const k = await kasten(s, "musterbad");
+    p.eq("nach einer Woche: kein Vergleich, keine Prognose, kein Wochentag wählbar", [k.kacheln[0], k.text, k.balken, k.striche, k.tage],
+      ["Hallenbad | 30% | 150 von 500 Plätzen belegt | Vergleich folgt mit den Daten", "Vergleich und Prognose ab 2 Mittwochen · gesammelt seit 6.1.", "aaaj", 0, []]);
+    p.eq("nach einer Woche: die Woche ist schon gefärbt (7 Zeilen, 7 bis 22 Uhr)", await s.js(() => document.querySelectorAll(".bd-wo i[style]").length), 7 * 16);
+    await s.zu();
+  }
+
+  // ---------- drei Wochen: Vergleich und Prognose; anderer Wochentag
   {
     const s = await p.seite({ hash: "baeder", speicher: wahl("musterbad", "probebad"), quellen: [[ROH, () => daten(U, { wochen: 3 })]] });
     await s.warte(() => document.querySelectorAll(".bad .bd-chw svg").length === 2, { was: "zwei Verläufe" });
@@ -122,15 +134,18 @@ export default async function (p) {
     p.eq("Vergleich: Sauna 30 % statt 40 % = deutlich ruhiger", k.kacheln[1], "Sauna | 30% | 30 von 100 Plätzen belegt | deutlich ruhiger als üblich (40 %)");
     // Stundenwert = Mittel der Stunde, gilt für ihre Mitte: 9:30 → 60, 10:30 → 80, um 10:26 also 78,7 von 400 = 20 %
     p.eq("„üblich“ zwischen den Stundenmitten: 79 von 400 ist wie üblich", q.kacheln[0], "Hallenbad | 20% | 79 von 400 Plätzen belegt | wie üblich (20 %)");
-    p.eq("Titel und Text: noch keine Prognose", [k.titel, k.text], ["Heute und üblich Hallenbad", "gemessenüblichPrognose ab 4 Mittwochen (bisher 3) · mittwochs am vollsten um 7 Uhr"]);
-    p.eq("ohne Prognose keine ruhigste Zeit", k.ruhig, null);
-    p.eq("Verlauf: keine Prognose-Balken, aber „üblich“-Striche für alle Stunden", [k.balken, k.striche], ["aaaj", 16]);
+    p.eq("Titel und Text: Prognose schon aus drei Mittwochen", [k.titel, k.text],
+      ["Heute und üblich Hallenbad", "gemessenPrognoseüblichPrognose: 11 Uhr ≈ 27 % · 12 Uhr ≈ 25 % · mittwochs am vollsten um 7 UhrAm ruhigsten heute: 14–17 Uhr (≈ 20 %)"]);
+    p.eq("Verlauf: „üblich“-Striche für alle Stunden", [k.balken, k.striche], ["aaaj" + "p".repeat(12), 16]);
     p.eq("Woche: „aus 3 Wochen“", await s.js(() => [...document.querySelectorAll('.bad[data-k="musterbad"] .h3')].map(x => x.textContent).find(t => /Woche/.test(t))), "Woche · Durchschnitt je Stunde aus 3 Wochen");
     p.eq("alle Wochentage wählbar, Mittwoch ist an", [k.tage, await s.js(() => document.querySelector('.bad[data-k="musterbad"] .bd-tg .an').textContent)], [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], "Mi"]);
     await s.tippe('.bad[data-k="probebad"] .bd-tg [data-t="5"]');
     const sa = await kasten(s, "probebad");
-    p.eq("Samstag gewählt: nur der Durchschnitt (8 bis 19 Uhr dort geöffnet → Spanne der Woche 7 bis 20 Uhr)", [sa.titel, sa.text, sa.balken, sa.striche],
-      ["Üblich am Samstag", "samstags am vollsten um 20 Uhr (70 %) · Durchschnitt aus 3 Samstagen", "j".repeat(14), 0]);
+    p.eq("Samstag gewählt: nur der Durchschnitt der Stunden, in denen samstags offen ist (8 bis 20 Uhr)", [sa.titel, sa.text, sa.balken, sa.striche],
+      ["Üblich am Samstag", "samstags am vollsten um 19 Uhr (65 %) · Durchschnitt aus 3 Samstagen", "j".repeat(12), 0]);
+    await s.tippe('.bad[data-k="probebad"] .bd-tg [data-t="6"]');
+    const so = await kasten(s, "probebad");
+    p.eq("Sonntag gewählt: Vergleich mit Sonn- und Feiertagen", [so.titel, so.text], ["Üblich am Sonntag", "Am vollsten um 19 Uhr (65 %) · Durchschnitt aus 3 Sonn- und Feiertagen"]);
     p.eq("das andere Bad bleibt bei heute", (await kasten(s, "musterbad")).titel, "Heute und üblich Hallenbad");
     await s.gehe("start"); await s.gehe("baeder");
     p.eq("Reiter neu geöffnet: wieder „heute“", (await kasten(s, "probebad")).titel, "Heute und üblich");
@@ -144,6 +159,69 @@ export default async function (p) {
     p.eq("3 Punkte über üblich: etwas voller", (await kasten(s, "testbad")).kacheln[0], "Hallenbad | 13% | 26 von 200 Plätzen belegt | etwas voller als üblich (10 %)");
     p.eq("3 Punkte unter üblich: etwas ruhiger", (await kasten(s, "beispielbad")).kacheln[0], "Hallenbad | 7% | 7 von 100 Plätzen belegt | etwas ruhiger als üblich (10 %)");
     await s.zu();
+  }
+
+  // ---------- Feiertage, Ferien- und Brückentage: eigene Vergleichstage
+  {
+    // üblich (von 500 Plätzen): an Wochentagen 100, an Sonn- und Feiertagen 200, an Ferien- und Brückentagen 300 – mit der Spitze um 15 Uhr
+    const je = (h, t) => (t === 7 ? 300 : t === 6 ? 200 : 100) + (h === 15 ? 25 : 0);
+    const lauf = async (o, mehr = null, groesse = {}) => {
+      const d = daten(U, { wochen: 3, frei: 4, ...o }); d.bereiche[901].schnitt = woche(o.je ?? je);
+      if (o.aendern) o.aendern(d);
+      const s = await p.seite({ hash: "baeder", speicher: wahl("musterbad"), quellen: [[ROH, () => d]], ...groesse });
+      await s.warte(() => document.querySelector(".bad .bd-chw svg"), { was: "Verlauf gezeichnet" });
+      const r = await kasten(s, "musterbad");
+      r.punkte = await s.js(() => [[...document.querySelectorAll(".bd-tg .bes")].map(x => x.textContent).join(" "), [...document.querySelectorAll(".bd-wo .bes")].map(x => x.textContent).join(" ")]);
+      r.wochentitel = await s.js(() => [...document.querySelectorAll(".bad .h3")].map(x => x.textContent).find(t => /Woche/.test(t)).replace("Woche · Durchschnitt je Stunde ", ""));
+      if (mehr) r.mehr2 = await mehr(s);
+      await s.zu(); return r;
+    };
+    const tippe = async (s, t) => { await s.tippe(`.bd-tg [data-t="${t}"]`); const k = await kasten(s, "musterbad"); return [k.titel, k.text]; };
+    // heute Ferientag, morgen Feiertag, übermorgen Brückentag, danach eine gewöhnliche Woche
+    const B = { "2027-01-13": [7, "Ferien"], "2027-01-14": [6, "Musterfest"], "2027-01-15": [7, "Brückentag"] };
+    let k = await lauf({ besonders: B }, async s => [await tippe(s, 3), await tippe(s, 4), await tippe(s, 5), await tippe(s, 6), await tippe(s, 2)]);
+    p.eq("Ferientag: Vergleich mit Ferien- und Brückentagen (60 %), nicht mit Mittwochen (20 %)", k.kacheln[0], "Hallenbad | 30% | 150 von 500 Plätzen belegt | deutlich ruhiger als üblich (60 %)");
+    // jetzt 150 statt üblich 300 (Faktor 0,5): 11:30 ist 64 min voraus → 300·(0,5+0,5·0,267) = 190 = 38 %
+    p.eq("Ferientag: Überschrift, Legende und Prognose", [k.titel, k.text],
+      ["Heute · Ferien Hallenbad", "gemessenPrognoseüblich an Ferien- und BrückentagenPrognose: 11 Uhr ≈ 38 % · 12 Uhr ≈ 46 % · am vollsten um 15 UhrAm ruhigsten heute: jetzt (30 %)"]);
+    p.eq("Punkt an Ferien-, Feier- und Brückentag (Knöpfe und Woche), erklärt in der Überschrift der Woche", [k.punkte, k.wochentitel], [["Mi Do Fr", "Mi Do Fr"], "aus 3 Wochen ·  Feiertag, Ferien"]);
+    p.eq("angetippt: Feiertag, Brückentag, Samstag, Sonntag und zurück zu heute – je mit ihren Vergleichstagen", k.mehr2, [
+      ["Do 14.1. · Musterfest Hallenbad", "Am vollsten um 15 Uhr (45 %) · Durchschnitt aus 3 Sonn- und Feiertagen"],
+      ["Fr 15.1. · Brückentag Hallenbad", "Am vollsten um 15 Uhr (65 %) · Durchschnitt aus 4 Ferien- und Brückentagen"],
+      ["Üblich am Samstag Hallenbad", "samstags am vollsten um 15 Uhr (25 %) · Durchschnitt aus 3 Samstagen"],
+      ["Üblich am Sonntag Hallenbad", "Am vollsten um 15 Uhr (45 %) · Durchschnitt aus 3 Sonn- und Feiertagen"],
+      [k.titel, k.text]]);
+    // die ganze Woche Ferien: kein Punkt an jedem Tag, dafür nennt die Überschrift die Ferientage
+    const ferien = Object.fromEntries(voll.map(i => [tagPlus("2027-01-13", i), i === 2 ? [6, "Musterfest"] : [7, "Ferien"]]));
+    k = await lauf({ besonders: ferien });
+    p.eq("ganze Woche besonders: keine Punkte", [k.punkte, k.wochentitel], [["", ""], "aus 4 Ferientagen"]);
+    // noch zu wenige Ferientage: nur heute kein Vergleich, die anderen Tage bleiben wählbar
+    k = await lauf({ besonders: B, frei: 1 }, s => tippe(s, 5));
+    p.eq("erst ein Ferientag gesammelt: kein falscher Vergleich mit Mittwochen", [k.kacheln[0], k.titel, k.text, k.tage, k.mehr2[0]],
+      ["Hallenbad | 30% | 150 von 500 Plätzen belegt | Vergleich folgt mit den Daten", "Heute · Ferien Hallenbad", "Vergleich und Prognose ab 2 Ferien- und Brückentagen · gesammelt seit 23.12.", ["Mo", "Di", "Mi", "Do", "Sa", "So"], "Üblich am Samstag Hallenbad"]);
+    // Stunden, in denen an allen Vergleichstagen niemand da war (sonntags kürzer offen), kommen vom Wochentag
+    k = await lauf({ besonders: B, je: (h, t) => t === 6 && h >= 18 ? 0 : t === 6 ? 200 : 100 }, async s => { await s.tippe('.bd-tg [data-t="3"]');
+      return s.js(() => [...document.querySelectorAll(".bd-chw svg > rect")].map(r => Math.round(r.getAttribute("height")))); });
+    p.eq("Feiertag: Abendstunden, in denen sonntags zu ist, wie am Wochentag (halb so hohe Balken ab 18 Uhr)", [k.mehr2.length, new Set(k.mehr2.slice(0, 11)).size, k.mehr2.slice(11).every(x => Math.abs(x * 2 - k.mehr2[0]) <= 1)], [16, 1, true]);
+    // ältere Auswertung ohne diese Angaben, unbrauchbare Angaben: wie ein gewöhnlicher Mittwoch
+    const MITTWOCH = ["Heute und üblich Hallenbad", "Hallenbad | 30% | 150 von 500 Plätzen belegt | deutlich voller als üblich (20 %)"];
+    k = await lauf({ aendern: d => { delete d.besonders; for (const b of Object.values(d.bereiche)) { b.anz.length = 7; b.schnitt.length = 7; } } });
+    p.eq("ältere Auswertung (sieben Wochentage): gewöhnlicher Mittwoch", [k.titel, k.kacheln[0]], MITTWOCH);
+    for (const schief of [[9, "x"], [7, ""], [7, 5], [2, "x"], "x", null, 7]) {
+      k = await lauf({ besonders: { "2027-01-13": schief } });
+      p.eq(`unbrauchbare Angabe ${JSON.stringify(schief)}: gewöhnlicher Mittwoch`, [k.titel, k.kacheln[0], k.punkte[0]], [...MITTWOCH, ""]);
+    }
+    const boese = '<img src=x onerror="window.__x=1">';
+    k = await lauf({ besonders: { "2027-01-13": [7, boese], "2027-01-14": [6, boese] } }, async s => [(await tippe(s, 3))[0], await s.js(() => [window.__x === undefined, document.querySelectorAll(".bad img").length])]);
+    p.eq("HTML im Namen eines Tages bleibt Text", [k.titel, k.mehr2], [`Heute · ${boese} Hallenbad`, [`Do 14.1. · ${boese} Hallenbad`, [true, 0]]]);
+    // Überschrift und Wochentage stehen an der Wand in einer Zeile; der Name des Bereichs weicht, wenn er nicht mehr passt
+    for (const [breite, hoehe, name, bereich] of [[1180, 820, "Ferien", true], [1180, 820, "Heilige Drei Könige", false], [1180, 820, "Tag der Deutschen Einheit", false], [1024, 768, "Heilige Drei Könige", false]]) {
+      k = await lauf({ besonders: { "2027-01-13": [7, name] } }, s => s.js(() => {
+        const r = q => document.querySelector(q).getBoundingClientRect(), t = r(".bd-ck .h3"), n = r(".bd-ck .h3>span"), b = r(".bd-tg"), kl = r(".bd-ck .h3 small"), g = r(".bd-ck");
+        return [Math.abs(t.top + t.height / 2 - b.top - b.height / 2) < 3, n.right <= b.left, g.height < 34, kl.top < t.bottom - 4];
+      }), { breite, hoehe });
+      p.eq(`Überschrift „Heute · ${name}“ bei ${breite} px: eine Zeile, Bereich ${bereich ? "daneben" : "entfällt"}`, k.mehr2, [true, true, true, bereich]);
+    }
   }
 
   // ---------- sechs Wochen: Prognose
@@ -184,8 +262,8 @@ export default async function (p) {
     k = await lauf(U, { z: { 901: 20, 902: 30 }, schnitt: () => 25 });
     p.eq("jetzt gleich ruhig wie später: ebenfalls „jetzt“", k.ruhig, "Am ruhigsten heute: jetzt (4 %)");
     k = await lauf(zeit(6, 40), { z: { 901: 0, 902: 0 }, heute: reihe(() => null), schnitt: h => h === 8 ? 10 : 100 });
-    // 0 statt üblich 100 Besucher: die Prognose für 8 Uhr liegt unter üblich (10 → 6 Besucher = 1 %)
-    p.eq("vor der Öffnung: erste Stunde ab 7:30 zählt erst ab 8 Uhr, kein „jetzt“", k.ruhig, "Am ruhigsten heute: 8–9 Uhr (≈ 1 %)");
+    // vor der Öffnung ist noch niemand da – das senkt die Prognose nicht: üblich sind um 8 Uhr 10 von 500 = 2 %
+    p.eq("vor der Öffnung: erste Stunde ab 7:30 zählt erst ab 8 Uhr, kein „jetzt“, Prognose wie üblich", [k.ruhig, k.text.includes("Prognose: 7 Uhr ≈ 20 % · 8 Uhr ≈ 2 %")], ["Am ruhigsten heute: 8–9 Uhr (≈ 2 %)", true]);
     k = await lauf(zeit(21, 50), { z: { 901: 150, 902: 10 } });
     p.eq("21:50: die letzte volle Stunde (22 Uhr) zählt noch", k.ruhig, "Am ruhigsten heute: 22–23 Uhr (≈ 28 %)");
     k = await lauf(zeit(22, 10), { z: { 901: 150, 902: 10 } });
@@ -295,6 +373,10 @@ export default async function (p) {
     };
     let k = await lauf(zeit(6, 40), { z: { 901: 0, 902: 0 }, heute: reihe(() => null) });
     p.eq("vor der Öffnung", [k.pille, k.kacheln], ["öffnet um 7:30 Uhr", ["Hallenbad | geschlossen | 0 von 500 Plätzen | öffnet um 7:30 Uhr", "Sauna | geschlossen | 0 von 100 Plätzen | öffnet um 9 Uhr"]]);
+    k = await lauf(zeit(7, 10), { z: { 901: 6, 902: 1 } });
+    p.eq("vor der Öffnung sind schon Einzelne da: kein Vergleich", k.kacheln, ["Hallenbad | 1% | 6 von 500 Plätzen belegt | öffnet um 7:30 Uhr", "Sauna | 1% | 1 von 100 Plätzen belegt | öffnet um 9 Uhr"]);
+    k = await lauf(zeit(23, 10), { z: { 901: 12, 902: 0 } });
+    p.eq("nach Schluss sind noch Einzelne da: kein Vergleich", k.kacheln[0], "Hallenbad | 2% | 12 von 500 Plätzen belegt | für heute geschlossen");
     k = await lauf(zeit(23, 10), { z: { 901: 0, 902: 0 } });
     p.eq("nach Schluss", [k.pille, k.kacheln[0]], ["jetzt geschlossen", "Hallenbad | geschlossen | 0 von 500 Plätzen | für heute geschlossen"]);
     k = await lauf(zeit(10, 30), { z: { 904: 0 } }, "testbad");
@@ -307,7 +389,7 @@ export default async function (p) {
     k = await lauf(zeit(10, 30), {}, "zusatzbad");
     p.eq("Bad ohne Zeiten: kein Schild, kein Kasten „Öffnungszeiten“", [k.pille, k.zeiten], [null, []]);
     k = await lauf(Date.UTC(2027, 6, 14, 8, 30), {});                       // Sommerzeit: 10:30 Uhr in Berlin
-    p.eq("Sommerzeit: gleiche Anzeige um 10:30 Uhr", [k.pille, k.balken], ["geöffnet · bis 23 Uhr", "aaaj"]);
+    p.eq("Sommerzeit: gleiche Anzeige um 10:30 Uhr", [k.pille, k.balken], ["geöffnet · bis 23 Uhr", "aaaj" + "p".repeat(12)]);
   }
 
   // ---------- Feiertage: Sonderzeiten der SWM (Liste SONDER in js/baeder.js), Feiertage ohne Eintrag
@@ -344,6 +426,20 @@ export default async function (p) {
       ["Feiertag · Zeiten bei der SWM", "heute Heilige Drei Könige: Zeiten können abweichen", "Seite der SWM", ["heute Heilige Drei Könige: Zeiten können abweichen"]]);
     k = await lauf(zeit(2027, 12, 24, 10, 30));
     p.eq("24.12. eines Jahres ohne Eintrag: ebenso", k.pille, "Feiertag · Zeiten bei der SWM");
+    // die Seite des Bades sagt: An Feiertagen gelten die Zeiten des Wochentags (ausgenommen Heiligabend, Silvester, Neujahr)
+    const regel = damen => uhr => { const d = daten(uhr, { wochen: 5 }); Object.assign(d.baeder[0], { feiertage: "wochentag", sauna: { damen: [damen] } }); return { baeder: d.baeder }; };
+    k = await lauf(zeit(2027, 1, 6, 10, 30), regel(0)(zeit(2027, 1, 6, 10, 30)));
+    p.eq("Feiertag mit Regel der SWM: Zeiten des Wochentags", [k.pille, k.zeiten[1], k.zeiten.at(-1)],
+      ["geöffnet · bis 23 Uhr", "heute Heilige Drei Könige: Zeiten wie mittwochs", "Kassenschluss 22:30 · Badeschluss 22:45 · Seite der SWM"]);
+    p.eq("Feiertag mit Regel der SWM: „heute“ und die geltenden Zeiten hervorgehoben", k.fett, ["heute Heilige Drei Könige: Zeiten wie mittwochs", "täglich 7:30–23 Uhr", "täglich 9–23 Uhr"]);
+    k = await lauf(zeit(2027, 1, 6, 10, 30), regel(2)(zeit(2027, 1, 6, 10, 30)));
+    p.eq("Feiertag am Damentag der Sauna: gemischt", k.zeiten[1], "heute Heilige Drei Könige: Zeiten wie mittwochs, Sauna gemischt");
+    for (const [name, ...w] of [["Heiligabend", 2027, 12, 24, 10, 30], ["Silvester", 2027, 12, 31, 10, 30], ["Neujahr", 2028, 1, 1, 13, 0]]) {
+      k = await lauf(zeit(...w), regel(0)(zeit(...w)));
+      p.eq(`${name} ohne Eintrag: auch mit dieser Regel unbekannt`, [k.pille, k.zeiten[1]], ["Feiertag · Zeiten bei der SWM", `heute ${name}: Zeiten können abweichen`]);
+    }
+    k = await lauf(zeit(2026, 12, 31, 13, 0), { frei: 4, besonders: { "2026-12-31": [7, "Ferien"] } });
+    p.eq("Silvester in den Ferien: die Überschrift nennt Silvester", k.titel, "Heute · Silvester Hallenbad");
     k = await lauf(zeit(2027, 1, 1, 13, 0), {}, "zusatzbad");
     p.eq("Bad ohne Zeiten: auch am Feiertag kein Schild", [k.pille, k.zeiten], [null, []]);
   }
@@ -447,11 +543,11 @@ export default async function (p) {
     await s.zu();
     // auch dort, wo Zahlen erwartet werden: Plätze eines Bereichs (ohne Live-Wert) und Zahl der gesammelten Tage
     const d = daten(U, { wochen: 2, z: { 901: 150 } });
-    d.bereiche[901].anz = voll.map(() => boese); d.bereiche[902].max = boese; d.baeder[0].zeiten[0].name = [boese];
+    d.bereiche[901].anz = [...voll, 7].map(() => boese); d.bereiche[902].max = boese; d.baeder[0].zeiten[0].name = [boese];
     const z = await p.seite({ hash: "baeder", speicher: wahl("musterbad"), quellen: [[ROH, () => d]] });
     await z.warte(() => document.querySelector(".bad .bd-chw svg"), { was: "Verlauf gezeichnet" });
     const k = await kasten(z, "musterbad");
-    p.eq("HTML statt einer Zahl: Plätze und gesammelte Tage stehen als Text da", [k.kacheln[1], k.text.includes(`(bisher ${boese})`)], [`Sauna | – | ${boese} Plätze | gerade keine Angabe`, true]);
+    p.eq("HTML statt einer Zahl: Plätze stehen als Text da, unbrauchbare Zahl der Tage gilt als keine", [k.kacheln[1], k.text.startsWith("Vergleich und Prognose ab 2 Mittwochen")], [`Sauna | – | ${boese} Plätze | gerade keine Angabe`, true]);
     p.eq("HTML statt einer Zahl: nichts wird eingesetzt oder ausgeführt", await z.js(() => [window.__x === undefined, document.querySelectorAll('section[data-teil="baeder"] img').length]), [true, 0]);
     await z.zu();
   }

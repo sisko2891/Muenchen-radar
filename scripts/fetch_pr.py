@@ -37,6 +37,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import datenstand
+from feiertage import feiertage
 
 OUT = Path(os.environ.get("PR_OUT") or Path(__file__).resolve().parent.parent / "data")
 API = "https://statistik.parkundride.de/api/auslastung/"
@@ -155,24 +156,6 @@ def ganzzahl(x):
 
 
 # ---------- Kalender ----------
-@lru_cache(maxsize=None)
-def feiertage(y):
-    """gesetzliche Feiertage in Bayern (München) – dieselbe Rechnung wie feiertageJahr() in js/app/termine.js"""
-    a, b, c = y % 19, y // 100, y % 100
-    d, e, f = b // 4, b % 4, (b + 8) // 25
-    g = (b - f + 1) // 3
-    h = (19 * a + b - d - g + 15) % 30
-    i, k = c // 4, c % 4
-    l = (32 + 2 * e + 2 * i - h - k) % 7
-    m = (a + 11 * h + 22 * l) // 451
-    ostern = date(y, (h + l - 7 * m + 114) // 31, (h + l - 7 * m + 114) % 31 + 1)
-    o = lambda n: (ostern + timedelta(days=n)).isoformat()
-    t = lambda mm, dd: date(y, mm, dd).isoformat()
-    return {t(1, 1): "Neujahr", t(1, 6): "Heilige Drei Könige", o(-2): "Karfreitag", o(1): "Ostermontag", t(5, 1): "Tag der Arbeit",
-            o(39): "Christi Himmelfahrt", o(50): "Pfingstmontag", o(60): "Fronleichnam", t(8, 15): "Mariä Himmelfahrt",
-            t(10, 3): "Tag der Deutschen Einheit", t(11, 1): "Allerheiligen", t(12, 25): "1. Weihnachtstag", t(12, 26): "2. Weihnachtstag"}
-
-
 def tagesart(d, ferien):
     """so (Sonntag oder Feiertag) | sa | ferien (Mo–Fr in den Schulferien) | fr | mo-do"""
     k = d.isoformat()
