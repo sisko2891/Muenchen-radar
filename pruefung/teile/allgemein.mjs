@@ -546,7 +546,7 @@ async function csp(p) {
   const regel = Object.fromEntries(meta.split(";").map(x => x.trim().split(/\s+/)).map(([k, ...v]) => [k, v.join(" ")]));
   p.eq("CSP: Grundregel „nichts“, Skripte nur eigene, keine Formulare nach außen, kein <base>", [regel["default-src"], regel["script-src"], regel["form-action"], regel["base-uri"]], ["'none'", "'self'", "'none'", "'none'"]);
   p.eq("CSP: Verbindungen nur zu den genannten Quellen und eigenen Diensten", regel["connect-src"].split(" ").sort(),
-    ["'self'", "https://*.katzingers-castle.workers.dev", "https://air-quality-api.open-meteo.com", "https://api.brightsky.dev", "https://api.open-meteo.com", "https://kntkapi.apps.stroeermb.de", "https://raw.githubusercontent.com", "https://www.mvg.de"]);
+    ["'self'", "https://*.katzingers-castle.workers.dev", "https://air-quality-api.open-meteo.com", "https://api.brightsky.dev", "https://api.open-meteo.com", "https://kntkapi.apps.stroeermb.de", "https://raw.githubusercontent.com", "https://www.mvg.de", "wss://katzingers-musik.katzingers-castle.workers.dev"]);
   p.eq("Seite: kein Skript im HTML selbst, kein on…-Handler, kein javascript:-Link", [/<script(?![^>]*\ssrc=)[^>]*>/i.test(HTML), /<[a-z][^>]*\son[a-z]+\s*=/i.test(HTML), /javascript:/i.test(HTML)], [false, false, false]);
   p.eq("Seite: fremde Quellen bekommen die Seitenadresse nicht (referrer)", /<meta name="referrer" content="no-referrer">/.test(HTML), true);
 

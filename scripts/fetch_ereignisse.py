@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Veranstaltungen an großen Orten in München -> data/ereignisse.json (nur für die P+R-Auswertung in scripts/fetch_pr.py).
+"""Veranstaltungen an großen Orten in München -> data/ereignisse.json (für die P+R-Auswertung in scripts/fetch_pr.py und den
+Konzerthinweis der Musik-Ansicht, js/app/konzert.js).
 
 Quellen – jede mit eigenem Stand; fällt eine aus oder liefert sie plötzlich nichts mehr (keine Termine, obwohl von ihr
 künftige bekannt waren), bleibt ihr letzter Stand. Eine gültige Antwort ohne Termine ist sonst ein Erfolg (Sommerpause,

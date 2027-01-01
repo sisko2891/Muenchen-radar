@@ -43,13 +43,14 @@ export default async function (p) {
   p.wahr("Syntaxprüfung: Skripte gefunden", dateien.filter(d => !teil(d)).length >= 6 && dateien.filter(teil).length === TEILE.length);
   p.eq("Syntaxprüfung: alle Skripte der Seite in Ordnung (jeder Teil von app.js für sich)", dateien.map(d => [d.slice(WURZEL.length + 1), syntaxFehler(d)]).filter(([, f]) => f), []);
   p.eq("Syntaxprüfung: das zusammengefügte app.js in Ordnung", syntaxFehler("js/app.js", appT), null);
+  p.eq("Skripte: kein Rückblick in Suchmustern – iPads vor iPadOS 16.4 könnten sonst die ganze Datei nicht lesen", dateien.filter(d => /\(\?<[!=]/.test(readFileSync(d, "utf8"))).map(d => d.slice(WURZEL.length + 1)), []);
   p.eq("app.js: liegt nicht im Projekt (wird zusammengefügt – eine alte Kopie führte nur in die Irre)", existsSync(APP), false);
   p.eq("app.js: jeder Teil beginnt mit seinem Kopf, in der Reihenfolge von TEILE", TEILE.filter((t, i) => !appT.split("\n").some(z => z.startsWith(`// ---------- js/app.js, Teil „${t}“: `))
     || appT.indexOf(`Teil „${t}“: `) < (i ? appT.indexOf(`Teil „${TEILE[i - 1]}“: `) : 0)), []);
   p.eq("Syntaxprüfung: Fehler mit Zeile erkannt", syntaxFehler("x.js", "var a = 1;\nfunction x( {\n  return 2;\n}\n")?.zeile, 3);
   p.eq("Syntaxprüfung: geprüft wie im Browser (kein return außerhalb einer Funktion)", !!syntaxFehler("x.js", "return 1;\n"), true);
   const reihe = seitenSkripte(join(WURZEL, "index.html"));
-  p.eq("Syntaxprüfung: Skripte der Seite in Ladereihenfolge", reihe.map(d => d.slice(WURZEL.length + 1)), ["js/skin.js", "js/katzinger.js", "js/baeder.js", "js/pr.js", "js/radar.js", "js/feuerwerk.js", "js/app.js"]);
+  p.eq("Syntaxprüfung: Skripte der Seite in Ladereihenfolge", reihe.map(d => d.slice(WURZEL.length + 1)), ["js/skin.js", "js/katzinger.js", "js/baeder.js", "js/pr.js", "js/radar.js", "js/feuerwerk.js", "js/musikhimmel.js", "js/app.js"]);
   const rest = dateien.filter(d => !reihe.includes(d) && !teil(d)).sort();
   p.eq("Syntaxprüfung: alle zusammen (ein Namensraum, dazu die nachgeladenen) in Ordnung",
     gemeinsamFehler([...reihe, ...rest].map(d => ({ datei: d, text: d === APP ? appT : readFileSync(d, "utf8") }))), null);

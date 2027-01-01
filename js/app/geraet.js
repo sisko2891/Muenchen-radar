@@ -25,12 +25,12 @@ function abgemeldetZeigen(){
   try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);clearTimeout(frTimer);namenRaeumen();}catch{}
   // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN – vor dem Neuzeichnen
   // (renderDuty zeichnet die Übersicht neu; mit noch vorhandenen Daten stünden die Räume sonst wieder da)
-  try{heatData=null;lichtData=null;petData=null;nzListe=[];hhListe=[];hhImport=null;hhInfoZu();hhEdZu();wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();saData=null;saEin=null;saFrageZu();muData=null;muBild={h:"",url:"",laedt:""};muRaum=null;muBlattZu();muVerbStop();muAlles();}catch{}
+  try{heatData=null;lichtData=null;petData=null;nzListe=[];hhListe=[];hhImport=null;hhInfoZu();hhEdZu();wegInfo=null;wegStatus="";heatLoginStop();lichtPollStop();saData=null;saEin=null;saFrageZu();muVergessen();}catch{}
   try{privData=null;calData=null;renderDuty();renderCal();}catch{}   // Dienste und Termine aus der Seite nehmen
   for(const id of ["dn-inhalt","dn-konto","dn-abruf"]){const el=document.getElementById(id);if(el){el.innerHTML="";el._html="";}}   // auch die Übersicht
   for(const id of ["nz","nz-zettel","nz-nacht","nz-pop-in","heat-rooms","heat-msg","licht-list","licht-msg","nt-rows","wlan-qr","wlan-pw","wlan-name","dn-fuss",
     "fokus","fokus-kacheln","zeitleiste","tageskarten","zuhause-r","zuhause-f","zuhause-ab","zuhause-pet","ho-wahl","ab-band","werwo","nav-licht","lueft",
-    "zuhause-s","hh-l","hh-zahl","mu-box","mu-msg","mu-s-i","mu-s-ziel","mu-titel","mu-von","mu-album","mu-info","mu-next","mu-wo-t","sa-band","sa-oben","sa-bed","sa-wa","sa-au","sa-fuss","sa-stamp"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
+    "zuhause-s","hh-l","hh-zahl","mu-box","mu-msg","sa-band","sa-oben","sa-bed","sa-wa","sa-au","sa-fuss","sa-stamp"]){const el=document.getElementById(id);if(el){el.textContent="";el._html="";}}   // auch die Übersicht
   document.getElementById("heute")?.classList.remove("gf");   // grüner Schimmer „beide zu Hause“ verrät den Dienstplan
   katzinger();   // die zwei Katzen ebenso (abgemeldet: Katzinger räumt alles weg)
   for(const el of [document.querySelector("#duty-days .pt"),document.getElementById("pill-fenster")])if(el)el.textContent="";

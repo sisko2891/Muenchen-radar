@@ -20,7 +20,7 @@ on:
     # Änderungen nur an den Cloudflare-Diensten, ihren Abläufen, dem Selbsttest, den Prüfläufen, den Quellen der Panorama-Bilder oder der Beschreibung brauchen keinen
     # Datenabgleich (enthält ein Push auch anderes, läuft er wie bisher). Nicht ausgenommen: pruefung/app.mjs und syntax.mjs –
     # sie fügen beim Veröffentlichen js/app.js zusammen bzw. prüfen die Seite
-    paths-ignore: ["daten/**", "licht/**", "sauger/**", "musik/**", "worker/**", "weg/**", "panorama/**", "README.md", ".github/workflows/*-deploy.yml", ".github/workflows/selbsttest.yml", "scripts/selbsttest.py", ".github/workflows/fahrplan.yml", "scripts/fetch_soll.py", "pruefung/teile/**", "pruefung/vorlagen/**", "pruefung/seite.mjs", "pruefung/browser.mjs", "pruefung/welt.mjs", "pruefung/dauer.json", "scripts/pruefen.py", "scripts/pruefteile/**", ".github/workflows/pruefen.yml"]
+    paths-ignore: ["daten/**", "licht/**", "sauger/**", "musik/**", "worker/**", "weg/**", "panorama/**", "README.md", ".github/workflows/*-deploy.yml", ".github/workflows/selbsttest.yml", "scripts/selbsttest.py", ".github/workflows/fahrplan.yml", "scripts/fetch_soll.py", "pruefung/teile/**", "pruefung/vorlagen/**", "pruefung/seite.mjs", "pruefung/browser.mjs", "pruefung/welt.mjs", "pruefung/musikwelt.mjs", "pruefung/dauer.json", "scripts/pruefen.py", "scripts/pruefteile/**", ".github/workflows/pruefen.yml"]
 
 permissions:
   contents: read

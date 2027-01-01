@@ -24,7 +24,7 @@ function route(){
   // offene Nachfrage „Wirklich? Nochmal tippen“ (Abmelden, Besuch beenden) gilt nur auf der Seite, auf der sie gestellt wurde
   if(p!==vorher){try{abmeldenZurueck();besuchKnopf();saFrageZu();hhInfoZu();if(vorher==="haushalt")saEinZu();saBand();warnungZeigen();}catch{}}   // auch die Rückfrage und die Einrichtung des Saugroboters; sein Fehlerband wechselt den Platz (Übersicht: Mitte), Warnungen stehen nur auf Übersicht und „Wetter“
   if(p!==vorher){katzinger();scrollTo(0,0);document.querySelectorAll(`[data-seite="${p}"] .box,[data-seite="${p}"] .spalte,#zeitleiste,#tageskarten`).forEach(x=>{x.scrollTop=0;});}
-  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muKasten();},wetter:()=>{wxZeigen();if(typeof radarAuf==="function")radarAuf();},steuern:()=>{loadHeat();loadLicht();},
+  const auf={start:uebersichtZeigen,dienst:dienstSeite,s4:s4Auf,freizeit:()=>{loadCinema(cinema);muLaden(true);},wetter:()=>{wxZeigen();if(typeof radarAuf==="function")radarAuf();},steuern:()=>{loadHeat();loadLicht();},
     haushalt:()=>{hhKasten();loadPet();dsAuf();saAuf();},auslastung:auslAuf}[p];
   try{auf();}catch(e){console.warn("Seite:",e&&e.message);}
   if(h==="haushalt")hhImportWeiter();
@@ -92,8 +92,7 @@ setInterval(()=>{
   if(offen("nz-pop")&&Date.now()-lastTouch>=120000){const p=$("#nz-pop");if(p)p.hidden=true;}
   // Ein leer stehen gelassenes Schreibfenster für Notizen schließt nach 5 min (mit Text bleibt es offen, beim Senden ohnehin)
   if(offen("nz-schreib")&&!$("#nz-s-los")?.disabled&&!($("#nz-s-text")?.value||"").replace(NZ_UNSICHTBAR,"").trim()&&Date.now()-lastTouch>=300000)nzSchreibZu();
-  if(muGross&&muHand&&Date.now()-lastTouch>=120000)muZu(false);   // von Hand geöffnete Musik-Ansicht (pausiert) nicht stehen lassen
-  if(muBlatt&&!muSBusy&&Date.now()-lastTouch>=120000)muBlattZu();   // Fenster „Räume“ ebenso
+  muRuhePruefen();   // große Musik-Ansicht: bei Ruhe auf, in der Pause wieder zu
   // … und eine liegen gebliebene Auswahl (Räume, Modus, Saugkraft) gilt nicht für den Nächsten weiter
   if((saRaeume.length||saWahl.modus!=null||saWahl.leistung!=null)&&!saBusy&&Date.now()-lastTouch>=120000){
     saRaeume=[];saWahl={modus:null,leistung:null};try{saKasten();if(uebBereit)zuhauseZeigen();}catch{}}

@@ -70,8 +70,9 @@ function updateNight(){const n=$("#night");if(!n)return;
   const war=!n.hidden;n.hidden=!on;
   if(!svStellen(fest)&&fest&&!nachtAktiv())return updateNight();   // Feuerwerk geht hier nicht: doch die normale Ansicht
   document.documentElement.classList.toggle("nacht",on);   // Animationen unter der Nachtanzeige anhalten (siehe index.html)
-  if(on)renderNight();else if(war){try{muLaden().catch(()=>{});}catch{}if(uebBereit&&seite==="start")uebersichtZeigen();anzeigeNachholen();}
-  katzinger();}   // Nachtanzeige endet: Musik gleich abfragen (nachts gilt der 5-min-Takt)
+  if(on!==war)try{muLaden().catch(()=>{});}catch{}   // Musik: nachts zu und nur alle 5 min abgefragt, danach gleich wieder verbunden
+  if(on)renderNight();else if(war){if(uebBereit&&seite==="start")uebersichtZeigen();anzeigeNachholen();}
+  katzinger();}
 // Aufwecken mit „click“ (beim Loslassen): So landet das Antippen sicher auf der Nachtanzeige und nicht auf einem
 // Knopf darunter (Licht, Heizung, Futter). Danach sofort frische Abfahrten holen.
 binde("#night","click",e=>{if(svTipp(e))return;wakeUntil=Date.now()+2*60000;updateNight();loadDeps();loadPet();});

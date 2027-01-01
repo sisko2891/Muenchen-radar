@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Schutzregel des Browsers: Es laufen nur die eigenen Skripte dieser Seite (keine eingeschleusten), Verbindungen gehen nur
      zu den hier genannten Quellen und den eigenen Diensten. Neue Quelle oder neue Dienst-Adresse => hier bei connect-src ergänzen. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.kino.de; connect-src 'self' https://www.mvg.de https://raw.githubusercontent.com https://api.open-meteo.com https://air-quality-api.open-meteo.com https://api.brightsky.dev https://kntkapi.apps.stroeermb.de https://*.katzingers-castle.workers.dev; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.kino.de; connect-src 'self' https://www.mvg.de https://raw.githubusercontent.com https://api.open-meteo.com https://air-quality-api.open-meteo.com https://api.brightsky.dev https://kntkapi.apps.stroeermb.de https://*.katzingers-castle.workers.dev wss://katzingers-musik.katzingers-castle.workers.dev; base-uri 'none'; form-action 'none'">
 <title>Katzingers Castle</title>
 <meta name="theme-color" content="#090f1e">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -88,7 +88,7 @@ body::before{content:"";position:fixed;inset:0 0 calc(-1*var(--tief,0px));z-inde
 :root:not([data-seite="start"]) .pano .ki{opacity:0}   /* Unterseiten: ruhiger – sonst schienen die Türme dunkel durch die Kästen */
 .pano .st{inset:0 0 auto;height:62%;background:var(--p-sterne) center top/1180px 500px repeat-x}
 .pano svg{position:absolute;inset:0;width:100%;height:100%;stroke:#e2bd6d;stroke-linecap:round}   /* Zeiger der Turmuhren (app/grund.js turmUhren) */
-.pano .zs{stroke-width:.17} .pano .zm{stroke-width:.11}
+:is(.pano,.mu-hi) .zs{stroke-width:.17} :is(.pano,.mu-hi) .zm{stroke-width:.11}
 /* iPad als Web-App mit Streifen unter der Seite (app/uebersicht.js panoRand): Die Stadt läuft unten in dessen Farbe aus; unter der Nachtanzeige ist er schwarz */
 html.rand .pano::after{content:"";position:absolute;inset:auto 0 var(--tief,0px);height:76px;background:linear-gradient(rgba(9,15,30,0),rgba(9,15,30,.3) 38%,rgba(9,15,30,.74) 72%,var(--bg))}
 html.nacht:not(.fest){background:#000}
@@ -473,100 +473,91 @@ section.heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-row
 .zl .e.st b{color:var(--stoer-ink)} .zl .e.st small{color:var(--stoer-mu)}
 .zl .e.aus b{color:var(--ba);text-decoration:line-through} .zl .e.aus .u{color:var(--ba);text-decoration:line-through} .zl .e.aus small{color:var(--ba)}
 .zl .e.lila b{color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
-/* Musik (Sonos; app/musik.js mu…): große Ansicht über allem (unter Dialogen und der Nachtanzeige), Kachel in der Kachelreihe, Kasten auf „Freizeit“ */
-.mu-g{position:fixed;inset:0;z-index:48;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;color:#fff;font-family:var(--f);overflow:hidden;background:#090b16;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-.mu-g .hg{position:absolute;inset:-80px;background:center/cover no-repeat;filter:blur(70px) saturate(1.3);opacity:.75}
-.mu-g .hg2{position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,8,18,.6),rgba(6,8,18,.4) 40%,rgba(6,8,18,.8))}
-.mu-g>*{position:relative}
-.mu-kopf{display:flex;align-items:center;gap:18px;padding:calc(22px + env(safe-area-inset-top,0px) + var(--oben,0px) + var(--sy,0px)) 34px 0}
-.mu-kopf .uhr{font:300 2.6rem/1 var(--f);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.mu-kopf .info{min-width:0;font:500 .95rem/1.35 var(--f);color:rgba(255,255,255,.84)}
+/* Musik (Sonos; app/musikansicht.js mu…): große Ansicht über allem (unter Dialogen und der Nachtanzeige) – dahinter München im Licht des Titelbilds
+   (#mu-hi, js/musikhimmel.js), --licht ist hier die Farbe aus dem Bild; Kachel in der Kachelreihe, Kasten auf „Freizeit“ */
+.mu-g{--r:72px;position:fixed;inset:0;z-index:48;overflow:hidden;color:#fff;font-family:var(--f);background:linear-gradient(#060a14,#121c33 62%,#28334e 90%);text-shadow:0 1px 18px rgba(4,6,14,.28);cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.mu-g.geht{pointer-events:none}
+.mu-g button{border:0;background:none;color:inherit;padding:0;cursor:pointer;touch-action:manipulation} .mu-g svg{display:block;fill:currentColor}
+.mu-hi{position:absolute;z-index:0;inset:0;pointer-events:none}
+.mu-hi canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity 2.2s ease} .mu-hi canvas.da{opacity:1}
+.mu-hi svg{position:absolute;z-index:2;right:0;bottom:0;width:450px;height:300px;transform:scale(var(--st-r,1));transform-origin:100% 100%;stroke:#ffdf9c;stroke-linecap:round}
+html.rand .mu-hi::after{content:"";position:absolute;z-index:3;inset:auto 0 0;height:76px;background:linear-gradient(rgba(9,15,30,0),rgba(9,15,30,.3) 38%,rgba(9,15,30,.74) 72%,var(--bg))}
+.mu-i{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(max-content,1fr);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.mu-kopf{display:flex;align-items:center;gap:18px;padding:calc(22px + env(safe-area-inset-top,0px) + var(--oben,0px) + var(--sy,0px)) var(--r) 0}
+.mu-kopf .uhr{margin-left:-3px;font:300 2.6rem/1 var(--f);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.mu-kopf .info{min-width:0;font:500 .95rem/1.35 var(--f);color:rgba(255,255,255,.82)}
 .mu-kopf .info>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mu-kopf .info b{font-weight:700;color:#fff} .mu-kopf .info>b.wa,.mu-kopf .info .wa{color:#ffb86b} .mu-kopf .info>b.rot{color:#ff9a9a}
-.mu-kopf .zu{margin-left:auto;flex:none;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font:600 .85rem var(--f);cursor:pointer}
-.mu-mitte{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:54px;padding:0 70px;min-height:0;transform:translate(calc(var(--sx,0px)*4),calc(var(--sy,0px)*4))}
-.mu-c{position:relative;display:block;flex:none;overflow:hidden;background:linear-gradient(135deg,#27315f,#7a3fb0 60%,#e0825c)}
-.mu-c::before{content:"♪";position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.85);font-size:1.6em;line-height:1}
+.mu-kopf .zu{margin-left:auto;flex:none;min-height:44px;padding:0 18px;border-radius:999px;background:rgba(255,255,255,.13);font:600 .88rem var(--f)}
+.mu-mitte{display:grid;grid-template-columns:auto minmax(0,1fr);gap:58px;align-items:center;padding:30px var(--r) 0}
+.mu-mitte,.mu-raeume{transform:translate(calc(var(--sx,0px)*3),calc(var(--sy,0px)*3))}   /* Einbrennschutz */
+.mu-c{position:relative;display:block;flex:none;overflow:hidden;background:linear-gradient(145deg,#2a3156,#46497c 62%,#6f6a9b)}
+.mu-c::before{content:"♪";position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.72);font-size:1.6em;line-height:1}
 .mu-c img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block} .mu-c img:not([src]){display:none}
-.mu-cover{width:min(430px,38vw,52vh);aspect-ratio:1;border-radius:26px;font-size:5rem;box-shadow:0 40px 90px -20px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.12)}
-.mu-wo{display:inline-flex;align-items:center;gap:10px;max-width:100%;font:700 .72rem var(--f);letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.8)}
-.mu-wo i{flex:none;width:9px;height:9px;border-radius:50%;background:#6fe0cf;box-shadow:0 0 0 5px rgba(111,224,207,.22)}
-.mu-wo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mu-g[data-z="pause"] .mu-wo i{background:#ffb86b;box-shadow:0 0 0 5px rgba(255,184,107,.22)}
-.mu-titel{margin:14px 0 6px;font:300 3.6rem/1.08 var(--f);font-size:clamp(1.7rem,4.4vw,3.6rem);letter-spacing:-.02em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:break-word}
-.mu-von{font:600 1.5rem/1.2 var(--f);font-size:clamp(1.05rem,2.2vw,1.5rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mu-album{margin-top:4px;font:400 1.05rem var(--f);color:rgba(255,255,255,.74);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mu-von:empty,.mu-album:empty{display:none}
-.mu-lauf{margin-top:16px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;font:500 .85rem var(--f);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.82)}
-.mu-lauf .sp{display:block;padding:14px 0;cursor:default} .mu-lauf .sp.kann{cursor:pointer}
-.mu-lauf .b{display:block;height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden} .mu-lauf .b i{display:block;height:100%;width:0;background:#fff;border-radius:3px;transition:width 1s linear}
-.mu-kn{margin-top:24px;display:flex;align-items:center;gap:18px;flex-wrap:wrap;cursor:default}
-.mu-kn button{display:grid;place-items:center;flex:none;width:64px;height:64px;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font:400 1.9rem/1 var(--f);cursor:pointer;touch-action:manipulation}
-.mu-kn button.haupt{width:84px;height:84px;background:#fff;color:#0d1320}
-.mu-kn svg{width:28px;height:28px;fill:currentColor} .mu-kn .haupt svg{width:34px;height:34px}
-.mu-kn.busy button{opacity:.55}
-.mu-laut{margin-left:18px;display:inline-flex;align-items:center;gap:6px;padding:4px;border-radius:999px;background:rgba(255,255,255,.1)}
-.mu-laut button{width:56px;height:56px;background:rgba(255,255,255,.14)}
-.mu-laut b{min-width:3.2ch;text-align:center;font:600 1.15rem var(--f);font-variant-numeric:tabular-nums}
-.mu-mehr{margin-top:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;cursor:default}
-.mu-mehr button{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 18px;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font:600 .9rem var(--f);cursor:pointer;touch-action:manipulation}
-.mu-mehr button.rund{width:46px;padding:0} .mu-mehr svg{width:22px;height:22px;fill:currentColor}
-.mu-mehr button.an{background:#6fe0cf;color:#0d1320}
-.mu-mehr button.rund i{position:absolute;right:7px;top:5px;font:800 .62rem/1 var(--f);font-style:normal}
-.mu-mehr.busy button{opacity:.55}
-.mu-meld{margin-top:14px;font:600 .9rem var(--f);color:#ffb86b}
-.mu-fuss{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:0 34px calc(22px + env(safe-area-inset-bottom,0px));font:500 .85rem var(--f);color:rgba(255,255,255,.72)}
-.mu-fuss span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mu-fuss span:first-child{flex:none}
-.mu-fuss b{color:#fff;font-weight:600}
-@media (max-width:699px),(max-height:520px){
-  .mu-kopf{padding-left:18px;padding-right:18px;gap:12px} .mu-kopf .uhr{font-size:1.9rem} .mu-kopf .info{font-size:.82rem}
-  .mu-mitte{gap:22px;padding:0 22px} .mu-lauf{margin-top:4px} .mu-kn{margin-top:6px;gap:12px} .mu-mehr{margin-top:10px;gap:8px} .mu-mehr button{min-height:44px;padding:0 14px} .mu-mehr button.rund{width:44px}
-  .mu-kn button{width:54px;height:54px} .mu-kn button.haupt{width:66px;height:66px} .mu-laut{margin-left:4px} .mu-laut button{width:48px;height:48px}
-  .mu-fuss{padding-left:18px;padding-right:18px} .mu-fuss span:first-child{display:none}
+.mu-cover{width:min(336px,41vh);aspect-ratio:1;border-radius:16px;font-size:4.4rem;box-shadow:0 34px 70px -22px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.09);transition:scale .7s cubic-bezier(.3,1.2,.4,1),filter .9s}
+.mu-cover img{opacity:0;transition:opacity .9s} .mu-cover img.da{opacity:1}
+.mu-g.pause .mu-cover{scale:.93;filter:brightness(.72) saturate(.8)} .mu-cover.laedt{filter:brightness(.6) saturate(.6)}
+.mu-titel{font:300 3.5rem/1.06 var(--f);font-size:clamp(2rem,4.75vw,3.5rem);letter-spacing:-.025em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:break-word;padding-bottom:.08em;transition:opacity .3s}
+.mu-von{margin-top:8px;font:400 1.3rem/1.25 var(--f);color:rgba(255,255,255,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .3s} .mu-von b{font-weight:640;color:#fff} .mu-von:empty{display:none}
+.mu-g.blass :is(.mu-titel,.mu-von,.mu-live){opacity:.4}   /* weitergesprungen, der neue Titel ist noch unterwegs */
+.mu-live{display:flex;align-items:center;gap:9px;margin-top:12px;font:600 .95rem/1.25 var(--f);color:var(--licht);transition:color 1.5s} .mu-live svg{width:19px;height:19px;flex:none} .mu-live span{min-width:0}
+.mu-steuer{cursor:default}
+.mu-lauf{margin-top:20px;display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;font:500 .86rem var(--f);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.8)}
+.mu-spul{padding:17px 0;cursor:pointer;touch-action:none} .mu-spul.fest{cursor:default}
+.mu-spul i{display:block;position:relative;height:5px;border-radius:3px;background:rgba(255,255,255,.22)}
+.mu-spul i::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--p,0%);border-radius:3px;background:var(--licht);transition:background 1.5s}
+.mu-spul i::after{content:"";position:absolute;left:var(--p,0%);top:50%;width:13px;height:13px;margin:-6.5px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4)} .mu-spul.fest i::after{display:none}
+.mu-kn{margin-top:8px;display:flex;align-items:center;justify-content:center;gap:clamp(12px,2.2vw,26px)} .mu-lauf[hidden]+.mu-kn{margin-top:26px}
+.mu-kn button{display:grid;place-items:center;flex:none;width:64px;height:64px;border-radius:50%;transition:background .2s,transform .12s} .mu-kn button:active{transform:scale(.92);background:rgba(255,255,255,.14)}
+.mu-kn svg{width:34px;height:34px} .mu-kn .k{position:relative;width:52px;height:52px;color:rgba(255,255,255,.62)} .mu-kn .k svg{width:23px;height:23px} .mu-kn .k.an{color:var(--licht)}
+.mu-kn .k i{position:absolute;right:9px;top:7px;font:800 .66rem/1 var(--f)}
+.mu-kn .mu-pp{width:84px;height:84px;background:#fff;color:#10131f;box-shadow:0 14px 34px -12px rgba(0,0,0,.55)} .mu-kn .mu-pp:active{background:#fff} .mu-kn .mu-pp svg{width:38px;height:38px}
+.mu-kn button:disabled{opacity:.25;cursor:default;transform:none;background:none} .mu-kn .mu-pp:disabled{opacity:.5;background:#fff}
+/* Räume: je Raum eine Fläche, die sich bis zur Lautstärke füllt (--v) – antippen: dazu oder weg, wischen: lauter oder leiser */
+.mu-raeume{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-bottom:calc(var(--sy,0px)*3);padding:26px var(--r) 0;cursor:default}
+.mu-rm{--v:0%;position:relative;flex:1 1 auto;min-width:0;max-width:100%;height:64px;display:flex;align-items:stretch;border-radius:20px;overflow:hidden;background:rgba(12,15,28,.34);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);font:600 1rem/1.15 var(--f);touch-action:pan-y;transition:background .35s;-webkit-user-select:none;user-select:none}
+.mu-rm::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);background:var(--licht);opacity:.3;transition:width .28s ease-out,background 1.5s} .mu-rm.zieht::before{transition:none}
+.mu-rm .h{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:0 17px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;touch-action:pan-y} .mu-rm span.h{padding:0 2px;cursor:ew-resize}
+.mu-rm .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mu-rm .z{font-variant-numeric:tabular-nums;font-weight:500;color:rgba(255,255,255,.86);transform-origin:100% 50%;transition:transform .18s} .mu-rm.zieht .z{transform:scale(1.45);font-weight:600;color:#fff} .mu-rm .z:empty{display:none}
+.mu-rm svg{display:block;flex:none;width:21px;height:21px;fill:currentColor} .mu-rm .zei{color:var(--licht);transition:color 1.5s}
+.mu-rm .s{position:relative;flex:none;width:46px;border:0;padding:0;background:none;color:rgba(255,255,255,.8);font:400 1.5rem/1 var(--f);cursor:pointer;touch-action:manipulation} .mu-rm .s:active{background:rgba(255,255,255,.12)}
+.mu-rm.aus{color:rgba(255,255,255,.66);background:rgba(12,15,28,.2)} .mu-rm.aus .zei{color:rgba(255,255,255,.5)} .mu-rm.fern{opacity:.45} .mu-rm.alle{flex:1.6 1 230px;background:rgba(12,15,28,.4)}
+.mu-rm :is(.h,.s):focus-visible{outline-offset:-4px;border-radius:20px}
+.mu-fuss{align-self:end;text-align:center;padding:12px 24px calc(15px + env(safe-area-inset-bottom,0px));font:500 .88rem var(--f);color:rgba(255,255,255,.74);text-shadow:0 1px 8px rgba(0,0,0,.8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mu-fuss b{color:#fff;font-weight:600}
+@media (max-height:740px) and (min-width:700px){.mu-mitte{padding-top:16px} .mu-cover{width:min(290px,41vh)} .mu-titel{font-size:clamp(2rem,4.3vw,3.1rem)} .mu-lauf{margin-top:10px} .mu-kn{margin-top:0} .mu-kn .mu-pp{width:74px;height:74px} .mu-raeume{padding-top:18px} .mu-rm{height:58px}}
+@media (max-height:520px) and (min-width:700px){.mu-kopf{padding-top:calc(10px + env(safe-area-inset-top,0px))} .mu-kopf .uhr{font-size:1.8rem} .mu-mitte{padding-top:8px;gap:30px} .mu-titel{-webkit-line-clamp:1;font-size:2rem} .mu-von{margin-top:2px;font-size:1.05rem} .mu-live{margin-top:4px} .mu-lauf{margin-top:0} .mu-spul{padding:12px 0} .mu-kn button{height:52px} .mu-kn .mu-pp{width:60px;height:60px} .mu-raeume{padding-top:10px} .mu-rm{height:46px;border-radius:15px}}
+@media (max-width:1060px) and (min-width:700px){.mu-g{--r:44px} .mu-mitte{gap:38px} .mu-rm{font-size:.92rem} .mu-rm button.h{padding:0 13px;gap:8px}}
+@media (min-width:700px) and (max-aspect-ratio:1/1){.mu-g{--r:52px} .mu-mitte{grid-template-columns:minmax(0,1fr);justify-items:center;gap:30px;padding-top:clamp(18px,4vh,52px)} .mu-mitte>div{width:100%} .mu-cover{width:min(54vw,31vh,calc(54vh - 236px))} .mu-titel,.mu-von{text-align:center} .mu-titel{font-size:clamp(2.2rem,6vw,3.3rem)} .mu-live{justify-content:center}
+  .mu-g .mu-raeume{padding-top:22px} .mu-g .mu-rm{flex:1 1 calc(50% - 5px);font-size:1rem} .mu-g .mu-rm button.h{padding:0 17px;gap:10px} .mu-g .mu-rm.alle{flex-basis:100%}}
+@media (max-width:699px){
+  .mu-g{--r:24px} .mu-kopf{padding-top:calc(14px + env(safe-area-inset-top,0px));gap:12px} .mu-kopf .uhr{font-size:1.7rem} .mu-kopf .info{font-size:.82rem} .mu-kopf .zu{min-height:40px;padding:0 14px;font-size:.82rem}
+  .mu-mitte{grid-template-columns:minmax(0,1fr);justify-items:center;gap:20px;padding-top:18px} .mu-mitte>div{width:100%} .mu-cover{width:min(56vw,26.5vh)}
+  .mu-titel{font-size:1.9rem;text-align:center} .mu-von{text-align:center;font-size:1.06rem} .mu-live{justify-content:center;font-size:.86rem;margin-top:9px} .mu-lauf{margin-top:8px} .mu-kn{margin-top:0;gap:10px} .mu-kn .mu-pp{width:72px;height:72px}
+  .mu-g .mu-raeume{gap:8px;padding-top:14px} .mu-g .mu-rm{flex:1 1 calc(50% - 4px);height:50px;border-radius:16px;font-size:.9rem} .mu-g .mu-rm button.h{padding:0 13px;gap:8px} .mu-rm:not(.alle,.aus) .sy{display:none} .mu-g .mu-rm.alle{flex-basis:100%}
+  .mu-fuss span{display:none}
 }
-@media (max-width:699px) and (orientation:portrait){
-  .mu-mitte{grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;text-align:center}
-  .mu-mitte>div:last-child{width:100%;min-width:0} .mu-cover{width:min(62vw,36vh)} .mu-kn,.mu-mehr{justify-content:center}
-}
-.kachel.mu-k{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;padding:10px 12px;cursor:pointer}
-.mu-k .mu-c{width:64px;height:64px;border-radius:12px;font-size:1.3rem;box-shadow:0 8px 20px -8px rgba(0,0,0,.6)}
-.mu-k .t{display:block;min-width:0}
-.kachel.mu-k .t small.wo{display:flex;align-items:center;gap:6px;color:var(--mu);font-size:.72rem}
-.mu-k .wo i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--sa,#35b8a6)} .mu-k.pause .wo i{background:var(--wa)}
-.mu-k .wo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kachel.mu-k .t b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:600 1rem/1.2 var(--f);margin:2px 0;overflow-wrap:break-word}
-.mu-k .t em{display:block;font-style:normal;color:var(--mu2,var(--mu));font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@container (max-width:150px){.mu-k .mu-c{display:none}}
-.mu-box{display:grid;gap:10px} .mu-box p{margin:0}
+/* Kachel: links das Titelbild (Tipp: Pause bzw. weiter), der Rest führt zur großen Ansicht; unten, wie weit der Titel ist. Farben aus dem Titelbild (--mu-a, --mu-b, --mu-l) */
+.kachel.mu-k{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px;padding:13px 14px 15px;overflow:hidden;background:linear-gradient(118deg,var(--mu-a),var(--mu-b) 75%);color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
+.mu-k .mu-c{z-index:1;width:68px;height:68px;padding:0;border:0;border-radius:13px;font-size:1.3rem;cursor:pointer;touch-action:manipulation;box-shadow:0 8px 20px -8px rgba(0,0,0,.6)}
+.mu-k .mu-c img{transition:filter .5s} .mu-k.still .mu-c img{filter:brightness(.7) saturate(.7)}
+.mu-k .pp{position:absolute;inset:0;display:grid;place-items:center;background:rgba(9,11,22,.3)} .mu-k .pp svg{width:34px;height:34px;padding:5px;border-radius:50%;background:rgba(255,255,255,.94);fill:#10131f;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.mu-k .mu-c:active .pp svg{transform:scale(.9)}
+.mu-k .t{display:block;min-width:0;color:inherit;text-decoration:none} .mu-k .t::after{content:"";position:absolute;inset:0}
+.kachel.mu-k .t b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:600 1rem/1.2 var(--f);overflow-wrap:break-word}
+.mu-k .t em{display:block;margin-top:3px;font:400 .85rem/1.3 var(--f);color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mu-k.blass .t{opacity:.5}
+.mu-k .bal{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.14)} .mu-k .bal::before{content:"";display:block;height:100%;width:var(--p,0%);background:var(--mu-l);border-radius:0 2px 2px 0}
+/* Handy und Hochformat: eigene Zeile, auch vor der S4-Leiste */
+@media (max-width:699px),(max-aspect-ratio:1/1){.kachel.mu-k{grid-column:1/-1} .kacheln>.kachel.mu-k:first-child:nth-last-child(2)+.abf-z{grid-column:1/-1}}
+@container (max-width:170px){.mu-k .mu-c{width:48px;height:48px;border-radius:10px} .kachel.mu-k .t b{font-size:.88rem} .mu-k .t em{font-size:.78rem}}
+.mu-box,.mu-lz{display:grid;gap:10px} .mu-box p{margin:0}
 .mu-b{justify-self:start;min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--k3);color:var(--ink);font:700 .88rem var(--f);cursor:pointer}
 .mu-b.leise{min-height:40px;padding:0 14px;font-weight:600;font-size:.8rem}
 .mu-jetzt{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;width:100%;padding:8px;border:0;border-radius:14px;background:var(--k3);color:var(--ink);text-align:left;font:inherit;cursor:pointer}
 .mu-jetzt .mu-c{width:52px;height:52px;border-radius:10px;font-size:1.1rem}
 .mu-jetzt b{display:block;font:600 .95rem/1.25 var(--f);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mu-jetzt small{display:block;color:var(--mu);font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-box .mu-raeume{justify-content:flex-start;gap:8px;margin:0;padding:0;transform:none} .mu-box .mu-rm{flex:1 1 calc(50% - 4px);height:52px;border-radius:14px;font-size:.92rem;background:var(--k3);color:var(--ink)} .mu-box .mu-rm.aus{background:none;color:var(--mu)} .mu-box .mu-rm.alle{flex-basis:100%} .mu-box .mu-rm button.h{padding:0 12px;gap:8px}
 .mu-fz{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--mu);font-size:.78rem}
-.mu-wahl{display:flex;gap:8px;flex-wrap:wrap}
-/* Fenster „Räume“: über der großen Ansicht, unter der Nachtanzeige und den Dialogen */
-.mu-s{position:fixed;inset:0;z-index:49;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);place-items:center;padding:20px;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.mu-s-k{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;gap:12px;width:min(100%,640px);max-height:min(100%,660px);background:var(--fest2);color:var(--ink);border-radius:20px;padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.5),inset 0 0 0 1px var(--rand)}
-.mu-s-kopf{display:flex;align-items:center;gap:10px} .mu-s-t{font:700 1.05rem var(--f);padding-left:4px}
-.mu-s-kopf .zu{margin-left:auto;flex:none;width:44px;height:44px;border:0;border-radius:50%;background:var(--fest);color:var(--ink);font:400 1.5rem/1 var(--f);cursor:pointer}
-.mu-s-ziel{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:44px;font-size:.9rem;color:var(--mu2)} .mu-s-ziel b{color:var(--ink)} .mu-s-ziel:empty{display:none}
-.mu-link{flex:none;min-height:44px;padding:0 10px;border:0;background:none;color:var(--ac);font:600 .86rem var(--f);text-decoration:underline;cursor:pointer}
-.mu-s-i{min-height:140px;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain} .mu-s-i p{margin:0}
-.mu-s-i.busy{opacity:.55;pointer-events:none}
-.mu-raeume{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-.mu-raum{display:flex;align-items:center;gap:8px;min-height:60px;padding:6px 8px;border-radius:14px;background:var(--fest)}
-.mu-raum.dabei{box-shadow:inset 0 0 0 2px var(--sa)}
-.mu-r-h{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:none;cursor:pointer}
-.mu-r-h i{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;border:2px solid var(--mu);font-style:normal}
-.mu-raum.dabei .mu-r-h i{background:var(--sa);border-color:var(--sa)} .mu-raum.dabei .mu-r-h i::after{content:"✓";color:#0d1320;font:800 .95rem/1 var(--f)}
-.mu-r-h:disabled{cursor:default} .mu-raum:not(.dabei) .mu-r-h:disabled{opacity:.4}
-.mu-raum .t{flex:1;min-width:0} .mu-raum .t b{display:block;font:600 .95rem/1.25 var(--f);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mu-raum .t small{display:block;color:var(--mu);font-size:.78rem}
-.mu-rl{flex:none;display:inline-flex;align-items:center;gap:2px}
-.mu-rl button{width:44px;height:44px;padding:0;border:0;border-radius:50%;background:var(--k3);color:var(--ink);font:400 1.4rem/1 var(--f);cursor:pointer;touch-action:manipulation}
-.mu-rl b{min-width:5.4ch;text-align:center;font:600 .95rem var(--f);font-variant-numeric:tabular-nums}
-.mu-s-meld{font:600 .86rem var(--f);color:var(--wa)}
-@media (max-width:480px){.mu-s{padding:10px} .mu-s-k{padding:12px} .mu-raum{gap:4px;padding:6px 4px} .mu-rl b{min-width:4.6ch;font-size:.86rem} .mu-link{padding:0 6px}}
 /* Haushalts-Rad (app/haushalt.js hh…): fällige Aufgaben oben in der Zeitleiste (✓ hakt ab), Kasten „Aufgaben“ auf „Haushalt“, Fenster „Aufgabe“ */
 .hh-ring{width:22px;height:22px;flex:none;transform:rotate(-90deg)}
 .hh-ring circle{fill:none;stroke-width:3.2}
@@ -702,7 +693,7 @@ section.heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-row
 .mitte.knapp>#sa-band .warn-a{min-height:0;padding:8px 14px}
 .mitte.knapp #fokus h1{font-size:2.2rem}
 .mitte.knapp .kacheln{gap:8px}
-.mitte.knapp .kachel{padding:8px 12px}
+.mitte.knapp .kachel{padding:8px 12px} .mitte.knapp .mu-k .mu-c{width:58px;height:58px}
 .mitte.knapp .kachel b{font-size:1.6rem}
 .mitte.knapp :is(.abf,.abf-l){min-height:40px}
 .mitte.knapp .tn{padding-top:6px;padding-bottom:6px}
@@ -1349,7 +1340,7 @@ html.abgemeldet body>*:not(.abgemeldet){display:none!important}
    Überschrift und Uhr stehen, wo sie auf der Übersicht stehen; .spaet: zur Zeit der Nachtanzeige ist die Schrift gedämpft */
 .app{transition:opacity .9s}
 html.fest .app{opacity:0;visibility:hidden;transition:opacity .9s,visibility 0s .9s}
-html.fest :is(.mu-g,.mu-s){visibility:hidden}
+html.fest .mu-g{visibility:hidden}
 html.fest{--tief:0px!important}
 html.fest .pano{display:block;position:fixed;inset:0;height:auto;--st-r:1.1!important;--st-o:1.08!important}   /* nichts verdeckt sie: Türme und Kirchen immer ganz da */
 html.fest .pano .rot{animation:st-rot 3s step-end infinite}
@@ -1602,7 +1593,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   .mitte>:is(.lueft,#sa-band,#warnung){margin:0 -12px}   /* gleiche Kanten wie das Unwetterband darüber (#warnung, 12 px vom Rand) */
   #fokus h1{font-size:2rem}
   .kacheln{gap:8px}
-  .kachel{padding:10px 10px}
+  .kachel{padding:10px 10px} .kachel.mu-k{padding:12px 14px 14px}
   .kachel b{font-size:1.6rem} .kachel b.lang{font-size:1.2rem;font-size:clamp(1rem,17cqi,1.2rem);line-height:1.53}
   .box{padding:12px 12px;border-radius:16px}
   .pill{min-height:40px}
@@ -1935,26 +1926,23 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
   <div class="be-err" id="hh-ed-err" role="status" aria-live="polite"></div>
   <div class="be-kn"><button type="button" class="be-nein hh-li hh-weg" id="hh-ed-weg" hidden>Löschen</button><button type="button" class="be-nein" id="hh-ed-ab">Abbrechen</button><button type="submit" class="btn" id="hh-ed-ok">Speichern</button></div>
 </form></div>
-<!-- Musik (Sonos): große Ansicht über allem; Inhalt aus app/musik.js (mu…). Ein Tipp irgendwo (außer auf die Knöpfe) macht sie klein -->
+<!-- Musik (Sonos): große Ansicht über allem; Inhalt aus app/musikansicht.js (mu…), der Himmel aus js/musikhimmel.js. Ein Tipp auf Himmel, Bild oder Titel macht sie klein -->
 <div class="mu-g" id="mu-g" role="dialog" aria-label="Musik" hidden>
-  <div class="hg" id="mu-hg"></div><div class="hg2"></div>
-  <div class="mu-kopf"><span class="uhr" id="mu-uhr"></span><span class="info" id="mu-info"></span><button type="button" class="zu" data-mu="zu">Übersicht ›</button></div>
-  <div class="mu-mitte"><span class="mu-c mu-cover"><img data-mu-bild alt=""></span><div>
-    <span class="mu-wo"><i></i><span id="mu-wo-t"></span></span>
-    <div class="mu-titel" id="mu-titel"></div><div class="mu-von" id="mu-von"></div><div class="mu-album" id="mu-album"></div>
-    <div class="mu-lauf" id="mu-lauf" hidden><span id="mu-pos"></span><span class="sp" id="mu-spul" data-mu="spulen"><span class="b"><i id="mu-balken"></i></span></span><span id="mu-dauer"></span></div>
-    <div class="mu-kn" id="mu-kn"></div>
-    <div class="mu-mehr" id="mu-mehr"></div>
-    <div class="mu-meld" id="mu-meld" role="status" hidden></div>
-  </div></div>
-  <div class="mu-fuss"><span>Irgendwo tippen: zurück zur Übersicht</span><span id="mu-next"></span></div>
+  <div class="mu-hi" id="mu-hi" aria-hidden="true"><canvas width="0" height="0"></canvas><canvas width="0" height="0"></canvas></div>
+  <div class="mu-i">
+    <div class="mu-kopf"><span class="uhr" id="mu-uhr"></span><span class="info" id="mu-info"></span><button type="button" class="zu" data-mu="zu">Übersicht ›</button></div>
+    <div class="mu-mitte"><span class="mu-c mu-cover" id="mu-cover"><img alt=""><img alt=""></span><div>
+      <div class="mu-titel" id="mu-titel"></div><div class="mu-von" id="mu-von"></div>
+      <div class="mu-live" id="mu-live" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4V7a1 1 0 0 1 1-1zm10 2v1.6h1.5V8zm0 3.2v1.6h1.5v-1.6zm0 3.2V16h1.5v-1.6z"/></svg><span></span></div>
+      <div class="mu-steuer">
+        <div class="mu-lauf" id="mu-lauf" hidden><span id="mu-pos"></span><div class="mu-spul" id="mu-spul" role="slider" aria-label="Stelle im Titel" aria-valuemin="0"><i></i></div><span id="mu-dauer"></span></div>
+        <div class="mu-kn" id="mu-kn"></div>
+      </div>
+    </div></div>
+    <div class="mu-raeume" id="mu-raeume"></div>
+    <div class="mu-fuss" id="mu-next"></div>
+  </div>
 </div>
-<div class="mu-s" id="mu-s" hidden><div class="mu-s-k" role="dialog" aria-label="Musik: Räume">
-  <div class="mu-s-kopf"><b class="mu-s-t">Räume</b><button type="button" class="zu" data-mu="blatt-zu" aria-label="Schließen">×</button></div>
-  <div class="mu-s-ziel" id="mu-s-ziel"></div>
-  <div class="mu-s-i" id="mu-s-i"></div>
-  <div class="mu-s-meld" id="mu-s-meld" role="status" hidden></div>
-</div></div>
 <div class="toast" id="toast" hidden><span id="toast-t"></span><button type="button" id="toast-undo">Rückgängig</button></div>
 <div id="night" hidden aria-hidden="true"><div class="nt"><div class="nt-clock" id="nt-clock"></div><div class="nt-date" id="nt-date"></div><div class="nz-nacht" id="nz-nacht" hidden></div><div class="nt-rows" id="nt-rows"></div><div class="nt-hint">Antippen für 2 Minuten volle Ansicht</div></div>
   <!-- Silvesternacht: Bühne mit Feuerwerk (js/app/silvester.js) -->
@@ -2162,7 +2150,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         <div id="films"><div class="empty">Lade Programm…</div></div>
       </div>
       <div class="spalte">
-        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort; steht über der Merkliste): Inhalt aus app/musik.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
+        <!-- Musik (Sonos, eigener Dienst mit dem Licht-Passwort; steht über der Merkliste): Inhalt aus app/musikansicht.js (muKasten); ohne eingerichteten Dienst ausgeblendet -->
         <section class="box" id="musik" aria-label="Musik" hidden>
           <div class="kopf"><h3>Musik</h3><span class="muted">Sonos</span></div>
           <div class="mu-box" id="mu-box"></div>
@@ -2362,6 +2350,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
 <script src="js/pr.js"></script>
 <script src="js/radar.js"></script>
 <script src="js/feuerwerk.js"></script>
+<script src="js/musikhimmel.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

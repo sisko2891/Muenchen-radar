@@ -109,11 +109,12 @@ const katzingerTat=art=>{try{if(typeof kzTat==="function")kzTat(art);}catch{}};
 
 /* ---------- Uhr (rechte Spalte der Übersicht), Datum im Kopf von „Heute“, Turmuhren im Panorama ---------- */
 const F_LANG=new Intl.DateTimeFormat("de-DE",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Berlin"});
-// Zeiger der Turmuhren (#pano, index.html): Stunden .zs, Minuten .zm; gestellt nur, wenn die Minute wechselt (turmUhren.vor: Zeit der Silvester-Vorschau)
+// Zeiger der Turmuhren (#pano, index.html; in der großen Musik-Ansicht #mu-hi): Stunden .zs, Minuten .zm; gestellt nur, wenn die Minute wechselt
+// (turmUhren.vor: Zeit der Silvester-Vorschau)
 function turmUhren(zeit){
   zeit=turmUhren.vor||zeit;if(turmUhren.z===zeit)return;turmUhren.z=zeit;
   const [h,m]=zeit.split(":").map(Number);
-  for(const [q,w] of [[".zs",h%12*30+m/2],[".zm",m*6]])for(const e of document.querySelectorAll("#pano "+q))e.setAttribute("transform",`rotate(${w})`);
+  for(const [q,w] of [[".zs",h%12*30+m/2],[".zm",m*6]])for(const e of document.querySelectorAll(":is(#pano,#mu-hi) "+q))e.setAttribute("transform",`rotate(${w})`);
 }
 function tick(){
   const zeit=fmtT(Date.now());
