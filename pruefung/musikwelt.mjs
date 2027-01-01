@@ -104,21 +104,25 @@ export const leitung = () => {
 export const welt = (w, ...mehr) => [datei("musik", { url: MU }), w.quelle, ...mehr];
 
 // ---------- Handgriffe
+// Ein Tipp sofort nach einem Wischen geht im Browser verloren (auch auf einer leeren Fläche, auf einem langsamen Rechner jeder zweite), 0,4 s danach keiner mehr
+const nachWischen = async s => { const ms = 400 - (Date.now() - (s.gewischt || 0)); if (ms > 0) await new Promise(r => setTimeout(r, ms)); };
 // Antippen ohne das Abwarten von s.tippe (das wartete auf eine zurückgehaltene Antwort und wäre für schnelle Tipps zu langsam); fx: Stelle, Anteil der Breite
 const stelle = (s, wahl, fx) => s.js((w, f) => { const b = document.querySelector(w).getBoundingClientRect(); return { x: b.x + b.width * f, y: b.y + b.height / 2 }; }, wahl, fx);
 export const tipp = async (s, wahl, fx = 0.5) => {
+  await nachWischen(s);
   const punkt = typeof wahl === "string" ? await stelle(s, wahl, fx) : wahl;
   await s.cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [punkt] }); await s.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 };
 // Wischen: Finger auf das Element (fx wie oben), in kleinen Schritten um dx/dy Bildpunkte, loslassen (los: "touchCancel" bricht ab, "" hält ihn unten)
 export const wisch = async (s, wahl, dx, { fx = 0.5, dy = 0, los = "touchEnd", schritte = 12 } = {}) => {
+  if (Math.abs(dx) < 7 && !dy) await nachWischen(s);      // soll ein Tipp sein
   const { x, y } = await stelle(s, wahl, fx), setz = i => [{ x: x + dx * i / schritte, y: y + dy * i / schritte }];
   await s.cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: setz(0) });
   for (let i = 1; i <= schritte; i++) await s.cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: setz(i) });
-  if (los) await s.cdp("Input.dispatchTouchEvent", { type: los, touchPoints: [] });
+  if (los) { await s.cdp("Input.dispatchTouchEvent", { type: los, touchPoints: [] }); s.gewischt = Date.now(); }
   else await s.js(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));      // die letzte Bewegung kommt erst mit dem nächsten Bild an
 };
-export const loslassen = s => s.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+export const loslassen = async s => { await s.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); s.gewischt = Date.now(); };
 // Abfrage und Befehle der Seite sind durch (Merker aus js/app/musik.js, nur zum Abwarten gelesen – es gibt dafür nichts Sichtbares)
 export const still = s => s.warte(() => !muLaedt && !muWeg && !muQ.length, { frist: 9000, was: "Musik: Abrufe fertig" });
 export const start = async (s, ms = 3000) => { await s.zeit(ms); await still(s); };     // die erste Abfrage läuft spätestens 2,5 s nach dem Laden

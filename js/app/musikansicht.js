@@ -42,10 +42,16 @@ function muLauf(){
   setzT("#mu-pos",muZeit(p));setzT("#mu-dauer",muZeit(d.dauer));s.style.setProperty("--p",q);
   muAttr(s,{"aria-valuemax":Math.round(d.dauer/1000),"aria-valuenow":Math.round(p/1000),"aria-valuetext":muZeit(p)+" von "+muZeit(d.dauer)});
 }
-// die wichtigste Zeile der Übersicht (auch eine Warnung) steht oben neben der Uhr mit
+// Oben neben der Uhr: die wichtigste Zeile der Übersicht. Eine amtliche Warnung (orange, rot), die noch nicht quittiert ist, steht davor –
+// die Ansicht verdeckt ja Band und Hinweis der Übersicht.
 function muInfo(){
-  let h="";
-  try{const f=uebBereit?lageJetzt().fokus:null;if(f)h=`<b class="${["wa","rot"].includes(f.kl)?f.kl:""}">${fett(f.titel)}</b>${f.sub?"<span>"+fett(f.sub)+"</span>":""}`;}catch{}
+  let h="", f=null;
+  if(uebBereit){
+    try{f=lageJetzt().fokus;}catch{}
+    const L=warnListe(Date.now()).offen.filter(x=>x.stufe>1), w=L[0];
+    if(w)h=`<b class="${w.stufe>2?"rot":"wa"}">${WARN_SVG}${esc(w.name)} · ${esc(w.k)}${L.length>1?` · +${L.length-1}`:""}</b>${f?`<span>${fett(f.titel)}</span>`:""}`;
+    else if(f)h=`<b class="${["wa","rot"].includes(f.kl)?f.kl:""}">${fett(f.titel)}</b>${f.sub?`<span>${fett(f.sub)}</span>`:""}`;
+  }
   muSetz($("#mu-info"),h);
 }
 

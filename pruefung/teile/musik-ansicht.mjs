@@ -2,7 +2,7 @@
 // Titel, Kachel auf der Übersicht mit Pause, Konzerthinweis, Bildschirmgrößen, Handy, Tastatur, Nacht – alle Daten erfunden. Abfrage, Verbindung und
 // Kasten auf „Freizeit“: teile/freizeit-musik.mjs; der nachgestellte Dienst steht in pruefung/musikwelt.mjs.
 import { datei } from "../welt.mjs";
-import { LIEDER, SP, dienst, gross, leitung, loslassen, mitschreiben, offen, raeume, sage, start, status, still, tipp, toast, verlauf, welt, wisch } from "../musikwelt.mjs";
+import { LIEDER, SP, XSS, dienst, gross, leitung, loslassen, mitschreiben, offen, raeume, sage, start, status, still, tipp, toast, verlauf, welt, wisch } from "../musikwelt.mjs";
 
 const SEK = 1e3, MIN = 60e3;
 const REGELN = { nachtAb: "22:15", nachtBis: "06:45", nachtVorLos: 50 };      // erfunden
@@ -286,6 +286,22 @@ async function sonstiges(p) {
     p.eq("wer gerade etwas eintippt, bleibt ungestört", [await s.js(() => document.activeElement.id), await offen(s)], ["kw-input", false]);
     await s.js(() => document.activeElement.blur()); await s.zeit(6 * SEK); await auf(s);
     p.eq("… danach kommt sie", await offen(s), true);
+    await s.zu();
+  }
+  {   // Unwetter: Die Ansicht verdeckt das Band der Übersicht – die Warnung steht darum oben neben der Uhr, bis sie quittiert ist
+    const uhr = Date.UTC(2027, 0, 13, 9, 30), iso = t => new Date(t).toISOString(), STD = 60 * MIN;
+    const warnung = (id, severity, event_de, bis) => ({ id, severity, event_de, headline_de: "Amtliche WARNUNG vor " + event_de, description_de: "Erfunden.", onset: iso(uhr - STD), expires: iso(uhr + bis * STD) });
+    const kopf = s => s.js(() => [...document.querySelectorAll("#mu-info > *")].map(e => [e.className, !!e.querySelector("svg"), e.textContent]));
+    const DWD = /^https:\/\/api\.brightsky\.dev\/alerts/, w = dienst();
+    const s = await p.seite({ uhr, hash: "start", speicher: SP, quellen: welt(w), vorher: leitung, welt: { warnungen: [warnung(1, "minor", "FROST", 9), warnung(2, "moderate", "STURMBÖEN", 9), warnung(3, "severe", "ORKANARTIGE BÖEN" + XSS, 5)] } });
+    await start(s); await s.zeit(25 * SEK); await auf(s); await s.zeit(MIN);
+    const zeile = await s.js(() => document.querySelector("#fokus h1").textContent);
+    p.eq("Unwetter: oben neben der Uhr, rot, mit Ende und Zahl der weiteren – darunter die wichtigste Zeile der Übersicht; Gelb (Frost) bleibt draußen", await kopf(s), [["rot", true, `ORKANARTIGE BÖEN${XSS} · bis 15:30 · +1`], ["", false, zeile]]);
+    p.eq("… Text des Wetterdienstes bleibt Text, und die Kopfzeile behält ihre Höhe", await s.js(() => [document.querySelector("#mu-info img") === null, document.querySelector("#mu-info").offsetHeight <= document.querySelector(".mu-kopf .zu").offsetHeight + 2]), [true, true]);
+    s.quellen.unshift([DWD, { alerts: [warnung(2, "moderate", "STURMBÖEN", 9)] }]); await s.zeit(11 * MIN);
+    p.eq("nur noch Orange: in Orange", await kopf(s), [["wa", true, "STURMBÖEN · bis 19:30"], ["", false, zeile]]);
+    await s.taste("Escape"); await zu(s); await s.js(() => document.querySelector("#wx-hinweis .warn-ok").click()); await s.tippe("#fokus-kacheln .mu-k .t"); await auf(s);
+    p.eq("auf der Übersicht quittiert: auch hier weg, oben steht wieder die wichtigste Zeile", (await kopf(s))[0], ["", false, zeile]);
     await s.zu();
   }
   {   // Nacht: Die Nachtanzeige liegt darüber, die Ansicht geht zu, abgefragt wird kaum
