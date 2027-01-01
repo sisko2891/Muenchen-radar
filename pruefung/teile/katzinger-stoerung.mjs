@@ -105,6 +105,16 @@ export default async function (p) {
   await s.tippe("#warnung .warn-ok"); await neu(s);
   p.eq("Warnung quittiert: kein Band, keine Störung mehr", [await s.sichtbar("#warnung"), /^stoerung/.test(await kz(s) || "")], [false, false]);
   await s.zu();
+  // dabei rückt „Heute“ hoch: Er malt sich in bzw. auf dem Kasten weg, nicht an der alten Stelle in der Luft
+  const imKasten = (ab, stelle = "stoerung") => s.js((ab, st) => { const g = document.querySelector(`#kz .kzg${ab ? ".ab" : ":not(.ab)"}[data-stelle="${st}"]`), h = document.querySelector("#heute").getBoundingClientRect(), r = g?.getBoundingClientRect();
+    if (g && !ab) g._seit = -1e4;   // steht schon länger da – wer noch gezeichnet wird, blendet immer nur aus
+    return g ? { platz: [r.left - h.left, r.top - h.top].map(Math.round), malt: g.classList.contains("malt"), oben: h.top } : null; }, ab, stelle);
+  for (const [b, h, wo] of [[1180, 820, "auf „Heute“"], [820, 1180, "in „Heute“"]]) {
+    s = await blick({ ...rot(), breite: b, hoehe: h }); const vor = await imKasten(false);
+    await s.tippe("#warnung .warn-ok"); await neu(s); const nach = await imKasten(true);
+    p.eq(`Störung ${wo}, quittiert: Der Kasten rückt hoch, er geht mit und malt sich dort weg`, [nach?.platz, nach?.malt, vor.oben - nach?.oben > 60], [vor.platz, true, true]);
+    await s.zeit(2 * SEK); p.eq(`Störung ${wo}, quittiert: danach ist er fort`, await imKasten(true), null); await s.zu();
+  }
   // im Dezember: die Rundumleuchte ist sein eigener Kopfschmuck – keine Weihnachtsmütze darunter
   { const D = am(2026, 12, 9); s = await blick(mit({ uhr: D }, rot(D)));
     p.eq("Störung im Dezember: Rundumleuchte statt Mütze", [await an(s, "stoerung"), await schmuck(s)], ["stoerung [p-sitz s-stoerung]", []]); await s.zu(); }
@@ -119,7 +129,9 @@ export default async function (p) {
   p.eq("S4 pünktlich, ohne Meldung: keine Störung", /^stoerung/.test(await kz(s) || ""), false); await s.zu();
   // orange Warnung (markant): steht als Hinweis unter der Uhr – Katzinger hängt daran, keine Rundumleuchte
   s = await blick({ welt: { warnungen: [warnung(U, "moderate")] }, warte: ["#wx-hinweis"] });
-  p.eq("orange Warnung: kein Band, Hinweis – keine Störung", [await s.sichtbar("#warnung"), await an(s, "hinweis")], [false, "hinweis [p-haeng s-bang]"]); await s.zu();
+  p.eq("orange Warnung: kein Band, Hinweis – keine Störung", [await s.sichtbar("#warnung"), await an(s, "hinweis")], [false, "hinweis [p-haeng s-bang]"]);
+  await imKasten(false, "hinweis"); await s.tippe("#wx-hinweis .warn-ok"); await neu(s);
+  p.eq("Hinweis quittiert: Sein Kasten ist weg, er blendet nur schnell aus", (await imKasten(true, "hinweis"))?.malt, false); await s.zu();
 
   // ---------- Robby-Fehler: Band „Saugroboter: …“ und Karte „Robby · Fehler“ – über der Karte ist kein Platz (Futter/Klo), er steht frei darunter
   s = await variante("Robby-Fehler", mit(licht(U), sauger(U)), "robbyfehler [p-sitz s-ratlos]", "#zuhause-s .sa-k", "unter");

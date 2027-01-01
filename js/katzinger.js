@@ -675,10 +675,17 @@ function schicht(sec){
   if(!ebene||!ebene.isConnected){ebene=document.createElement("div");ebene.id="kz";ebene.setAttribute("aria-hidden","true");sec.append(ebene);}
   return ebene;
 }
+// Rückt sein Kasten weiter (z. B. Warnung quittiert: „Heute“ rutscht hoch), geht er beim Wegmalen mit – sonst hinge er so lange in der
+// Luft; ist der Kasten ganz weg, blendet er nur aus (false)
+function mitgehen(e){
+  const k=e._halt;if(!k)return true;if(!da(k))return false;
+  const dy=R(k)[e._rand]-e._lage;if(Math.abs(dy)>1){e.style.top=(parseFloat(e.style.top)+dy).toFixed(1)+"px";ausrichten(e);}
+  return true;
+}
 // geht: malt sich rückwärts weg (.malt); schnell – andere Seite, Nacht, Besuch, abgemeldet, noch im Auftritt, weniger Bewegung – blendet nur aus
 function weg(z,schnell=false){
   if(!z.el)return;const e=z.el;z.el=null;z.sig="";
-  const malt=!schnell&&!RUHIG.matches&&performance.now()-e._seit>1800;
+  const malt=mitgehen(e)&&!schnell&&!RUHIG.matches&&performance.now()-e._seit>1800;
   e.classList.remove("auf");e.classList.add("ab");if(malt)e.classList.add("malt");
   setTimeout(()=>e.remove(),malt?1750:450);
 }
@@ -706,6 +713,8 @@ function setze(z,w,E){
     if(w.st.tut)w.st.tut(el,gleich?.2:1.8).catch(()=>{}).then(()=>{if(z.el===el){tat=null;window.kzBald();}});}
   z.x=w.x;z.y=w.y;z.K=w.K;z.tut=w.st.tut?tat:null;
   z.el._st=w.st;z.el._wirt=w.st.wirt||null;   // dieselbe Figur kann an einem anderen Kasten sitzen (gleiche Stelle, anderer Platz)
+  const k=z.el._halt=w.st.innen||w.st.frei?.[0]||null;   // Kasten, in oder auf dem er sitzt, und dessen nähere Kante (mitgehen)
+  if(k){const r=R(k);z.el._rand=Math.abs(w.y-r.top)<=Math.abs(w.y-r.bottom)?"top":"bottom";z.el._lage=r[z.el._rand];}
   z.el.style.left=(w.x-o.left).toFixed(1)+"px";z.el.style.top=(w.y-o.top).toFixed(1)+"px";
   ausrichten(z.el);
 }
