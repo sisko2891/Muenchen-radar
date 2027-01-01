@@ -1063,6 +1063,10 @@ def privat_vermuten(p, m):
     neu = {**F, "4031": [dict(x, d=tag(20 + i), von="04:14" if i == 0 else x["von"]) for i, x in enumerate(F["4001"])]}
     p.eq("vermuten: Schichtfolge – gemerkt sind alte und neue Zeiten für dieselben Plätze: die jüngsten gelten",
          vm(block(12, 0, MUSTER_F, alle, b0="Halle-02", b1="Halle-03", b2="Halle-01"), neu), {12: "04:14 11:12", 13: "22:22 05:05", 14: "13:13 21:21", 15: "06:06 12:12 Tor"})
+    spaeter = {**F, "4061": [dict(x, d=tag(20 + i), von="04:14" if i == 0 else x["von"], bem="") for i, x in enumerate(F["4001"])]}
+    p.eq("vermuten: Schichtfolge – die jüngsten Zeiten gelten auch für einen Block, der selbst nur ältere hat; die Plätze bleiben seine",
+         [vm(block(12, 4001, MUSTER_F, {0, 1, 2}), spaeter), vm(block(12, 0, MUSTER_F, alle, b0="Halle-02", b1="Halle-03", b2="Halle-01", b3="Tor"), spaeter)[12]],
+         [{12: "04:14 11:12 Halle-02", 13: text(*MUSTER_F[1]), 14: text(*MUSTER_F[2])}, "04:14 11:12"])
     p.eq("vermuten: Schichtfolge – auch mit anderem Platz", vm(block(12, 4001, MUSTER_F, {1, 2}, b1="Halle-09"), F), {13: "22:22 05:05", 14: text(*MUSTER_F[2])})
     p.eq("vermuten: Schichtfolge – widerspricht eine Uhrzeit, ist es keine", vm([frei(11), offen(12, 4001, *MUSTER_F[0]), offen(13, 4002, "10:10", "18:18"), zu(14), zu(15), frei(16)], {**F, **M}), {})
     halb = gelernt(block(21, 4021, MUSTER_F, {2, 3}), muster={k: list(v) for k, v in {**F, **M}.items()})
@@ -1109,6 +1113,13 @@ def privat_vermuten(p, m):
     p.eq("vermuten: mit dem Plan gleich, ohne etwas gelernt zu haben", vm(block(12, 4001, MUSTER_F, {1, 2, 3}), fp.muster_mit({}, P)), {12 + i: text(*MUSTER_F[i]) for i in (1, 2, 3)})
     eigen = {"4001": [None, {"d": tag(3), "von": "22:33", "bis": "05:11", "bem": ""}, None, None], "4051": M["4011"]}
     p.eq("muster_mit: Gelerntes geht vor, der Plan ergänzt", fp.muster_mit(eigen, P), {**P, "4001": [P["4001"][0], {**eigen["4001"][1], "bem": "Halle-03"}, *P["4001"][2:]], "4051": M["4011"]})
+    p.eq("muster_mit: was vor dem hinterlegten Plan gelernt wurde, gehört zum alten und zählt nicht mehr, auch nicht in Blöcken, die der neue nicht kennt",
+         [fp.muster_mit(eigen, P, tag(3))["4001"][1]["von"], fp.muster_mit(eigen, P, tag(4)), fp.muster_mit(eigen, {}, tag(30))], ["22:33", {**P, "4051": [x if x["d"] >= tag(4) else None for x in M["4011"]]}, eigen])
+    p.eq("muster_mit: … ganz alte Blöcke fallen weg", fp.muster_mit(eigen, P, tag(9)), P)
+    seit = {"k": fp.plan_seit(P, None)["k"], "ab": "2031-01-02"}
+    p.eq("plan_seit: neu oder geändert ab heute, unverändert bleibt das Datum, ohne Plan das Gemerkte", [fp.plan_seit(x, y) for x, y in ((P, None), (P, seit), ({**P, "4011": None}, seit), ({}, seit), ({}, None))],
+         [{**seit, "ab": fp.heute().isoformat()}, seit, {"k": fp.plan_seit({**P, "4011": None}, None)["k"], "ab": fp.heute().isoformat()}, seit, None])
+    p.wahr("plan_seit: jeder Plan hat seine Prüfsumme, sie nennt keine Zeiten", seit["k"] != fp.plan_seit({**P, "4011": None}, None)["k"] and bool(re.fullmatch("[0-9a-f]{16}", seit["k"])))
     eigen["4001"][1]["von"] = "20:20"
     p.eq("muster_mit: passt der Plan nicht mehr, gilt nur das Gelernte", fp.muster_mit(eigen, P)["4001"], eigen["4001"])
     fp.turbo_setzen(None)
@@ -1407,6 +1418,19 @@ def privat_ablauf(p, m):
         dienste(p, m, sp, portal, T0 + 10 * 24 * STUNDE + 180, sofort=True, DIENST_MUSTER=plan)
         p.eq("Gesperrte Tage: mit hinterlegten Blöcken", zeigt(sp), alle[1:])
         sauber(p, "Gesperrte Tage", r, r2, r3, r4, r5)
+        # neuer Plan hinterlegt: Gemerktes aus dem alten zählt nicht mehr – danach Gelerntes geht wieder vor
+        anders = lambda tag_, von: [zeile(tag_, "4001 Probe", von, "11:12", bem=MUSTER_F[0][2])]
+        sp, portal = neu()
+        portal.wochen = {"": [*block("2031-03-13")[:1], *anders("2031-03-13", "04:18"), *block("2031-03-13")[2:]]}
+        dienste(p, m, sp, portal, T0)
+        erste, seit, laeufe = [], [], []
+        for n, plan_n, mehr in ((0, None, []), (1, plan, []), (2, plan, [*block("2031-04-03")[:1], *anders("2031-04-03", "04:09"), *block("2031-04-03")[2:]])):
+            portal.wochen = {"": block("2031-03-27", {0, 1, 2}) + mehr}
+            laeufe.append(dienste(p, m, sp, portal, T0 + (10 + n) * 24 * STUNDE, sofort=True, DIENST_MUSTER=plan_n))
+            erste.append(next(v["von"] for d, v in zeigt(sp) if d == "27"))
+            seit.append((sp.lies("verlauf", INTERN)["plan"] or {}).get("ab"))
+        p.eq("Gesperrte Tage: ein neu hinterlegter Plan ersetzt das bis dahin Gelernte, danach Gelerntes geht wieder vor", (erste, seit), (["04:18", "04:04", "04:09"], [None, "2031-03-23", "2031-03-23"]))
+        sauber(p, "Gesperrte Tage, neuer Plan", *laeufe)
 
         # PIN geändert: sofort neu ablegen, alte PIN gilt nicht mehr
         sp, portal = neu()

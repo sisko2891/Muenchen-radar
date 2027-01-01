@@ -7,6 +7,7 @@ Aufruf:  fetch_privat.py   -> abrufen und ablegen
 """
 import base64
 import contextlib
+import hashlib
 import http.cookiejar
 import io
 import json
@@ -380,7 +381,7 @@ def _turbo_idx(e):
 # Nummern durchlaufen, und jeder Block kehrt nach einigen Wochen wieder. Der Abgleich merkt sich deshalb (nur im internen Verlauf)
 # die Zeiten und Bemerkungen offener Dienste je Block – Schlüssel ist die Nummer seines ersten Tages – und ergänzt daraus gesperrte
 # Tage (Feld „vm“). Das ist nur zum Anzeigen da. Was sich nicht ableiten lässt, bleibt schlicht „gesperrt“. Wer nicht warten will,
-# bis alle Blöcke einmal offen waren, hinterlegt sie im Secret DIENST_MUSTER; Gelerntes geht ihm vor.
+# bis alle Blöcke einmal offen waren, hinterlegt sie im Secret DIENST_MUSTER; was danach gelernt wird, geht ihm vor.
 BLOCK = 4
 MUSTER_TAGE, MUSTER_MAX = 200, 16      # so lange werden Zeiten gemerkt, höchstens so viele Blöcke
 _PLATZ = re.compile(r"[^\W\d_]{2,}(?:[- ]\w{1,10})?")   # Bemerkung, die einen Arbeitsplatz nennt (kein freier Text, keine Uhrzeit)
@@ -461,9 +462,18 @@ def muster_secret(roh):
         return {}
 
 
-def muster_mit(muster, plan):
-    """Gelerntes, ergänzt um den hinterlegten Plan. Passt der Plan bei einem Block nicht mehr (Uhrzeit über eine Stunde anders),
-    gilt dort nur das Gelernte."""
+def plan_seit(plan, alt):
+    """Seit wann der hinterlegte Plan gilt: {"k": Prüfsumme, "ab": Tag} – ein neuer oder geänderter ab heute, sonst wie gemerkt (alt)."""
+    k = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()[:16]
+    return alt if not plan or alt and alt.get("k") == k else {"k": k, "ab": heute().isoformat()}
+
+
+def muster_mit(muster, plan, ab=""):
+    """Gelerntes, ergänzt um den hinterlegten Plan. Der gilt ab dem Tag ab (plan_seit): Was an früheren Diensten gelernt wurde, gehört
+    zum alten Plan und zählt dann nicht mehr. Passt er selbst bei einem Block nicht mehr (Uhrzeit über eine Stunde anders), gilt dort
+    nur das Gelernte."""
+    if plan:
+        muster = {k: [x if x and x["d"] >= ab else None for x in v] for k, v in muster.items() if any(x and x["d"] >= ab for x in v)}
     out = {**plan, **muster}
     for k in muster.keys() & plan.keys():
         paare = list(zip(muster[k], plan[k]))
@@ -511,11 +521,12 @@ def _dazwischen(block, i, schluss):
 def vermuten(zeilen, muster):
     """Trägt bei gesperrten Tagen „vm“ ein: {"von", "bis"[, "bem"]}. Welcher Block es ist, sagen die Bemerkungen (mindestens drei von
     vier wie gemerkt), sonst die Nummern der offenen Dienste; passen mehrere gleich gut, zählt nur, worin sie übereinstimmen.
-    In der Schichtfolge stehen die Zeiten fest, sobald ein Dienst offen ist (_ist_folge); der Block nennt nur noch die Plätze.
+    In der Schichtfolge stehen die Zeiten fest, sobald ein Dienst offen ist (_ist_folge): die jüngsten, die eine solche Folge hatte;
+    der Block nennt nur noch die Plätze.
     Gewöhnliche Blöcke sind freier gemischt: Was nur aus einer Nummer folgt, muss dort die eigene Bemerkung bestätigen – sonst gilt
     allein, was zwischen den offenen Tagen feststeht (_dazwischen). Bei Schulung, Urlaub oder Tausch (_ANDERS) nie."""
     folge, schluss = _folge_zeiten(muster), _schluss(muster)
-    voll = {k: [x or y for x, y in zip(v, folge)] if _ist_folge(v) else v for k, v in muster.items()}
+    voll = {k: [y and {**y, "bem": x["bem"] if x else ""} for x, y in zip(v, folge)] if _ist_folge(v) else v for k, v in muster.items()}
     for block in bloecke(zeilen):
         if not any(e["gesperrt"] for e in block):
             continue
@@ -533,8 +544,6 @@ def vermuten(zeilen, muster):
             platz, zellen = _platz(e), [v[i] for v in passend]
             passt = lambda x: x and (reihe or x["bem"] == platz != "" or erkannt and "" in (platz, x["bem"]))
             zeiten = {(x["von"], x["bis"]) for x in zellen} if all(map(passt, zellen)) else set()
-            if reihe and folge[i] and len(zeiten) != 1:   # Schichtfolge mit alten und neuen Zeiten: die jüngsten
-                zeiten = {(folge[i]["von"], folge[i]["bis"])}
             if len(zeiten) == 1:
                 von, bis = zeiten.pop()
                 plaetze = {x["bem"] for x in zellen}
@@ -693,10 +702,10 @@ def historie(pin, verlauf, vorhanden=None):
     return [e for e in roh if e["d"] >= grenze]
 
 
-def collect(alt_roh=(), nach=None, muster=None, plan=None):
+def collect(alt_roh=(), nach=None, muster=None, plan=None, ab=""):
     """Aktuelle Woche plus folgende Wochen (sofern der Server einen Datumsparameter akzeptiert), davor die Historie.
     nach(items) läuft, sobald alle Zeilen da sind und bevor Tage vorgezogen werden (Bemerkungen der Druckansicht).
-    muster: gemerkte Zeiten je Block (wird ergänzt), plan: hinterlegte – daraus die Vermutungen für gesperrte Tage.
+    muster: gemerkte Zeiten je Block (wird ergänzt), plan: hinterlegte (gültig ab) – daraus die Vermutungen für gesperrte Tage.
     Rückgabe: (Einträge ab gestern, Rohzeilen, lückenhaft, gestört). gestört = eine Folgewoche ließ sich nicht
     abrufen; lückenhaft = deshalb steht für spätere Tage der zuletzt bekannte Stand da."""
     items = normalize(read_items())
@@ -740,7 +749,7 @@ def collect(alt_roh=(), nach=None, muster=None, plan=None):
     if muster is not None:
         try:
             muster_lernen(items, muster)
-            vermuten(items, muster_mit(muster, plan or {}))
+            vermuten(items, muster_mit(muster, plan or {}, ab))
         except Exception:  # noqa: BLE001 – Vermutungen sind Zugabe: Die Dienste kommen trotzdem, gelernt wird von vorn (still)
             muster.clear()
     items, _ = fix_turbo(items)
@@ -1138,7 +1147,8 @@ def abgleich(pin):
 
 
 def echter_lauf(pin, verlauf, vorhanden, mit):
-    merk, muster = verlauf.get("bem") or {}, dict(verlauf.get("muster") or {})
+    merk, muster, plan = verlauf.get("bem") or {}, dict(verlauf.get("muster") or {}), muster_secret(os.environ.get("DIENST_MUSTER"))
+    seit = plan_seit(plan, verlauf.get("plan"))
     druck_fehl, druck_t = int(verlauf.get("druck_fehl") or 0), verlauf.get("druck_t")
     konto, konto_fehl = verlauf.get("konto"), int(verlauf.get("konto_fehl") or 0)   # letzter guter Stand des Stundenkontos
 
@@ -1165,8 +1175,7 @@ def echter_lauf(pin, verlauf, vorhanden, mit):
     turbo_setzen(regeln)
     try:
         login()
-        entries, roh, lueckenhaft, gestoert = collect(historie(pin, verlauf, vorhanden), mit_bemerkungen, muster,
-                                                         muster_secret(os.environ.get("DIENST_MUSTER")))
+        entries, roh, lueckenhaft, gestoert = collect(historie(pin, verlauf, vorhanden), mit_bemerkungen, muster, plan, (seit or {}).get("ab", ""))
         if not entries:
             raise RuntimeError("keine Einträge erhalten")
         try:
@@ -1208,7 +1217,7 @@ def echter_lauf(pin, verlauf, vorhanden, mit):
     ausgang = "Dienste gespeichert, aber: " + "; ".join(hinweise) if hinweise else ""
     daten.schreiben("privat", encrypt(payload, pin), {"p": pin})
     daten.bild_pflegen("p", pin)
-    verlauf_schreiben({**{k: v for k, v in verlauf.items() if k.startswith("kal_")}, "t": jetzt(), "roh": roh, "bem": merk, "muster": muster,
+    verlauf_schreiben({**{k: v for k, v in verlauf.items() if k.startswith("kal_")}, "t": jetzt(), "roh": roh, "bem": merk, "muster": muster, "plan": seit,
                        "druck_fehl": druck_fehl, "druck_t": druck_t, "luecke_n": luecke_n, "konto": konto, "konto_fehl": konto_fehl,
                        "weit": weit_alt if gestoert else weit, "letzte": payload,
                        "ausgang": {"zeilen": mit.zeilen() + ["Dienste: erledigt"], "exit": ausgang}})
