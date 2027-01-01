@@ -131,6 +131,8 @@ jobs:
           ORT_HALTE: ${{ secrets.ORT_HALTE }}
           # Zeiten rund um Arbeitsweg, Absenkung, Nachtanzeige und Schichtfolge (optional, JSON): ebenfalls nur verschlüsselt
           REGELN: ${{ secrets.REGELN }}
+          # Zeiten der Dienstblöcke für die Vermutungen an gesperrten Tagen (optional, JSON): ebenfalls nur verschlüsselt
+          DIENST_MUSTER: ${{ secrets.DIENST_MUSTER }}
           DATEN_UPLOAD_KEY: ${{ steps.schluessel.outputs.upload }}
           DATEN_INTERN: ${{ steps.schluessel.outputs.intern }}
           # nur ein Start von Hand holt sofort; sonst gelten die Abrufzeiten im Skript

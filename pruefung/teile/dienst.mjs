@@ -335,6 +335,26 @@ export default async function (p) {
     p.wahr("nichts eingeschleust (böse Texte)", await sauber(s));
     for (const [b, h] of [[1180, 820], [390, 844]]) { await s.groesse(b, h); p.wahr(`überlange Texte: kein Querrollen bei ${b}`, await passtBreite(s)); }
     await s.groesse(1180, 820);
+    // gesperrte Tage mit Vermutung (Feld „vm“ vom Abgleich): Zeit und Platz blass mit „vermutlich“, „gesperrt“ bleibt daneben stehen
+    const zu = (vm, mehr = {}) => ["", null, null, { gesperrt: true, vm, ...mehr }], V = { von: "13:42", bis: "21:56" }, VN = { von: "21:18", bis: "06:36", bem: "Halle-03" };
+    await neu(dienste(U, [[0, ...zu({ ...V, bem: "Halle-01" })], [1, ...zu(VN, { bem: "Halle-02", bemAlt: "Halle-04", bemSeit: sek(U - 3 * 3600e3) })], [2, ...zu({ frei: true })], [3, ...zu(VN)], [3, ...FRUEH],
+      [5, ...zu(VN, { bem: "", bemAlt: "Halle-04", bemSeit: sek(U - 2 * 3600e3) })], [6, ...zu({ ...V, bem: BOESE })], [7, ...zu(undefined, { bem: "Schulung" })]]), "Vermutungen");
+    p.eq("gesperrt mit Vermutung: Zeit, Platz und freier Tag als „vermutlich“; die eigene Bemerkung geht vor; neben einem offenen Dienst nach Uhrzeit", await zeilen(s), [
+      "Heute Mi 13.01. 13:42–21:56 vermutlich gesperrt Halle-01 Büro", "Do 14.01. 21:18–06:36 +1 vermutlich gesperrt Halle-02 geändert Mi., 13.01. 07:30 · vorher Halle-04 Büro", "Fr 15.01. vermutlich frei gesperrt Büro",
+      "Sa 16.01. 06:13–14:27 Früh A 21:18–06:36 +1 vermutlich gesperrt Halle-03", "Mo 18.01. Ferien 21:18–06:36 +1 vermutlich gesperrt Bemerkung entfernt geändert Mi., 13.01. 08:30 · vorher Halle-04 Büro",
+      "Di 19.01. Ferien 13:42–21:56 vermutlich gesperrt " + BOESE + " Büro", "Mi 20.01. gesperrt Schulung Büro"]);
+    p.eq("gesperrt mit Vermutung: bleibt ein gesperrter Tag, nicht frei und nicht Dienst", await s.js(() => [...document.querySelectorAll("#dn-inhalt .dn-tag")].map(x => x.className.replace("dn-tag ", ""))),
+      ["closed heute", "closed aend", "closed", "work we", "closed aend", "closed", "closed"]);
+    p.wahr("nichts eingeschleust (Vermutung)", await sauber(s));
+    for (const [b, h] of [[1180, 820], [1024, 768], [820, 1180], [390, 844]]) {
+      await s.groesse(b, h);
+      p.eq(`Vermutung bei ${b}: Zeit und „vermutlich“ in einer Zeile, kein Querrollen`, [await s.js(() => [...document.querySelectorAll("#dn-inhalt .dn-z.dn-vm")].map(x => {
+        const a = x.getBoundingClientRect(), n = x.querySelector(".dn-n").getBoundingClientRect(); return n.height > 0 && a.height < 2 * n.height && n.right <= a.right + 1; })), await passtBreite(s)], [[true, true, true, true, true], true]);
+    }
+    await s.groesse(1180, 820);
+    await neu(dienste(U, [[0, ...zu("13:42")], [1, ...zu({ von: "25:00", bis: "21:56" })], [2, ...zu({ von: "13:42" })], [3, ...zu([1])], [5, ...FRUEH, { vm: V }], [6, "O", null, null, { vm: V }], [7, ...zu({ ...V, bem: { a: 1 } })], [8, ...zu({ frei: "ja" })]]), "Vermutung unbrauchbar");
+    p.eq("Vermutung unbrauchbar oder an einem offenen Tag: wird nicht gezeigt", await zeilen(s), ["Heute Mi 13.01. gesperrt Büro", "Do 14.01. gesperrt Büro", "Fr 15.01. gesperrt Büro", "Sa 16.01. gesperrt", "Mo 18.01. Ferien 06:13–14:27 Früh A Büro",
+      "Di 19.01. Ferien frei Büro", "Mi 20.01. 13:42–21:56 vermutlich gesperrt Büro", "Do 21.01. gesperrt Büro"]);
     await neu({ stand: new Date(U).toISOString(), eintraege: [] }, "keine Einträge");
     p.eq("keine Einträge: nur heute, ohne Eintrag", await zeilen(s), ["Heute Mi 13.01. kein Eintrag Büro"]);
     // formfremde Ablage (Einträge keine Liste): die Seite bleibt offen statt abzustürzen; kleines Minus im Konto ohne „−0:00“

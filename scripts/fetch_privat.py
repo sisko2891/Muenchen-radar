@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -357,15 +358,154 @@ def bemerkungen(items, merk_alt, druck, now):
 TURBO = []  # Beginnzeiten der Schichtfolge (4 Dienste in 3 Tagen): aus den Regeln, siehe regeln_feld(); leer = keine Folge
 
 
+def _nah(a, b, spanne):
+    """Liegen zwei Uhrzeiten („HH:MM“) höchstens spanne Minuten auseinander?"""
+    m = lambda t: int(t[:2]) * 60 + int(t[3:])
+    return abs(m(a) - m(b)) <= spanne
+
+
 def _turbo_idx(e):
-    """Position einer Dienstzeile in der Turbo-Abfolge (0–3) oder None; 30 min Toleranz."""
-    if not e["von"]:
-        return None
-    m = int(e["von"][:2]) * 60 + int(e["von"][3:])
-    for k, t in enumerate(TURBO):
-        if abs(m - (int(t[:2]) * 60 + int(t[3:]))) <= 30:
-            return k
-    return None
+    """Position einer Dienstzeile in der Turbo-Abfolge (0–3) oder None; 30 min Toleranz. Bei gesperrten Tagen zählt die
+    vermutete Uhrzeit."""
+    von = e["von"] or (e.get("vm") or {}).get("von")
+    return next((k for k, t in enumerate(TURBO) if _nah(von, t, 30)), None) if von else None
+
+
+# ---- Gesperrte Tage: was dort vermutlich steht ----
+# Das Portal nennt bei gesperrten Tagen weder Dienst noch Uhrzeit. Dienste kommen aber in Blöcken von BLOCK Tagen am Stück, deren
+# Nummern durchlaufen, und jeder Block kehrt nach einigen Wochen wieder. Der Abgleich merkt sich deshalb (nur im internen Verlauf)
+# die Zeiten und Bemerkungen offener Dienste je Block – Schlüssel ist die Nummer seines ersten Tages – und ergänzt daraus gesperrte
+# Tage (Feld „vm“). Das ist nur zum Anzeigen da. Was sich nicht ableiten lässt, bleibt schlicht „gesperrt“. Wer nicht warten will,
+# bis alle Blöcke einmal offen waren, hinterlegt sie im Secret DIENST_MUSTER; Gelerntes geht ihm vor.
+BLOCK = 4
+MUSTER_TAGE, MUSTER_MAX = 200, 16      # so lange werden Zeiten gemerkt, höchstens so viele Blöcke
+_PLATZ = re.compile(r"[^\W\d_]{2,}(?:[- ]\w{1,10})?")   # Bemerkung, die einen Arbeitsplatz nennt (kein freier Text, keine Uhrzeit)
+# Bemerkungen, nach denen der Tag nicht der übliche Dienst ist: nichts vermuten, nicht vorziehen
+_ANDERS = re.compile(r"bildung|schulung|lehrgang|seminar|kurs|prüfung|unterweis|urlaub|krank|ausgleich|abwesen|tausch|\bfrei\b", re.I)
+_MUSTER_TEXT = re.compile(r"((?:[01]\d|2[0-3]):[0-5]\d)-((?:[01]\d|2[0-3]):[0-5]\d)(?: (.{1,20}))?")
+
+
+def _nummer(e):
+    """Dienstnummer eines offenen Dienstes oder None"""
+    m = re.match(r"\d{3,5}\b", (e["name"] or "").strip()) if e["von"] and e["bis"] and not e["gesperrt"] else None
+    return int(m.group()) if m else None
+
+
+def _platz(e):
+    t = " ".join((e.get("bem") or "").split())
+    return t if len(t) <= 20 and _PLATZ.fullmatch(t) else ""
+
+
+def bloecke(zeilen):
+    """Blöcke: genau BLOCK Diensttage am Stück (offen, gesperrt oder „Änd“, je Tag eine Zeile), davor und danach ein bekannter
+    Tag ohne Dienst."""
+    tage = {}
+    for e in zeilen:
+        tage.setdefault(e["d"], []).append(e)
+    dienst = {d for d, es in tage.items() if any(e["von"] or e["gesperrt"] or _ist_aend(e) for e in es)}
+    plus = lambda d, n: (date.fromisoformat(d) + timedelta(days=n)).isoformat()
+    out = []
+    for d in sorted(dienst):
+        folge = [plus(d, i) for i in range(-1, BLOCK + 1)]
+        if folge[0] in tage and folge[-1] in tage and [t in dienst for t in folge] == [False] + [True] * BLOCK + [False] \
+                and all(len(tage[t]) == 1 for t in folge[1:-1]):
+            out.append([tage[t][0] for t in folge[1:-1]])
+    return out
+
+
+def _block_nummern(block):
+    """Nummern, die der erste Tag des Blocks nach den offenen Diensten haben müsste: ([häufigste], wie oft)"""
+    z = Counter(_nummer(e) - i for i, e in enumerate(block) if _nummer(e))
+    n = max(z.values(), default=0)
+    return [k for k, v in z.items() if v == n], n
+
+
+def muster_lernen(zeilen, muster):
+    """Merkt Zeiten und Bemerkungen der offenen Dienste je Block (muster wird ergänzt). Gelernt wird nur aus Blöcken, in denen
+    mindestens zwei Nummern zusammenpassen; das Jüngste gilt. Weicht eine Uhrzeit um mehr als eine Stunde vom Gemerkten ab, ist
+    der Plan ein neuer: Dann verfällt, was der Block vorher hatte."""
+    for block in bloecke(zeilen):
+        nummern, n = _block_nummern(block)
+        if n < 2 or len(nummern) > 1:
+            continue
+        alt = muster.get(str(nummern[0])) or [None] * BLOCK
+        neu = [{"d": e["d"], "von": e["von"], "bis": e["bis"], "bem": _platz(e)} if _nummer(e) == nummern[0] + i else None for i, e in enumerate(block)]
+        neu = [None if x and a and x["d"] < a["d"] else x for x, a in zip(neu, alt)]
+        if any(x and a and not _nah(x["von"], a["von"], 60) for x, a in zip(neu, alt)):
+            alt = [None] * BLOCK
+        muster[str(nummern[0])] = [{**x, "bem": x["bem"] or (a or {}).get("bem", "")} if x else a for x, a in zip(neu, alt)]
+    grenze = (heute() - timedelta(days=MUSTER_TAGE)).isoformat()
+    frisch = {k: [x if x and x["d"] >= grenze else None for x in v] for k, v in muster.items()}
+    letzte = lambda k: max((x["d"] for x in frisch[k] if x), default="")
+    behalten = sorted((k for k in frisch if letzte(k)), key=letzte)[-MUSTER_MAX:]
+    muster.clear()
+    muster.update({k: frisch[k] for k in behalten})
+
+
+def muster_secret(roh):
+    """Inhalt von DIENST_MUSTER → Blöcke wie im Verlauf, {} wenn nicht gesetzt oder unbrauchbar (still). JSON-Objekt: Nummer des
+    ersten Dienstes → BLOCK Texte „HH:MM-HH:MM Bemerkung“ (ohne Bemerkung möglich, "" = unbekannt)."""
+    try:
+        d = json.loads(roh) if roh and len(roh) <= 8192 else {}
+        out = {}
+        for k, v in d.items():
+            if re.fullmatch(r"[1-9]\d{2,4}", k) and isinstance(v, list) and len(v) == BLOCK and len(out) < MUSTER_MAX:
+                m = [_MUSTER_TEXT.fullmatch(x) if isinstance(x, str) else None for x in v]
+                out[k] = [x and {"d": "", "von": x[1], "bis": x[2], "bem": _platz({"bem": x[3]})} for x in m]
+        return out
+    except Exception:  # noqa: BLE001 – kein JSON oder kein Objekt: wie nicht gesetzt
+        return {}
+
+
+def muster_mit(muster, plan):
+    """Gelerntes, ergänzt um den hinterlegten Plan. Passt der Plan bei einem Block nicht mehr (Uhrzeit über eine Stunde anders),
+    gilt dort nur das Gelernte."""
+    out = {**plan, **muster}
+    for k in muster.keys() & plan.keys():
+        paare = list(zip(muster[k], plan[k]))
+        if all(_nah(a["von"], b["von"], 60) for a, b in paare if a and b):
+            out[k] = [{**a, "bem": a["bem"] or (b or {}).get("bem", "")} if a else b for a, b in paare]
+    return out
+
+
+def _ist_folge(zellen):
+    return sum(1 for x in zellen if x) >= 2 and all(_turbo_idx(x) == i for i, x in enumerate(zellen) if x)
+
+
+def _muster_voll(zellen, muster):
+    """Gehört der Block zur Schichtfolge, gelten für fehlende Plätze die Zeiten, die der jüngste andere solche Block dort hatte."""
+    if not _ist_folge(zellen):
+        return zellen
+    andere = [v for v in muster.values() if _ist_folge(v)]
+    jung = [max((v[i] for v in andere if v[i]), key=lambda x: x["d"], default=None) for i in range(BLOCK)]
+    return [x or (j and {**j, "bem": ""}) for x, j in zip(zellen, jung)]
+
+
+def vermuten(zeilen, muster):
+    """Trägt bei gesperrten Tagen „vm“ ein: {"von", "bis"[, "bem"]}. Welcher Block es ist, sagen die Nummern der offenen Dienste
+    daneben; fehlen sie, die Bemerkungen (mindestens drei von vier wie gemerkt). Passen mehrere Blöcke gleich gut, zählt nur, worin
+    sie übereinstimmen. Nennt die eigene Bemerkung einen anderen Platz als gemerkt, gibt es keine Vermutung – außer in der
+    Schichtfolge, dort hängt die Uhrzeit nur an der Stelle im Block –, bei Schulung, Urlaub oder Tausch (_ANDERS) nie."""
+    voll = {k: _muster_voll(v, muster) for k, v in muster.items()}
+    for block in bloecke(zeilen):
+        if not any(e["gesperrt"] for e in block):
+            continue
+        moeglich = {k: v for k, v in voll.items() if all(_nah(e["von"], x["von"], 60) for e, x in zip(block, v) if e["von"] and x)}
+        passend = [moeglich[k] for k in map(str, _block_nummern(block)[0]) if k in moeglich]
+        if not passend:
+            gleich = {k: sum(1 for e, x in zip(block, v) if x and x["bem"] and x["bem"] == _platz(e)) for k, v in moeglich.items()}
+            n = max(gleich.values(), default=0)
+            passend = [moeglich[k] for k in gleich if gleich[k] == n] if n >= BLOCK - 1 else []
+        for i, e in enumerate(block):
+            platz = _platz(e)
+            gilt = lambda v: v[i] and (not platz or v[i]["bem"] in ("", platz) or _ist_folge(v))
+            if not e["gesperrt"] or _ANDERS.search(e["bem"]) or not passend or not all(map(gilt, passend)):
+                continue
+            zeiten, plaetze = {(v[i]["von"], v[i]["bis"]) for v in passend}, {v[i]["bem"] for v in passend}
+            if len(zeiten) == 1:
+                von, bis = zeiten.pop()
+                bem = plaetze.pop() if len(plaetze) == 1 and not e["bem"] else ""
+                e["vm"] = {"von": von, "bis": bis, **({"bem": bem} if bem else {})}
 
 
 def fix_turbo(entries):
@@ -373,9 +513,10 @@ def fix_turbo(entries):
     eigenen Tageszeile, tatsächlich beginnen Dienst 2–4 aber einen Kalendertag früher.
     Erkennung über die Nachbarn: Ein Dienst gehört zur Folge, wenn er mit seinen Nachbartagen eine lückenlose Folge
     von mindestens drei passenden Tagen bildet (gesperrte Tage zählen als passend, aber nur, wenn mindestens zwei Tage
-    der Folge einen Dienst mit passender Uhrzeit haben). Reicht die Folge bis an den Rand
-    der Daten (sie kann davor bzw. danach weitergehen, das Portal liefert erst ab heute), genügen zwei. Ein einzelnes
-    passendes Paar in einer normalen Woche (zwei Beginnzeiten der Folge an aufeinanderfolgenden Tagen) bleibt so täglich."""
+    der Folge eine passende Uhrzeit haben – die eines offenen Dienstes oder die vermutete, siehe vermuten()). Reicht die Folge
+    bis an den Rand der Daten (sie kann davor bzw. danach weitergehen, das Portal liefert erst ab heute), genügen zwei. Ein
+    einzelnes passendes Paar in einer normalen Woche (zwei Beginnzeiten der Folge an aufeinanderfolgenden Tagen) bleibt so täglich.
+    Gesperrte Tage der Folge rücken mit vor; der Tag, der dadurch leer wird, ist nur vermutlich frei."""
     by_day = {}
     for e in entries:
         by_day.setdefault(e["d"], []).append(e)
@@ -384,7 +525,7 @@ def fix_turbo(entries):
     shift = lambda d, n: (date.fromisoformat(d) + timedelta(days=n)).isoformat()
 
     def k_of(d):
-        ks = [_turbo_idx(e) for e in by_day.get(d, []) if e["von"]]
+        ks = [_turbo_idx(e) for e in by_day.get(d, []) if e["von"] or e.get("vm")]
         return ks[0] if len(ks) == 1 else None
 
     def gesperrt(d):
@@ -394,43 +535,40 @@ def fix_turbo(entries):
     last = days[-1] if days else None
 
     def passt(t, j):
-        return k_of(t) == j or gesperrt(t)
+        return k_of(t) == j or gesperrt(t) and not any(e.get("vm") for e in by_day[t])
 
     def kette(d, k):
-        """Länge der lückenlosen Folge um d, davon Dienste mit passender Uhrzeit (echt);
+        """Die lückenlose Folge um d: ihre Plätze (von … bis), wie viele davon eine passende Uhrzeit haben (echt);
         offen = sie reicht an den Datenrand und kann dort weitergehen"""
-        n, echt, i, offen = 1, 1, 1, False
-        while k - i >= 0 and passt(shift(d, -i), k - i):
-            echt += k_of(shift(d, -i)) == k - i
-            n, i = n + 1, i + 1
-        offen |= k - i >= 0 and shift(d, 1 - i) == first
-        i = 1
-        while k + i <= 3 and passt(shift(d, i), k + i):
-            echt += k_of(shift(d, i)) == k + i
-            n, i = n + 1, i + 1
-        offen |= k + i <= 3 and shift(d, i - 1) == last
-        return n, echt, offen
+        ab, bis, echt, offen = k, k, 1, False
+        while ab > 0 and passt(shift(d, ab - 1 - k), ab - 1):
+            ab -= 1
+            echt += k_of(shift(d, ab - k)) == ab
+        offen |= ab > 0 and shift(d, ab - k) == first
+        while bis < 3 and passt(shift(d, bis + 1 - k), bis + 1):
+            bis += 1
+            echt += k_of(shift(d, bis - k)) == bis
+        offen |= bis < 3 and shift(d, bis - k) == last
+        return range(ab, bis + 1), echt, offen
 
     rolle = {}  # Tag -> Position in der Folge (1–3 werden vorgezogen)
     for d in days:
         k = k_of(d)
         if k is None:
             continue
-        n, echt, offen = kette(d, k)
-        # gesperrte Tage zählen nur mit mindestens zwei echten Diensten (sonst würde ein einzelner Dienst neben gesperrten
+        plaetze, echt, offen = kette(d, k)
+        # gesperrte Tage zählen nur mit mindestens zwei bekannten Uhrzeiten (sonst würde ein einzelner Dienst neben gesperrten
         # Tagen vorgezogen); Ausnahme: die Folge begann vor dem ersten Datentag
-        if (n >= 3 or (n == 2 and offen)) and (echt >= 2 or (d == first and k in (1, 2))):
+        if (len(plaetze) >= 3 or (len(plaetze) == 2 and offen)) and (echt >= 2 or (d == first and k in (1, 2))):
             rolle[d] = k
-    # gesperrter Tag direkt nach Dienst 3 ist Dienst 4
-    for d, k in list(rolle.items()):
-        if k == 2 and shift(d, 1) not in rolle and gesperrt(shift(d, 1)):
-            rolle[shift(d, 1)] = 3
+            # die gesperrten Tage der Folge ebenso
+            rolle.update({t: j for j in plaetze for t in [shift(d, j - k)] if gesperrt(t) and not any(_ANDERS.search(e["bem"]) for e in by_day[t])})
     count = sum(1 for k in rolle.values() if k == 0) or (1 if rolle else 0)
     geleert = []
     for d, k in sorted(rolle.items()):
         if k == 0:
             for e in by_day[d]:
-                if e["von"]:
+                if e["von"] or e["gesperrt"]:
                     e["turbo"] = 1
             continue
         for e in by_day[d]:
@@ -438,11 +576,12 @@ def fix_turbo(entries):
                 e["d"] = shift(d, -1)
                 e["turbo"] = k + 1
         geleert.append(d)
-    # Tage, die durch das Vorziehen leer wurden, sind frei (in der Regel der letzte Tag der Folge)
+    # Tage, die durch das Vorziehen leer wurden, sind frei (in der Regel der letzte Tag der Folge) – sind sie gesperrt, nur vermutlich
     for d in geleert:
         if not any(e["d"] == d for e in entries):
-            entries.append({"d": d, "name": "frei", "von": None, "bis": None,
-                            "ueber": False, "gesperrt": False, "bem": "", "turbo": 5})
+            zu = gesperrt(d)
+            entries.append({"d": d, "name": by_day[d][0]["name"] if zu else "frei", "von": None, "bis": None,
+                            "ueber": False, "gesperrt": zu, "bem": "", **({"vm": {"frei": True}} if zu else {}), "turbo": 5})
     return sorted(entries, key=lambda e: (e["d"], e["von"] or "99")), count
 
 
@@ -462,7 +601,7 @@ def roh_aus(eintraege):
     """Rohzeilen (wie das Portal sie liefert) aus fertigen Einträgen zurückgewinnen: Turbo-Vorziehen rückgängig."""
     out = []
     for e in eintraege:
-        e = dict(e)
+        e = {k: v for k, v in e.items() if k != "vm"}
         t = e.pop("turbo", None)
         if t == 5:          # künstlicher "frei"-Tag nach dem Vorziehen
             continue
@@ -516,9 +655,10 @@ def historie(pin, verlauf, vorhanden=None):
     return [e for e in roh if e["d"] >= grenze]
 
 
-def collect(alt_roh=(), nach=None):
+def collect(alt_roh=(), nach=None, muster=None, plan=None):
     """Aktuelle Woche plus folgende Wochen (sofern der Server einen Datumsparameter akzeptiert), davor die Historie.
     nach(items) läuft, sobald alle Zeilen da sind und bevor Tage vorgezogen werden (Bemerkungen der Druckansicht).
+    muster: gemerkte Zeiten je Block (wird ergänzt), plan: hinterlegte – daraus die Vermutungen für gesperrte Tage.
     Rückgabe: (Einträge ab gestern, Rohzeilen, lückenhaft, gestört). gestört = eine Folgewoche ließ sich nicht
     abrufen; lückenhaft = deshalb steht für spätere Tage der zuletzt bekannte Stand da."""
     items = normalize(read_items())
@@ -558,8 +698,14 @@ def collect(alt_roh=(), nach=None):
         nach(items)
     erster = min(e["d"] for e in items)
     alt = [e for e in alt_roh if e["d"] < erster]
-    roh = [dict(e) for e in alt + items]
-    items, _ = fix_turbo([dict(e) for e in alt + items])
+    roh, items = [dict(e) for e in alt + items], [dict(e) for e in alt + items]
+    if muster is not None:
+        try:
+            muster_lernen(items, muster)
+            vermuten(items, muster_mit(muster, plan or {}))
+        except Exception:  # noqa: BLE001 – Vermutungen sind Zugabe: Die Dienste kommen trotzdem, gelernt wird von vorn (still)
+            muster.clear()
+    items, _ = fix_turbo(items)
     # angezeigt wird ab gestern (laufender Nachtdienst), gemerkt werden die Rohzeilen für den nächsten Abruf
     gestern = (heute() - timedelta(days=1)).isoformat()
     return [e for e in items if e["d"] >= gestern], roh, lueckenhaft, gestoert
@@ -954,7 +1100,7 @@ def abgleich(pin):
 
 
 def echter_lauf(pin, verlauf, vorhanden, mit):
-    merk = verlauf.get("bem") or {}
+    merk, muster = verlauf.get("bem") or {}, dict(verlauf.get("muster") or {})
     druck_fehl, druck_t = int(verlauf.get("druck_fehl") or 0), verlauf.get("druck_t")
     konto, konto_fehl = verlauf.get("konto"), int(verlauf.get("konto_fehl") or 0)   # letzter guter Stand des Stundenkontos
 
@@ -981,7 +1127,8 @@ def echter_lauf(pin, verlauf, vorhanden, mit):
     turbo_setzen(regeln)
     try:
         login()
-        entries, roh, lueckenhaft, gestoert = collect(historie(pin, verlauf, vorhanden), mit_bemerkungen)
+        entries, roh, lueckenhaft, gestoert = collect(historie(pin, verlauf, vorhanden), mit_bemerkungen, muster,
+                                                         muster_secret(os.environ.get("DIENST_MUSTER")))
         if not entries:
             raise RuntimeError("keine Einträge erhalten")
         try:
@@ -1023,7 +1170,7 @@ def echter_lauf(pin, verlauf, vorhanden, mit):
     ausgang = "Dienste gespeichert, aber: " + "; ".join(hinweise) if hinweise else ""
     daten.schreiben("privat", encrypt(payload, pin), {"p": pin})
     daten.bild_pflegen("p", pin)
-    verlauf_schreiben({**{k: v for k, v in verlauf.items() if k.startswith("kal_")}, "t": jetzt(), "roh": roh, "bem": merk,
+    verlauf_schreiben({**{k: v for k, v in verlauf.items() if k.startswith("kal_")}, "t": jetzt(), "roh": roh, "bem": merk, "muster": muster,
                        "druck_fehl": druck_fehl, "druck_t": druck_t, "luecke_n": luecke_n, "konto": konto, "konto_fehl": konto_fehl,
                        "weit": weit_alt if gestoert else weit, "letzte": payload,
                        "ausgang": {"zeilen": mit.zeilen() + ["Dienste: erledigt"], "exit": ausgang}})

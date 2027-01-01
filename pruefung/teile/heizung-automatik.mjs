@@ -67,6 +67,7 @@ export default async function (p) {
     [3, "Früh A", "06:13", "14:27"], [3, "K"],        // krank: der ganze Tag fällt weg
     [4, "", "06:47", "15:02", { gesperrt: true }],    // gesperrt
     [5, "Nacht C", "21:18", "06:36"],                 // 19:58
+    [6, "", null, null, { gesperrt: true, vm: { von: "06:13", bis: "14:27", bem: "" } }],   // gesperrt, nur vermutet
     [8, "Früh A", "06:13", "14:27"],                  // in 8 Tagen 04:53: noch im Fenster
     [9, "Früh A", "06:13", "14:27"],                  // in 9 Tagen: zu weit
   ]);
@@ -366,12 +367,12 @@ export default async function (p) {
     await s.zu();
   }
 
-  // ---------- Frühdienst-Zeiten: aus den Diensten (ohne krank, gesperrt), 8 Tage, Beginn − Vorlauf; ohne Kalender; nur bei Änderung
+  // ---------- Frühdienst-Zeiten: aus den Diensten (ohne krank, gesperrt, vermutet), 8 Tage, Beginn − Vorlauf; ohne Kalender; nur bei Änderung
   {
     const g = datenDienst({ uhr: U, privat: plan() }), h = heizung(raeume(), { automatik: { nacht: NACHT } });
     const s = await oeffne(p, h, { speicher: angemeldet(), quellen: g.quellen });
     for (let i = 0; i < 5 && !rufe(s, "/nacht/frueh").length; i++) await warten(s, 1);
-    p.eq("Frühdienst-Zeiten: je Dienst Beginn − 1:20, ohne krank/gesperrt, heute schon vorbei bleibt, 8 Tage", rufe(s, "/nacht/frueh"), [JSON.stringify({ zeiten: zeiten(80, ALLE) })]);
+    p.eq("Frühdienst-Zeiten: je Dienst Beginn − 1:20, ohne krank/gesperrt/vermutet, heute schon vorbei bleibt, 8 Tage", rufe(s, "/nacht/frueh"), [JSON.stringify({ zeiten: zeiten(80, ALLE) })]);
     p.eq("/nacht/frueh: POST mit Heizungs-Passwort; der Dienst hat sie angenommen; kein Kalender nötig, kein Absenkplan", [gesendet(s, H, "/nacht/frueh")[0].kopf["x-castle-pass"], h.frueh, s.an(H + "/plan").length],
       [HP, zeiten(80, ALLE), 0]);
     await warten(s, 5);

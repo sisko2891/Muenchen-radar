@@ -89,6 +89,8 @@ function dienstListe(priv){
   return dnOhnePause(dnGilt(priv?.eintraege)).filter(e=>e&&typeof e.d==="string"&&/^\d{4}-\d\d-\d\d$/.test(e.d)&&hm.test(e.von||"")&&hm.test(e.bis||"")&&!e.gesperrt)
     .map(e=>({e,d:e.d,a:berlinMs(e.d,e.von),b:berlinMs(e.ueber||e.bis<=e.von?dnPlus(e.d,1):e.d,e.bis)})).filter(s=>s.b>s.a).sort((x,y)=>x.a-y.a);
 }
+// was an gesperrten Tagen vermutlich ansteht (dnVm), ebenso – nur zum Anzeigen
+const vermutListe=priv=>dienstListe({eintraege:dnGilt(priv?.eintraege).map(e=>({d:e.d,...dnVm(e)}))});
 const dienstArt=s=>{const h=+s.e.von.slice(0,2);return h>=3&&h<11?"Frühdienst":h>=11&&h<18?"Spätdienst":"Nachtdienst";};
 // Ankunft mit Puffer vor Beginn; Fahrzeit live vom Arbeitsweg-Dienst (nur 60 min vor der Ankunft), sonst die zuletzt
 // gemessene, ohne Messung der Schätzwert. Puffer und Schätzwert: Regeln. Heimkehr = Dienstende + Fahrzeit.
@@ -276,9 +278,11 @@ function lageBerechnen(jetzt,q){
     return {z:z.map(d=>{const k=s4Kachel(d);return {...k,kl:d.cancelled?"aus":"",f:{...k.f,gl:"",stoer:stoer&&d===erste}};}),
       leer:z.length?"":st||alarm?rein(st?.grund||alarm.t)||"Störung":deps.ok&&Date.now()-deps.ok<180000?"keine Abfahrt in Sicht":deps.ok||deps.fehler?"Abfahrten nicht abrufbar":"Lade Abfahrten …",
       kz:pSp>=5||zuege[0]?.cancelled===true||!!kurzErste};};
-  // nächster Dienst nur, wenn er nicht schon unter „Heute“/„Nächste Tage“ steht (heute und 4 Tage) – z. B. nach dem Urlaub
-  const kFern=()=>{if(!naechster||naechster.d<=dnPlus(heute,WW_TAGE-1))return null;
-    return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(naechster.d)]} ${naechster.e.von}`,u:`${tagKurz(naechster.d)} · ${dienstArt(naechster)} bis ${naechster.e.bis}`,ziel:"dienst"};};
+  // nächster Dienst nur, wenn er nicht schon unter „Heute“/„Nächste Tage“ steht (heute und 4 Tage) – z. B. nach dem Urlaub.
+  // Liegt davor ein gesperrter Tag, an dem vermutlich einer ist, gilt der
+  const kFern=()=>{const v=mitPriv?vermutListe(q.priv).find(s=>s.a>jetzt&&!(naechster?.a<=s.a)):null, n=v||naechster;
+    if(!n||n.d<=dnPlus(heute,WW_TAGE-1))return null;
+    return {o:nDu?nDu+" · nächster Dienst":"Dein nächster Dienst",...(nDu?{wer:"du",ow:"· nächster Dienst"}:{}),w:`${WT_KURZ[wTag(n.d)]} ${n.e.von}${v?"?":""}`,u:`${tagKurz(n.d)} · ${v?"vermutlich ":""}${dienstArt(n)} bis ${n.e.bis}`,ziel:"dienst"};};
   // nächster gemeinsamer freier Tag – nur, wenn unter „Heute“/„Nächste Tage“ (heute und 4 Tage) keiner liegt; gesucht wird, so weit
   // der Dienstplan reicht (ohne Homeoffice-Auswahl gilt an Werktagen Büro)
   const kGemeinsam=()=>{if(!mitPriv)return null;
@@ -346,7 +350,8 @@ function lageBerechnen(jetzt,q){
   /* ---- Wer ist wo: heute und die nächsten Tage (WW_TAGE), je Person eine Zeile – die eine Stelle der Übersicht für Dienst und
      Büro. Nur mit PIN-Daten und nie im Besuchsmodus (sonst null). Je Feld: k (Farbe), w (groß), s (klein, Liste).
      du: Dienst („Früh“ mit Zeiten; heute dazu „los …“ bzw. „zurück ~…“, morgen „los …“), krank/frei (heute mit „bis Fr“),
-     gesperrt, geändert, ein Eintrag ohne Uhrzeit mit seinem Namen, „–“ jenseits des Plans. sie: wie sieTag. ---- */
+     gesperrt (mit Vermutung blass „Spät?“ bzw. „frei?“), geändert, ein Eintrag ohne Uhrzeit mit seinem Namen, „–“ jenseits des
+     Plans. sie: wie sieTag. ---- */
   const werwo=!mitPriv?null:(()=>{
     const gemessen=+q.weg?.min>0&&+q.weg.min<240, kurzA=s=>dienstArt(s).replace(/dienst$/,"");
     const tage=[], du=[], sie=[];
@@ -357,6 +362,7 @@ function lageBerechnen(jetzt,q){
       // Nachtdienst vom Vortag, der erst an diesem Tag endet (über Mitternacht); heute geht er samt Heimweg einem späteren
       // Dienst vor (der steht dann als „+1 weiterer“ dahinter)
       const nv=(ds.length?(!i?dl.find(s=>s.d<d&&s.b>t0&&wegZeiten(s,q.weg).heim>jetzt):null):dl.find(s=>s.d<d&&s.b>t0))||null;
+      const vm=es.map(dnVm).filter(Boolean), vmT=v=>`vermutlich ${v.von}–${v.bis}`;
       let x;
       if(es.some(dnKrank))x={k:"fr",w:"krank",s:i?[]:[duBis(d,"krank").trim()]};
       else if(ds.length||nv){
@@ -368,8 +374,10 @@ function lageBerechnen(jetzt,q){
           else if(jetzt<w.heim){t[0]="bis "+s.e.bis;t.push(zur(w));}
         }else if(i===1&&!nv)t.push(los(w));
         const mehr=ds.length-(nv?0:1);if(mehr>0)t.push(`+${mehr} weiterer`);
+        t.push(...vm.filter(v=>!v.frei).map(vmT));
         x={k:!i&&jetzt>=w.heim?"vorbei":"",w:kurzA(s),s:t};
       }
+      else if(vm.length){const v=vm.find(v=>!v.frei);x=v?{k:"blass",w:kurzA({e:v})+"?",s:vm.filter(v=>!v.frei).map(vmT)}:{k:"blass",w:"frei?",s:["vermutlich"]};}
       else if(es.some(e=>e.gesperrt))x={k:"blass",w:"gesperrt",s:[dnKurz(rein(es.find(e=>e.gesperrt).bem||"").trim(),24)]};
       else if(es.some(dnAend)){const b=rein(es.find(dnAend).bem||"").trim();x={k:"aend",w:"geändert",s:[b?dnKurz(b,28):"siehe Dienstplan"]};}
       else{

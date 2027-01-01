@@ -10,6 +10,8 @@ const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 // closed = gesperrt, sonder = „Änd“ (geänderter Dienst, Näheres steht in der Bemerkung), free = frei/Urlaub, none = kein Eintrag.
 // Bei gesperrten Tagen steht in bem, was die Druckansicht als Bemerkung führt; hat sie sich geändert, nennt
 // seit den Zeitpunkt (Sekunden) und alt den vorherigen Text. Bei „Änd“-Tagen tragen die Einträge selbst bemSeit/bemAlt.
+// Was an einem gesperrten Tag vermutlich steht, leitet der Abgleich ab (Feld „vm“, dnVm): nur zum Anzeigen – Losfahren, Absenkung,
+// Nachtanzeige und „beide zu Hause“ rechnen nicht damit.
 const DN_ALT=18*3600e3, DN_GESEHEN="dienstGesehen";
 // Pause des automatischen Dienstabrufs (krank, Urlaub): liegt im geschützten Speicher, gesetzt mit der Dienst-PIN.
 // undefined = noch unbekannt, null = Abruf läuft, {seit, bis} = pausiert (bis = null: bis zum Fortsetzen)
@@ -29,6 +31,11 @@ const dnName=e=>/^o$/i.test((e.name||"").trim())?"frei":dnKrank(e)?"krank":(e.na
 function dnGilt(ein){const l=(Array.isArray(ein)?ein:[]).filter(e=>e&&typeof e==="object"), k=new Set(l.filter(dnKrank).map(e=>e.d));return k.size?l.filter(e=>!k.has(e.d)):l;}
 const dnKurz=(t,n)=>t.length>n?t.slice(0,n-1).trimEnd()+"…":t;
 const dnAend=e=>!e.von&&!e.gesperrt&&/^änd/i.test((e.name||"").trim());
+// Vermutung zu einem gesperrten Tag: {von,bis,ueber,bem} oder {frei:true}; null = keine (oder unbrauchbar)
+function dnVm(e){
+  const v=e?.gesperrt&&!e.von?e.vm:null, hm=/^([01]\d|2[0-3]):[0-5]\d$/;
+  return v?.frei===true?{frei:true}:hm.test(v?.von)&&hm.test(v?.bis)?{von:v.von,bis:v.bis,ueber:v.bis<=v.von,bem:typeof v.bem==="string"?v.bem.trim():""}:null;
+}
 function dayInfo(d){
   // „K“ geht allem vor: an dem Tag zählen weder Dienst noch gesperrt noch „Änd“ (auch keine geänderte Bemerkung, kein roter Punkt)
   const es=(dienstDaten()?.eintraege||[]).filter(e=>e.d===d), kr=es.filter(dnKrank), zeit=kr.length?[]:es.filter(e=>e.von), zu=kr.length?[]:es.filter(e=>e.gesperrt);
@@ -97,13 +104,14 @@ function dnTagHTML(d,today,night){
   const z=[];
   if(ft)z.push(`<span class="dn-ft">Feiertag · ${esc(ft)}</span>`);else if(sf)z.push(`<span class="dn-sf">schulfrei · ${esc(sf)}</span>`);
   if(d===today&&night)z.push(`<span class="dn-b dn-jetzt">Nachtdienst von gestern läuft bis ${esc(night.bis)}</span>`);
-  for(const e of i.zeit){
-    z.push(`<span class="dn-z">${esc(e.von)}–${esc(e.bis)}${e.ueber?'<sup title="endet am Folgetag">+1</sup>':""}${e.name?`<span class="dn-n">${esc(e.name)}</span>`:""}</span>`);
-    if(e.bem)z.push(`<span class="dn-b">${esc(e.bem)}</span>`);
-  }
-  if(i.zu.length){
-    z.push(`<span class="dn-g"><em>gesperrt</em>${i.bem?`<b>${esc(i.bem)}</b>`:i.seit?`<b>Bemerkung entfernt</b>`:""}</span>`);
-    if(i.seit)z.push(`<span class="dn-ae">geändert ${esc(fmtD(i.seit*1000))} ${esc(fmtT(i.seit*1000))}${i.alt?` · vorher ${esc(i.alt)}`:""}</span>`);
+  // offene und gesperrte Dienste nach (vermuteter) Uhrzeit
+  const uhr=(x,name,kl="")=>`<span class="dn-z${kl}">${esc(x.von)}–${esc(x.bis)}${x.ueber?'<sup title="endet am Folgetag">+1</sup>':""}${name?`<span class="dn-n">${esc(name)}</span>`:""}</span>`;
+  for(const e of [...i.zeit,...i.zu].sort((a,b)=>(a.von||dnVm(a)?.von||"99").localeCompare(b.von||dnVm(b)?.von||"99"))){
+    if(e.von){z.push(uhr(e,e.name));if(e.bem)z.push(`<span class="dn-b">${esc(e.bem)}</span>`);continue;}
+    const v=dnVm(e), bem=(e.bem||"").trim(), seit=+e.bemSeit||0, alt=(e.bemAlt||"").trim();
+    if(v)z.push(v.frei?'<span class="dn-frei dn-vm">vermutlich frei</span>':uhr(v,"vermutlich"," dn-vm"));
+    z.push(`<span class="dn-g"><em>gesperrt</em>${bem?`<b>${esc(bem)}</b>`:seit?`<b>Bemerkung entfernt</b>`:v?.bem?`<b class="dn-vm">${esc(v.bem)}</b>`:""}</span>`);
+    if(seit)z.push(`<span class="dn-ae">geändert ${esc(fmtD(seit*1000))} ${esc(fmtT(seit*1000))}${alt?` · vorher ${esc(alt)}`:""}</span>`);
   }
   // „Änd“: geänderter Dienst ohne Uhrzeit – was gilt, steht in der Bemerkung
   for(const e of i.aend){

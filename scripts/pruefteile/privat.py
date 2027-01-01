@@ -43,7 +43,7 @@ UPLOAD, INTERN = "schreib-schluessel-nur-fuer-den-prueflauf", "intern-schluessel
 TT_MAIL, TT_PASS, KAL_PASS = "alex@example.com", "passwort-2", "kalender-passwort-3"
 RUNDEN = 1000   # Schlüsselableitung in den Abläufen; die echte Rundenzahl wird bei daten.py und encrypt() je einmal geprüft
 UMGEBUNG = ("DATEN_TEST", "DATEN_UPLOAD_KEY", "DATEN_INTERN", "DIENSTPLAN_URL", "DIENSTPLAN_USER", "DIENSTPLAN_PASS", "DIENSTE_PIN",
-            "ORT_HALTE", "REGELN", "PRIVAT_SOFORT", "TIMETREE_EMAIL", "TIMETREE_PASS", "KALENDER_PASS", "GITHUB_ACTIONS", "RUHIG_WARTEN")
+            "ORT_HALTE", "REGELN", "DIENST_MUSTER", "PRIVAT_SOFORT", "TIMETREE_EMAIL", "TIMETREE_PASS", "KALENDER_PASS", "GITHUB_ACTIONS", "RUHIG_WARTEN")
 SCHLAF = []     # Wartezeiten, die ein Skript angefordert hat (time.sleep ist ersetzt)
 MS = "^" + re.escape(SPEICHER) + "/"
 MP = "^" + re.escape(PORTAL) + "/"
@@ -468,7 +468,7 @@ def lauf(p):
             try:
                 privat_abrufzeiten(p, m)      # mit den echten Abrufzeiten, alles andere mit einem festen Tagesplan
                 with p.setze(m.fp, "abrufzeiten", fester_plan):
-                    for teil in (daten_pruefen, privat_teile, privat_portal, privat_ablauf, privat_pause, privat_start, kalender_teile, kalender_ablauf):
+                    for teil in (daten_pruefen, privat_teile, privat_vermuten, privat_portal, privat_ablauf, privat_pause, privat_start, kalender_teile, kalender_ablauf):
                         teil(p, m)
             finally:
                 Uhr.t = None
@@ -797,10 +797,10 @@ def privat_teile(p, m):
     rand = folge(tag(19, "09:09"), tag(20, "04:04"), tag(21, "22:22"))
     p.eq("fix_turbo: Folge beginnt am Ende der Daten", ([x for x in rand[0] if x[2] != 5], rand[1]), ([("19", "09:09", None), ("20", "04:04", 1), ("20", "22:22", 2)], 1))
     p.eq("fix_turbo: gesperrter Tag nach Dienst 3 ist Dienst 4", folge(tag(16), tag(17, "04:04"), tag(18, "22:22"), tag(19, "13:13"), zu(20), tag(21, "09:09")),
-         ([("16", "frei", None), ("17", "04:04", 1), ("17", "22:22", 2), ("18", "13:13", 3), ("19", "gesperrt", 4), ("20", "frei", 5), ("21", "09:09", None)], 1))
+         ([("16", "frei", None), ("17", "04:04", 1), ("17", "22:22", 2), ("18", "13:13", 3), ("19", "gesperrt", 4), ("20", "gesperrt", 5), ("21", "09:09", None)], 1))
     luecke = folge(tag(16), tag(17, "04:04"), zu(18), tag(19, "13:13"), tag(20, "06:06"), tag(21, "09:09"))
-    p.eq("fix_turbo: gesperrter Tag mitten in der Folge zählt mit (bei zwei echten Diensten)", ([x for x in luecke[0] if x[1] != "gesperrt"], luecke[1]),
-         ([("16", "frei", None), ("17", "04:04", 1), ("18", "13:13", 3), ("19", "06:06", 4), ("20", "frei", 5), ("21", "09:09", None)], 1))
+    p.eq("fix_turbo: gesperrter Tag mitten in der Folge zählt mit (bei zwei echten Diensten) und rückt mit vor", luecke,
+         ([("16", "frei", None), ("17", "04:04", 1), ("17", "gesperrt", 2), ("18", "13:13", 3), ("19", "06:06", 4), ("20", "frei", 5), ("21", "09:09", None)], 1))
     allein = [tag(16), zu(17), tag(18, "22:22"), zu(19), tag(20)]
     p.eq("fix_turbo: ein einzelner Dienst zwischen gesperrten Tagen bleibt", folge(*allein), (kurz(allein), 0))
     fp.turbo_setzen(None)
@@ -957,6 +957,134 @@ def privat_teile(p, m):
 
 
 # ---------- fetch_privat.py: Abrufzeiten – jeden Tag andere, nachts keine
+# Dienstblöcke (Nummern, Zeiten und Plätze erfunden): einer der Schichtfolge, einer mit gewöhnlichen Tagen
+MUSTER_F = [("04:04", "11:12", "Halle-02"), ("22:22", "05:05", "Halle-03"), ("13:13", "21:21", "Halle-01"), ("06:06", "12:12", "Tor")]
+MUSTER_N = [("09:09", "17:17", "Halle-01"), ("09:29", "17:37", "Halle-02"), ("01:11", "09:19", "Halle-03"), ("01:31", "09:39", "Tor")]
+
+
+def privat_vermuten(p, m):
+    """Gesperrte Tage: was dort vermutlich steht"""
+    fp = m.fp
+    tag = lambda n: (date(2031, 3, 1) + timedelta(days=n)).isoformat()
+    offen = lambda n, nr, von, bis, bem="": eintrag(tag(n), f"{nr} Probe", von, bis, bem=bem)
+    zu = lambda n, bem="": eintrag(tag(n), "S-0", gesperrt=True, bem=bem)
+    frei = lambda n: eintrag(tag(n), "frei")
+
+    def block(ab, nr, muster, gesperrt=(), **bem):
+        """vier Diensttage ab Tag ab, davor und danach frei; gesperrt: Plätze 0 … 3, bem: Bemerkungen dort (b0=…)"""
+        return [frei(ab - 1), *(zu(ab + i, bem.get(f"b{i}", "")) if i in gesperrt else offen(ab + i, nr + i, *z) for i, z in enumerate(muster)), frei(ab + 4)]
+
+    def gelernt(*zeilen, muster=None):
+        erg = muster if muster is not None else {}
+        for z in zeilen:
+            fp.muster_lernen([dict(e) for e in z], erg)
+        return erg
+
+    zelle = lambda n, z: {"d": tag(n), "von": z[0], "bis": z[1], "bem": z[2]}
+
+    def vm(zeilen, muster):
+        """{Tag: Vermutung} der gesperrten Tage; offene Tage dürfen nie eine haben"""
+        zeilen = [dict(e) for e in zeilen]
+        fp.vermuten(zeilen, muster)
+        assert not any("vm" in e for e in zeilen if not e["gesperrt"])
+        return {int(e["d"][8:]) - 1: " ".join(x for x in (e["vm"]["von"], e["vm"]["bis"], e["vm"].get("bem")) if x) for e in zeilen if "vm" in e}
+
+    Uhr.t = T0
+    fp.turbo_setzen(None)
+    lage = lambda *zeilen: [[int(e["d"][8:]) - 1 for e in b] for b in fp.bloecke(list(zeilen))]
+    d = lambda n: offen(n, 4011, "09:09", "17:17")
+    p.eq("bloecke: vier Diensttage zwischen bekannten freien Tagen – offen, gesperrt oder geändert", lage(frei(1), d(2), zu(3), eintrag(tag(4), "Änd"), d(5), frei(6)), [[2, 3, 4, 5]])
+    p.eq("bloecke: drei oder fünf Tage, Rand der Daten, Lücke, zwei Zeilen an einem Tag – kein Block", [
+        lage(frei(1), d(2), zu(3), d(4), frei(5)), lage(frei(1), d(2), d(3), d(4), d(5), d(6), frei(7)), lage(d(2), d(3), d(4), d(5), frei(6)), lage(frei(1), d(2), d(3), d(4), d(5)),
+        lage(frei(1), d(2), d(3), d(5), d(6), frei(7)), lage(frei(1), d(2), d(3), zu(3), d(4), d(5), frei(6))], [[]] * 6)
+    p.eq("bloecke: krank oder Urlaub dazwischen unterbricht", [lage(frei(1), d(2), eintrag(tag(3), x), d(4), d(5), frei(6)) for x in ("K", "Urlaub")], [[], []])
+
+    # lernen
+    p.eq("muster_lernen: Zeiten und Plätze offener Dienste unter der Nummer des ersten Tages, auch wenn der gesperrt ist", gelernt(block(2, 4011, MUSTER_N, {0, 2})),
+         {"4011": [None, zelle(3, MUSTER_N[1]), None, zelle(5, MUSTER_N[3])]})
+    p.eq("muster_lernen: eine Nummer allein oder widersprüchliche Nummern – nichts", [
+        gelernt(block(2, 4011, MUSTER_N, {0, 1, 2})), gelernt([frei(1), *(offen(2 + i, n, *MUSTER_N[i]) for i, n in enumerate((4011, 4019, 4030, 4041))), frei(6)]),
+        gelernt([frei(1), *(offen(2 + i, n, *MUSTER_N[i]) for i, n in enumerate((4011, 4012, 4053, 4054))), frei(6)]),
+        gelernt([frei(1), *(eintrag(tag(2 + i), f"D{i}", *z[:2]) for i, z in enumerate(MUSTER_N)), frei(6)])], [{}] * 4)
+    frei_text = [(a, b, c) for (a, b, _), c in zip(MUSTER_N, ("Halle-01", "Vertretung Kim, bitte melden", "bis 12:12", "Tor Nord"))]
+    p.eq("muster_lernen: gemerkt werden nur Plätze, kein freier Text", [z["bem"] for z in gelernt(block(2, 4011, frei_text))["4011"]], ["Halle-01", "", "", "Tor Nord"])
+    spaeter = [("09:20", "17:30", "Halle-04"), ("09:29", "17:37", ""), *MUSTER_N[2:]]
+    soll_neu = {"4011": [zelle(21, spaeter[0]), zelle(22, MUSTER_N[1]), *(zelle(21 + i, MUSTER_N[i]) for i in (2, 3))]}
+    p.eq("muster_lernen: das Jüngste gilt, ein Platz bleibt, wenn später keiner dabeisteht – in jeder Reihenfolge",
+         [gelernt(block(2, 4011, MUSTER_N), block(21, 4011, spaeter)), [(z["d"], z["von"]) for z in gelernt(block(21, 4011, spaeter), block(2, 4011, MUSTER_N))["4011"]]],
+         [soll_neu, [(z["d"], z["von"]) for z in soll_neu["4011"]]])
+    anders = [("12:12", "20:20", "Halle-09"), ("12:22", "20:30", "Halle-08"), *MUSTER_N[2:]]
+    p.eq("muster_lernen: andere Beginnzeit (über eine Stunde) – neuer Plan, das Alte verfällt", gelernt(block(2, 4011, MUSTER_N), block(21, 4011, anders, {2, 3})),
+         {"4011": [zelle(21, anders[0]), zelle(22, anders[1]), None, None]})
+    alt = (fp.heute() - timedelta(days=fp.MUSTER_TAGE)).isoformat()
+    davor = (fp.heute() - timedelta(days=fp.MUSTER_TAGE + 1)).isoformat()
+    z = lambda d: {"d": d, "von": "09:09", "bis": "17:17", "bem": ""}
+    p.eq("muster_lernen: nach 200 Tagen vergessen", gelernt([], muster={"4011": [z(alt), z(davor), None, None], "4021": [z(davor)] + [None] * 3}), {"4011": [z(alt), None, None, None]})
+    viele = {str(5000 + 10 * i): [z(tag(-i))] + [None] * 3 for i in range(fp.MUSTER_MAX + 3)}
+    p.eq("muster_lernen: höchstens 16 Blöcke, die jüngsten", sorted(gelernt([], muster=dict(viele))), sorted(viele)[:16])
+
+    # vermuten
+    M = gelernt(block(2, 4011, MUSTER_N))
+    text = lambda *z: " ".join(x for x in z if x)
+    p.eq("vermuten: Nummer eines offenen Nachbarn nennt den Block – Zeit und Platz der gesperrten Tage", vm(block(12, 4011, MUSTER_N, {1, 2, 3}), M), {12 + i: text(*MUSTER_N[i]) for i in (1, 2, 3)})
+    p.eq("vermuten: steht die Bemerkung schon da, kommt nur die Uhrzeit dazu", vm(block(12, 4011, MUSTER_N, {1}, b1="Halle-02"), M), {13: "09:29 17:37"})
+    alle = {0, 1, 2, 3}
+    p.eq("vermuten: alles gesperrt – drei passende Bemerkungen genügen, zwei nicht", [
+        vm(block(12, 0, MUSTER_N, alle, b0="Halle-01", b1="Halle-02", b2="Halle-03"), M), vm(block(12, 0, MUSTER_N, alle, b0="Halle-01", b1="Halle-02"), M), vm(block(12, 0, MUSTER_N, alle), M)],
+        [{12: "09:09 17:17", 13: "09:29 17:37", 14: "01:11 09:19", 15: "01:31 09:39 Tor"}, {}, {}])
+    zwilling = {**M, "4031": [dict(x, von="18:18", bis="23:23") if i == 1 else dict(x, bem="Steg") if i == 3 else x for i, x in enumerate(M["4011"])]}
+    p.eq("vermuten: zwei Blöcke passen gleich gut – nur, worin sie übereinstimmen", vm(block(12, 0, MUSTER_N, alle, b0="Halle-01", b1="Halle-02", b2="Halle-03"), zwilling),
+         {12: "09:09 17:17", 14: "01:11 09:19", 15: "01:31 09:39"})
+    p.eq("vermuten: unbekannter Block, widersprechende Uhrzeit, kein ganzer Block – nichts", [
+        vm(block(12, 4071, MUSTER_N, {1, 2}), M), vm([frei(11), offen(12, 4011, "15:15", "23:23"), zu(13), zu(14), zu(15), frei(16)], M), vm(block(12, 4011, MUSTER_N, {1, 2})[1:], M)], [{}] * 3)
+    p.eq("vermuten: die Bemerkung nennt einen anderen Platz – an dem Tag keine Vermutung", vm(block(12, 4011, MUSTER_N, {1, 2}, b1="Halle-09"), M), {14: text(*MUSTER_N[2])})
+    sonder = ("VM-Weiterbildung", "Schulung Kim", "Urlaub", "Diensttausch", "frei")
+    p.eq("vermuten: Schulung, Urlaub oder Tausch – an dem Tag keine Vermutung", [sorted(vm(block(12, 4011, MUSTER_N, {1, 2}, b1=x), M)) for x in sonder], [[14]] * len(sonder))
+
+    # … in der Schichtfolge: Die Uhrzeit hängt an der Stelle im Block
+    fp.turbo_setzen({"turbo": FOLGE})
+    F = gelernt(block(2, 4001, MUSTER_F))
+    p.eq("vermuten: Schichtfolge – auch mit anderem Platz", vm(block(12, 4001, MUSTER_F, {1, 2}, b1="Halle-09"), F), {13: "22:22 05:05", 14: text(*MUSTER_F[2])})
+    halb = gelernt(block(21, 4021, MUSTER_F, {2, 3}), muster={k: list(v) for k, v in {**F, **M}.items()})
+    p.eq("vermuten: Schichtfolge – was ein Block noch nicht hatte, kommt ohne Platz aus dem jüngsten anderen; gewöhnliche Blöcke nicht", [
+        vm(block(12, 4021, MUSTER_F, {0, 2, 3}), halb), vm(block(12, 4041, MUSTER_N, {2, 3}), {**M, "4041": [*M["4011"][:2], None, None]})],
+        [{12: text(*MUSTER_F[0]), 14: "13:13 21:21", 15: "06:06 12:12"}, {}])
+
+    # … und vorgezogen
+    def fertig(zeilen, muster):
+        zeilen = [dict(e) for e in zeilen]
+        fp.vermuten(zeilen, muster)
+        erg, n = fp.fix_turbo(zeilen)
+        return [(int(e["d"][8:]) - 1, e["von"] or ("frei?" if (e.get("vm") or {}).get("frei") else (e.get("vm") or {}).get("von", "") + "?" if e["gesperrt"] else e["name"]), e.get("turbo")) for e in erg], n, erg
+    vor = lambda *z: [(11, "frei", None), (12, z[0], 1), (12, z[1], 2), (13, z[2], 3), (14, z[3], 4), (15, z[4], 5), (16, "frei", None)]
+    p.eq("fix_turbo: nur der erste Dienst offen – die vermuteten rücken vor, der leere Tag ist vermutlich frei", fertig(block(12, 4001, MUSTER_F, {1, 2, 3}), F)[:2],
+         (vor("04:04", "22:22?", "13:13?", "06:06?", "frei?"), 1))
+    p.eq("fix_turbo: nur der letzte Dienst offen – er steht am richtigen Tag", fertig(block(12, 4001, MUSTER_F, {0, 1, 2}), F)[:2], (vor("04:04?", "22:22?", "13:13?", "06:06", "frei"), 1))
+    p.eq("fix_turbo: alles gesperrt, an den Bemerkungen erkannt", fertig(block(12, 0, MUSTER_F, alle, b0="Halle-02", b1="Halle-03", b3="Tor"), F)[:2], (vor("04:04?", "22:22?", "13:13?", "06:06?", "frei?"), 1))
+    p.eq("fix_turbo: gewöhnlicher Block – Vermutungen bleiben an ihrem Tag", fertig(block(12, 4011, MUSTER_N, {1, 2, 3}), M)[:2],
+         ([(11, "frei", None), (12, "09:09", None), (13, "09:29?", None), (14, "01:11?", None), (15, "01:31?", None), (16, "frei", None)], 0))
+    schulung = fertig(block(12, 4001, MUSTER_F, {2}, b2="Schulung"), F)
+    p.eq("fix_turbo: eine Schulung in der Folge bleibt an ihrem Tag", [x for x in schulung[0] if x[1] == "?"], [(14, "?", None)])
+    zeilen = block(12, 4001, MUSTER_F, {1, 2, 3}, b2="Halle-01")
+    p.eq("roh_aus: ohne Vermutungen, jeder Tag wieder an seinem Platz", sorted(fp.roh_aus(fertig(zeilen, F)[2]), key=lambda e: e["d"]), zeilen)
+
+    # hinterlegter Plan (Secret)
+    plan_text = {"4001": ["{}-{} {}".format(*x) for x in MUSTER_F], "4011": ["09:09-17:17", "", "01:11-09:19 bitte 12:12 melden", 5]}
+    ohne = lambda x: {"d": "", "von": x[0], "bis": x[1], "bem": x[2]}
+    P = fp.muster_secret(json.dumps(plan_text))
+    p.eq("muster_secret: Zeiten und Plätze je Block, Unlesbares ist unbekannt, freier Text kein Platz", P,
+         {"4001": [ohne(x) for x in MUSTER_F], "4011": [ohne(("09:09", "17:17", "")), None, ohne(("01:11", "09:19", "")), None]})
+    p.eq("muster_secret: nicht gesetzt, kein JSON, falsche Form, zu lang – kein Plan", [fp.muster_secret(x) for x in (
+        None, "", "{", "[1]", "5", json.dumps({"abc": plan_text["4001"], "40": plan_text["4001"], "4001": plan_text["4001"][:3], "4002": "x"}), json.dumps(plan_text) + " " * 8192)], [{}] * 7)
+    p.eq("muster_secret: höchstens 16 Blöcke", len(fp.muster_secret(json.dumps({str(5000 + i): plan_text["4001"] for i in range(20)}))), 16)
+    p.eq("vermuten: mit dem Plan gleich, ohne etwas gelernt zu haben", vm(block(12, 4001, MUSTER_F, {1, 2, 3}), fp.muster_mit({}, P)), {12 + i: text(*MUSTER_F[i]) for i in (1, 2, 3)})
+    eigen = {"4001": [None, {"d": tag(3), "von": "22:33", "bis": "05:11", "bem": ""}, None, None], "4051": M["4011"]}
+    p.eq("muster_mit: Gelerntes geht vor, der Plan ergänzt", fp.muster_mit(eigen, P), {**P, "4001": [P["4001"][0], {**eigen["4001"][1], "bem": "Halle-03"}, *P["4001"][2:]], "4051": M["4011"]})
+    eigen["4001"][1]["von"] = "20:20"
+    p.eq("muster_mit: passt der Plan nicht mehr, gilt nur das Gelernte", fp.muster_mit(eigen, P)["4001"], eigen["4001"])
+    fp.turbo_setzen(None)
+
+
 def privat_abrufzeiten(p, m):
     fp = m.fp
     ort = lambda t: datetime.fromtimestamp(t, BERLIN)
@@ -1051,6 +1179,26 @@ def privat_portal(p, m):
         p.eq("collect: Seitenangaben und Datumsparameter der Reihe nach", (portal.gefragt[0], [{k: v for k, v in f.items() if k in ("date", "startDate", "Date")} for _, f in portal.gefragt]), (
             (fp.READ, {"sort": "", "page": "1", "pageSize": "500", "group": "", "filter": ""}),
             [{}, {"date": "17.03.2031"}, {"startDate": "17.03.2031"}, {"date": "24.03.2031"}, {"startDate": "24.03.2031"}, {"Date": "24.03.2031"}]))
+        # gesperrte Tage: Die Wochenliste nennt nur zwei Dienste des Blocks, der Rest ist vermutet – die Rohzeilen bleiben, wie sie waren
+        block = [zeile("2031-03-12", "frei"), *(zeile(f"2031-03-{13 + i}", f"{4001 + i} Probe", z[0], z[1], bem=z[2]) if i < 2 else zeile(f"2031-03-{13 + i}", "S-0", status="Gesperrt") for i, z in enumerate(MUSTER_F)),
+                 zeile("2031-03-17", "frei")]
+        plan = {"4001": [{"d": "", "von": a, "bis": b, "bem": c} for a, b, c in MUSTER_F]}
+        gemerkt, ergebnisse = [{}, {"4001": "kaputt"}], []
+        for muster in gemerkt:
+            portal = Portal(fp)
+            portal.angemeldet, portal.wochen = True, {"": block}
+            with p.netz([(MP, portal)]):
+                ergebnisse.append(fp.collect(muster=muster, plan=plan))
+        vermutet = lambda z, bem: {"vm": {"von": z[0], "bis": z[1], "bem": bem}}
+        p.eq("collect: gesperrte Tage mit Vermutung, in der Schichtfolge vorgezogen", ergebnisse[0][0], [
+            eintrag("2031-03-12", "frei"), eintrag("2031-03-13", "4001 Probe", "04:04", "11:12", bem="Halle-02", turbo=1), eintrag("2031-03-13", "4002 Probe", "22:22", "05:05", ueber=True, bem="Halle-03", turbo=2),
+            eintrag("2031-03-14", "S-0", gesperrt=True, turbo=3, **vermutet(MUSTER_F[2], "Halle-01")), eintrag("2031-03-15", "S-0", gesperrt=True, turbo=4, **vermutet(MUSTER_F[3], "Tor")),
+            eintrag("2031-03-16", "S-0", gesperrt=True, turbo=5, vm={"frei": True}), eintrag("2031-03-17", "frei")])
+        p.eq("collect: Rohzeilen ohne Vermutung, gelernt wird nur aus offenen Diensten", ([(e["d"][8:], sorted(set(e) - set(TAG_12))) for e in ergebnisse[0][1]], gemerkt[0]),
+             ([(str(t), []) for t in range(12, 18)], {"4001": [{"d": f"2031-03-{13 + i}", "von": z[0], "bis": z[1], "bem": z[2]} if i < 2 else None for i, z in enumerate(MUSTER_F)]}))
+        p.eq("collect: Gemerktes unbrauchbar – die Dienste kommen trotzdem, nur ohne Vermutung; gelernt wird von vorn", (
+            [(e["d"][8:], e["name"], e["von"], "vm" in e and "frei" not in e["vm"]) for e in ergebnisse[1][0]], gemerkt[1]),
+             ([("12", "frei", None, False), ("13", "4001 Probe", "04:04", False), ("13", "4002 Probe", "22:22", False), ("14", "S-0", None, False), ("15", "S-0", None, False), ("16", "S-0", None, False), ("17", "frei", None, False)], {}))
         fp.turbo_setzen(None)
         portal = Portal(fp)
         portal.angemeldet, portal.datumsfeld, portal.wochen = True, "Date", {"": WOCHE_1[:1]}
@@ -1203,6 +1351,33 @@ def privat_ablauf(p, m):
         r = dienste(p, m, sp, portal, t1 + 24 * STUNDE)
         p.eq("Übernächster Tag: vorgestern fällt aus der Anzeige, die Marken bleiben", sp.lies("privat", PIN)["eintraege"], morgen[1:] + TAGE_2)
         p.eq("Übernächster Tag: im Verlauf bleibt der Tag für die Erkennung der Schichtfolge", sp.lies("verlauf", INTERN)["roh"][0], TAG_12)
+
+        # gesperrte Tage: Gemerkt wird im Verlauf; kommt der Block wieder, steht bei gesperrten Tagen die Vermutung – nach außen dieselbe Zeile
+        def block(ab, zu=()):
+            tag = lambda n: (date.fromisoformat(ab) + timedelta(days=n)).isoformat()
+            return [zeile(tag(-1), "frei"), *(zeile(tag(i), "S-0", status="Gesperrt") if i in zu else zeile(tag(i), f"{4011 + i} Probe", *z[:2], bem=z[2]) for i, z in enumerate(MUSTER_N)), zeile(tag(4), "frei")]
+        zeigt = lambda sp: [(e["d"][8:], e["vm"]) for e in sp.lies("privat", PIN)["eintraege"] if "vm" in e]
+        alle = [(str(23 + i), {"von": z[0], "bis": z[1], "bem": z[2]}) for i, z in enumerate(MUSTER_N)]
+        plan = json.dumps({"4011": ["{}-{} {}".format(*z) for z in MUSTER_N]})
+        sp, portal = neu()
+        portal.wochen = {"": block("2031-03-13")}
+        r = dienste(p, m, sp, portal, T0)
+        p.eq("Gesperrte Tage: offene Dienste eines Blocks werden gemerkt, nur im Verlauf", (r.aus, r.ende, zeigt(sp), "muster" in sp.lies("privat", PIN), sp.lies("verlauf", INTERN)["muster"]),
+             (GRUEN, None, [], False, {"4011": [{"d": f"2031-03-{13 + i}", "von": z[0], "bis": z[1], "bem": z[2]} for i, z in enumerate(MUSTER_N)]}))
+        portal.wochen = {"": block("2031-03-23", {1, 3})}
+        r2 = dienste(p, m, sp, portal, T0 + 10 * 24 * STUNDE)
+        p.eq("Gesperrte Tage: die Ablage nennt, was dort vermutlich steht", (r2.aus, r2.ende, zeigt(sp)), (GRUEN, None, [alle[1], alle[3]]))
+        p.eq("Gesperrte Tage: die Vermutung steht nicht in den Rohzeilen", [e["d"] for e in sp.lies("verlauf", INTERN)["roh"] if "vm" in e], [])
+        sp, portal = neu()
+        portal.wochen = {"": block("2031-03-23", {1, 2, 3})}
+        r3 = dienste(p, m, sp, portal, T0 + 10 * 24 * STUNDE)
+        ohne = zeigt(sp)
+        r4 = dienste(p, m, sp, portal, T0 + 10 * 24 * STUNDE + 60, sofort=True, DIENST_MUSTER=plan)
+        r5 = dienste(p, m, sp, portal, T0 + 10 * 24 * STUNDE + 120, sofort=True, DIENST_MUSTER="kein JSON")
+        p.eq("Gesperrte Tage: hinterlegte Blöcke (Secret) gelten sofort, werden aber nicht gemerkt; Unbrauchbares zählt nicht", ([(x.aus, x.ende) for x in (r3, r4, r5)], ohne, zeigt(sp), sp.lies("verlauf", INTERN)["muster"]), ([(GRUEN, None)] * 3, [], [], {}))
+        dienste(p, m, sp, portal, T0 + 10 * 24 * STUNDE + 180, sofort=True, DIENST_MUSTER=plan)
+        p.eq("Gesperrte Tage: mit hinterlegten Blöcken", zeigt(sp), alle[1:])
+        sauber(p, "Gesperrte Tage", r, r2, r3, r4, r5)
 
         # PIN geändert: sofort neu ablegen, alte PIN gilt nicht mehr
         sp, portal = neu()

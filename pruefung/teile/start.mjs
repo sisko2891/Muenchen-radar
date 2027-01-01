@@ -109,6 +109,45 @@ export default async function (p) {
     await s.zu();
   }
 
+  // ---------- gesperrte Tage mit Vermutung des Abgleichs (Feld „vm“): blass mit „?“; Losfahren, Nachtanzeige und „beide zu Hause“ rechnen nicht damit
+  {
+    const zu = (vm, mehr = {}) => ["", null, null, { gesperrt: true, vm, ...mehr }], V = { von: "13:42", bis: "21:56", bem: "Halle-01" }, VN = { von: "21:18", bis: "06:36", bem: "Halle-02" };
+    const bild = async (uhr, tage, mehr = {}) => {
+      const d = speicher({ uhr, privat: dienste(uhr, tage), eigen: eigen(uhr, { [MO]: { 4: "F", 5: "F" } }) }), w = wegDienst({ uhr });
+      const s = await p.seite({ uhr, quellen: [...d.quellen, ...w.quellen], speicher: angemeldet({ weg: true }), ...mehr });
+      return { s, d, w };
+    };
+    // heute gesperrt, morgen vermutlich Spät, Freitag vermutlich frei (zweite Person frei), Samstag offen und dazu vermutlich Nacht, Sonntag ohne Vermutung
+    let { s, w } = await bild(U, [[0, ...zu(V)], [1, ...zu(V)], [2, ...zu({ frei: true })], [3, ...FRUEH], [3, ...zu(VN)], [4, ...zu(undefined, { bem: "Schulung" })]]);
+    await da(s); await s.zeit(3000);
+    p.eq("vermutet: nächste Tage mit „?“, zusätzlicher Dienst als eigene Angabe, nie „beide zu Hause“", await karten(s),
+      ["Do 14. | Spät? vermutlich 13:42–21:56 | frei | –", "Fr 15. | frei? vermutlich | frei | –", "Sa 16. | Früh 06:13–14:27 · vermutlich 21:18–06:36 | Wochenende | –", "So 17. | gesperrt Schulung | Wochenende | –"]);
+    p.eq("vermutet: heute ohne Abfahrt und Heimweg, kein Fokus, keine Kachel", [await t(s, "#werwo"), await t(s, "#fokus"), /Autofahrt|nächster Dienst/.test(await t(s, "#fokus-kacheln"))], ["Alex · Spät? vermutlich 13:42–21:56 Kim · Büro zurück ~17:40", "", false]);
+    // gefragt wird nur zum nächsten offenen Dienst (Samstag 06:13 − 25 min)
+    p.eq("vermutet: keine Fahrzeit-Abfrage dafür", s.an("katzingers-weg.").filter(x => x.methode === "GET").map(x => new URL(x.url).search), ["?ankunft=2027-01-16T04%3A48%3A00.000Z"]);
+    await s.warte(() => document.querySelector("#kz .kzg:not(.ab)"), { was: "Figur" });
+    p.eq("vermutet: die ruhige Katze, kein Paar", await katzen(s), ["[p-sitz s-ruhig]"]);
+    for (const [b, h] of [[1024, 768], [820, 1180], [390, 844]]) { await s.groesse(b, h); p.wahr(`vermutet: kein Querrollen bei ${b}×${h}`, await passtBreite(s)); }
+    await s.zu();
+    // Kachel „nächster Dienst“ (erst nach heute und vier Tagen): der vermutete, wenn er vor dem nächsten offenen liegt
+    const FREI = [0, 1, 2, 3, 4].map(n => [n, "O"]);
+    for (const [name, tage, soll] of [
+      ["vermutet vor dem offenen", [[5, ...zu(V)], [6, ...FRUEH]], "Alex · nächster Dienst Mo 13:42? Mo 18.01. · vermutlich Spätdienst bis 21:56"],
+      ["offen vor dem vermuteten", [[5, ...FRUEH], [6, ...zu(V)]], "Alex · nächster Dienst Mo 06:13 Mo 18.01. · Frühdienst bis 14:27"],
+      ["gesperrt ohne Vermutung oder vermutlich frei", [[5, ...zu()], [6, ...zu({ frei: true })], [7, ...SPAET]], "Alex · nächster Dienst Mi 13:42 Mi 20.01. · Spätdienst bis 21:56"]]) {
+      ({ s } = await bild(U, [...FREI, ...tage])); await da(s);
+      p.eq("Kachel „nächster Dienst“: " + name, (await s.js(() => [...document.querySelectorAll("#fokus-kacheln .kachel")].map(x => x.innerText.replace(/\s+/g, " ").trim()))).filter(x => /nächster Dienst/.test(x)), [soll]);
+      await s.zu();
+    }
+    // Besuchsmodus: nichts davon in der Seite, auf keinem der beiden Reiter
+    ({ s } = await bild(U, [[0, ...zu(V)], [1, ...zu(V)], [5, ...zu(VN)]], { speicher: { ...angemeldet(), besuch: "true" } }));
+    await s.warte(() => document.querySelector("#kz .kzg:not(.ab)"), { was: "Besuch: Figur" }); await s.zeit(2000);
+    const offenbar = () => s.js(() => ["vermutlich", "13:42", "Spät?", "Halle-0"].filter(x => document.documentElement.innerHTML.includes(x)));
+    const erst = await offenbar(); await s.gehe("dienst");
+    p.eq("Besuchsmodus: keine Vermutung in der Seite", [await s.sichtbar("#dn-sperre-t"), erst, await offenbar()], [true, [], []]);
+    await s.zu();
+  }
+
   // ---------- beide frei: Hervorhebung und das Katzenpaar je nach Tageszeit und Anlass
   {
     const frei = async (uhr, kal, erwartet, name, mehr = {}) => {
@@ -402,6 +441,17 @@ export default async function (p) {
     p.eq("Pause: 04:20 Uhr Nacht ohne „Nächster Dienst“", [await s.sichtbar("#night"), (await t(s, "#nt-rows")).includes("NÄCHSTER DIENST")], [true, false]);
     await s.zeit(4 * MIN);
     p.eq("Pause: 04:24 Uhr bleibt es Nacht (kein Losfahren zum pausierten Dienst)", await s.sichtbar("#night"), true);
+    await s.zu();
+  }
+  {
+    // heute früh gesperrt, nur vermutet: kein „Nächster Dienst“, kein Losfahren, die Nacht bleibt
+    const UF = U - 6 * H - 10 * MIN;   // Mittwoch 04:20 Uhr
+    const d = speicher({ uhr: UF, privat: dienste(UF, [[0, "", null, null, { gesperrt: true, vm: { von: "06:13", bis: "14:27", bem: "" } }]]), eigen: eigen(UF) });
+    const s = await p.seite({ uhr: UF, quellen: d.quellen, speicher: angemeldet() });
+    await da(s); await s.zeit(11e3);
+    p.eq("vermutet: 04:20 Uhr Nacht ohne „Nächster Dienst“", [await s.sichtbar("#night"), (await t(s, "#nt-rows")).includes("NÄCHSTER DIENST")], [true, false]);
+    await s.zeit(4 * MIN);
+    p.eq("vermutet: 04:24 Uhr bleibt es Nacht", await s.sichtbar("#night"), true);
     await s.zu();
   }
   {
