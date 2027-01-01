@@ -91,5 +91,6 @@ try {
     if (process.env.PRUEFEN_ZEIT) console.log(`${teil}: ${ok + fehl - vorher} Prüfungen, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   }
 } finally { await b.ende(); }
+if (b.wiederholt.length) console.log(`Hinweis: Erst beim nächsten Versuch angekommen (${b.wiederholt.length}): ${b.wiederholt.join(", ")}`);
 console.log(`${ok} Prüfungen in Ordnung, ${fehl} fehlgeschlagen`);
 process.exit(fehl ? 1 : 0);

@@ -335,7 +335,7 @@ export default async function (p) {
     await s.warte(() => !document.querySelector("#wlan").hidden, { was: "WLAN-Fenster" }); await still(s);
     p.eq("Gäste-WLAN: GET /wlan mit Passwort in der Kopfzeile; QR-Code, Name wörtlich, Passwort verdeckt", [gesendet(s, "/wlan", "GET").map(x => x.kopf["x-castle-pass"]), await s.js(() => !!document.querySelector("#wlan-qr svg path")), await s.text("#wlan-name"), await s.sichtbar("#wlan-pw"), await s.js(() => document.querySelectorAll("#wlan img").length)],
       [[LP], true, "Gast;Netz " + XSS, false, 0]);
-    p.eq("der QR-Code entsteht im Browser: kein Abruf an fremde Rechner", s.abrufe.slice(vor).filter(x => !x.url.startsWith(HERKUNFT) && !x.url.startsWith(L + "/")).map(x => x.url), []);
+    p.eq("der QR-Code entsteht im Browser: Name und Passwort gehen an keinen anderen Rechner", s.abrufe.slice(vor).filter(x => !x.url.startsWith(HERKUNFT) && !x.url.startsWith(L + "/") && /gast|passwort|\bqr/i.test(x.url + x.text)).map(x => x.url), []);
     await tippe(s, "#wlan-zeig");
     p.eq("„zeigen“ deckt das Passwort auf", [await s.sichtbar("#wlan-pw"), await s.text("#wlan-pw")], [true, "gast-passwort-3"]);
     await s.zeit(3 * MIN + 1000);

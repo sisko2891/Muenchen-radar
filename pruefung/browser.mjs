@@ -127,7 +127,8 @@ export async function browserStarten() {
     await new Promise(r => { if (zu) r(); else { kind.once("exit", r); setTimeout(() => { try { kind.kill("SIGKILL"); } catch {} r(); }, 3000); } });
     try { rmSync(profil, { recursive: true, force: true, maxRetries: 3 }); } catch {}
   };
-  return { sende, hoerer, ende, seite: o => seiteOeffnen({ sende, hoerer }, o) };
+  const b = { sende, hoerer, ende, wiederholt: [], seite: o => seiteOeffnen(b, o) };
+  return b;
 }
 
 // Eine Seite (eigener, leerer Speicher) mit nachgestellter Welt.
@@ -235,17 +236,41 @@ async function seiteOeffnen(b, { quellen = [], breite = 1180, hoehe = 820, uhr =
   // Uhr der Seite vorstellen (fällige Zeitgeber laufen), danach Abrufe abwarten
   seite.zeit = async ms => { await seite.js(`__uhr.vor(${+ms})`); await seite.ruhe(); };
   seite.jetzt = () => seite.js("__uhr.jetzt()");
+  // gleitet das Element gerade ins Bild (Fenster, Bänder), warten, bis es steht (höchstens 1,5 s)
+  const steht = wahl => Promise.race([new Promise(r => setTimeout(r, 1500)), seite.js(w => { const e = document.querySelector(w);
+    const rueckt = a => a.effect?.target?.contains(e) && !a.effect.pseudoElement && a.effect.getComputedTiming().iterations !== Infinity
+      && a.effect.getKeyframes().some(k => Object.keys(k).some(n => /^(transform|translate|scale|rotate|top|left|right|bottom|inset|width|height|margin|padding|flex)/.test(n)));
+    return e && Promise.all(document.getAnimations().filter(a => a.playState === "running" && rueckt(a)).map(a => a.finished.catch(() => 0))).then(() => 1); }, wahl)]);
+  // Mitte des Elements; ab hier schreibt die Seite mit, ob der Tipp ankommt (__tipp)
   const mitte = async wahl => {
     const r = await seite.js(w => { const e = typeof w === "string" ? document.querySelector(w) : null; if (!e) return null; e.scrollIntoView({ block: "center", inline: "center" });
-      const b = e.getBoundingClientRect(); return b.width && b.height ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; }, wahl);
+      const b = e.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2; if (!b.width || !b.height) return null;
+      window.__tipp?.ende.abort();
+      const T = window.__tipp = { ende: new AbortController(), klick: false, weg: false, gesperrt: !!e.closest(":disabled,[inert]"), finger: [] }, o = { capture: true, passive: true, signal: T.ende.signal };
+      addEventListener("pointerdown", () => { const n = e.getBoundingClientRect(); T.weg = !e.isConnected || x < n.left || x > n.right || y < n.top || y > n.bottom; }, o);
+      for (const k of ["touchstart", "touchend"]) addEventListener(k, ev => T.finger.push(ev), o);
+      addEventListener("click", () => { T.klick = true; }, o);
+      return { x, y }; }, wahl);
     if (!r) throw new Error("nicht sichtbar: " + wahl);
     return r;
   };
-  // echtes Antippen (Berührung) bzw. Klicken (Maus) in die Mitte des Elements
+  // echtes Antippen (Berührung) bzw. Klicken (Maus) in die Mitte des Elements – auf einem ausgelasteten Rechner geht es gelegentlich
+  // ins Leere: Das Ziel rückt zwischen Messen und Tippen weiter, oder der Browser macht aus der Berührung keinen Klick (zwei kurz
+  // nacheinander gelten ihm als Doppeltipp). Dann noch einmal. Kommt der Tipp an, aber auf etwas, das davorliegt, bleibt es dabei.
   seite.tippe = async wahl => {
-    const { x, y } = await mitte(wahl);
-    if (beruehrung) { await s("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await s("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
-    else { for (const type of ["mousePressed", "mouseReleased"]) await s("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); }
+    for (let i = 0; i < 3; i++) {
+      await steht(wahl); const m = await mitte(wahl).catch(e => { if (!i) throw e; }); if (!m) break;      // inzwischen weg: Der Tipp kam doch noch an
+      const { x, y } = m;
+      if (beruehrung) { await s("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await s("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
+      else { for (const type of ["mousePressed", "mouseReleased"]) await s("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); }
+      let t; for (let k = 0; k < 12; k++) {      // null: Die Seite wurde dabei neu geladen
+        t = await seite.js(() => { const T = window.__tipp; return T ? { an: T.klick || T.gesperrt || T.finger.some(f => f.defaultPrevented), weg: T.weg } : null; }).catch(() => null);
+        if (!t || t.weg || t.an) break;
+        await new Promise(r => setTimeout(r, 20));
+      }
+      if (!t || (t.an && !t.weg)) break;
+      b.wiederholt.push(`${wahl} (${t.weg ? "rückte weiter" : "kein Klick"})`);
+    }
     await seite.ruhe(30);
   };
   seite.schreibe = async (wahl, text) => {
