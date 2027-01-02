@@ -17,7 +17,7 @@ const aufgabe = (n, name, tage, zuletzt, o = {}) => ({ id: hid(n), name, tage, w
 
 // Lichtdienst, nachgestellt: Passwort in X-Castle-Pass; /kater liefert Futter, Klo, Notizen, Aufgaben; Änderungen per POST
 function licht(o = {}) {
-  const d = { aus: false, stoerung: null, s: null, futter: null, klo: null, wlan: null, notizen: [], absender: [], haushalt: [], nr: 100, vorher: {}, ...o };
+  const d = { aus: false, stoerung: null, s: null, futter: null, klo: null, wlan: null, notizen: [], absender: [], haushalt: [], nr: 100, vorher: {}, erledigt: [], ...o };
   const antwort = (status, json) => ({ status, kopf, json });
   const kater = () => ({ futter: d.futter, klo: d.klo, wlan: !!d.wlan, notizen: d.notizen, absender: d.absender, haushalt: d.haushalt });
   const wege = (pfad, b, a, now) => {
@@ -38,8 +38,13 @@ function licht(o = {}) {
           if (!d.absender.includes(b.von)) d.absender.push(b.von);
           return { notizen: d.notizen, absender: d.absender, id };
         }
+        if (b.aktion === "zurueck") {                                   // erledigte Notiz wieder aufhängen (5 min lang)
+          const w = d.erledigt.find(x => x.id === b.id); if (!w) throw fehler(409, "nichts zum Zurücknehmen");
+          d.erledigt = d.erledigt.filter(x => x !== w); d.notizen = [...d.notizen, w].sort((x, y) => x.t - y.t);
+          return { notizen: d.notizen, absender: d.absender };
+        }
         const n = d.notizen.find(x => x.id === b.id); if (!n) throw fehler(404, "Notiz fehlt");
-        if (b.aktion === "gelesen") n.gelesen = now; else if (b.aktion === "erledigt") d.notizen = d.notizen.filter(x => x !== n); else throw fehler(400, "Aktion unbekannt");
+        if (b.aktion === "gelesen") n.gelesen = now; else if (b.aktion === "erledigt") { d.notizen = d.notizen.filter(x => x !== n); d.erledigt.push(n); } else throw fehler(400, "Aktion unbekannt");
         return { notizen: d.notizen, absender: d.absender };
       }
       case "/haushalt": {
@@ -105,6 +110,9 @@ const bild = s => s.js(() => {
   for (const z of document.querySelectorAll("#hh-l .hh-z")) { const b = z.getBoundingClientRect(); for (const x of z.querySelectorAll("button")) { const c = x.getBoundingClientRect(); if (c.right > b.right + 0.5 || c.left < b.left - 0.5) raus.push("Zeile > " + x.className); } }
   return { quer: document.documentElement.scrollWidth > w || document.body.scrollWidth > w, raus };
 });
+
+// für weitere Teile (notizen.mjs): der nachgestellte Lichtdienst
+export { licht, L, LP };
 
 export default async function (p) {
   const U = p.UHR;                                   // Mittwoch, 13.1.2027, 10:30 Uhr

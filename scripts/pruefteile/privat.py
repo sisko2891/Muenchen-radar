@@ -42,7 +42,7 @@ PIN, PIN_KURZ, PIN_NEU, PIN_STARK = "00-00-00", "0000", "11-11-11", "muster-pin-
 UPLOAD, INTERN = "schreib-schluessel-nur-fuer-den-prueflauf", "intern-schluessel-nur-fuer-den-prueflauf"
 TT_MAIL, TT_PASS, KAL_PASS = "alex@example.com", "passwort-2", "kalender-passwort-3"
 RUNDEN = 1000   # Schlüsselableitung in den Abläufen; die echte Rundenzahl wird bei daten.py und encrypt() je einmal geprüft
-UMGEBUNG = ("DATEN_TEST", "DATEN_UPLOAD_KEY", "DATEN_INTERN", "DIENSTPLAN_URL", "DIENSTPLAN_USER", "DIENSTPLAN_PASS", "DIENSTE_PIN",
+UMGEBUNG = ("DATEN_UPLOAD_KEY", "DATEN_INTERN", "DIENSTPLAN_URL", "DIENSTPLAN_USER", "DIENSTPLAN_PASS", "DIENSTE_PIN",
             "ORT_HALTE", "REGELN", "DIENST_MUSTER", "PRIVAT_SOFORT", "TIMETREE_EMAIL", "TIMETREE_PASS", "KALENDER_PASS", "GITHUB_ACTIONS", "RUHIG_WARTEN")
 SCHLAF = []     # Wartezeiten, die ein Skript angefordert hat (time.sleep ist ersetzt)
 MS = "^" + re.escape(SPEICHER) + "/"
@@ -484,10 +484,9 @@ def daten_pruefen(p, m):
         (d / "data").mkdir()
         datei = d / "data" / "daten.json"
 
-        def url(adresse, **env):
+        def url(adresse):
             datei.write_text(json.dumps({"url": adresse}))
-            with p.umgebung(**env):
-                return daten.url()
+            return daten.url()
 
         rest = SPEICHER[len("https://"):]
         p.eq("url: eigener Dienst", url(SPEICHER), SPEICHER)
@@ -499,12 +498,9 @@ def daten_pruefen(p, m):
                  "https://musterxkatzingers-castle.workers.dev", "https://muster.katzingers-castlexworkers.dev", "https://muster.katzingers-castle.workersxdev",
                  "https://muster.anderes-konto.workers.dev", "https://muster.katzingers-castle.workers.de", "//" + rest, rest, "", None]
         p.eq("url: fremde und verformte Adressen abgelehnt", [a for a in fremd if url(a) is not None], [])
-        p.eq("url: DATEN_TEST=1 lässt für lokale Tests jede Adresse zu", url("http://127.0.0.1:8787/", DATEN_TEST="1"), "http://127.0.0.1:8787")
-        p.eq("url: nur genau DATEN_TEST=1 zählt", [w for w in ("0", "", "true", "11", " 1") if url("https://muster.example.com", DATEN_TEST=w) is not None], [])
-        p.eq("url: leere Adresse bleibt leer, auch im Test", url("", DATEN_TEST="1"), None)
         datei.write_text("kein JSON")
         p.eq("url: unlesbare Datei", daten.url(), None)
-        p.eq("url: Adresse ist kein Text – keine Adresse statt Absturz", [url(a, DATEN_TEST=t) for a in (123, 1.5, True, [SPEICHER], {"url": SPEICHER}) for t in (None, "1")], [None] * 10)
+        p.eq("url: Adresse ist kein Text – keine Adresse statt Absturz", [url(a) for a in (123, 1.5, True, [SPEICHER], {"url": SPEICHER})], [None] * 5)
         kein_objekt = []
         for inhalt in ([{"url": SPEICHER}], SPEICHER, 7, None):
             datei.write_text(json.dumps(inhalt))
@@ -1707,7 +1703,7 @@ def privat_start(p, m):
         ablauf = (SKRIPTE.parent / ".github" / "workflows" / "update.yml")
         if ablauf.exists():   # die Skripte laufen dort mit genau diesen Namen der Umgebung
             text = ablauf.read_text(encoding="utf-8")
-            p.eq("Ablauf update.yml reicht alle Secrets unter den erwarteten Namen durch", [k for k in UMGEBUNG if k not in ("DATEN_TEST", "GITHUB_ACTIONS", "RUHIG_WARTEN") and f"{k}: " not in text], [])
+            p.eq("Ablauf update.yml reicht alle Secrets unter den erwarteten Namen durch", [k for k in UMGEBUNG if k not in ("GITHUB_ACTIONS", "RUHIG_WARTEN") and f"{k}: " not in text], [])
             # flache Abrufe von main (--depth) machten die Spitze vorfahrenlos – werkzeug/git-speichern.sh speicherte dann nicht mehr
             p.eq("Ablauf update.yml holt main nie flach nach", [z.strip() for z in text.splitlines() if "git fetch" in z and "--depth" in z], [])
 
@@ -1850,7 +1846,7 @@ KT = sek(2031, 3, 24, 9, 0)   # ein Montag, 10 Uhr in München; am 30.03. beginn
 
 # ---------- fetch_kalender.py: ganze Läufe
 def kalender_ablauf(p, m):
-    fk, fp = m.fk, m.fp
+    fp = m.fp
     with welt(p, m):
         neu = lambda: (Speicher(), Kalender(TERMINE, list(KALENDER), FARBEN))
         ablage = {"stand": stempel(KT), "termine": TERMINE_SOLL}

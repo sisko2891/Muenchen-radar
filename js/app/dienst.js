@@ -15,7 +15,7 @@ const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const DN_ALT=18*3600e3, DN_GESEHEN="dienstGesehen";
 // Pause des automatischen Dienstabrufs (krank, Urlaub): liegt im geschützten Speicher, gesetzt mit der Dienst-PIN.
 // undefined = noch unbekannt, null = Abruf läuft, {seit, bis} = pausiert (bis = null: bis zum Fortsetzen)
-let dnPause, dnWahl=null;
+let dnPause, dnPauseNr=0, dnWahl=null;   // dnPauseNr: zählt Änderungen – ein Abruf von davor ist überholt
 // gilt die Pause noch? (sie endet um 0 Uhr des gewählten Tages; der Speicher räumt sie beim nächsten Abfragen weg)
 const pauseAktiv=()=>dnPause&&(!dnPause.bis||dnPause.bis>Date.now())?dnPause:null;
 // Während einer Pause (krank, Urlaub) zählen die gemerkten Dienste ab dem Tag, an dem sie gesetzt wurde, bis zu ihrem Ende nicht
@@ -178,8 +178,8 @@ function pinUngueltig(){
 }
 async function pauseLaden(){
   if(!dienstDaten()||falschGemerkt("privat"))return;
-  const vor=JSON.stringify(dnPause??"?");
-  try{const p=await pauseRuf();if(besuch)return;dnPause=p;dnFehler="";}   // inzwischen Besuchsmodus: nichts übernehmen
+  const vor=JSON.stringify(dnPause??"?"), nr=dnPauseNr;
+  try{const p=await pauseRuf();if(besuch||nr!==dnPauseNr)return;dnPause=p;dnFehler="";}   // inzwischen Besuchsmodus oder hier geändert: nichts übernehmen
   catch(e){if(besuch)return;if(e.status===401)pinUngueltig();}   // nicht erreichbar: bisheriger Stand bleibt
   renderDuty();if(seite==="dienst")dienstZeigen();
   if(JSON.stringify(dnPause??"?")!==vor)pauseFolgen();
@@ -242,7 +242,8 @@ function kontoZeigen(){
   el.hidden=false;
 }
 async function abrufSetzen(body){
-  try{const p=await pauseRuf(body);if(besuch)return;dnPause=p;dnWahl=null;dnFehler="";renderDuty();dienstZeigen();pauseFolgen();
+  dnPauseNr++;
+  try{const p=await pauseRuf(body);dnPauseNr++;if(besuch)return;dnPause=p;dnWahl=null;dnFehler="";renderDuty();dienstZeigen();pauseFolgen();
     toast(dnPause?"Dienstabruf pausiert":"Dienstabruf läuft wieder – die Dienste kommen mit dem nächsten Abruf");}
   catch(e){if(besuch)return;if(e.status===401){pinUngueltig();toast("PIN passt nicht mehr – bitte neu eingeben");return;}
     const t="Nicht gespeichert: "+(e.status===429?"gesperrt":errTxt(e));

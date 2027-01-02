@@ -217,7 +217,6 @@ await teil("Vordertür", async () => {
 await teil("Wege und Körper", async () => {
   uhr = T("2026-12-07T08:00:00Z");
   const x = welt(), erlaubt = (await anfrage("/", { pass: null })).kopf.get("Access-Control-Allow-Origin");
-  x.sp.m.set("overlayOk", { type: "MANUAL" });
   for (const pfad of ["/", "/gibt-es-nicht", "/status/", "/STATUS", "/set/1", "/login", "/plan/ende/x"]) {
     const a = await anfrage(pfad), b = await anfrage(pfad, { k: {} });
     eq("unbekannter Weg " + pfad, [a.status, a.d, b.status], [404, { error: "unbekannt" }, 404]);
@@ -241,7 +240,7 @@ await teil("Wege und Körper", async () => {
   eq("ohne Körper: /set und /off und /auto → 400", [await st({}), (await anfrage("/set", { m: "POST" })).status, (await anfrage("/off", { m: "POST" })).status, (await anfrage("/auto", { m: "POST" })).status], [409, 400, 400, 400]);
   for (const pfad of ["/set", "/off", "/auto", "/login/start", "/login/poll"]) for (const m of ["GET", "PUT"])
     eq(`nur POST schaltet: ${m} ${pfad} → 405`, [(await anfrage(pfad, { m, ...(m === "PUT" ? { k: { zone: 1, temp: 21 } } : {}) })).status], [405]);
-  eq("… alles ohne Anfrage nach außen; ein Speicher-Eintrag der früheren Fassung ist aufgeräumt", [x.anfragen, x.sp.m.has("overlayOk")], [[], false]);
+  eq("… alles ohne Anfrage nach außen", x.anfragen, []);
 });
 
 // ---------- Passwort und Bremse (tado nicht verbunden: 409 = durchgelassen, 401 = falsch, 429 = gesperrt)
@@ -334,13 +333,6 @@ await teil("Passwort", async () => {
   uhr += 8 * TAG;
   for (let i = 0; i < 30; i++) await falsch("spaeter-" + i, "198.51.100." + i);
   eq("nach 7 Tagen gilt das nicht mehr (wer das neue Passwort schon richtig hatte, bleibt frei)", [await st({ ip: H1, pass: "passwort-2" }), await st({ ip: "192.0.2.77", pass: "passwort-2" })], [429, 409]);
-
-  // Speicher der früheren Fassung (Adressen im Klartext): Sperre und Zuhause bleiben, die Adressen verschwinden
-  uhr = T("2026-12-07T08:00:00Z"); x = welt();
-  const marke = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(PASS)))].slice(0, 4).map(b => b.toString(16).padStart(2, "0")).join("");
-  x.sp.m.set("rl", { ip: { "203.0.113.9": { n: 5, t: uhr - MIN } }, ok: { ["pw:" + marke + "|" + H1]: uhr - TAG, "192.0.2.99": uhr }, alle: { n: 30, t: uhr - MIN }, sperre: uhr + 30 * MIN });
-  eq("frühere Fassung: Sperre des Anschlusses bleibt – und schon danach steht keine Adresse mehr im Klartext im Speicher", [await st({ ip: "203.0.113.9" }), /203\.0\.113|192\.0\.2/.test(JSON.stringify([...x.sp.m]))], [429, false]);
-  eq("… das Zuhause bleibt frei, Unbekannte gesperrt", [await st({ ip: H1 }), await st({ ip: "203.0.113.5" }), await st({ ip: "192.0.2.99" })], [409, 429, 429]);
 
   // viele Adressen: die Liste der Freistellungen wächst nicht unbegrenzt
   x = welt();

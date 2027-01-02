@@ -70,6 +70,7 @@
    Aufruf: kzBald() nach jedem Zeichnen der Übersicht (app/uebersicht.js), dazu bei neuer Größe. Aussehen: index.html (Abschnitt Katzinger). */
 (()=>{
 "use strict";
+if(window.top!==window.self)return;   // eingebettet in eine fremde Seite läuft nichts (app/grund.js)
 const TINTE="#e6ecf7", BLAU="#86b8ff", GRUEN="#63d6a0", ROSA="#ff9db5", GOLD="#f2c14e", ROT="#ff6b6b", KUERBIS="#ffa24a";
 const KOPF="l4-32 24 16q24-8 48 0l24-16 4 32", SAUM="q-8.7 12-17.3 0q-8.7 12-17.3 0q-8.7 12-17.4 0q-8.7 12-17.3 0q-8.7 12-17.3 0q-8.7 12-17.4 0";
 const HERZ="M0 9L-9 0A6.4 6.4 0 0 1 0-6A6.4 6.4 0 0 1 9 0Z";
@@ -441,7 +442,7 @@ function paarSzene(L){
   if(im(KINO,16*60))return "kino";
   if(im(FEIER))return "feier";
   if(im(MUSIK,16*60))return "musik";
-  const c=typeof wxRoh!=="undefined"&&wxRoh?wxRoh.c:null, code=c?+c.weather_code:NaN;
+  const c=wxJetzt(), code=c?+c.weather_code:NaN;   // nur frisch, wie bei Katzinger
   if(c&&((+c.precipitation||0)>0||(code>=51&&code<=67)||(code>=71&&code<=77)||(code>=80&&code<=86)||code>=95))return "regen";
   if(m<10*60+30)return "fruehstueck";
   if(c&&c.is_day&&code<=1&&c.temperature_2m>=20)return "sonne";
@@ -482,7 +483,7 @@ function regenBald(L,c){
   if(da(pr)&&Number.isFinite(pr._rg?.t))T.push(pr._rg.t);
   for(const x of L&&Array.isArray(L.zeitleiste)?L.zeitleiste:[])if(x&&x.regen&&Number.isFinite(x.t))T.push(x.t);
   if(!T.some(t=>t-jetzt<=30*60e3&&t>jetzt-15*60e3))return false;
-  let r=null;try{r=typeof radarRegen==="function"?radarRegen(jetzt):null;}catch{r=null;}
+  let r;try{r=typeof radarRegen==="function"?radarRegen(jetzt):null;}catch{r=null;}
   return !(r&&r.jetzt)&&!((+c.precipitation||0)>0);
 }
 // Notiz: der ruhige Zettel zeigt eine Notiz, die vor höchstens 2 h gelesen wurde (eigene, die noch „wartet“, haben kein „gelesen“)
@@ -552,9 +553,12 @@ function katzingerStellen(L,paarDa){
     aufKante("erledigt",hb,[70,56,44],bau,60,100,{schritt:20});innen("erledigt",hb,[56,44,36],bau);
     const un=unterster();if(un)unter("erledigt",un,[56,46,36],bau,$(".s-start>.rechts"));
     for(const s of S)if(s.id==="erledigt")s.tut=pfoteHeben;}
-  // Fenster offen: linst über den Hinweis
+  // Fenster offen: linst über den Hinweis – unter Uhr und Wetter ist dafür meist kein Platz –, über die nächste Kante darunter, sonst
+  // über „Heute“, zuletzt von unten in „Heute“
   const pf=$("#pill-fenster");
-  if(da(pf)){const r=R(pf);S.push({id:"fenster",gr:[62,50],frei:[pf],wirt:pf,bau:h=>gruppe([teil("guck",0,0,{h,st:"friert",bl:[0,1],pfoten:true})]),pl:h=>reihe(r.right-58*h/62,r.left+50*h/62,r.top+1)});}
+  if(da(pf)){const gr=[62,50,40,32], figur=bl=>(h,x)=>gruppe([teil("guck",0,0,{h,st:"friert",bl:[0,bl],pfoten:true,...x})]), bau=figur(-1);   // schaut zum Hinweis
+    aufKante("fenster",pf,gr,figur(1),95,110,{wirt:true});for(const el of kanten(R(pf).bottom,4))aufKante("fenster",el,gr,bau,95,110,{wirt:true});
+    if(rh){aufKante("fenster",hb,gr,bau,95,110,{wirt:true,schritt:20});vonUnten("fenster",hb,gr.slice(1),bau);}}
   // Losfahren (nur mit PIN): mit Dienstmütze und Tasche auf „Heute“, von links gesucht (nah am Countdown), sonst unten rechts darin
   const lz=typeof besuch!=="undefined"&&besuch?null:L&&L.kz, bisLos=Number.isFinite(lz?.los)?lz.los-Date.now():NaN;
   if(rh&&bisLos<=LOS_VOR&&bisLos>=-LOS_NACH){const bau=(h,x)=>gruppe([teil("sitz",0,0,{h,st:"los",bl:[-1,-1],fuell:true,...x})]);
@@ -644,7 +648,7 @@ function katzingerStellen(L,paarDa){
   if(temp>=30)wetter("hitze",[62,50,40],(h,x)=>gruppe([teil("platt",0,0,{h,st:"hitze",fuell:true,...x})]),112,104);
   else if(temp<=-5)wetter("frost",[56,44,36],(h,x)=>gruppe([teil("sitz",0,0,{h,st:"frost",fuell:true,...x})]),54,54);
   // Pollen (heute starke Belastung einer Art – öffentliche Daten, die die Seite für „Wetter“ ohnehin lädt): niest
-  let pol=false;try{pol=!!c&&typeof pollenText==="function"&&!!pollenText()?.hoch;}catch{pol=false;}
+  let pol;try{pol=!!c&&typeof pollenText==="function"&&!!pollenText()?.hoch;}catch{pol=false;}
   if(pol)wetter("pollen",[56,44,36],(h,x)=>gruppe([teil("sitz",0,0,{h,st:"pollen",fuell:true,kl:false,...x})]),54,54);
   if(paarDa)return S;   // gemeinsamer freier Tag: Katzinger kommt nur, wenn etwas los ist
   // Ruhe – Silvester abends: sitzt mit Hütchen und Wunderkerze auf „Heute“ · 6.12.: sitzt im Nikolausstiefel auf „Heute“ – steht
@@ -658,7 +662,7 @@ function katzingerStellen(L,paarDa){
     const un=unterster();if(un)unter("feierabend",un,[70,56,46],bau,$(".s-start>.rechts"));}
   // sonst (und wenn dort kein Platz ist): eingerollt im wärmsten Raum (zwischen Name und Temperatur), sonst sitzt er auf „Heute“
   const zr=$("#zuhause-r"), ist={};
-  try{for(const x of heatData.raeume)ist[String(x.id)]=+x.ist;}catch{}
+  for(const x of typeof heatData!=="undefined"&&heatData?heatData.raeume:[])ist[String(x.id)]=+x.ist;
   if(da(zr))for(const z of [...zr.querySelectorAll(".zr[data-z]")].sort((a,b)=>(ist[b.dataset.z]||0)-(ist[a.dataset.z]||0)).slice(0,3)){
     const r=R(z), n=z.querySelector(".zr-n"), t=z.querySelector(".zr-i");if(!n||!t)continue;
     const l=textEnde(n), re=R(t).left;

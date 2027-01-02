@@ -84,7 +84,7 @@ function muZu(merken,sofort){
   if(merken&&muData&&muData.seit)store.set(MU_KLEIN,muData.seit);
   if(!muGross&&!(sofort&&!g.hidden))return;
   const fokus=g.contains(document.activeElement);
-  muGross=false;muSpul=null;if(muGriff||muZug){muGriff=muZug=null;}
+  muGross=false;muSpul=muGriff=muZug=null;
   const fertig=()=>{if(muGross)return;g.hidden=true;g.getAnimations().forEach(a=>a.cancel());g.classList.remove("geht");muHimmelLeeren();};
   if(sofort||document.hidden||muNacht()||!muFlug(false))fertig();else{g.classList.add("geht");setTimeout(fertig,340);}
   if(fokus){const k=$("#fokus-kacheln .mu-k .t");if(k&&seite==="start")k.focus({preventScroll:true});else document.activeElement.blur();}
@@ -222,7 +222,7 @@ const muRaeumeAlle=()=>{if(muGross)muRaeume($("#mu-raeume"));muRaeume($("#mu-box
 // Wischen: ab dem jetzigen Wert, springt nie; halbes Tempo, und leise Werte bekommen mehr Weg – so lässt sich auch zwischen 10 und 30 fein einstellen
 const muFuell=v=>(v/100)**.6, muWisch=f=>Math.round(100*Math.max(0,Math.min(1,f))**(1/.6));
 document.addEventListener("pointerdown",e=>{
-  const el=e.target.closest?.(".mu-rm");if(!el||e.button||muGriff||!muData)return;
+  const el=e.target.closest?.(".mu-rm");if(!el||e.button||!muData||muBelegt(muGriff)&&muGriff.el.isConnected)return;
   const id=el.dataset.r, r=muLautVon(id);
   if(r)muGriff={el,id,p:e.pointerId,x:e.clientX,b:el.offsetWidth,v:r.laut,w:r.laut,alt:muLautStand(),t:Date.now()};
 });
@@ -246,7 +246,7 @@ document.addEventListener("pointerup",muLos);document.addEventListener("pointerc
 // Stelle im Titel: ziehen oder antippen, beim Loslassen springt die Musik
 function muSpulZu(e){const r=$("#mu-spul").getBoundingClientRect();muZug.t=Date.now();muSpul=Math.round(muData.dauer*Math.max(0,Math.min(.995,(e.clientX-r.left)/r.width)));muLauf();}
 binde("#mu-spul","pointerdown",e=>{
-  if(e.button||muZug||!muLaeuft()||!muData.kann.spulen||!muData.dauer)return;
+  if(e.button||muBelegt(muZug)||!muLaeuft()||!muData.kann.spulen||!muData.dauer)return;
   try{e.currentTarget.setPointerCapture(e.pointerId);}catch{}
   muZug={spul:e.pointerId};muSpulZu(e);
 });

@@ -123,33 +123,17 @@ class Bremse {
   nacheinander(fn) { const p = this.kette.then(fn, fn); this.kette = p.catch(() => {}); return p; }
   async laden() {
     const now = Date.now();
+    // ip: Fehlversuche je Anschluss; ok und ger: Freistellungen je Ablage („name|adresse“ bzw. „name|gerät“) – Adressen nur als Marke
     let r = await this.s.get("rl");
     if (!r) r = { ip: {}, ok: {}, alle: { n: 0, t: now }, sperre: 0 };
     if (!r.tag || now - r.tag.t >= TAG_WINDOW) r.tag = { n: 0, t: now };
     r.ger = r.ger || {};
     r.qt = r.qt || {};
     for (const k of Object.keys(r.qt)) if (!(now - r.qt[k].t < TAG_WINDOW)) delete r.qt[k];
-    // Freistellungen gelten je Ablage („name|adresse“ bzw. „name|gerät“); Einträge der früheren Fassung ohne Ablage fallen weg
-    for (const o of [r.ok, r.ger]) for (const k of Object.keys(o)) if (!k.includes("|")) delete o[k];
     for (const k of Object.keys(r.ger)) if (now - r.ger[k] > OK_TTL) delete r.ger[k];
     for (const k of Object.keys(r.ip)) if (now - r.ip[k].t > FAIL_WINDOW) delete r.ip[k];
     for (const k of Object.keys(r.ok)) if (now - r.ok[k] > OK_TTL) delete r.ok[k];
     if (now - r.alle.t > ALL_WINDOW) r.alle = { n: 0, t: now };
-    // Einträge der früheren Fassung mit Klartext-Adresse einmalig auf die Marke umschlüsseln (das Zuhause bleibt frei)
-    const istMarke = a => /^h[0-9a-f]{32}$/.test(a);
-    let um = false;
-    for (const k of Object.keys(r.ip)) if (!istMarke(k)) {
-      const m = await this.marke(k);
-      if (!r.ip[m] || r.ip[m].n < r.ip[k].n) r.ip[m] = r.ip[k];
-      delete r.ip[k]; um = true;
-    }
-    for (const k of Object.keys(r.ok)) {
-      const i = k.indexOf("|"), a = k.slice(i + 1);
-      if (i < 0 || istMarke(a)) continue;
-      const m = k.slice(0, i) + "|" + await this.marke(a);
-      r.ok[m] = Math.max(r.ok[m] || 0, r.ok[k]); delete r.ok[k]; um = true;
-    }
-    if (um) await this.s.put("rl", r);
     return r;
   }
   // Pseudonym eines Anschlusses: HMAC mit zufälligem Schlüssel, der nur in diesem Speicher liegt. Gespeichert wird so nie die
@@ -259,7 +243,6 @@ export class TadoState {
     const url = new URL(req.url);
     const p = await this.bremse.pruefen(req, this.env.HEIZUNG_PASS);
     if (p) return json(req, p.status, p.body);
-    if (!this.altGeprueft) { this.altGeprueft = true; if (await this.s.get("overlayOk")) await this.s.delete("overlayOk"); }   // Schlüssel früherer Fassung
     try {
       let roh = null;   // Körper wie gesendet (unlesbar: undefined) – /plan prüft ihn streng, die übrigen Wege nehmen {} als Ersatz
       if (req.method === "POST") {
@@ -332,7 +315,7 @@ export class TadoState {
     await this.s.delete("home");
     await this.s.delete("lostReason");
     // neues Konto/Zuhause: nichts Altes behalten (der Absenk-Plan bleibt – er enthält nur Zeiten, keine Räume)
-    this.cache = null; await this.s.delete(["z", "letzter", "zones", "overlayOk", "overlayOk:MANUAL", "overlayOk:BLOCK"]);
+    this.cache = null; await this.s.delete(["z", "letzter", "zones", "overlayOk:MANUAL", "overlayOk:BLOCK"]);
     return { fertig: true };
   }
 
@@ -915,7 +898,7 @@ export class TadoState {
     if (ab.win ? !(w && w.von <= ab.win.bis) || w.bis !== ab.win.bis : w && ab.aus !== w.von) t.push(now);   // Fenster beginnt, endet oder hat sich geändert
     const l = this.autoLage(auto, now);
     t.push(...l.wechsel);
-    if (abMit(!!ab.win || l.weg, !!l.nacht, auto.nacht?.ohne) !== (ab.mit ?? (ab.win ? "a" : ""))) t.push(now);   // andere Räume gehören auf 18 °C
+    if (abMit(!!ab.win || l.weg, !!l.nacht, auto.nacht?.ohne) !== (ab.mit ?? "")) t.push(now);   // andere Räume gehören auf 18 °C
     return t.filter(Number.isFinite);
   }
   // immer nur EIN Durchgang zugleich: Wecker, Statusabruf und neuer Plan können sich sonst an den tado-Aufrufen überholen
@@ -930,9 +913,7 @@ export class TadoState {
     const auto = await this.autoAufraeumen(now), lage = this.autoLage(auto, now);
     const w = (auto.sommer ? [] : plan.fenster).find(f => f.von <= now);   // laufendes Fenster laut Plan (sortiert, ohne Überlappung)
     let ab = (await this.abAendern(a => {
-      const vor = JSON.stringify(a), alt = a.mit ?? (a.win ? "a" : "");
-      for (const x of Object.values(a.r || {})) if (!Number.isFinite(x.ende) && a.win) { x.ende = a.win.bis + AB_NACHLAUF; x.fuer = a.lang ? 0 : a.win.bis; }   // Stand der früheren Fassung
-      delete a.lang;
+      const vor = JSON.stringify(a), alt = a.mit ?? "";
       // „außer Haus“: Ein Fenster, das spätestens zum Ende des laufenden beginnt (dasselbe, verlängert, gekürzt, nahtlos folgend),
       // setzt es fort; sonst endet es (Ende erreicht, Plan geändert oder gelöscht, „Wir sind da“, Sommermodus). Beginn – Wecker
       // verpasst und das Fenster ist fast vorbei: dieses Fenster auslassen

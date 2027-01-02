@@ -443,10 +443,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           GRENZE=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          # einmalig: auch alle Läufe vor der Neuanlage des Verlaufs (2026-11-25) – sie verweisen auf alte Commits und ihre
-          # Protokolle zeigten früher, wann das Portal abgefragt wurde; danach greifen nur noch die 3 Tage
-          STICHTAG=2026-11-25T20:24:00Z
-          [[ "$STICHTAG" > "$GRENZE" ]] && GRENZE=$STICHTAG
           n=0
           for id in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100&created=%3C$GRENZE" --jq '.workflow_runs[].id'); do
             [ "$id" = "$GITHUB_RUN_ID" ] && continue

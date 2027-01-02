@@ -48,7 +48,7 @@ def fern(n,b):
     for s_,g_ in((1.2,.5),(5,.9),(26,1.2)): r=G(np.tile(rg.random((1,w)).astype(np.float32),(1,3)),s_)[:,w:2*w]; kn+=(r-r.mean())/r.std()*g_
     a=np.clip((Y-(hz+.4+.55*kn))/1.7,0,1); te=vieleck([[(x*kx,(y-1149)*f+hz) for x,y in TECH]],hh,w); a=np.maximum(np.broadcast_to(a,(hh,w)),te).astype(np.float32); tief=np.clip((Y-hz)/K,0,95)
     l=L(C)[...,None]; fl=np.where(l>.32,.32+(l-.32)*.42,l); ng=satt((C*fl/np.maximum(l,.02)).clip(0,1),.74); nah=np.exp(-tief/15.)[...,None]; te=te*(1-st(Y,hz-6*f,hz+31*f)); nah=nah*(1-te[...,None]*.55)
-    du=hx(HIMMEL[n][0][1]); blau=(np.exp(-tief/19.)*.80)[...,None]*(1-te[...,None]*.7)
+    blau=(np.exp(-tief/19.)*.80)[...,None]*(1-te[...,None]*.7)
     if n=='tag': fe=(L(C)[...,None]*np.float32([.86,1.0,1.16])); c=C*(1-blau)+fe*blau; c=c*np.float32([1.0,.985,.975]); c=dunst(c,n,.04+.40*nah)
     if n=='morgen': c=dunst((ng*.66+C*np.float32([1.0,.72,.60])*.36)*np.float32([.92,.82,.88]),n,.06+.56*nah)
     if n=='abend': c=dunst(satt((ng*.40+C*.60)*np.float32([1.10,.74,.60]),.95),n,.06+.54*nah)

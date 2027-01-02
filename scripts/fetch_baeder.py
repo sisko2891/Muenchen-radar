@@ -581,9 +581,8 @@ def main():
         if not neu_wert and not gelesen:
             if werte is None and fehler:   # auch beim ersten Lauf ohne alte Datei: keine leere baeder.json schreiben
                 raise SystemExit("weder Zählung noch Seiten lesbar – alte Daten bleiben")
-            if "letzter" in alt:           # (ohne „letzter“: Datei eines älteren Stands, einmal neu schreiben)
-                print("nichts Neues – nichts geschrieben")
-                return
+            print("nichts Neues – nichts geschrieben")
+            return
         ferien = ferien_lesen()
         bereiche, seit, tage, letzter = auswerten(zeit, namen, ferien)
         schreiben(OUT / "baeder.json", {"stand": zeit.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "h0": H0, "h1": H1,

@@ -52,7 +52,7 @@ function fokusZeigen(L){
   if(s4.length){
     const ohne=t=>String(t||"").replace(/\^\^/g,"");
     const ab=s4.map(x=>{const f=x.f, w=!f.aus?esc(x.w):L.s4z?esc(f.zeit):`<s>${esc(x.w)}</s>`;   // tagsüber: eine ausgefallene Fahrt nur mit ihrer Uhrzeit
-      const i=f.aus?'<i class="ba">fällt aus</i>':f.kurz?`<i class="ba">bis ${esc(f.kurz)}</i>`:(f.sp>0?`<i>+${f.sp}</i>`:"")+(f.stoer?'<i class="ba">Störung</i>':"");
+      const i=f.aus?'<i class="ba">fällt aus</i>':f.kurz?`<i class="ba">${esc(f.kurz)}</i>`:(f.sp>0?`<i>+${f.sp}</i>`:"")+(f.stoer?'<i class="ba">Störung</i>':"");
       return `<a class="abf ${x.kl||""}" href="#s4" aria-label="${esc(`${x.o}: ${f.aus?"fällt aus":"in "+x.w.replace("′"," min")}${x.u&&!f.aus?", "+ohne(x.u):""}${f.stoer?", Störung":""}`)}"><b class="${x.wkl||""}">${w}</b>${f.aus&&L.s4z?"":`<span>${esc(f.zeit)}</span>`}${i}</a>`;}).join("");
     const gl=[...new Set(s4.filter(x=>!x.f.aus&&x.f.gl).map(x=>x.f.gl))], auch=s4.map(x=>x.auch).filter(Boolean);
     const n=[gl.length===1?"Gl. "+gl[0]:"",s4.some(x=>x.f.db&&!x.f.aus)?"Quelle DB":"",s4.every(x=>x.f.aus||!x.f.rt)&&s4.some(x=>!x.f.aus)?"laut Fahrplan":"",...auch].filter(Boolean).join(" · ");

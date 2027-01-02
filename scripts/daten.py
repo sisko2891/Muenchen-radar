@@ -31,9 +31,8 @@ def url():
         return None
     u = u.rstrip("/")
     # der Schreibschlüssel geht nur an den eigenen Dienst: genau ein Rechnername unter dem eigenen workers.dev-Konto,
-    # nichts dahinter (für lokale Tests: DATEN_TEST=1)
-    ok = re.fullmatch(r"https://[a-z0-9-]+\.katzingers-castle\.workers\.dev", u) or os.environ.get("DATEN_TEST") == "1"
-    return u if u and ok else None
+    # nichts dahinter
+    return u if re.fullmatch(r"https://[a-z0-9-]+\.katzingers-castle\.workers\.dev", u) else None
 
 
 def _key():

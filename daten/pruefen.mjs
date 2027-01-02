@@ -301,11 +301,6 @@ await teil("Fehlversuche je Anschluss", async () => {
   // gleichzeitige Anfragen unterlaufen die Zählung nicht
   const gleichzeitig = (await Promise.all(Array.from({ length: 20 }, (_, i) => lies(w, "privat", falsch(50 + i), { ip: fremd(5) })))).map(x => x.status).sort();
   eq("20 gleichzeitige Rateversuche: fünf geprüft, der Rest gesperrt", gleichzeitig, [...Array(5).fill(401), ...Array(15).fill(429)]);
-  // Einträge einer früheren Fassung mit Adresse im Klartext: beim nächsten Zugriff auf Marken umgestellt, Sperre und Freistellung bleiben
-  const v = welt(); await ablegen(v, "privat", { p: marke(K1) });
-  v.m.set("rl", { ip: { [fremd(6)]: { n: 5, t: uhr } }, ok: { ["privat:" + marke(K1).slice(0, 8) + "|" + HEIM]: uhr, [HEIM]: uhr }, alle: { n: 5, t: uhr }, sperre: uhr + STD });
-  eq("frühere Fassung: gesperrte Adresse bleibt gesperrt, das Zuhause frei, Unbekannte gesperrt", [await st(v, "GET", "/blob/privat", { key: K1, ip: fremd(6) }), await st(v, "GET", "/blob/privat", { key: K1 }), await st(v, "GET", "/blob/privat", { key: K1, ip: fremd(7) })], [429, 200, 429]);
-  eq("… und die Adressen stehen danach nicht mehr im Speicher", /198\.51\.100|203\.0\.113/.test(JSON.stringify(v.m.get("rl"))), false);
   // gespeichert wird nie die Adresse selbst, nur eine Marke
   const rl = JSON.stringify(w.m.get("rl"));
   eq("im Speicher: Marken statt Adressen", [/198\.51\.100|203\.0\.113|2001:db8/.test(rl), Object.keys(w.m.get("rl").ip).every(k => /^h[0-9a-f]{32}$/.test(k))], [false, true]);
@@ -658,7 +653,7 @@ await teil("S4-Zähler: Zählregeln", async () => {
   netz.iris = irisLeer; netz.hinweise = () => antwort(200, []); uhr = t("08:00");
   const leer = await s4Stand(w);
   eq("vor dem ersten Lauf: leere Statistik, ohne Schlüssel lesbar", [leer.seit, leer.stand, leer.z.alle, leer.wochen, leer.db, leer.luecken, leer.soll],
-    [null, null, { n: 0, kurz: 0, v: NULL_V, vAb: null, h: NULL_H, top: [], ausfaelle: [] }, [], { ok: null, fehler: null, plan: null, abruf: null }, [], null]);
+    [null, null, { n: 0, kurz: 0, v: NULL_V, h: NULL_H, top: [], ausfaelle: [] }, [], { ok: null, fehler: null, plan: null, abruf: null }, [], null]);
   const fahrten = [
     { p: t("09:10"), bis: t("09:25") },                                  // pünktlich; steht nach der Abfahrt noch in der Liste
     { p: t("09:30"), v: 6 },                                             // verspätet ohne Grund
@@ -693,7 +688,7 @@ await teil("S4-Zähler: Zählregeln", async () => {
     { tag: "2026-12-09", p: t("12:30"), t: t("12:30"), v: 0, art: "v", z: ZIEL, n: t("13:10"), g: "" },
     { tag: "2026-12-09", p: t("11:10"), t: t("11:32"), v: 22, art: "s", z: ZIEL, n: t("11:30"), g: "" },
     { tag: "2026-12-09", p: t("10:10"), t: t("10:10"), v: 0, art: "g", z: ZIEL, n: t("10:30"), g: "Notarzteinsatz auf der Strecke" }]);
-  eq("7 Tage, 30 Tage, alles: gleich", [JSON.stringify(s.z["7"]) === JSON.stringify(z), JSON.stringify(s.z["30"]) === JSON.stringify(z), z.vAb, z.h], [true, true, "2026-12-09", NULL_H]);
+  eq("7 Tage, 30 Tage, alles: gleich", [JSON.stringify(s.z["7"]) === JSON.stringify(z), JSON.stringify(s.z["30"]) === JSON.stringify(z), z.h], [true, true, NULL_H]);
   eq("Verlauf je Woche (ab Montag)", s.wochen, [{ ab: "2026-12-07", n: 12, mit: 12, sp: 2, aus: 3 }]);
   eq("Lücke vor dem ersten Lauf, kein Soll, DB erreichbar", [s.luecken, s.soll, s.db.ok, s.db.fehler, s.db.plan], [[[t("09:00") - 6 * STD, t("09:00")]], null, t("13:20"), null, null]);
   // Speicher
@@ -820,7 +815,7 @@ await teil("S4-Zähler: Tageswechsel, Zeiträume, Aufbewahrung", async () => {
   eq("Tage nach Ortszeit", [Object.entries(w.m.get("s4").tage).map(([tag, x]) => [tag, x.n]), w.m.get("s4").fTage, [...w.m.keys()].filter(k => k.startsWith("s4f:")).sort()],
     [[["2026-12-13", 1], ["2026-12-14", 1]], ["2026-12-13", "2026-12-14"], ["s4f:2026-12-13", "s4f:2026-12-14"]]);
   eq("Wochen: Sonntag und Montag getrennt", s.wochen, [{ ab: "2026-12-07", n: 1, mit: 1, sp: 0, aus: 1 }, { ab: "2026-12-14", n: 1, mit: 1, sp: 1, aus: 0 }]);
-  eq("gezählt seit dem ersten Tag", [s.seit, s.z.alle.n, s.z.alle.vAb], ["2026-12-13", 2, "2026-12-13"]);
+  eq("gezählt seit dem ersten Tag", [s.seit, s.z.alle.n], ["2026-12-13", 2]);
   // ohne neuen Lauf über Mitternacht: Die Statistik ist höchstens eine Minute alt, „7 Tage“ rückt mit dem Kalender weiter
   uhr = T("2026-12-19T22:59:00Z"); const davor = (await ruf(w, "GET", "/s4")).j.z["7"].n;
   uhr += 90e3;
@@ -828,7 +823,7 @@ await teil("S4-Zähler: Tageswechsel, Zeiträume, Aufbewahrung", async () => {
   // am nächsten Tag: „7 Tage“ beginnt am Montag
   await laufen(w, [], T("2026-12-20T10:00:00Z"), T("2026-12-20T10:00:00Z"));
   s = await s4Stand(w);
-  eq("7 Tage / 30 Tage / alles nach dem Kalender", [s.z["7"].n, s.z["7"].vAb, s.z["7"].ausfaelle.length, s.z["7"].top, s.z["30"].n, s.z["30"].ausfaelle.length, s.z.alle.n], [1, "2026-12-14", 0, [], 2, 1, 2]);
+  eq("7 Tage / 30 Tage / alles nach dem Kalender", [s.z["7"].n, s.z["7"].ausfaelle.length, s.z["7"].top, s.z["30"].n, s.z["30"].ausfaelle.length, s.z.alle.n], [1, 0, [], 2, 1, 2]);
   eq("zeigt die MVG keine S4, wird die Lücke erst mit der nächsten S4 vermerkt", s.luecken.length, 1);
   // nach 30 Tagen fällt der Ausfall aus der Liste, nach 90 Tagen wird die einzelne Fahrt gelöscht – der Tag bleibt gezählt
   await laufen(w, [], T("2027-01-12T10:00:00Z"), T("2027-01-12T10:00:00Z"));
@@ -838,32 +833,6 @@ await teil("S4-Zähler: Tageswechsel, Zeiträume, Aufbewahrung", async () => {
   s = await s4Stand(w);
   eq("nach 90 Tagen: einzelne Fahrten des ältesten Tags gelöscht", [[...w.m.keys()].filter(k => k.startsWith("s4f:")), w.m.get("s4").fTage], [["s4f:2026-12-14"], ["2026-12-14"]]);
   eq("… die Zählung bleibt", [s.z.alle.n, s.z["30"].n, s.z["7"].n, s.seit], [2, 0, 0, "2026-12-13"]);
-});
-
-await teil("S4-Zähler: Neustart der Zählung und frühere Fassungen", async () => {
-  netz.iris = irisLeer; netz.hinweise = () => antwort(200, []);
-  const t0 = T("2026-12-09T09:00:00Z");
-  const v = await s4Welt({ SEITE_URL: "" });
-  await laufen(v, [], t0, t0);
-  const MARKE = v.m.get("s4").neu;   // die aktuelle Marke nennt der Dienst selbst
-  // gespeicherter Zähler mit anderer Marke: Tage und einzelne Fahrten weg, offene Fahrten bleiben
-  let w = await s4Welt({ SEITE_URL: "" });
-  const p = t0 + 10 * MIN;
-  w.m.set("s4", { seit: "2026-01-01", neu: "frueher", offen: { [p]: { t: p, v: 0, aus: false, rt: true, kurz: false, g: [], s: t0 - 5 * MIN, r1: t0 - 5 * MIN, ziel: "Berg am Laim" } }, fertig: {}, tage: { "2026-12-01": { n: 50, kurz: 1, g: {} } }, fTage: ["2026-12-01"], kurzHinweis: 1 });
-  w.m.set("s4f:2026-12-01", [{ p: 1, t: 1, v: 0, rt: 1, a: 0, k: 0 }]);
-  await laufen(w, [{ p }], t0, t0 + 15 * MIN);
-  let s = w.m.get("s4");
-  eq("Neustart: alte Tage und Fahrten gelöscht, Marke gesetzt, seit heute", [s.neu, s.seit, Object.keys(s.tage), w.m.has("s4f:2026-12-01")], [MARKE, "2026-12-09", ["2026-12-09"], false]);
-  eq("Neustart: die offene Fahrt wird noch gezählt, einmal", [s.tage["2026-12-09"].n, w.m.get("s4f:2026-12-09").length], [1, 1]);
-  // gleiche Marke: nichts wird gelöscht
-  w = await s4Welt({ SEITE_URL: "" });
-  const q = T("2026-12-08T10:00:00Z");
-  w.m.set("s4", { seit: "2026-12-01", neu: MARKE, offen: {}, fertig: {}, tage: { "2026-12-08": { n: 3, kurz: 0, g: {} } }, fTage: ["2026-12-08"] });   // frühere Fassung: ohne die Regel „Fährt nur bis …“
-  w.m.set("s4f:2026-12-08", [{ p: q, t: q, v: 0, rt: 1, a: 0, k: 0, n: q + 20 * MIN, g: ["Fährt nur bis Pasing"] }, { p: q + 20 * MIN, t: q + 20 * MIN, v: 0, rt: 1, a: 0, k: 0, n: q + 40 * MIN, g: ["Endet nicht in Berg am Laim"] },
-    { p: q + 40 * MIN, t: q + 40 * MIN, v: 0, rt: 1, a: 1, k: 0, n: null, g: ["Fährt nur bis Pasing"] }]);
-  await laufen(w, [], t0, t0 + 5 * MIN);
-  s = w.m.get("s4");
-  eq("gleiche Marke: Zählung bleibt; Hinweis „nur bis Pasing“ einmalig nachgetragen (nicht bei Ausfällen)", [s.seit, s.tage["2026-12-08"].n, s.tage["2026-12-08"].kurz, w.m.get("s4f:2026-12-08").map(r => r.k)], ["2026-12-01", 3, 1, [1, 0, 0]]);
 });
 
 await teil("S4: Wege nach außen, Zwischenspeicher, Störungen", async () => {

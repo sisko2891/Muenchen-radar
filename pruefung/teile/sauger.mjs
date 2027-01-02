@@ -49,8 +49,8 @@ function sauger(o = {}) {
       case "/quittieren": if (!d.fehler) throw fehler(422, "Kein Fehler zu quittieren"); d.fehler = null; return { ok: true };
       case "/wartung": { const w = d.wartung.find(x => x.teil === b.teil); if (!w) throw fehler(400, "Teil unbekannt"); Object.assign(w, { prozent: 100, faellig: false, bald: false, text: "100 %" }); return { ok: true }; }
       case "/automatik": Object.assign(d.automatik, { an: b.an === true, ab: b.ab, raeume: b.raeume, nurNachTag: b.nurNachTag !== false }); return { ok: true, automatik: d.automatik };
-      case "/plan": d.planT = now; return { ok: true, fenster: b.fenster, aktiv: null };
-      case "/plan/ende": return { ok: true, station: false };
+      case "/plan": d.planT = now; d.planNaechstes = (b.fenster || []).find(f => f.von > now) || null; return { ok: true, fenster: b.fenster };
+      case "/plan/ende": return { ok: true, station: d.station === true };
       case "/besuch": return { ok: true };
       case "/abmelden": d.eingerichtet = false; return { ok: true };
       default: return undefined;
@@ -66,7 +66,9 @@ function sauger(o = {}) {
     if (d.stoerung) return antwort(d.stoerung[0], d.stoerung[1]);
     let b = {};
     if (a.methode === "POST") { try { b = JSON.parse(a.text) || {}; } catch { b = {}; } }
-    try { const r = wege(a.url.pathname, b, a, now); return r === undefined ? antwort(404, { error: "unbekannt" }) : antwort(200, r); }
+    try { const r = wege(a.url.pathname, b, a, now);
+      if (a.url.pathname === "/status" && d.halt) { const h = d.halt; d.halt = null; await h; }   // langsame Leitung: dieser eine Stand kommt erst später an
+      return r === undefined ? antwort(404, { error: "unbekannt" }) : antwort(200, r); }
     catch (e) { if (!Number.isInteger(e.code)) throw e; return antwort(e.code, { error: e.message, ...(e.extra || {}) }); }
   }];
   return d;
@@ -137,6 +139,9 @@ const sprungZiel = s => s.js(() => {
   const oben = fest ? sp.getBoundingClientRect().top : 0;
   return { hash: location.hash, seite: document.documentElement.dataset.seite, oben: q.top - oben >= -1 && q.top - oben <= 20, geblaettert: (fest ? sp.scrollTop : scrollY) > 0 };
 });
+
+// für weitere Teile (absenkung.mjs, besuch.mjs): der nachgestellte Saugroboter-Dienst
+export { sauger, S, LP };
 
 export default async function (p) {
   const U = p.UHR;                                   // Mittwoch, 13.1.2027, 10:30 Uhr
@@ -236,6 +241,15 @@ export default async function (p) {
     await tippe(s, '#sa-oben [data-sa="weiter"]');
     await s.warte(() => document.querySelector('#sa-oben [data-sa="pause"]'), { was: "läuft wieder" });
     p.eq("Weiter: POST /weiter", [gesendet(s, "/weiter").map(x => x.methode + x.text), await toast(s)], [["POST{}"], "Saugroboter macht weiter"]);
+    // Eine Abfrage läuft noch, während der Befehl schon ankommt: Ihre Antwort (Stand von davor) zählt nicht, es wird gleich neu gefragt
+    {
+      let los; const n = gesendet(s, "/status").length;
+      d.halt = new Promise(r => { los = r; }); await s.js(() => { saLaden(); }); await bis(() => !d.halt, "Abfrage läuft");
+      await s.js(() => document.querySelector('#sa-oben [data-sa="pause"]').click()); await bis(() => gesendet(s, "/pause").length > 1, "/pause gesendet");
+      await s.warte(() => saBusy === "", { was: "Befehl fertig" }); los(); await bis(() => gesendet(s, "/status").length > n + 1, "neue Abfrage"); await s.ruhe();
+      p.eq("Befehl während einer Abfrage: der neue Stand gilt, nicht der alte", [(await sicht(s)).gross, (await sicht(s)).knoepfe, gesendet(s, "/status").length - n], ["pausiert · 96 %", ["Weiter", "Station"], 2]);
+      await tippe(s, '#sa-oben [data-sa="weiter"]'); await s.warte(() => document.querySelector('#sa-oben [data-sa="pause"]'), { was: "läuft weiter" });
+    }
     await tippe(s, '#sa-oben [data-sa="station"]');
     await s.warte(() => document.querySelectorAll("#sa-oben .sa-kn button").length === 1, { was: "Rückfahrt" });
     v = await sicht(s);

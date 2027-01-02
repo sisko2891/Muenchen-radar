@@ -152,7 +152,7 @@ function lageBerechnen(jetzt,q){
   const passend=zuege.find(d=>!d.cancelled&&!endetVorher(d))||null;
   // keine passende Fahrt, weil die nächste fahrende S4 vor dem Marienplatz endet (z. B. nur bis Pasing): diese Fahrt
   const kurzErste=passend?null:(d=>d&&endetVorher(d)?d:null)(zuege.find(d=>!d.cancelled));
-  const kurzBis=d=>d.sev?"Ersatzverkehr statt S-Bahn":`nur bis ${rein(kurzEnde(d))}`;
+  const kurzBis=d=>d.sev?"Ersatzverkehr statt S-Bahn":`nur bis ${rein(kurzEnde(d))}`, kurzTxt=d=>d.sev?"Ersatzverkehr":kurzBis(d);
   const planT=d=>d.plannedDepartureTime||depT(d);
   // S4-Fenster am Morgen (Zeiten: Regeln) – mit PIN nur an ihren Bürotagen, ohne PIN Mo–Fr ohne Feiertage
   const s4Tag=sieInfo?sieH.k==="B":wd>=1&&wd<=5&&!feiertag(heute);
@@ -161,15 +161,15 @@ function lageBerechnen(jetzt,q){
 
   // eine S4-Fahrt, überall gleich (auch bei Störung): o „S4 <Ziel> · <Planzeit>“, w die Minuten bis zur Abfahrt, u „Gl. 2 ·
   // pünktlich“ bzw. „Gl. 2 · +N min“ (orange, ab 1 min) bzw. „fällt aus“ (rot). Die passende Fahrt ist grün umrandet; endet sie
-  // vor dem Marienplatz, steht rot „nur bis …“. Gezeigt wird sie als kleine Abfahrt in einer Zeile (f, app/uebersicht.js fokusZeigen):
+  // vor dem Marienplatz, steht rot „nur bis …“ bzw. „Ersatzverkehr“. Gezeigt wird sie als kleine Abfahrt in einer Zeile (f, app/uebersicht.js fokusZeigen):
   // Minuten, Planzeit, Abweichung – Gleis und Quelle einmal dahinter.
   const s4Kachel=d=>{
     const kurz=endetVorher(d)&&!d.cancelled, sp=Math.round(+d.delayInMinutes||0), hl=d===passend;
     const o=`S4 ${rein(kurz?kurzEnde(d):d.destination)} · ${fmtT(planT(d))}`;
-    const f={zeit:fmtT(planT(d)),sp:d.cancelled?0:sp,aus:!!d.cancelled,kurz:kurz?rein(kurzEnde(d)):"",gl:d.platform?rein(String(d.platform)):"",db:!!d.db,rt:!!d.realtime};
+    const f={zeit:fmtT(planT(d)),sp:d.cancelled?0:sp,aus:!!d.cancelled,kurz:kurz?kurzTxt(d).replace(/^nur /,""):"",gl:d.platform?rein(String(d.platform)):"",db:!!d.db,rt:!!d.realtime};
     if(d.cancelled)return {o,w:mz(planT(d))+"′",u:"fällt aus",kl:"aus",ziel:"s4",f};
     return {o,w:mz(depT(d))+"′",wkl:sp>0?"late":"",f,
-      u:[d.platform?"Gl. "+rein(d.platform):"",sp>0?`^^+${sp} min^^`:kurz?"":d.realtime?"pünktlich":"laut Fahrplan",kurz?`nur bis ${rein(kurzEnde(d))}`:"",d.db?"Quelle DB":""].filter(Boolean).join(" · "),
+      u:[d.platform?"Gl. "+rein(d.platform):"",sp>0?`^^+${sp} min^^`:kurz?"":d.realtime?"pünktlich":"laut Fahrplan",kurz?kurzTxt(d):"",d.db?"Quelle DB":""].filter(Boolean).join(" · "),
       kl:[hl?"hl":"",hl&&sp>0?"wa":"",kurz?"kurz":""].filter(Boolean).join(" "),ziel:"s4"};
   };
   // Untertitel bei Störung: „07:14 fällt aus · 07:24 kommt 12 min später · Verspätungen bis 20 min“
@@ -189,7 +189,7 @@ function lageBerechnen(jetzt,q){
     return [...new Set(t.filter(Boolean))].join(" · ");};
   // eine Fahrt kurz (für „auch …“ unter den Kacheln): „07:24“, „07:32 ^^(+8)^^“, „07:24 fällt aus“, „07:24 nur bis Pasing“
   const fahrtKurz=d=>{const sp=Math.round(+d.delayInMinutes||0);
-    return fmtT(planT(d))+(d.cancelled?" fällt aus":endetVorher(d)?` nur bis ${rein(kurzEnde(d))}`:sp>0?` ^^(+${sp})^^`:"")+(d.db&&!d.cancelled?" (DB)":"");};
+    return fmtT(planT(d))+(d.cancelled?" fällt aus":endetVorher(d)?" "+kurzTxt(d):sp>0?` ^^(+${sp})^^`:"")+(d.db&&!d.cancelled?" (DB)":"");};
   // „auch …“ für mehrere Fahrten: gleiche Zusätze zusammen („auch 07:19, 07:29 nur bis Pasing“, „07:10, 07:20 fallen aus“)
   const auchFahrten=ds=>{const g=[];for(const d of ds){const f=fahrtKurz(d), t=f.slice(0,5), r=f.slice(5), l=g[g.length-1];if(l&&r&&l.r===r)l.t.push(t);else g.push({t:[t],r});}
     return "auch "+g.map(x=>x.t.join(", ")+(x.t.length>1&&x.r===" fällt aus"?" fallen aus":x.r)).join(", ");};
@@ -215,7 +215,7 @@ function lageBerechnen(jetzt,q){
       // davor (höchstens zwei, z. B. „auch 07:10 fällt aus, 07:20 nur bis Pasing“) – die Zeitleiste wiederholt die S4 hier nicht
       const ip=zuege.indexOf(passend), zk=ip>1?[zuege[0],passend]:zuege.slice(0,2), zr=zuege.filter(d=>!zk.includes(d)).slice(0,Math.min(2,Math.max(1,ip-1)));
       fokus={lab:st?`Ihr müsst beide los · S4 gestört`:"Ihr müsst beide los",kl:st||vorbei?"rot":"wa",ziel:"dienst",
-        titel:`${nDu||"Du"} ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · ${nSie||"sie"} ${sm==null?(kurzErste?`– S4 ${kurzBis(kurzErste)}`:"– S4 unklar"):sm===0?"**jetzt**":`in **${sm} min**`}`,
+        titel:`${nDu||"Du"} ${vorbei?"**jetzt**":`in **${dauerKurz(lm)}**`} · ${nSie||"sie"} ${sm==null?(kurzErste?`– ${kurzErste.sev?"":"S4 "}${kurzBis(kurzErste)}`:"– S4 unklar"):sm===0?"**jetzt**":`in **${sm} min**`}`,
         // die einzelnen Fahrten stehen in den Kacheln darunter, Glätte im Warnband – hier nur Fahrt mit dem Auto und Störung bzw. Hinweis
         // der S4 (die Zeitleiste wiederholt Losfahren und S4 nicht)
         sub:[auto,st?stKurz(true,[...zk,...zr]):alarm?rein(alarm.t):"S4 ohne Störung"].filter(Boolean).join(" · ")};
@@ -413,7 +413,7 @@ function lageBerechnen(jetzt,q){
       add(jetzt+1,"läuft",`für ${nSie||"sie"} · **Störung**`,{s4:true,wer:"sie",...(nSie?{vor:"für",bw:"· **Störung**"}:{bw:"**Störung**"}),kl:"st",s:[rein(st.grund),st.text].filter(Boolean).join(" · "),ziel:"s4"});
       for(const d of zuege.slice(0,3)){const sp=Math.round(+d.delayInMinutes||0);
         if(d.cancelled)add(planT(d),fmtT(planT(d)),`S4 ${rein(d.destination)}`,{kl:"aus",s:"fällt aus",ziel:"s4"});
-        else add(depT(d),fmtT(depT(d)),`S4 ${rein(endetVorher(d)?kurzEnde(d):d.destination)}${sp>0?` · ^^+${sp} (plan ${fmtT(planT(d))})^^`:""}`,{s:`in ${mz(depT(d))} min${d.db?" · Quelle DB":""}${endetVorher(d)?" · nicht bis Marienplatz":""}`,ziel:"s4"});}
+        else add(depT(d),fmtT(depT(d)),`S4 ${rein(endetVorher(d)?kurzEnde(d):d.destination)}${sp>0?` · ^^+${sp} (plan ${fmtT(planT(d))})^^`:""}`,{s:`in ${mz(depT(d))} min${d.db?" · Quelle DB":""}${d.sev?" · Ersatzverkehr":endetVorher(d)?" · nicht bis Marienplatz":""}`,ziel:"s4"});}
       for(const b of busListe||[])add(b.t,fmtT(b.t),`Alternative: Bus ${b.linie} → ${rein(b.ziel)}`,{s:`ab ${b.halt} · in ${mz(b.t)} min${b.weitere.length?" · danach "+b.weitere.map(fmtT).join(", "):""}`,ziel:"s4"});
     }else if(min<hmMin(RG.sieAb)){   // (im Fenster steht ihre S4 immer oben im Fokus – s4Oben)
       const ab=zuege.filter(d=>depT(d)>=abMs&&!d.cancelled).slice(0,3).map(d=>fmtT(depT(d)));
@@ -539,7 +539,7 @@ function schneeUm(t){
 // ohne Radar – aus den Stundenwerten (ab REGEN_AB %); gilt das Radar und ist es bis r.bis trocken, zählen nur Stunden, die über
 // r.bis hinausreichen (frühestens ab r.bis) – sonst widerspräche „Heute“ dem Radar auf „Wetter“.
 function regenBeginn(jetzt){
-  let r=null;try{r=typeof radarRegen==="function"?radarRegen(jetzt):null;}catch{r=null;}
+  let r;try{r=typeof radarRegen==="function"?radarRegen(jetzt):null;}catch{r=null;}
   if(r&&r.jetzt)return null;
   if(r&&r.beginn)return {t:Math.max(r.beginn,jetzt),staerke:r.staerke,radar:true,schnee:schneeUm(r.beginn)};
   if(!wxRoh)return null;const {c,h}=wxRoh, iNow=wxStunde(), ende=berlinMs(dnPlus(bTag(jetzt),1),"00:00");

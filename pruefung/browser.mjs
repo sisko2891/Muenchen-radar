@@ -12,6 +12,7 @@ import { appText } from "./app.mjs";
 export const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const HERKUNFT = "https://sisko2891.github.io";          // die Seite läuft unter ihrer echten Adresse (CSP, Herkunft)
 export const BASIS = HERKUNFT + "/Muenchen-radar/";
+const PROGRAMMFEHLER = /Cannot (?:read|set|access|convert|destructure)|is not (?:a function|defined|iterable|a constructor)|constant variable|Invalid (?:time value|array length|count value)|call stack|Reduce of empty|argument must be|digits/;
 const ARTEN = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".css": "text/css",
   ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 const VON_PLATTE = /^(index\.html|js\/[\w.-]+|lib\/[\w./-]+|img\/[\w./-]+|fonts\/[\w./-]+)$/;   // data/ nie von der Platte: nur erfundene Daten
@@ -189,6 +190,8 @@ async function seiteOeffnen(b, { quellen = [], breite = 1180, hoehe = 820, uhr =
     } else if (m.method === "Runtime.consoleAPICalled") {
       const t = m.params.args.map(a => a.value ?? a.description ?? "").join(" ").slice(0, 300);
       meldungen.push(`${m.params.type}: ${t}`);
+      // Die Seite fängt Fehler je Kasten ab und warnt nur: Ein Programmfehler bleibt trotzdem einer (Netzfehler dagegen sind erlaubt)
+      if (m.params.type === "warning" && PROGRAMMFEHLER.test(t)) fehler.push("Abgefangener Fehler in der Seite: " + t);
     } else if (m.method === "Log.entryAdded") {
       const e = m.params.entry; meldungen.push(`${e.level}: ${e.text} ${e.url || ""}`.trim().slice(0, 300));
     }

@@ -33,7 +33,7 @@ def grat(g,pk,xa,xe,br=9):
     return x,cv2.GaussianBlur(y.astype(np.float32)[None],(0,0),.8)[0]
 def feld(b,gy,xa,kanal,mind):
     """Schneeanteil 0..1: über dem örtlichen Dunst (weiträumig kleinste Helligkeit), bezogen auf den hellsten Schnee der Zeile"""
-    v=kanal(b.astype(np.float32)/255); H,W=v.shape; Y=np.arange(H)[:,None]; m=(Y>gy[None]+1)&(Y<HZ-3); X=np.arange(W)
+    v=kanal(b.astype(np.float32)/255); H,W=v.shape; Y=np.arange(H)[:,None]; m=(Y>gy[None]+1)&(Y<HZ-3)
     f=v.copy()                                        # Himmel durch die Farbe knapp unter dem Grat ersetzen
     for x in range(W): k=int(gy[x])+4; f[:k,x]=np.median(v[k:k+10,x]) if x>=xa else v[:k,x]
     f[:, :xa]=f[:,xa:xa+1]; q=cv2.resize(G(f,1.5),None,fx=.25,fy=.25,interpolation=cv2.INTER_AREA); q=cv2.erode(q,np.ones((9,37),np.uint8),borderType=cv2.BORDER_REPLICATE); q=G(cv2.dilate(q,np.ones((5,21),np.uint8),borderType=cv2.BORDER_REPLICATE),9); lo=cv2.resize(q,(W,H),interpolation=cv2.INTER_CUBIC); d=v-lo; hi=np.zeros(H)
@@ -50,7 +50,7 @@ def bergfeld():
 # ---------- nahtlose Kachel ----------
 def nahtlos():
     """Bergfeld ohne Spiegelung wiederholbar machen: Naht dort, wo Grat und Zeichnung zusammenpassen → Feld, Grat, erste Spalte"""
-    t,g=bergfeld(); t,g=t.copy(),g.copy(); H,W=t.shape; Y=np.arange(H)[:,None].astype(np.float32); X=np.arange(W)
+    t,g=bergfeld(); t,g=t.copy(),g.copy(); H,W=t.shape; Y=np.arange(H)[:,None].astype(np.float32)
     # untere, dunstige Zone: Reste der Füllung (Kästchen) herausglätten
     lo=cv2.GaussianBlur(t,(0,0),34,sigmaY=7); m=st(np.broadcast_to(Y,t.shape),175,215)[...]; t=t*(1-m)+lo*m
     fein=G(t,1.3); sch=np.clip(1-np.abs(G(t,2.2)-.0)/.16,0,1)*st(np.broadcast_to(Y,t.shape),105,150)*.8; t=t*(1-sch)+fein*sch
@@ -67,7 +67,7 @@ def nahtlos():
             if best is None or f<best[0]: best=(f,c,b,dg.mean())
     _,c,b,_=best
     # Überblendung in der Breite 2N mit angepasstem Grat
-    P=c-b; k=np.arange(-N,N); w=st(k,-N*.62,N*.62); gz=g[c-N:c+N]*(1-w)+g[b-N:b+N]*w
+    k=np.arange(-N,N); w=st(k,-N*.62,N*.62); gz=g[c-N:c+N]*(1-w)+g[b-N:b+N]*w
     def schieb(T,x0,gn):     # Spalten so versetzen, dass der Grat bei gn liegt; nach unten auslaufend
         o=np.zeros((H,2*N),np.float32)
         for i in range(2*N): dd=(gn[i]-g[x0-N+i])*np.exp(-np.maximum(Y[:,0]-gn[i],0)/60.); o[:,i]=np.interp(Y[:,0]-dd,Y[:,0],T[:,x0-N+i])
@@ -80,7 +80,7 @@ def nahtlos():
     s=np.zeros(H,int); s[-1]=D[-1].argmin()
     for y in range(H-1,0,-1): s[y-1]=np.clip(s[y]+V[y,s[y]],0,2*N-1)
     w2=st(np.arange(2*N)[None]-s[:,None],-9,9); mitte=a1*(1-w2)+a2*w2
-    # Kachel: beginnt bei b, Länge P; Nahtbereich mittig auf c liegt am Ende/Anfang
+    # Kachel: beginnt bei b, Länge c−b; Nahtbereich mittig auf c liegt am Ende/Anfang
     T=t[:,b:c].copy(); gg=g[b:c].copy(); T[:,-N:]=mitte[:,:N]; gg[-N:]=gz[:N]; T[:,:N]=mitte[:,N:]; gg[:N]=gz[N:]; return T.astype(np.float32),gg.astype(np.float32),b
 # ---------- Farben je Himmel ----------
 SA=.17/.4; AH=130         # CSS-Punkte je Leinwandpunkt; Höhe der Ebene über dem Horizont

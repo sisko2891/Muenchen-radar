@@ -189,7 +189,7 @@ async function verbindung(p) {
     await s.zeit(sek * 1000 - 500); const vor = await zahl() - n; await s.zeit(1000); await s.ruhe(); abstand.push([sek, vor, await zahl() - n]);
   }
   p.eq("Abbruch: neuer Versuch nach 2, 5, 15, 60, dann alle 300 s – jedes Mal mit neuer Karte", [abstand, w.karten.length], [[2, 5, 15, 60, 300, 300].map(x => [x, 0, 1]), 7]);
-  await sage(s, w.sicht()); await s.js(() => __ws.at(-1).weg()); v = status(s); let n = await zahl(); await s.zeit(2500); await s.ruhe();
+  await sage(s, w.sicht()); await s.js(() => __ws.at(-1).weg()); let n = await zahl(); await s.zeit(2500); await s.ruhe();
   p.eq("… kam zwischendurch etwas an, geht es wieder bei 2 s los", await zahl() - n, 1);
   w.liveFehler = { status: 503, body: { error: "Passwortprüfung gerade nicht möglich" } }; await s.js(() => __ws.at(-1).weg()); v = status(s); n = await zahl(); await s.zeit(31e3);
   p.eq("ohne Verbindung (keine Karte zu bekommen): Abfrage wieder alle 5 s", [await zahl() - n, status(s) - v], [0, 6]);

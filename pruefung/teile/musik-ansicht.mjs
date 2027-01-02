@@ -148,6 +148,13 @@ async function raeumeTeil(p) {
   p.eq("Meldung während des Wischens: Anzeige folgt weiter dem Finger", [(await verlauf(s)).at(-1) === gehalten.at(-1), +gehalten.at(-1) > 20], [true, true]);
   await loslassen(s); await still(s); await s.zeit(6e3); await still(s);
   p.eq("… danach gilt wieder der Stand des Dienstes", (await raeume(s))[0], "Lautstärke 7");
+  // ein Finger, dessen Loslassen nie ankommt: Kurz gehört ihm die Fläche, nach 20 s (oder wenn es sie nicht mehr gibt) lässt sich wieder wischen
+  const liegt = q => s.js(q => { document.querySelector(q).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 77, clientX: 9, clientY: 9 })); return 1; }, q);
+  await liegt(P("P2")); const zweiter = await neu(() => wisch(s, P("P1"), 60)); await s.zeit(21e3); await still(s);
+  p.eq("Loslassen ging verloren: ein zweiter Finger wartet, nach 20 s geht das Wischen wieder", [zweiter, (await neu(() => wisch(s, P("P1"), 60))).length > 0, w.raeume[0].laut > 7], [[], true, true]);
+  await s.zeit(6e3); await liegt(P("P2")); await s.js(() => { const e = document.querySelector("#mu-raeume"); e._bau = ""; muRaeumeAlle(); });
+  p.eq("… ebenso, wenn die Räume inzwischen neu gezeichnet sind", (await neu(() => wisch(s, P("P1"), 40))).length > 0, true);
+  await s.zeit(21e3); await still(s);
   p.eq("keine ungültigen Befehle", w.abgelehnt, []);
   w.fest = true; w.raeume[0].laut = null; await sage(s, w.sicht());
   p.eq("feste Lautstärke: keine Fläche für alle, der Raum ohne Zahl; Wischen tut dort nichts", [await neu(() => wisch(s, P("P1"), 60)), (await raeume(s)).slice(0, 2)], [[], ["✓ Wohnzimmer", "✓ Küche 7"]]);

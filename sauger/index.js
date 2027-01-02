@@ -122,8 +122,6 @@ export class SaugerState extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.s = ctx.storage; this.env = env; this.kette = Promise.resolve();
-    // nur für die lokale Prüfung (.dev.vars): andere Roborock-Adresse, Verbindungen ohne TLS
-    this.test = env.TEST_KLARTEXT === "1";
   }
 
   // erreichbar nur über fetch() oben – das Passwort ist dort schon beim Licht-Dienst geprüft
@@ -176,10 +174,14 @@ export class SaugerState extends DurableObject {
   async gleicherZugang(z) { const akt = await this.s.get("zugang"); return akt && akt.seit === z.seit ? akt : null; }
 
   // ---------- Netz
-  erlaubt(u) {   // nur Roborock-Adressen (im lokalen Test auch der Nachbau auf diesem Rechner)
+  erlaubt(u) {   // nur Roborock-Adressen, immer verschlüsselt
     let x; try { x = new URL(u); } catch { return false; }
-    if (x.protocol === "https:" && /(^|\.)roborock\.com$/.test(x.hostname) && !x.username && !x.password) return true;
-    return this.test && x.protocol === "http:" && ["127.0.0.1", "localhost"].includes(x.hostname);
+    return x.protocol === "https:" && /(^|\.)roborock\.com$/.test(x.hostname) && !x.username && !x.password;
+  }
+  broker(rriot) {   // Zugang zum Broker – ebenso nur bei Roborock und nur über TLS
+    let mz; try { mz = R.mqttZugang(rriot); } catch { mz = null; }
+    if (!mz || !/(^|\.)roborock\.com$/.test(mz.host)) throw err("Broker-Adresse ungültig", 502);
+    return mz;
   }
   async web(u, opt = {}) {
     if (!this.erlaubt(u)) throw err("Roborock-Adresse ungültig", 502);
@@ -191,11 +193,10 @@ export class SaugerState extends DurableObject {
     return d;
   }
   async sitzung(z, fn) {
-    const mz = R.mqttZugang(z.rriot, { klartextErlaubt: this.test });
-    if (!this.test && !/(^|\.)roborock\.com$/.test(mz.host)) throw err("Broker-Adresse ungültig", 502);
+    const mz = this.broker(z.rriot);
     let sock, s;
     try {
-      sock = connect({ hostname: mz.host, port: mz.port }, { secureTransport: mz.tls ? "on" : "off" });
+      sock = connect({ hostname: mz.host, port: mz.port }, { secureTransport: "on" });
       const w = sock.writable.getWriter(), r = sock.readable.getReader();
       const leitung = { write: b => w.write(b), read: async () => { const x = await r.read(); return x.done ? null : x.value; }, close: () => sock.close() };
       s = new R.Sitzung(leitung, {
@@ -255,9 +256,8 @@ export class SaugerState extends DurableObject {
     return m;
   }
   async basisFinden(email) {
-    const liste = this.env.ROBOROCK_BASIS ? [this.env.ROBOROCK_BASIS] : KANDIDATEN;
     let erreicht = false;
-    for (const k of liste) {
+    for (const k of KANDIDATEN) {
       let d;
       try { d = await this.web(`${k}/api/v1/getUrlByEmail?${new URLSearchParams({ email, needtwostepauth: "false" })}`, { method: "POST" }); }
       catch { continue; }   // Region nicht erreichbar: die nächste
@@ -323,7 +323,7 @@ export class SaugerState extends DurableObject {
     if (!txt(u.token) || ![ri.u, ri.s, ri.h, ri.k, ri.r?.a, ri.r?.m].every(txt) || !this.erlaubt(ri.r.a)) throw err("Roborock-Antwort unvollständig", 502);
     // nur, was der Dienst braucht (kein Name, kein Bild, keine Konto-ID)
     const z = { token: u.token, rriot: { u: ri.u, s: ri.s, h: ri.h, k: ri.k, r: { a: ri.r.a.replace(/\/+$/, ""), m: ri.r.m } }, base: anm.base, clientid: anm.clientid };
-    R.mqttZugang(z.rriot, { klartextErlaubt: this.test });   // Broker-Adresse lesbar?
+    this.broker(z.rriot);   // Broker-Adresse brauchbar? (sonst schlüge danach jede Sitzung fehl)
     const g = await this.geraetFinden(z);
     // erst nach einer gerade laufenden Sitzung speichern (die schriebe sonst ihren alten Stand oder Zugang darüber)
     await this.inKette(async () => {
@@ -436,7 +436,7 @@ export class SaugerState extends DurableObject {
           if (l) schreiben.letzte = { t: now, ...l };
         }
       });
-    } catch (e) {
+    } catch {
       neu.ok = false;
     }
     if (!(await this.gleicherZugang(z))) return;   // inzwischen gelöscht oder neu angemeldet: nichts zurückschreiben

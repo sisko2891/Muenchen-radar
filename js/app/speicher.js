@@ -68,10 +68,12 @@ async function decryptPriv(enc,pin){
   const key=await c.deriveKey({name:"PBKDF2",salt:b64(enc.salt),iterations:enc.iter,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
   return JSON.parse(new TextDecoder().decode(await c.decrypt({name:"AES-GCM",iv:b64(enc.iv)},key,b64(enc.ct))));
 }
-// Ablage „privat“ nach dem Entschlüsseln in Form bringen: ein Objekt, eintraege nur als Liste von Einträgen mit Tag
-// (eine formfremde Ablage ließ die Seite sonst gesperrt stehen)
+// Ablage „privat“ nach dem Entschlüsseln in Form bringen: ein Objekt, eintraege nur als Liste von Einträgen mit lesbarem Tag
+// und lesbaren Uhrzeiten (oder ohne), Texte nur als Text (ein einziger formfremder Eintrag ließ die Seite sonst gesperrt oder leer stehen)
 function privForm(k){
   if(!k||typeof k!=="object"||Array.isArray(k))throw new Error("Ablage: unerwartetes Format");
-  return {...k,eintraege:(Array.isArray(k.eintraege)?k.eintraege:[]).filter(e=>e&&typeof e==="object"&&typeof e.d==="string")};
+  const tag=d=>typeof d==="string"&&/^\d{4}-\d\d-\d\d$/.test(d)&&!isNaN(new Date(d+"T12:00:00Z")), hm=x=>!x||typeof x==="string"&&/^\d?\d:\d\d$/.test(x);
+  const form=e=>{const n={...e};for(const f of ["name","bem","bemAlt"])if(n[f]!=null&&typeof n[f]!=="string")n[f]="";return n;};
+  return {...k,eintraege:(Array.isArray(k.eintraege)?k.eintraege:[]).filter(e=>e&&typeof e==="object"&&tag(e.d)&&hm(e.von)&&hm(e.bis)).map(form)};
 }
 const entPriv=async(enc,pin)=>privForm(await decryptPriv(enc,pin));

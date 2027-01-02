@@ -133,7 +133,7 @@ function dsKasten(l,jetzt){
   const box=$("#ds-l");if(!box)return;
   const nicht=l.filter(x=>x.s!=="gruen").length;
   setzT("#ds-sum",!dsQ?"":nicht?`${l.length-nicht} von ${l.length} aktuell`:`alle ${l.length} aktuell`);
-  const h=!dsQ?`<p class="ds-leer">${dsGelesen?"Datenstand der Quellen fehlt oder ist nicht lesbar.":"Lade …"}</p>`
+  const h=!dsQ?`<p class="ds-leer" role="listitem">${dsGelesen?"Datenstand der Quellen fehlt oder ist nicht lesbar.":"Lade …"}</p>`
     :[...l].sort((a,b)=>DS_STUFEN.indexOf(a.s)-DS_STUFEN.indexOf(b.s)||a.e.name.localeCompare(b.e.name,"de"))
       .map(({e,s})=>dsZeile(e.name.slice(0,80),s,dsAlter(e,jetzt),dsGrund(e)||(typeof e.hinweis==="string"?e.hinweis.slice(0,120):""))).join("");
   if(box._html!==h){box.innerHTML=h;box._html=h;}

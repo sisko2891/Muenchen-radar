@@ -69,9 +69,9 @@ eq("Push ohne 102", R.rpcAntwort(new TextEncoder().encode('{"dps":{"121":8},"t":
 // ---------- Zugang, Endpunkt, Kennung, Hawk
 const rriot = { u: "user123", s: "pass123", h: "unknown123", k: "qiCNieZa", r: { r: "US", a: "https://api-us.roborock.com", m: "ssl://mqtt-us.roborock.com:8883", l: "" } };
 const mz = R.mqttZugang(rriot);
-eq("MQTT-Benutzer/Passwort", [mz.benutzer, mz.passwort, mz.host, mz.port, mz.tls], ["19648f94", "234678ea854f199e", "mqtt-us.roborock.com", 8883, true]);
-await wirft("Broker ohne TLS abgelehnt", () => R.mqttZugang({ ...rriot, r: { m: "tcp://127.0.0.1:1883" } }));
-eq("Broker ohne TLS nur im Test", R.mqttZugang({ ...rriot, r: { m: "tcp://127.0.0.1:1883" } }, { klartextErlaubt: true }).tls, false);
+eq("MQTT-Benutzer/Passwort", mz, { host: "mqtt-us.roborock.com", port: 8883, benutzer: "19648f94", passwort: "234678ea854f199e" });
+for (const m of ["tcp://mqtt-us.roborock.com:1883", "ssl://mqtt-us.roborock.com", "ssl://a@b:1:2", "", null])
+  await wirft(`Broker abgelehnt (ohne TLS oder unlesbar): ${m}`, () => R.mqttZugang({ ...rriot, r: { m } }));
 eq("Themen", [R.themaHin(rriot, mz.benutzer, "D1"), R.themaZurueck(rriot, mz.benutzer, "D1")], ["rr/m/i/user123/19648f94/D1", "rr/m/o/user123/19648f94/D1"]);
 eq("Endpunkt aus k", R.endpunkt("qiCNieZa"), "87ItGWdb");
 eq("header_clientid", R.clientKennung("test@example.com", "abcdefghijklmnopqrstuv"), "G8h/2/Q+ep5wAxMMsu8TAg==");
@@ -93,7 +93,9 @@ function leitungsPaar() {
   });
   return [ende(a, b), ende(b, a)];
 }
-function geraet(leitung, { rc = 0, antworten = {}, stumm = false, verzoegert = {}, roh = {}, ohneFremd = false, still = [] }) {
+// antworten: je Befehl das Ergebnis (oder eine Funktion seiner Parameter), { fehler } für einen Gerätefehler; gehoert sammelt die
+// Befehle, abreissen: bei diesen Befehlen endet die Leitung ohne Antwort
+function geraet(leitung, { rc = 0, antworten = {}, stumm = false, verzoegert = {}, roh = {}, ohneFremd = false, still = [], gehoert = [], abreissen = [] }) {
   const leser = new R.PaketLeser(leitung), LKG = "0123456789abcdef";
   (async () => {
     for (;;) {
@@ -107,8 +109,10 @@ function geraet(leitung, { rc = 0, antworten = {}, stumm = false, verzoegert = {
       } else if (p.typ === 3 && !stumm) {
         const pub = R.publishLesen(p), f = R.rahmenLesen(pub.nutzlast, LKG);
         const innen = JSON.parse(JSON.parse(new TextDecoder().decode(f.nutzlast)).dps["101"]);
+        gehoert.push(innen.params.length === 0 ? innen.method : [innen.method, innen.params]);
+        if (abreissen.includes(innen.method)) { await leitung.close(); return; }
         if (still.includes(innen.method)) continue;   // Antwort geht verloren (QoS 0)
-        const a = antworten[innen.method] ?? ["ok"], t = 1700000001;
+        const a0 = antworten[innen.method], a = (typeof a0 === "function" ? a0(innen.params) : a0) ?? ["ok"], t = 1700000001;
         const body = innen.method in roh ? { id: innen.id, ...roh[innen.method] } : a && a.fehler ? { id: innen.id, error: a.fehler } : { id: innen.id, result: a };
         // erst eine fremde Antwort (andere id), dann die richtige – auf Wunsch verspätet (nach Ablauf der Frist)
         const senden = async () => {
@@ -316,7 +320,7 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`;
 register("data:text/javascript," + encodeURIComponent(HAKEN));
-const { SaugerState } = await import("./index.js");
+const { default: dienstNachAussen, SaugerState } = await import("./index.js");
 {
   const echtJetzt = Date.now, echtFetch = globalThis.fetch;
   let uhr = Date.parse("2026-12-08T09:00:00Z"), verbindungen = 0, brokerCode = 136;
@@ -407,6 +411,323 @@ const { SaugerState } = await import("./index.js");
     await wirft("Dienst: 6. Versuch → 429", () => d.loginAnmelden({ email: "test@example.com", code: "123456" }), e => e.code === 429);
     web.splice(0);
   } finally { Date.now = echtJetzt; globalThis.fetch = echtFetch; delete globalThis.__saugerVerbinde; }
+}
+
+// ---------- Dienst mit nachgebautem Roboter: Anmeldung, Status, Befehle, Automatik, Wege (alles erfunden, nichts geht ins Netz)
+{
+  const echtJetzt = Date.now, echtFetch = globalThis.fetch, echtWecker = globalThis.setTimeout;
+  const MIN = 60e3, H = 3600e3, TAG0 = Date.parse("2026-12-08T09:00:00Z");   // Dienstag, 10 Uhr in Aubing
+  let uhr = TAG0, robo = {}, leitungen = [], web = [], netz = {};
+  Date.now = () => uhr;
+  globalThis.setTimeout = (f, ms, ...a) => echtWecker(f, ms / 100, ...a);   // Wartezeiten (3 s vor einer Wiederholung, 10 s Frist) hundertmal schneller
+  globalThis.__saugerVerbinde = (ziel, art) => {
+    leitungen.push([ziel.hostname, ziel.port, art.secureTransport]);
+    if (robo.keineLeitung) throw new Error("keine Verbindung");
+    const [hier, dort] = leitungsPaar();
+    geraet(dort, robo);
+    return { writable: { getWriter: () => ({ write: b => hier.write(b) }) }, close: () => hier.close(),
+      readable: { getReader: () => ({ read: async () => { const value = await hier.read(); return value ? { done: false, value } : { done: true }; } }) } };
+  };
+  const EU = "https://euiot.roborock.com", API = "https://api-eu.roborock.com", SCHLUESSEL = "0123456789abcdef";
+  const ROBO = { duid: "TESTDUID01", productId: "p1", localKey: SCHLUESSEL, pv: "1.0", online: true };
+  const LISTE = { products: [{ id: "p1", model: "roborock.vacuum.a147" }], devices: [ROBO], rooms: [{ id: 101, name: "Zimmer A" }, { id: "102", name: "Zimmer B" }] };
+  const RR = { u: "user123", s: "pass123", h: "unknown123", k: "qiCNieZa", r: { r: "EU", a: API + "/", m: "ssl://mqtt-eu.roborock.com:8883", l: "" } };
+  const NETZ = () => ({
+    "/api/v1/getUrlByEmail": { code: 200, data: { url: EU, country: "DE", countrycode: "49" } },
+    "/api/v4/email/code/send": { code: 200 }, "/api/v3/key/sign": { code: 200, data: { k: "schluessel" } },
+    "/api/v3/app/agreement/latest": { code: 200, data: { majorVersion: 15, minorVersion: 2 } },
+    "/api/v4/auth/email/login/code": { code: 200, data: { token: "tok-erfunden", nickname: "Nicht Speichern", rruid: "konto-4711", rriot: RR } },
+    "/api/v1/getHomeDetail": { code: 200, data: { rrHomeId: 4711, name: "Nicht Speichern" } },
+    "/v3/user/homes/4711": { success: true, result: LISTE },
+  });
+  globalThis.fetch = async (u, opt = {}) => {
+    const x = new URL(String(u)), a = netz[x.pathname];
+    web.push({ host: x.hostname, pfad: x.pathname, frage: Object.fromEntries(x.searchParams), kopf: opt.headers || {}, koerper: opt.body ? Object.fromEntries(new URLSearchParams(opt.body)) : null, um: opt.redirect });
+    if (a === undefined) throw new TypeError("nicht erreichbar");
+    return new Response(typeof a === "string" ? a : JSON.stringify(a), { status: 200 });
+  };
+  const speicher = () => { const m = new Map(), k = v => (v === undefined ? v : structuredClone(v));
+    return { m, get: async x => k(m.get(x)), put: async (x, v) => { m.set(x, k(v)); }, delete: async x => { for (const y of [].concat(x)) m.delete(y); } }; };
+  const dienst = (werte = {}) => { const s = speicher(); for (const [x, v] of Object.entries(werte)) s.m.set(x, v); return { d: new SaugerState({ storage: s }, {}), s }; };
+  const zug = { token: "tok-erfunden", rriot: { ...RR, r: { a: API, m: RR.r.m } }, base: EU, clientid: "kennung", homeId: 4711, duid: ROBO.duid, localKey: SCHLUESSEL, model: "roborock.vacuum.a147", pv: "1.0", online: true, seit: 1, konto: "t…@e….com" };
+  const ruhe = { state: 8, battery: 100, charge_status: 1, in_cleaning: 0, error_code: 0, dock_error_status: 0, fan_power: 102, water_box_mode: 200, mop_mode: 300, map_status: 3 };
+  const faehrt = { ...ruhe, state: 18, charge_status: 0, in_cleaning: 3, battery: 88, clean_percent: 40, clean_time: 900, clean_area: 14250000 };
+  const gestern = t => Math.round(t / 1000);
+  // ein Roboter mit veränderlichem Zustand; letzte Reinigung vor 30 h
+  const roboter = (status = ruhe, mehr = {}) => { const r = { gehoert: [], status, antworten: {
+    get_status: () => [r.status], get_consumable: [{ main_brush_work_time: 540000, filter_work_time: 540000 }], get_room_mapping: [[16, "101"], [17, "102"]],
+    get_clean_summary: { records: [gestern(uhr - 31 * H)] }, get_clean_record: [[gestern(uhr - 31 * H), gestern(uhr - 30 * H), 3600, 40500000, 0, 1]] }, ...mehr };
+    return r; };
+  const namen = { t: TAG0, n: { 101: "Zimmer A", 102: "Zimmer B" } };
+  const neu = (r, werte = {}) => { robo = r; leitungen = []; web = []; netz = NETZ(); return dienst({ zugang: zug, namen, ...werte }); };
+  const MAIL = "test@example.com";
+  try {
+    // ---- Anmeldung
+    let { d, s } = dienst(); netz = NETZ();
+    eq("Anmeldung: ohne Zugang meldet /status „nicht eingerichtet“", await d.fetch(new Request("https://x/status")).then(async r => [r.status, await r.json()]),
+      [409, { error: "Saugroboter nicht eingerichtet", eingerichtet: false, codeOffen: false }]);
+    await wirft("Anmeldung: keine E-Mail-Adresse → 400", () => d.loginCode({ email: "kein-at" }), e => e.code === 400);
+    eq("Anmeldung: Code angefordert", await d.loginCode({ email: ` ${MAIL} ` }), { ok: true, gueltig: 900 });
+    eq("Anmeldung: Anfrage an die zuständige Region, Weiterleitungen nie gefolgt", web.map(x => [x.host, x.pfad, x.um]), [["euiot.roborock.com", "/api/v1/getUrlByEmail", "manual"], ["euiot.roborock.com", "/api/v4/email/code/send", "manual"]]);
+    eq("Anmeldung: Art der Code-Anfrage", web[1].koerper, { email: MAIL, type: "login", platform: "" });
+    eq("Anmeldung: Code offen", (await d.fetch(new Request("https://x/status")).then(r => r.json())).codeOffen, true);
+    await wirft("Anmeldung: Code ohne Ziffern → 400", () => d.loginAnmelden({ email: MAIL, code: "abc" }), e => e.code === 400);
+    web = []; uhr += MIN;
+    eq("Anmeldung: gelungen", await d.loginAnmelden({ email: MAIL, code: "738201" }), { ok: true, konto: "t…@e….com" });
+    eq("Anmeldung: Reihenfolge der Anfragen", web.map(x => x.pfad), ["/api/v3/key/sign", "/api/v3/app/agreement/latest", "/api/v4/auth/email/login/code", "/api/v1/getHomeDetail", "/v3/user/homes/4711"]);
+    eq("Anmeldung: Version der Nutzungsbedingungen", [web[2].koerper.majorVersion, web[2].koerper.minorVersion], ["15", "2"]);
+    eq("Anmeldung: Gerät und Raumnamen gespeichert", [s.m.get("zugang").duid, s.m.get("zugang").rriot.r, s.m.get("namen").n], ["TESTDUID01", { a: API, m: RR.r.m }, { 101: "Zimmer A", 102: "Zimmer B" }]);
+    eq("Anmeldung: weder E-Mail noch Name, Konto-ID oder Code im Speicher", /example\.com|Nicht Speichern|konto-4711|738201/.test(JSON.stringify([...s.m])), false);
+    eq("Anmeldung: der offene Code ist verbraucht", s.m.has("anm"), false);
+    // neu anmelden: derselbe Roboter behält Automatik und Plan, ein anderer beginnt leer
+    const offen = { base: EU, country: "DE", countrycode: "49", clientid: "x", bis: uhr + 10 * MIN, versuche: 0 };
+    const vorher = { zugang: zug, auto: { an: true }, plan: { t: uhr, fenster: [] }, verloren: { t: 1, grund: "abgelaufen" }, sperre: { bis: uhr + H, stufe: 1 } };
+    ({ d, s } = dienst({ ...vorher, anm: offen }));
+    await d.loginAnmelden({ email: MAIL, code: "1234" });
+    eq("neu anmelden: derselbe Roboter behält Automatik und Plan, Sperre und Hinweis sind weg", ["auto", "plan", "verloren", "sperre"].map(k => s.m.has(k)), [true, true, false, false]);
+    ({ d, s } = dienst({ ...vorher, zugang: { ...zug, duid: "ANDERER" }, anm: offen }));
+    await d.loginAnmelden({ email: MAIL, code: "1234" });
+    eq("neu anmelden: anderer Roboter beginnt ohne Automatik und Plan", ["auto", "plan"].map(k => s.m.has(k)), [false, false]);
+    // Antworten von Roborock auf die Code-Anfrage und die Anmeldung
+    for (const [code, soll] of [[2008, 400], [9002, 429], [3030, 400], [500, 502]]) {
+      ({ d, s } = dienst()); netz = { ...NETZ(), "/api/v4/email/code/send": { code } };
+      await wirft(`Code-Anfrage: Antwort ${code} → ${soll}`, () => d.loginCode({ email: MAIL }), e => e.code === soll);
+      eq(`Code-Anfrage: Antwort ${code} – kein offener Code`, s.m.has("anm"), false);
+    }
+    netz = {}; ({ d } = dienst());
+    await wirft("Code-Anfrage: keine Region erreichbar → 502", () => d.loginCode({ email: MAIL }), e => e.code === 502 && e.message === "Roborock nicht erreichbar");
+    netz = { ...NETZ(), "/api/v1/getUrlByEmail": { code: 200, data: { url: "https://euiot.roborock.com.example.net", country: "DE" } } };
+    web = []; ({ d } = dienst());
+    await wirft("Code-Anfrage: fremde Adresse als Region → 502", () => d.loginCode({ email: MAIL }), e => e.code === 502);
+    eq("Code-Anfrage: an die fremde Adresse geht nichts", web.map(x => x.host), ["euiot.roborock.com"]);
+    netz = NETZ(); ({ d } = dienst());
+    for (let i = 0; i < 3; i++) { await d.loginCode({ email: MAIL }); uhr += MIN; }
+    await wirft("Code-Anfrage: höchstens drei je Stunde", () => d.loginCode({ email: MAIL }), e => e.code === 429);
+    const anmelden = async (netzNeu, werte = {}) => { netz = { ...NETZ(), ...netzNeu }; const x = dienst({ anm: { ...offen, bis: uhr + 10 * MIN }, ...werte }); return [x, () => x.d.loginAnmelden({ email: MAIL, code: "1234" })]; };
+    const LOGIN = "/api/v4/auth/email/login/code", HAUS = "/v3/user/homes/4711", kontoOhne = rr => ({ code: 200, data: { token: "t", rriot: { ...RR, ...rr } } });
+    for (const [was, n, soll, text] of [
+      ["Code falsch", { [LOGIN]: { code: 2018 } }, 400, /^Code falsch$/], ["Nutzungsbedingungen offen", { [LOGIN]: { code: 3009 } }, 400, /Nutzungsbedingungen/],
+      ["Nutzungsbedingungen neu", { [LOGIN]: { code: 3006 } }, 400, /Nutzungsbedingungen/], ["Region unbekannt", { [LOGIN]: { code: 3039 } }, 400, /Region/],
+      ["abgelehnt", { [LOGIN]: { code: 1 } }, 502, /lehnt/], ["Signatur fehlt", { "/api/v3/key/sign": { code: 200, data: {} } }, 502, /gestört/],
+      ["Zugang unvollständig", { [LOGIN]: kontoOhne({ h: "" }) }, 502, /unvollständig/], ["API-Adresse fremd", { [LOGIN]: kontoOhne({ r: { a: "https://example.net", m: RR.r.m } }) }, 502, /unvollständig/],
+      ["API-Adresse ohne TLS", { [LOGIN]: kontoOhne({ r: { a: "http://api-eu.roborock.com", m: RR.r.m } }) }, 502, /unvollständig/],
+      ["Broker fremd", { [LOGIN]: kontoOhne({ r: { a: API, m: "ssl://mqtt.example.net:8883" } }) }, 502, /Broker/], ["Broker ohne TLS", { [LOGIN]: kontoOhne({ r: { a: API, m: "tcp://mqtt-eu.roborock.com:1883" } }) }, 502, /Broker/],
+      ["Antwort unlesbar", { [LOGIN]: "<html>" }, 502, /unverständlich/], ["kein Zuhause", { "/api/v1/getHomeDetail": { code: 200, data: {} } }, 400, /Zuhause/],
+      ["Anmeldung schon abgelaufen", { "/api/v1/getHomeDetail": { code: 2010 } }, 409, /abgelaufen/], ["Geräteliste gesperrt", { [HAUS]: { success: false } }, 502, /Geräteliste/],
+      ["kein Saugroboter", { [HAUS]: { success: true, result: { ...LISTE, products: [{ id: "p1", model: "roborock.wm.a102" }] } } }, 400, /Kein Saugroboter/],
+      ["anderes Protokoll", { [HAUS]: { success: true, result: { ...LISTE, devices: [{ ...ROBO, pv: "B01" }] } } }, 400, /Protokoll/],
+      ["Gerätedaten kaputt", { [HAUS]: { success: true, result: { ...LISTE, devices: [{ ...ROBO, duid: "../x" }] } } }, 502, /Gerätedaten/]]) {
+      const [x, los] = await anmelden(n);
+      await wirft(`Anmeldung: ${was} → ${soll}`, los, e => e.code === soll && text.test(e.message));
+      eq(`Anmeldung: ${was} – nichts gespeichert`, x.s.m.has("zugang"), false);
+    }
+    { // ohne Antwort zu den Nutzungsbedingungen: Ersatzwert; geteilter Roboter zählt auch; der Saros 10 geht vor
+      const [x, los] = await anmelden({ "/api/v3/app/agreement/latest": "kaputt", [HAUS]: { success: true, result: { products: [{ id: "a", model: "roborock.vacuum.s7" }, { id: "b", model: "roborock.vacuum.a147" }], devices: [{ ...ROBO, duid: "ERSTER", productId: "a" }], receivedDevices: [{ ...ROBO, duid: "GETEILT", productId: "b" }] } } });
+      web = []; await los();
+      eq("Anmeldung: Ersatz für die Version, geteilter Saros 10 gewählt, ohne Raumliste", [web.find(w => w.pfad === LOGIN).koerper.majorVersion, x.s.m.get("zugang").duid, x.s.m.get("namen").n], ["14", "GETEILT", {}]);
+      const [y, los2] = await anmelden({}, { anm: { ...offen, bis: uhr - 1 } });
+      await wirft("Anmeldung: Code abgelaufen → 410", los2, e => e.code === 410);
+      eq("Anmeldung: abgelaufener Code – kein Zugang", y.s.m.has("zugang"), false);
+    }
+
+    // ---- Status
+    uhr = TAG0;
+    let r = roboter(); ({ d, s } = neu(r));
+    let a = await d.status();
+    eq("Status: verschlüsselt zum Broker des Kontos", leitungen, [["mqtt-eu.roborock.com", 8883, "on"]]);
+    eq("Status: eine Sitzung für alles", r.gehoert, ["get_status", "get_consumable", "get_room_mapping", "get_clean_summary", ["get_clean_record", [gestern(uhr - 31 * H)]]]);
+    eq("Status: Antwort", [a.eingerichtet, a.erreichbar, a.online, a.zustand.art, a.zustand.text, a.akku, a.laedt, a.fehler, a.lauf], [true, true, true, "station", "in der Station", 100, false, null, null]);
+    eq("Status: Räume mit Namen, Verbrauchsteile, letzte Reinigung", [a.raeume, a.wartung.map(x => [x.name, x.prozent]), a.letzte],
+      [[{ id: 16, name: "Zimmer A" }, { id: 17, name: "Zimmer B" }], [["Hauptbürste", 50], ["Filter", 0]], { ende: uhr - 30 * H, dauer: 3600, flaeche: 40.5 }]);
+    await d.status(); uhr += 4 * MIN; await d.status();
+    eq("Status: in Ruhe 5 min aus dem Zwischenspeicher", leitungen.length, 1);
+    uhr += MIN; r.gehoert.length = 0; await Promise.all([d.status(), d.status(), d.status()]);
+    eq("Status: danach eine Sitzung für alle Fragenden, nur der Zustand", [leitungen.length, r.gehoert], [2, ["get_status"]]);
+    // Reinigung läuft: alle 50 s; ist sie fertig, wird die letzte Reinigung sofort neu gelesen und der Lauf vergessen
+    r.status = faehrt; await s.put("lauf", { seit: uhr - 20 * MIN, raeume: ["Zimmer A"], auto: false }); uhr += 5 * MIN;
+    a = await d.status();
+    eq("Status: läuft", [a.zustand.art, a.lauf], ["aktiv", { seit: uhr - 25 * MIN, raeume: ["Zimmer A"], auto: false, prozent: 40, dauer: 900, flaeche: 14.3 }]);
+    r.status = ruhe; r.antworten.get_clean_summary = { records: [gestern(uhr - 20 * MIN)] }; r.antworten.get_clean_record = [{ begin: gestern(uhr - 20 * MIN), end: gestern(uhr), duration: 1200, area: 15e6 }];
+    uhr += 51e3; r.gehoert.length = 0; a = await d.status();
+    eq("Status: fertig – letzte Reinigung gleich gelesen, Lauf vergessen", [r.gehoert.includes("get_clean_summary"), a.lauf, a.letzte.flaeche, s.m.has("lauf")], [true, null, 15, false]);
+    // Karte gewechselt: Raumliste neu; unbekannter Raum: Namen höchstens stündlich über die Web-API
+    r.status = { ...ruhe, map_status: 7 }; r.antworten.get_room_mapping = [[16, "101"], [18, "103"]]; uhr += 61 * MIN; web = [];
+    netz[HAUS] = { success: true, result: { ...LISTE, devices: [{ ...ROBO, online: false }], rooms: [...LISTE.rooms, { id: 103, name: "Zimmer C" }] } };
+    await d.status(); a = await d.status();
+    eq("Status: andere Karte – neue Räume samt Namen, Netzstand des Geräts", [a.raeume, a.online, web.map(x => x.pfad)], [[{ id: 16, name: "Zimmer A" }, { id: 18, name: "Zimmer C" }], false, ["/api/v1/getHomeDetail", HAUS]]);
+    // Anmeldung abgelaufen (2010): Hinweis bleibt, Namen und Status gehen weiter
+    netz["/api/v1/getHomeDetail"] = { code: 2010 }; uhr += 25 * H; await d.status(); a = await d.status();
+    eq("Status: Anmeldung abgelaufen → „neu anmelden“, Räume behalten ihre Namen", [a.verloren, a.erreichbar, a.raeume[1].name, (await d.check()).verloren], [true, true, "Zimmer C", true]);
+    netz = NETZ(); uhr += 61 * MIN; await d.status(); a = await d.status();
+    eq("Status: Token wieder gültig → Hinweis weg", [a.verloren, (await d.check()).verloren], [false, false]);
+    // Roboter antwortet nicht: letzter Stand bleibt, „nicht erreichbar“, danach Pause
+    r.still = ["get_status"]; uhr += 6 * MIN; leitungen = []; a = await d.status();
+    eq("Status: keine Antwort → letzter Stand, nicht erreichbar", [a.erreichbar, a.akku, s.m.get("fehlschlag").n, leitungen.length], [false, 100, 1, 1]);
+    uhr += 55e3; await d.status();
+    eq("Status: in der Wartezeit keine neue Sitzung", leitungen.length, 1);
+    r.still = []; uhr += MIN; a = await d.status();
+    eq("Status: danach wieder da", [a.erreichbar, s.m.has("fehlschlag")], [true, false]);
+    r = roboter({ ...ruhe, state: 12, error_code: 8 }); ({ d, s } = neu(r)); a = await d.status();
+    eq("Status: Fehler am Roboter", [a.zustand.art, a.fehler.text], ["fehler", "Roboter steckt fest"]);
+    r = roboter(ruhe, { antworten: { get_status: ["unlesbar"] } }); ({ d, s } = neu(r));
+    await wirft("Status: unlesbarer Zustand und kein früherer → 502", () => d.status(), e => e.code === 502);
+    r = roboter(ruhe, { abreissen: ["get_consumable"] }); ({ d, s } = neu(r)); a = await d.status();
+    eq("Status: Leitung reißt nach dem Zustand ab → Zustand gilt, der Rest fehlt", [a.erreichbar, a.wartung, a.raeume, a.letzte], [true, [], [], null]);
+    r = roboter(); r.antworten.get_consumable = { fehler: { code: -10007 } }; r.antworten.get_clean_summary = { records: [] }; ({ d, s } = neu(r)); a = await d.status();
+    eq("Status: ein Gerätefehler verdirbt den Rest nicht; noch nie gereinigt", [a.wartung, a.raeume.length, a.letzte], [[], 2, null]);
+    // ein gespeicherter Zugang mit fremden Adressen (dürfte es nicht geben): weder Token noch Befehl verlassen den Dienst
+    r = roboter(); ({ d, s } = neu(r)); web = []; leitungen = [];
+    await wirft("fremde Web-Adresse im Zugang → nichts geht hinaus", () => d.homeId({ ...zug, base: "https://euiot.roborock.com.example.net" }), e => e.code === 502);
+    await wirft("fremder Broker im Zugang → keine Verbindung", () => d.sitzung({ ...zug, rriot: { ...RR, r: { a: API, m: "ssl://mqtt.example.net:8883" } } }, async () => {}), e => e.code === 502);
+    eq("fremde Adressen: niemand gefragt", [web.length, leitungen.length], [0, 0]);
+    // dreimal vom Broker abgelehnt: neu anmelden anbieten; die Sperre ist in der Antwort sichtbar
+    r = roboter(); ({ d, s } = neu(r)); await d.status(); r.rc = 135;
+    for (let i = 0; i < 3; i++) { uhr += 7 * H; await d.status(); }
+    a = await d.status();
+    eq("Status: dreimal abgelehnt → Sperre und „neu anmelden“", [a.gesperrtBis > uhr, a.verloren, s.m.get("verloren").grund, s.m.get("kontakt").n135], [true, true, "abgelehnt", 3]);
+    await wirft("Befehl während der Sperre → 503", () => d.befehl("start", {}), e => e.code === 503);
+
+    // ---- Befehle
+    uhr = TAG0;
+    const befehl = async (art, b, st, mehr, werte) => { r = roboter(st, mehr); ({ d, s } = neu(r, { raeume: { t: uhr, karte: 0, map: [[16, "101"], [17, "102"]] }, ...werte })); const e = await d.befehl(art, b || {}).then(x => x, f => [f.code, f.message]); return [e, r.gehoert]; };
+    eq("Befehl: ganze Wohnung", await befehl("start"), [{ ok: true }, ["app_start"]]);
+    eq("Befehl: gemerkter Lauf", s.m.get("lauf"), { seit: uhr, raeume: [], auto: false });
+    eq("Befehl: mit Modus und Leistung", await befehl("start", { modus: "beides", leistung: "turbo" }), [{ ok: true }, [["set_clean_motor_mode", [{ fan_power: 103, water_box_mode: 202, mop_mode: 300 }]], "app_start"]]);
+    eq("Befehl: Räume (doppelt genannt nur einmal)", await befehl("raeume", { ids: [17, 16, 17], modus: "saugen" }), [{ ok: true }, [["set_clean_motor_mode", [{ fan_power: 102, water_box_mode: 200, mop_mode: 300 }]], ["app_segment_clean", [{ segments: [17, 16], repeat: 1 }]]]]);
+    eq("Befehl: gemerkte Räume", s.m.get("lauf").raeume, ["Zimmer B", "Zimmer A"]);
+    for (const [was, art, b, soll] of [["Leistung ohne Modus", "start", { leistung: "max" }, 400], ["unbekannter Modus", "start", { modus: "x" }, 400], ["keine Räume", "raeume", {}, 400], ["leere Räume", "raeume", { ids: [] }, 400],
+      ["Räume als Text", "raeume", { ids: ["16"] }, 400], ["fremder Raum", "raeume", { ids: [99] }, 400], ["unbekanntes Teil", "wartung", { teil: "x" }, 400]]) {
+      const [e, g] = await befehl(art, b);
+      eq(`Befehl: ${was} → ${soll}, nichts an den Roboter`, [e[0], g, leitungen.length], [soll, [], 0]);
+    }
+    eq("Befehl: Pause", await befehl("pause", {}, faehrt), [{ ok: true }, ["app_pause"]]);
+    for (const [n, m] of [[1, "app_start"], [2, "resume_zoned_clean"], [3, "resume_segment_clean"]])
+      eq(`Befehl: Weiter bei Auftrag ${n}`, await befehl("weiter", {}, { ...faehrt, state: 10, in_cleaning: n }), [{ ok: true }, ["get_status", m]]);
+    eq("Befehl: Weiter auf dem Rückweg", await befehl("weiter", {}, { ...faehrt, state: 10, in_returning: 1 }), [{ ok: true }, ["get_status", "app_charge"]]);
+    eq("Befehl: Weiter ohne Auftrag → 400", (await befehl("weiter"))[0], [400, "Keine unterbrochene Reinigung"]);
+    let n10003 = 0;
+    eq("Befehl: zur Station – „gesperrt“ nach einer Pause wird wiederholt", await befehl("station", {}, faehrt, { antworten: { app_charge: () => (++n10003 < 3 ? { fehler: { code: -10003 } } : ["ok"]) } }), [{ ok: true }, ["app_charge", "app_charge", "app_charge"]]);
+    eq("Befehl: zur Station – bleibt „gesperrt“ → 422", (await befehl("station", {}, faehrt, { antworten: { app_charge: { fehler: { code: -10003 } } } }))[0], [422, "Der Roboter lehnt die Rückfahrt ab"]);
+    eq("Befehl: zur Station – Leitung reißt ab → 502", (await befehl("station", {}, faehrt, { abreissen: ["app_charge"] }))[0], [502, "Saugroboter nicht erreichbar"]);
+    eq("Befehl: Teil getauscht", await befehl("wartung", { teil: "filter_work_time" }, ruhe, { antworten: { get_consumable: [{ filter_work_time: 0 }] } }), [{ ok: true }, [["reset_consumable", ["filter_work_time"]], "get_consumable"]]);
+    eq("Befehl: Teil getauscht – neuer Stand gemerkt", s.m.get("wartung").roh, [{ filter_work_time: 0 }]);
+    await befehl("wartung", { teil: "filter_work_time" }, ruhe, { antworten: { get_consumable: { fehler: { code: 1 } } } }, { wartung: { t: uhr, roh: [{ filter_work_time: 9 }] } });
+    eq("Befehl: Teil getauscht, neuer Stand nicht lesbar → alter verworfen", s.m.has("wartung"), false);
+    eq("Befehl: Fehler quittieren", await befehl("quittieren", {}, { ...ruhe, dock_error_status: 39 }), [{ ok: true }, ["get_status", ["resolve_error", { error_code: 39 }]]]);
+    eq("Befehl: nichts zu quittieren → 422", (await befehl("quittieren"))[0][0], 422);
+    eq("Befehl: beschäftigt, nicht unterstützt, abgelehnt → 422", [(await befehl("start", {}, ruhe, { antworten: { app_start: { fehler: { code: -10003 } } } }))[0], (await befehl("pause", {}, ruhe, { antworten: { app_pause: "unknown_method" } }))[0], (await befehl("pause", {}, ruhe, { antworten: { app_pause: { fehler: { code: -1 } } } }))[0]],
+      [[422, "Roboter gerade beschäftigt – gleich noch einmal"], [422, "Vom Roboter nicht unterstützt"], [422, "Der Roboter lehnt den Befehl ab"]]);
+    eq("Befehl: abgelehnt zählt nicht als Fehlschlag der Verbindung", s.m.has("fehlschlag"), false);
+    eq("Befehl: keine Verbindung → 502, danach wartet der Abruf", [(await befehl("start", {}, ruhe, { keineLeitung: true }))[0], s.m.get("fehlschlag").n, s.m.has("lauf")], [[502, "Saugroboter nicht erreichbar"], 1, false]);
+    { // nach einem Befehl ist der Stand sofort neu zu lesen, danach alle 10 s
+      r = roboter(); ({ d, s } = neu(r)); await d.status(); await d.befehl("start", {}); r.status = faehrt; leitungen = [];
+      eq("nach einem Befehl: gleich neu gelesen", [(await d.status()).zustand.art, leitungen.length], ["aktiv", 1]);
+      uhr += 9e3; await d.status(); uhr += 2e3; await d.status();
+      eq("nach einem Befehl: danach alle 10 s", leitungen.length, 2);
+    }
+    { // „Zugang löschen“ während ein Befehl läuft: danach bleibt nichts zurück
+      let ab; r = roboter(); ({ d, s } = neu(r)); await d.status();
+      r.antworten.app_start = () => { ab = d.abmelden(); return ["ok"]; };
+      await d.befehl("start", {}); await ab;
+      eq("„Zugang löschen“ wartet auf den laufenden Befehl, danach bleibt nichts", [...s.m.keys()], []);
+      await wirft("nach „Zugang löschen“: kein Status", () => d.status(), e => e.code === 409);
+    }
+
+    // ---- Automatik
+    const fenster = { von: TAG0 - H, bis: TAG0 + 5 * H }, an = { an: true, ab: "09:00", raeume: [], nurNachTag: true };   // beide weg von 9 bis 15 Uhr
+    const auto = (st = ruhe, mehr = {}, werte = {}) => { uhr = TAG0; r = roboter(st, mehr); return ({ d, s } = neu(r, { auto: an, plan: { t: TAG0 - H, fenster: [fenster] }, raeume: { t: uhr, karte: 0, map: [[16, "101"], [17, "102"]] }, ...werte })); };
+    auto(); await d.takt();
+    eq("Automatik: startet die ganze Wohnung", [r.gehoert.at(-1), s.m.get("autoLauf"), s.m.get("lauf").auto], ["app_start", { tag: "2026-12-08", von: fenster.von, bis: fenster.bis, t: TAG0 }, true]);
+    uhr += 10 * MIN; r.status = faehrt; r.gehoert.length = 0; await d.takt();
+    eq("Automatik: am selben Tag kein zweiter Start, im Fenster keine Rückfahrt", r.gehoert, []);
+    eq("Automatik: Status nennt den Lauf", [(a = await d.status()).automatik.laeuft, a.lauf.auto], [true, true]);
+    uhr = fenster.bis; r.gehoert.length = 0; r.antworten.get_clean_summary = { records: [] }; await d.takt();
+    eq("Automatik: Fenster vorbei → zur Station", r.gehoert, ["get_status", "get_clean_summary", "app_charge"]);
+    r.status = { ...faehrt, state: 6 }; uhr += 5 * MIN; r.gehoert.length = 0; await d.takt();
+    eq("Automatik: auf dem Rückweg nur nachsehen", [r.gehoert, s.m.get("autoLauf").zurueck], [["get_status"], undefined]);
+    r.status = ruhe; uhr += 5 * MIN; await d.takt();
+    eq("Automatik: in der Station → fertig", s.m.get("autoLauf").zurueck, uhr);
+    auto(ruhe, {}, { auto: { ...an, raeume: [17, 99] } }); await d.takt();
+    eq("Automatik: nur die gewählten Räume (gelöschte fallen weg)", [r.gehoert.at(-1), s.m.get("lauf").raeume], [["app_segment_clean", [{ segments: [17], repeat: 1 }]], ["Zimmer B"]]);
+    for (const [was, st, mehr, werte, grund] of [
+      ["Räume gibt es nicht mehr", ruhe, {}, { auto: { ...an, raeume: [99] } }, "gewählte Räume unbekannt"], ["Akku schwach", { ...ruhe, battery: 20 }, {}, {}, "Akku unter 30 %"],
+      ["Fehler an der Station", { ...ruhe, dock_error_status: 39 }, {}, {}, "Fehler an der Station"], ["Roboter lehnt ab", ruhe, { lehnt: { fehler: { code: -1 } } }, {}, "Roboter lehnt ab"],
+      ["keine Verbindung", ruhe, { keineLeitung: true }, {}, "nicht erreichbar"], ["in der Wartezeit", ruhe, {}, { fehlschlag: { n: 1, bis: TAG0 + MIN } }, "nicht erreichbar"]]) {
+      auto(st, mehr, werte); if (mehr.lehnt) r.antworten.app_start = mehr.lehnt; await d.takt();
+      eq(`Automatik: ${was} → kein Lauf, Grund gemerkt`, [s.m.get("versuch")?.grund, s.m.has("autoLauf"), s.m.has("lauf")], [grund, false, false]);
+      r.gehoert.length = 0; uhr += 5 * MIN; await d.takt();
+      eq(`Automatik: ${was} – nächster Versuch frühestens nach 15 min`, r.gehoert, []);
+    }
+    auto(); r.antworten.get_clean_record = [[gestern(TAG0 - 11 * H), gestern(TAG0 - 10 * H), 3600, 4e7, 0, 1]]; await d.takt();
+    eq("Automatik: gestern Abend schon gereinigt → kein Start, kein Fehlversuch, Start rückt nach hinten", [r.gehoert.includes("app_start"), s.m.has("versuch"), s.m.get("letzte").ende], [false, false, TAG0 - 10 * H]);
+    for (const [was, werte] of [["ausgeschaltet", { auto: { ...an, an: false } }], ["Besuch", { besuch: { x: { an: true, t: TAG0 } } }], ["ohne Plan", { plan: null }], ["ausgelassen", { aus: [fenster.von] }]]) {
+      auto(ruhe, {}, werte); await d.takt(); eq(`Automatik: ${was} → kein Kontakt zum Roboter`, leitungen.length, 0);
+    }
+    // Antwort auf den Start geht verloren: Der Roboter reinigt womöglich – Lauf bleibt vorgemerkt und wird später heimgeschickt
+    auto(ruhe, { abreissen: ["app_start"] }); await d.takt();
+    eq("Automatik: Antwort auf den Start verloren → als eigener Lauf gemerkt", [s.m.get("autoLauf").unsicher, s.m.get("lauf").auto], [true, true]);
+    r.abreissen = []; r.status = faehrt; uhr += 5 * MIN; r.gehoert.length = 0;
+    eq("„Wir sind da“: schickt ihn trotz Wartezeit zur Station", [await d.planEnde(), r.gehoert.at(-1)], [{ ok: true, station: true }, "app_charge"]);
+    eq("„Wir sind da“: Fenster ausgelassen und aus dem Plan", [s.m.get("aus"), s.m.get("plan").fenster], [[fenster.von], []]);
+    // „Wir sind da“, aber die laufende Reinigung ist eine andere (per App gestartet): in Ruhe lassen
+    auto(faehrt, {}, { autoLauf: { tag: "2026-12-08", von: fenster.von, bis: fenster.bis, t: TAG0 - 3 * H }, lauf: { seit: TAG0 - 3 * H, raeume: [], auto: true } });
+    r.antworten.get_clean_record = [[gestern(TAG0 - 3 * H), gestern(TAG0 - 2 * H), 3600, 4e7, 0, 1]];
+    eq("„Wir sind da“: fremde Reinigung läuft weiter", [(await d.planEnde()).station, r.gehoert.includes("app_charge"), !!s.m.get("autoLauf").zurueck, s.m.has("lauf")], [false, false, true, false]);
+    // nach Fensterende offline: weiter versuchen, nach 3 h aufgeben
+    auto({ ...ruhe, state: 101 }, {}, { autoLauf: { tag: "2026-12-08", von: fenster.von, bis: fenster.bis, t: TAG0 } });
+    uhr = fenster.bis + 5 * MIN; await d.takt(); const offenNoch = s.m.get("autoLauf").zurueck; uhr = fenster.bis + 3 * H + MIN; leitungen = []; await d.takt();
+    eq("Automatik: nach Fensterende offline – weiter versuchen, nach 3 h aufgeben", [offenNoch, s.m.get("autoLauf").zurueck, leitungen.length], [undefined, uhr, 0]);
+    // von Hand gestartet, während ein Lauf der Automatik offen ist: nicht mehr ihre Sache; „zur Station“ beendet ihn
+    auto(ruhe, {}, { autoLauf: { tag: "2026-12-08", von: fenster.von, bis: fenster.bis, t: TAG0 } });
+    await d.befehl("start", {}); eq("von Hand gestartet: Automatik nicht mehr zuständig", s.m.get("autoLauf").fertig, true);
+    auto(faehrt, {}, { autoLauf: { tag: "2026-12-08", von: fenster.von, bis: fenster.bis, t: TAG0 } });
+    await d.befehl("station", {}); eq("von Hand zur Station: Lauf der Automatik beendet", s.m.get("autoLauf").zurueck, uhr);
+    // Fertig, während die Seite abfragt: Lauf der Automatik gilt als erledigt
+    auto(ruhe, {}, { autoLauf: { tag: "2026-12-08", von: fenster.von, bis: fenster.bis, t: TAG0 - H }, lauf: { seit: TAG0 - H, raeume: [], auto: true } });
+    await d.status(); eq("Lauf der Automatik in der Station beendet", [s.m.has("lauf"), s.m.get("autoLauf").fertig], [false, true]);
+
+    // ---- Wege von außen: Passwort beim Licht-Dienst, Grenzen, Verfahren
+    auto();
+    let licht = { status: 200, body: { ok: true } }, gefragt = [];
+    const env = { LICHT: { idFromName: n => n, get: () => ({ fetch: async (u, o) => { gefragt.push([u, Object.fromEntries(o.headers)]); if (!licht) throw new Error("weg"); return new Response(JSON.stringify(licht.body), { status: licht.status }); } }) }, SAUGER: { idFromName: n => n, get: () => d } };
+    const ruf = async (pfad, { m = "GET", pass = "richtig", k, kopf = {} } = {}) => { const x = await dienstNachAussen.fetch(new Request("https://dienst.example" + pfad, { method: m, headers: { ...(pass ? { "X-Castle-Pass": pass } : {}), ...kopf }, ...(k !== undefined ? { body: typeof k === "string" ? k : JSON.stringify(k) } : {}) }), env); return [x.status, x.status === 204 ? null : await x.json(), x.headers]; };
+    const GER = "ab".repeat(16);
+    licht = { status: 401, body: { error: "Passwort falsch", rest: 4 } };
+    eq("Wege: falsches Passwort → 401 mit Restversuchen", (await ruf("/status")).slice(0, 2), [401, { error: "Passwort falsch", rest: 4 }]);
+    licht = { status: 429, body: { bis: 5 } }; eq("Wege: gesperrt → 429 mit Ende", (await ruf("/status")).slice(0, 2), [429, { error: "gesperrt", bis: 5 }]);
+    licht = { status: 500, body: {} }; eq("Wege: Licht-Dienst gestört → 503", (await ruf("/status"))[0], 503);
+    licht = null; eq("Wege: Licht-Dienst nicht erreichbar → 503", (await ruf("/status"))[0], 503);
+    gefragt = []; eq("Wege: ohne Passwort → 401, niemand gefragt", [(await ruf("/status", { pass: "" }))[0], gefragt.length, leitungen.length], [401, 0, 0]);
+    licht = { status: 200, body: { ok: true } };
+    eq("Wege: Prüfweg", (await ruf("/check", { kopf: { "X-Castle-Geraet": GER, "CF-Connecting-IP": "192.0.2.7" } })).slice(0, 2), [200, { ok: true, eingerichtet: true, verloren: false, kontakt: null }]);
+    eq("Wege: an den Licht-Dienst gehen nur Passwort, Gerätekennung und Adresse", gefragt, [["https://licht.intern/check", { "cf-connecting-ip": "192.0.2.7", "x-castle-geraet": GER, "x-castle-pass": "richtig" }]]);
+    await ruf("/check"); eq("Wege: dasselbe Passwort gilt 5 min ohne Rückfrage", gefragt.length, 1);
+    await ruf("/check", { pass: "anderes" }); eq("Wege: ein anderes wird immer geprüft", gefragt.length, 2);
+    uhr += 6 * MIN; await ruf("/check"); eq("Wege: nach 5 min neue Rückfrage", gefragt.length, 3);
+    licht = { status: 401, body: {} }; uhr += 6 * MIN;
+    eq("Wege: nach einem Passwortwechsel gilt das alte nicht weiter", [(await ruf("/check"))[0], (await ruf("/check"))[0]], [401, 401]);
+    licht = { status: 200, body: { ok: true } };
+    const vor = await ruf("/start", { m: "OPTIONS", pass: "", kopf: { Origin: "https://fremd.example" } });
+    eq("Wege: Vorabfrage einer fremden Seite bekommt nur die eigene Adresse", [vor[0], vor[2].get("Access-Control-Allow-Origin")], [204, "https://sisko2891.github.io"]);
+    for (const p of ["/start", "/raeume", "/pause", "/weiter", "/station", "/wartung", "/quittieren", "/automatik", "/plan", "/plan/ende", "/besuch", "/login/code", "/login/anmelden", "/abmelden"])
+      eq(`Wege: ${p} nur per POST`, (await ruf(p))[0], 405);
+    eq("Wege: davon ging nichts an den Roboter und nichts ist gelöscht", [r.gehoert, s.m.has("zugang")], [[], true]);
+    eq("Wege: unbekannter Weg → 404", (await ruf("/alles"))[0], 404);
+    eq("Wege: zu großer Körper → 413 (mit und ohne Längenangabe)", [(await ruf("/plan", { m: "POST", k: "x".repeat(4097), kopf: { "Content-Length": "4097" } }))[0], (await ruf("/plan", { m: "POST", k: "x".repeat(4097) }))[0]], [413, 413]);
+    eq("Wege: unlesbarer Plan → 400, unlesbare Einstellung → 400", [(await ruf("/plan", { m: "POST", k: "{" }))[0], (await ruf("/automatik", { m: "POST", k: "[1]" }))[0]], [400, 400]);
+    eq("Wege: Automatik", (await ruf("/automatik", { m: "POST", k: { an: false, ab: "10:15" } })).slice(0, 2), [200, { ok: true, automatik: { an: false, ab: "10:15", raeume: [], nurNachTag: true } }]);
+    eq("Wege: Plan", (await ruf("/plan", { m: "POST", k: { v: 1, fenster: [] } })).slice(0, 2), [200, { ok: true, fenster: [] }]);
+    eq("Wege: Besuch je Gerät", [(await ruf("/besuch", { m: "POST", k: { an: true }, kopf: { "X-Castle-Geraet": GER } }))[0], s.m.get("besuch")[GER].an], [200, true]);
+    eq("Wege: Status meldet und merkt den Besuch", [(await ruf("/status?besuch=0", { kopf: { "X-Castle-Geraet": GER } }))[1].eingerichtet, s.m.get("besuch")[GER].an], [true, false]);
+    eq("Wege: alle Befehle kommen an", await (async () => { const g = []; for (const [p, k, st] of [["/start", {}, ruhe], ["/raeume", { ids: [16] }, ruhe], ["/pause", {}, faehrt], ["/weiter", {}, { ...faehrt, state: 10 }], ["/station", {}, faehrt], ["/wartung", { teil: "filter_work_time" }, ruhe], ["/quittieren", {}, { ...ruhe, error_code: 8 }]]) { r.status = st; r.gehoert.length = 0; const x = await ruf(p, { m: "POST", k }); g.push([x[0], [].concat(r.gehoert.filter(y => y !== "get_status")[0])[0]]); } return g; })(),
+      [[200, "app_start"], [200, "app_segment_clean"], [200, "app_pause"], [200, "resume_segment_clean"], [200, "app_charge"], [200, "reset_consumable"], [200, "resolve_error"]]);
+    eq("Wege: „Wir sind da“, Code und Anmeldung", [(await ruf("/plan/ende", { m: "POST" }))[0], (await ruf("/login/code", { m: "POST", k: { email: "x" } }))[0], (await ruf("/login/anmelden", { m: "POST", k: { email: MAIL, code: "1" } }))[0]], [200, 400, 400]);
+    { const alt = s.get; s.get = async () => { throw new Error("Speicher: innere Einzelheit"); };
+      eq("Wege: Unerwartetes verrät keine Einzelheiten", (await ruf("/check")).slice(0, 2), [502, { error: "Saugroboter nicht erreichbar" }]); s.get = alt; }
+    eq("Wege: „Zugang löschen“", [(await ruf("/abmelden", { m: "POST" }))[0], (await ruf("/status"))[0]], [200, 409]);
+    { let wartet = null; auto(); await dienstNachAussen.scheduled({}, env, { waitUntil: p => { wartet = p; } }); await wartet;
+      eq("Zeitgeber: startet die Automatik", r.gehoert.at(-1), "app_start"); }
+  } finally { Date.now = echtJetzt; globalThis.fetch = echtFetch; globalThis.setTimeout = echtWecker; delete globalThis.__saugerVerbinde; }
 }
 
 console.log(`${ok} Prüfungen in Ordnung, ${fehl} fehlgeschlagen`);

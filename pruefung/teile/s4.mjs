@@ -246,9 +246,9 @@ function zaehlung(u, o = {}) {
     ausfall(g - 4 * STD, "g", { q: "db", z: "Grafing Bahnhof" }), ausfall(g - 5 * STD, "g"), { p: "kaputt", art: "g" }, ausfall(g, "x")];
   return { seit: "2026-11-26", stand: u - 4 * MIN, db: { ok: u - 4 * MIN, fehler: null, plan: u - STD, abruf: u - STD }, luecken: [],
     soll: { version: "20270111", quelle: "MVV", bis: "2027-02-01", geholt: u - STD, heute: true },
-    z: { 7: { n: 200, kurz: 4, v: { ...v, n: 200, aus: 2, ausSp: 0, ausVw: 0, ausFe: 0, bau: 0, zus: 0, og: 10, ogMin: 80, mg: 8, mgMin: 96, db: 0 }, vAb: "2027-01-07", h, top: [], ausfaelle: [] },
-      30: { n: 1000, kurz: 50, v, vAb: "2026-12-15", h, top: [["Reparatur an der Strecke", 30], ["Verspätung eines vorausfahrenden Zuges " + XSS, 12]], ausfaelle },
-      alle: { n: 1500, kurz: 60, v: { ...v, n: 1200 }, vAb: "2026-12-01", h, top: [["Reparatur an der Strecke", 41]], ausfaelle } },
+    z: { 7: { n: 200, kurz: 4, v: { ...v, n: 200, aus: 2, ausSp: 0, ausVw: 0, ausFe: 0, bau: 0, zus: 0, og: 10, ogMin: 80, mg: 8, mgMin: 96, db: 0 }, h, top: [], ausfaelle: [] },
+      30: { n: 1000, kurz: 50, v, h, top: [["Reparatur an der Strecke", 30], ["Verspätung eines vorausfahrenden Zuges " + XSS, 12]], ausfaelle },
+      alle: { n: 1500, kurz: 60, v: { ...v, n: 1500 }, h, top: [["Reparatur an der Strecke", 41]], ausfaelle } },
     wochen: [{ ab: "2026-12-28", n: 300, mit: 300, sp: 30, aus: 3 }, { ab: "2027-01-04", n: 320, mit: 320, sp: 64, aus: 16 }, { ab: "2027-01-11", n: 100, mit: 100, sp: 5, aus: 0 }], ...o };
 }
 async function statistik(p) {
@@ -288,7 +288,7 @@ async function statistik(p) {
   const info = await inhalt(s);
   p.eq("Statistik: „So wird gezählt“ nennt Grundlage (Soll-Fahrplan mit Stand), Regeln und die Besonderheiten des Zeitraums",
     [info.includes("Soll-Fahrplan des MVV (offene Fahrplandaten, CC BY 4.0, Stand 11.01.2027)"), info.includes("Pünktlich heißt unter 5 min."), info.includes("2 Fahrten zeigte die MVG zusätzlich"), info.includes("3 Fahrten entfielen wegen angekündigter Bauarbeiten"),
-      info.includes("Bei 20 Fahrten ohne Echtzeit der MVG stammt sie von der Deutschen Bahn."), info.includes("die Aufteilung beruht auf 1.200 der 1.500 Fahrten")], [true, true, true, true, true, true]);
+      info.includes("Bei 20 Fahrten ohne Echtzeit der MVG stammt sie von der Deutschen Bahn.")], [true, true, true, true, true]);
   await s.tippe("button[data-info]");
   p.eq("Statistik: „Zurück zur Statistik“ zeigt wieder die Zahlen", (await liste(s, ".s4-kz")).length, 2);
   // innerhalb einer Minute genügt der gemerkte Stand; danach holt das Öffnen der Seite neu – der Zähler fällt aus
@@ -303,7 +303,7 @@ async function statistik(p) {
 
   // Zähler steht (Stand älter als 30 min), ohne Soll-Fahrplan für heute, mit geschätzten Fahrten ohne Echtzeit
   const alt = zaehlung(u, { stand: u - 45 * MIN, soll: { version: "20270111", heute: false } });
-  alt.z[30] = { n: 100, kurz: 0, v: { n: 100, aus: 0, ausSp: 0, ausVw: 0, ausFe: 0, bau: 0, zus: 0, og: 5, ogMin: 50, mg: 5, mgMin: 50, oe: 10, db: 0 }, vAb: "2026-12-15", h: { n: 10, aus: 0, ausSp: 0, og: 1, ogMin: 10, mg: 1, mgMin: 10 }, top: [] };
+  alt.z[30] = { n: 100, kurz: 0, v: { n: 100, aus: 0, ausSp: 0, ausVw: 0, ausFe: 0, bau: 0, zus: 0, og: 5, ogMin: 50, mg: 5, mgMin: 50, oe: 10, db: 0 }, h: { n: 10, aus: 0, ausSp: 0, og: 1, ogMin: 10, mg: 1, mgMin: 10 }, top: [] };
   s = await p.seite({ hash: "s4", quellen: [...mvg(() => []), ADRESSE, [S4, alt]] });
   await s.warte(() => document.querySelector("#s4-inhalt .s4-kz"), { was: "Statistik gezeichnet" });
   p.eq("Statistik: Zählung steht seit 45 min – Hinweis mit Zeitpunkt; ohne Soll für heute „gezählt“; Schätzung mit ≈", [await txt(s, ".s4-f"), await txt(s, ".s4-anz"), (await liste(s, ".s4-kz"))[0], await s.sichtbar(".s4-al")],

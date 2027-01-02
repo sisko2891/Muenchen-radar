@@ -208,7 +208,6 @@ export default async function (p) {
   // ---------- Nachtgrenzen (Vertrag Abschnitt 7): erst die Rechnung der Seite an den Grenzen, dann der Ablauf mit laufender Uhr
   {
     const B = VORLAGE.quellen.baeder.grenze, P = VORLAGE.quellen.pr.grenze;
-    const e = (g, erfolg) => ({ name: "Q", grenze: g, versuch: erfolg, erfolg, ok: true });
     const t = s => Date.parse(s);
     const faelle = [[B, "2027-01-12T22:08:00Z", "2027-01-13T06:30:00Z", "gruen"], [B, "2027-01-12T22:08:00Z", "2027-01-13T06:59:00Z", "gruen"], [B, "2027-01-12T22:08:00Z", "2027-01-13T07:05:00Z", "rot"],
       [B, "2027-07-12T21:00:00Z", "2027-07-13T05:59:00Z", "gruen"], [B, "2027-07-12T21:00:00Z", "2027-07-13T06:01:00Z", "rot"], [P, "2027-01-12T21:30:00Z", "2027-01-12T22:59:00Z", "gelb"],

@@ -2,7 +2,6 @@
 // Geprüft wird durch den Eingang des Dienstes (dienst.fetch) samt Speicher-Dienst LichtState: Speicher als Map, Uhr gestellt
 // (auch new Date()), Meldungen des Dienstes abgefangen. Jede Anfrage, die nicht an das nachgestellte Hue geht, zählt als Fehler.
 import dienst, { LichtState } from "./index.js";
-import { createHash } from "node:crypto";
 
 let ok = 0, fehl = 0;
 const melde = console.log.bind(console);
@@ -288,13 +287,6 @@ try {
     eq("… und gilt nur 7 Tage nach dem letzten richtigen Zugang", (await ruf(w2, "/check")).status, 429);
   }
   {
-    // Bestand einer früheren Fassung (Adressen im Klartext) wird beim ersten Laden umgeschlüsselt – Sperre und Freistellung bleiben
-    const w = welt(), marke = "pw:" + createHash("sha256").update(PASS).digest("hex").slice(0, 8);
-    w.s.m.set("rl", { ip: { "198.51.100.80": { n: 5, t: uhr - MIN } }, ok: { [marke + "|" + HEIM]: uhr - STD, "198.51.100.81": uhr - STD }, alle: { n: 30, t: uhr - MIN }, sperre: uhr + 30 * MIN });
-    eq("Altbestand: gesperrter Anschluss bleibt gesperrt", await sd(ruf(w, "/check", { ip: "198.51.100.80" })), [429, { error: "gesperrt", bis: uhr + 14 * MIN }]);
-    eq("Altbestand: das Zuhause bleibt trotz allgemeiner Sperre frei", (await ruf(w, "/check")).status, 200);
-    eq("Altbestand: Eintrag ohne Ablage fällt weg", (await ruf(w, "/check", { ip: "198.51.100.81" })).status, 429);
-    eq("Altbestand: danach keine Adresse mehr im Speicher", /198\.51\.100\.|203\.0\.113\./.test(JSON.stringify([...w.s.m])), false);
     // die Liste der bekannten Adressen wächst nicht unbegrenzt
     const v = welt();
     for (let i = 0; i < 405; i++) { uhr += 1; await ruf(v, "/check", { ip: `10.1.${i >> 8}.${i & 255}` }); }

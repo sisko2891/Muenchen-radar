@@ -144,12 +144,12 @@ export function speicher(o = {}) {
 /* ---------- Nachgestellter Arbeitsweg-Dienst (Vertrag: weg/index.js): nur Fahrzeit, Stau und Abfahrt – nie eine Adresse ---------- */
 export function wegDienst(o = {}) {
   const w = { pass: o.pass ?? WEG_PASS, jetzt: o.uhr ?? Date.UTC(2027, 0, 13, 9, 30), minuten: o.minuten ?? 28, stau: o.stau ?? 0, aus: false, stoer: null, fehl: 0, gesehen: [] };
-  const kopf = a => ({ "cache-control": "no-store", "access-control-allow-origin": "https://sisko2891.github.io", "access-control-allow-methods": "GET, OPTIONS",
-    "access-control-allow-headers": "X-Castle-Pass, X-Castle-Geraet", "access-control-max-age": "600", vary: "Origin" });
+  const kopf = { "cache-control": "no-store", "access-control-allow-origin": "https://sisko2891.github.io", "access-control-allow-methods": "GET, OPTIONS",
+    "access-control-allow-headers": "X-Castle-Pass, X-Castle-Geraet", "access-control-max-age": "600", vary: "Origin" };
   w.quelle = [new RegExp("^" + dienstAdresse("weg").replace(/[.]/g, "\\.") + "/"), a => {
     if (w.aus) return "aus";
-    if (a.methode === "OPTIONS") return { status: 204, text: "", kopf: kopf(a) };
-    const j = (status, json) => ({ status, json, kopf: kopf(a) });
+    if (a.methode === "OPTIONS") return { status: 204, text: "", kopf };
+    const j = (status, json) => ({ status, json, kopf });
     const pass = a.kopf["x-castle-pass"] || "";
     if (!pass) return j(401, { error: "Passwort fehlt" });
     if (w.fehl >= 5) return j(429, { error: "gesperrt", bis: w.jetzt + 15 * 60e3 });
@@ -374,7 +374,7 @@ export default async function (p) {
     await s.zu();
   }
   {
-    const U3 = Date.UTC(2027, 2, 27, 9, 30), h3 = berlinTag(U3);                                 // Samstag vor der Umstellung auf Sommerzeit, 10:30 Uhr
+    const U3 = Date.UTC(2027, 2, 27, 9, 30);                               // Samstag vor der Umstellung auf Sommerzeit, 10:30 Uhr
     const d = speicher({ uhr: U3, privat: dienste(U3, [[0, ...FRUEH], [1, ...NACHT], [2, ...FRUEH], [3, "O"]]) });
     const s = await p.seite({ hash: "dienst", uhr: U3, quellen: d.quellen, speicher: angemeldet() });
     await offen(s);
@@ -739,6 +739,12 @@ export default async function (p) {
       p.eq(`Unsinn (${name}): Meldung statt Diensten, nichts gemerkt`, [m.length > 5 && m.length < 80, await zeilen(s), l.privatPin ?? null, l["ablage:privat"] ?? "null", await sauber(s)], [true, [], null, "null", true]);
     }
     d.stoer = null;
+    // einzelne unbrauchbare Einträge (kaputter Tag, falsche Typen) fallen weg bzw. werden geputzt – der Rest der Woche steht trotzdem da
+    d.neu({ ...plan(U), eintraege: [null, 7, "x", { d: "2027-13-45", name: "Z1", von: "06:13", bis: "14:27" }, { d: T(0) + BOESE, name: "Z2" }, { d: 20270113, name: "Z3" },
+      { d: T(0), name: "Früh A", von: "06:13", bis: "14:27", bem: { a: 1 } }, { d: T(1), name: "Z4", von: 1342, bis: [] }, { d: T(2), name: 5, von: null, bis: null, bem: 9, bemAlt: {} }, { d: T(3), name: "O", von: null, bis: null }] });
+    await pinTippen(s, PIN); await offen(s, "unbrauchbare Einträge");
+    p.eq("unbrauchbare Einträge: der Rest steht da, nichts eingeschleust", [(await zeilen(s)).slice(0, 4), (await zeilen(s)).join(" ").match(/Z[1-4]|undefined|NaN|Invalid|null|object/), await sauber(s)],
+      [["Heute Mi 13.01. 06:13–14:27 Früh A Büro", "Fr 15.01. frei Büro", "Sa 16.01. frei"], null, true]);
     await s.zu();
   }
   {

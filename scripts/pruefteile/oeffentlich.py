@@ -593,13 +593,6 @@ def pruefe_baeder(p):
         p.eq("baeder main (6): Datenstand – Zählung „netz“, letzter Erfolg bleibt", (ds_stand("baeder")[:4], datenstand_eintrag("baeder").get("erfolg")),
              ((False, "netz", None, "2027-01-11T11:45:00Z"), "2027-01-11T11:30:00Z"))
 
-        # Datei eines älteren Stands (ohne „letzter“): wird einmal neu geschrieben, auch ohne Neues
-        alt = lies(ziel)
-        del alt["letzter"]
-        ziel.write_text(json.dumps(alt), encoding="utf-8")
-        aus, r, urls = lauf_main("2027-01-11T12:46")
-        p.eq("baeder main (7): Datei ohne „letzter“ wird ergänzt", (r, lies(ziel).get("letzter")), (None, {"zeit": "2027-01-11T11:29:00Z", "z": {"9001": 60, "9002": 2}}))
-
         # Zählung gestört (HTTP 500), eine Seite ohne Namen, die andere mit neuem Hinweis
         regeln[0] = (r"/\.rest/bath/visitorCount\?", (500, "Fehler"))
         seiten["musterbad"] = gestoert

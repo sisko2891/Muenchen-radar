@@ -85,7 +85,7 @@ def achse(Y): return np.interp(Y,[250,300,600,895,1200,1300],[1450,1450.6,1454.6
 def fassungen(F,a,tu,X,Y):
     c=natur(F); o={}; T=tu[...,None]; ax=achse(Y); u=lambda d:cv2.remap(c,(ax+d*np.abs(X-ax) if d else 2*ax-X)-X0,Y-Y0,cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
     sp=u(0); scha=u(-1)                                             # Turm gespiegelt (Morgenlicht) / nur Schattenseite (bedeckt)
-    ho=(1242-Y)*.1794; fern=st(-Y,-1330,-1236)[...,None]*(1-T)            # Dunst nimmt nach hinten zu
+    fern=st(-Y,-1330,-1236)[...,None]*(1-T)            # Dunst nimmt nach hinten zu
     o['tag']=dunst(scharf(c,a,1.3,.25)*np.float32([1.0,.985,.965]),'tag',.03+.16*fern)
     l=L(c)[...,None]; flach=np.where(l>.30,.30+(l-.30)*.42,l); ng=satt((c*flach/np.maximum(l,.02)).clip(0,1),.62)
     m=ng*np.float32([.80,.70,.76])*.92; m=m*(1-T)+(sp*np.float32([1.02,.80,.72])*.90)*T; o['morgen']=dunst(m,'morgen',.05+.30*fern)

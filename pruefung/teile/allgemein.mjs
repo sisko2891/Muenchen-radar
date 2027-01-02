@@ -600,9 +600,8 @@ async function himmel(p) {
   const um = async (s, t) => { await s.js(t => __uhr.auf(t), t); await s.zeit(61 * SEK); await s.warte(() => document.documentElement.dataset.himmel === himmelZiel, { was: "Himmel gewechselt" }); return zeigt(s); };
   const tag = (h, m = 0) => berlin(2027, 1, 13, h, m);
   // Sonnenzeiten aus dem Wetter (Grundwelt: auf 07:50, unter 16:20; Wetter „teils bewölkt“)
-  let s = await p.seite({ uhr: tag(6, 0), speicher: { skin: "alt" } });
+  let s = await p.seite({ uhr: tag(6, 0) });
   p.eq("Himmel um 6 Uhr im Januar: Nacht (Farbe der Browserleiste passt dazu)", await zeigt(s), ["nacht", FARBE.nacht]);
-  p.eq("Himmel: Rest der früheren Design-Auswahl ist aus dem Gerätespeicher entfernt", await s.js(() => localStorage.getItem("skin")), null);
   p.eq("Himmel 08:00 (bis 80 min nach Sonnenaufgang): Morgen", await um(s, tag(8, 0)), ["morgen", FARBE.morgen]);
   p.eq("Himmel 12:00: Tag", await um(s, tag(12, 0)), ["tag", FARBE.tag]);
   p.eq("Himmel 15:10 (ab 80 min vor Sonnenuntergang laut Wetter): Abend", await um(s, tag(15, 10)), ["abend", FARBE.abend]);
@@ -643,7 +642,7 @@ async function himmel(p) {
 // ---------- kaputter Gerätespeicher: unlesbare Werte und falsche Typen in allen Schlüsseln der Seite
 async function speicher(p) {
   const SCHLUESSEL = ["msgFilter", "keywords", "cinema", "regeln", "regenNass", "sonne", "himmel", "zugang", "geraet", "wegMin", "baeder", "pr", "auslTeil", "besuch", "abPlan", "abWeg", "saPlan",
-    "falsch:privat", "falsch:kalender", "dienstGesehen", "nzVon", "nzEigen", "muKlein", "grrPause", "skin", "privatPin", "kalenderPass", "heizungPass", "lichtPass", "wegPass", "ablage:privat", "ablage:kalender", "ablage:kater", "ablage:eigen"];
+    "falsch:privat", "falsch:kalender", "dienstGesehen", "nzVon", "nzEigen", "muKlein", "grrPause", "privatPin", "kalenderPass", "heizungPass", "lichtPass", "wegPass", "ablage:privat", "ablage:kalender", "ablage:kater", "ablage:eigen"];
   const werte = { "kein JSON": "{kaputt", "Text": "kaputt", "Liste": [1, "x", null, {}], "Objekt": { a: 1, wahl: 5, now: "x", t: "x", du: 3 }, "wahr": true,
     "geschachtelt": { wahl: [null, 5, {}], ber: 7, now: {}, grau: {}, t: {}, privat: 5, v: 1, k: [], enc: 5, inhalt: { img: 7 }, plan: [null], bis: "x" } };
   for (const [name, wert] of Object.entries(werte)) {

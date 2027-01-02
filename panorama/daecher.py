@@ -91,7 +91,7 @@ def grund(b,zweite=False):
     c=ziegel(c); l=L(c)[...,None]; k=.62; return np.where(l>k,c*(k+(1-np.exp(-(l-k)/.40))*.28)/np.maximum(l,.02),c).clip(0,1).astype(np.float32)
 def flach(c):
     """Beleuchtung ausgleichen: Schatten heben, Lichter senken – wie bei bedecktem Himmel; Farbrauschen der Schatten glätten"""
-    l=L(c)+.012; f=G(c,2.2)/L(G(c,2.2))[...,None]; w=(1-st(l,.10,.30))[...,None]; fa=c/l[...,None]*(1-w)+(1+(f-1)*.75)*w; g=np.log(l); r=g; b=g
+    l=L(c)+.012; f=G(c,2.2)/L(G(c,2.2))[...,None]; w=(1-st(l,.10,.30))[...,None]; fa=c/l[...,None]*(1-w)+(1+(f-1)*.75)*w; g=np.log(l); b=g
     for s_,n in((3,.18),(9,.35)):          # kantenbewahrend glätten
         d=cv2.bilateralFilter(b.astype(np.float32),0,n*2.2,s_); b=d
     m=np.log(.235); return (fa*np.exp(m+(b-m)*.50+(g-b)*.95)[...,None]).clip(0,1).astype(np.float32)

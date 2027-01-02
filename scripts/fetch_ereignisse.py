@@ -102,7 +102,7 @@ def lesen(datei, vorgabe):
 
 
 def kennung(*teile):
-    return hashlib.sha1("|".join(map(str, teile)).encode("utf-8")).hexdigest()[:10]
+    return hashlib.sha1("|".join(map(str, teile)).encode("utf-8"), usedforsecurity=False).hexdigest()[:10]   # nur eine kurze Kennung
 
 
 def eintrag(quelle_name, eid, tag, beginn, ende, ort, titel, art, offen=False):

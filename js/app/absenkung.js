@@ -198,6 +198,7 @@ async function absenkEnde(){
     toast((weg?"Abwesenheit":"Absenkung")+" beendet – die Heizung stellt die vorige Einstellung wieder her");}
   catch(e){toast("Nicht beendet: "+errTxt(e));if(e.status===401)heatFail(e);}
   renderHeat();if(uebBereit)uebersichtZeigen();loadHeat();
+  const k=$("#ab-da");if(k)k.disabled=false;   // gescheitert: Band unverändert (nicht neu aufgebaut) – wieder antippbar
 }
 // Abmelden: Plan (und die Frühdienst-Zeiten) im Heizungsdienst löschen (ein laufendes Fenster endet sofort) – noch mit dem
 // Passwort, bevor es entfernt wird

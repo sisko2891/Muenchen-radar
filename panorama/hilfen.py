@@ -1,5 +1,5 @@
 # Gemeinsame Hilfen: Maße, Himmelsfarben, Weichzeichnen, Farben ändern, Fotos abbilden und übereinanderlegen, Stellen im Foto auffüllen
-import os,cv2,numpy as np
+import cv2,numpy as np
 from wege import zw
 K=2; FB=2400; HOR=95.     # Bildpunkte je CSS-Punkt · Breite der durchgehenden Ebenen · Horizont über dem unteren Rand (wie in index.html, js/feuerwerk.js und app/)
 S=.268                    # CSS-Punkte je Punkt des Hauptfotos in halber Größe (stadt_h): Maßstab von Kirchen und ferner Stadt

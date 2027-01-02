@@ -27,7 +27,7 @@ function themaSetzen(){
   var grau=!!(g&&g.grau===true&&isFinite(g.t)&&n>=g.t&&n-g.t<2*3600e3), h=window.himmelVorschau||(grau?(p==="nacht"?"nachtgrau":"grau"):p);   // himmelVorschau: app/silvester.js
   if(h!==himmelZiel){himmelZiel=h;if(r.dataset.himmel&&panoZuSehen())panoLaden(h);else himmelAn(h);}
 }
-var himmelZiel="",panoGeladen=[];
+var himmelZiel="",panoGeladen=[];   // panoGeladen hält die entpackten Bilder fest, bis der nächste Himmel kommt
 function himmelAn(h){
   document.documentElement.dataset.himmel=h;
   var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",HIMMEL_FARBE[h]);
@@ -44,7 +44,6 @@ function panoLaden(h){
   panoGeladen=panoBilder(h).map(function(u){var b=new Image();offen++;b.onload=function(){if(b.decode)b.decode().then(da,da);else da();};b.onerror=da;b.src=u;return b;});
   setTimeout(um,1e4);
 }
-try{localStorage.removeItem("skin");}catch(e){}   // Rest der früheren Design-Auswahl
 try{themaSetzen();}catch(e){}
 
 // Notfall-Wächter: Läuft app.js nicht bis zum Ende durch (Syntax- oder Startfehler einer Fassung, Skript kam nicht an oder

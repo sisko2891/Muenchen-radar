@@ -83,8 +83,10 @@ function muNimm(d){
   if(abgemeldet||(d.verbunden&&d.jetzt<muStand&&muStand-d.jetzt<60e3))return;
   muStand=d.jetzt||0;muNeu={d,t:Date.now()};muUebernehmen();
 }
+// Finger noch auf einem Raum oder dem Balken: So lange kommt ihm nichts dazwischen. Kam sein Loslassen nie an, gilt er nach 20 s nicht mehr
+const muBelegt=g=>!!g&&Date.now()-g.t<20e3;
 function muUebernehmen(){
-  if(!muNeu||muQ.length||muWeg||(muZug&&Date.now()-muZug.t<20e3))return;
+  if(!muNeu||muQ.length||muWeg||muBelegt(muZug))return;
   const d=muNeu.d;
   // nach „weiter“ nennt Sonos manchmal kurz noch den alten Titel: der wartet höchstens 4 s. Nach „zurück“ kann derselbe Titel auch von vorn
   // beginnen – der gilt gleich (alt ist nur, was schon länger läuft)

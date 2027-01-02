@@ -39,16 +39,24 @@ const uhr=min=>Math.floor(min/60)+":"+String(min%60).padStart(2,"0");
 const wertMin=()=>{if(!live)return berlinMinutes();const p=fmtT(liveZeit).split(":");return +p[0]*60+ +p[1];};
 
 /* ---------- Daten ---------- */
-const brauchbar=d=>d&&typeof d.stand==="string"&&Number.isFinite(Date.parse(d.stand))&&Array.isArray(d.baeder)&&d.bereiche&&Number.isInteger(d.h0)&&Number.isInteger(d.h1)?d:null;
+// brauchbar: Stand, Stunden, Bäder und Bereiche da. Jedes Bad kommt in Form: Was darin nicht lesbar ist, fällt einzeln weg
+function brauchbar(d){
+  const da=x=>!!x&&typeof x==="object", liste=x=>Array.isArray(x)?x:[];
+  if(!da(d)||typeof d.stand!=="string"||!Number.isFinite(Date.parse(d.stand))||!Array.isArray(d.baeder)||!da(d.bereiche)
+    ||!Number.isInteger(d.h0)||!Number.isInteger(d.h1)||d.h0<0||d.h1>24||d.h0>=d.h1)return null;
+  const zeit=z=>da(z)&&(z.tage==null||Array.isArray(z.tage)&&Number.isFinite(z.von)&&Number.isFinite(z.bis));
+  return {...d,baeder:d.baeder.filter(b=>da(b)&&typeof b.k==="string"&&Array.isArray(b.bereiche)&&Array.isArray(b.zeiten)).map(b=>({...b,
+    bereiche:b.bereiche.filter(x=>da(x)&&da(d.bereiche[x.id])).map(x=>({...x,name:typeof x.name==="string"?x.name:""})),
+    zeiten:b.zeiten.filter(g=>da(g)&&Array.isArray(g.z)).map(g=>({...g,z:g.z.filter(zeit)})),
+    hinweise:liste(b.hinweise),zu:liste(b.zu),sauna:da(b.sauna)?{herren:liste(b.sauna.herren),damen:liste(b.sauna.damen)}:null}))};
+}
 function datenLaden(){
   if(D&&Date.now()-dZeit<5*60e3-5e3)return Promise.resolve();
   return dLaeuft||(dLaeuft=(async()=>{
     let d=null;
     if(ROH)try{d=brauchbar(await getJSON(ROH));}catch{}
     if(!d)try{d=brauchbar(await getJSON("data/baeder.json"));}catch{}
-    if(d&&(!D||d.stand>=D.stand)){
-      d.baeder=d.baeder.filter(b=>b&&typeof b.k==="string"&&Array.isArray(b.bereiche)&&Array.isArray(b.zeiten));D=d;
-    }
+    if(d&&(!D||d.stand>=D.stand))D=d;
     if(d)dZeit=Date.now();
     jetztSetzen();dLaeuft=null;
   })());
@@ -337,7 +345,8 @@ function verlaufSvg(o,bars,W,H){
   const N=bars.length, l=32, u=18, ob=8, bb=(W-l-4)/N;
   // Höhe der Achse: so hoch wie der größte Wert (mindestens 10 %), damit die Balken die Fläche nutzen; über dem Balken
   // von jetzt bleiben 17 px für seine Zahl. Hilfslinien bei runden Werten – so viele, dass höchstens vier über null liegen.
-  const fl=Math.max(40,H-ob-u), jb=bars.find(b=>b.art==="jetzt"&&b.v!=null), hoch=Math.max(10,jb?Math.max(jb.v,jb.ue||0)/(1-17/fl):0,...bars.flatMap(b=>[b.v,b.ue]).filter(x=>x!=null).map(x=>x/(1-4/fl))),
+  // Mehr als 200 % zeigt die Achse nie: Eine kaputte Zahl ergäbe sonst endlos viele Linien.
+  const fl=Math.max(40,H-ob-u), jb=bars.find(b=>b.art==="jetzt"&&b.v!=null), hoch=Math.min(200,Math.max(10,jb?Math.max(jb.v,jb.ue||0)/(1-17/fl):0,...bars.flatMap(b=>[b.v,b.ue]).filter(x=>x!=null).map(x=>x/(1-4/fl)))),
     schritt=[5,10,20,25,50].find(s=>hoch/s<=4)||50, linien=[], y=v=>ob+fl*(1-v/hoch);
   for(let g=0;g<=hoch+1e-6;g+=schritt)linien.push(g);
   let s=`<svg class="bd-ch" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.titel)}"><defs><pattern id="bd-s${o.nr}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--ac)" opacity=".22"/><rect width="2" height="5" fill="var(--ac)" opacity=".6"/></pattern></defs>`;
@@ -366,7 +375,7 @@ function wocheHtml(bad,ber,tage,punkt,heute,lo,hi,m){
 }
 function badHtml(bad,nr){
   const e=einst(), m=berlinMinutes(), heute=tagInfo(heuteTag()), s=sicht[bad.k]||(sicht[bad.k]={});
-  const ber=bad.bereiche.filter(x=>D.bereiche[x.id]), sel=ber.find(x=>x.id===e.ber[bad.k])||ber[0]||null;
+  const ber=bad.bereiche, sel=ber.find(x=>x.id===e.ber[bad.k])||ber[0]||null;
   const hz=zeitAm(bad,ber[0],heute.d);let pille="";
   if(hz){const zu=hz.zu||m<hz.von||m>=hz.bis;
     pille=`<span class="bd-offen${zu?" zu":""}">${hz.zu?"heute geschlossen":m<hz.von?"öffnet um "+fz(hz.von)+" Uhr":m>=hz.bis?"jetzt geschlossen":"geöffnet · bis "+fz(hz.bis)+" Uhr"}</span>`;}

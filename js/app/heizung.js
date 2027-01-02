@@ -70,8 +70,8 @@ function fensterWarnung(){
 function showFenster(){
   const p=$("#pill-fenster"), w=fensterWarnung();if(!p)return;
   p.hidden=!w;
-  // das Feste zuerst: Wird der Hinweis aus Platzgründen gekürzt, bleibt lesbar, worum es geht
-  if(w)setPill(p,"bad",`Fenster offen: ${w.namen} · seit ${dauerTxt(Date.now()-w.seit)}${w.aussen!=null?` · draußen ${w.aussen}°`:""}`);
+  // das Feste zuerst: Wird der Hinweis aus Platzgründen gekürzt, bleibt lesbar, worum es geht (wie kalt es draußen ist, steht darüber)
+  if(w)setPill(p,"bad",`Fenster offen: ${w.namen} · seit ${dauerTxt(Date.now()-w.seit)}`);
   if(typeof nightRefresh==="function")nightRefresh();
   katzinger();
 }

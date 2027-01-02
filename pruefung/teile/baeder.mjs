@@ -550,6 +550,14 @@ export default async function (p) {
     p.eq("HTML statt einer Zahl: Plätze stehen als Text da, unbrauchbare Zahl der Tage gilt als keine", [k.kacheln[1], k.text.startsWith("Vergleich und Prognose ab 2 Mittwochen")], [`Sauna | – | ${boese} Plätze | gerade keine Angabe`, true]);
     p.eq("HTML statt einer Zahl: nichts wird eingesetzt oder ausgeführt", await z.js(() => [window.__x === undefined, document.querySelectorAll('section[data-teil="baeder"] img').length]), [true, 0]);
     await z.zu();
+    // falsche Formen in einem Bad: Nur das Unlesbare fehlt, beide Bäder stehen da
+    const f = daten(U, { wochen: 2, z: { 901: 150 } });
+    Object.assign(f.baeder[0], { zeiten: [null, { name: 5, z: "x" }, { name: "Bad", z: [null, { t: "kaputt", tage: 3, von: 1 }, { t: "täglich", tage: voll, von: 420, bis: 1380 }] }], hinweise: 7, zu: {}, sauna: { herren: 5 } });
+    f.bereiche[901].name = 9;
+    const y = await p.seite({ hash: "baeder", speicher: wahl("musterbad", "probebad"), quellen: [[ROH, () => f]] });
+    await y.warte(() => document.querySelectorAll(".bad .bd-chw svg").length === 2, { was: "zwei Verläufe" });
+    p.eq("falsche Formen in einem Bad: das Lesbare steht da", await y.js(() => [document.querySelectorAll(".bad").length, document.querySelector(".bad .bd-oz").innerText.replace(/\s+/g, " ").trim()]), [2, "Bad täglich 7–23 Uhr Kassenschluss 22:30 · Badeschluss 22:45 · Seite der SWM"]);
+    await y.zu();
   }
 
   // ---------- Größen: nichts rollt seitlich, an der Wand passt alles auf den Schirm

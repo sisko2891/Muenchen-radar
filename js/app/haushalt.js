@@ -123,7 +123,6 @@ function hhEdChips(){
 function hhEdAuf(id){
   const w=$("#hh-ed");if(!w||!hhAktiv())return;
   const a=id?hhListe.find(x=>x.id===id):null;if(id&&!a)return;
-  if(!a&&hhListe.length>=HH_MAX)return toast("Höchstens "+HH_MAX+" Aufgaben");
   hhInfoZu();
   hhEd={id:a?a.id:null,tage:a?a.tage:7,wer:a?a.wer:"",dran:a?.dran||"du",zuletzt:a?a.zuletzt:Date.now()};
   setzT("#hh-ed-t",a?"Aufgabe ändern":"Neue Aufgabe");setzT("#hh-ed-err","");

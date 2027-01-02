@@ -6,7 +6,7 @@ let kwReM=null, kwReK=null;
 const kwRe=()=>{const k=keywords.join("\u0000");if(k!==kwReK){kwReK=k;kwReM=keywords.length?new RegExp(keywords.map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|"),"i"):null;}return kwReM;};
 function renderKw(){
   if(!$("#kw-list")){renderHits();return;}
-  $("#kw-list").innerHTML=keywords.map((k,i)=>`<span class="chip kw" aria-pressed="true">${esc(k)}<button type="button" data-i="${i}" aria-label="${esc(k)} entfernen">×</button></span>`).join("")||'<span class="empty">Noch keine Stichwörter.</span>';
+  $("#kw-list").innerHTML=keywords.map((k,i)=>`<span class="chip kw">${esc(k)}<button type="button" data-i="${i}" aria-label="${esc(k)} entfernen">×</button></span>`).join("")||'<span class="empty">Noch keine Stichwörter.</span>';
   $("#kw-list").querySelectorAll("button").forEach(b=>b.onclick=()=>{keywords.splice(+b.dataset.i,1);store.set("keywords",keywords);renderKw();renderFilms();renderKev();});
   renderHits();
 }
@@ -83,7 +83,7 @@ function renderProgramm(){
   const stand=[Number.isFinite(programm.stand)?"Stand "+new Date(programm.stand).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}):"",
     alt?"veraltet":"",programm.quellen[cinema]?.ok===false?"Quelle gerade gestört":"",progFehler?"nicht neu geladen":""].filter(Boolean).join(" · ");
   const kopf=`<p class="muted kino-hinweis prog-stand${alt?" alt":""}">Programm laut <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(txt)}</a>${stand?" · "+esc(stand):""}</p>`;
-  let zeilen=[];
+  let zeilen;
   if(cinema==="kinoevents"){
     dp.innerHTML="";
     zeilen=programm.kinoevents.map(e=>({e,t:e.termine.filter(x=>x.tag>=heute)})).filter(x=>x.t.length||!x.e.termine.length).map(({e,t})=>

@@ -136,7 +136,14 @@ function heizung(raeume, o = {}) {
         if (x?.weg && x.weg.von <= now && x.weg.bis > now) { x.weg = { von: x.weg.von, bis: now }; if (x.laeuft?.art === "abwesend") x.laeuft = null; }
         return { ok: true };
       }
-      case "/plan": if (!h.mitPlan) return undefined; nurPost(); h.plaene.push(b); return { ok: true, fenster: b.fenster || [], aktiv: null };
+      case "/plan": {                                                   // ersetzt nur die Fenster „außer Haus“
+        if (!h.mitPlan) return undefined;
+        nurPost(); h.plaene.push(b);
+        const f = b.fenster || [], lf = f.find(x => x.von <= now && x.bis > now), n = f.find(x => x.von > now);
+        if (abArt(h.absenkung) === "aussen") h.absenkung = lf ? { ...lf, art: "aussen" } : null;
+        if (abArt(h.naechste) === "aussen") h.naechste = n ? { ...n, art: "aussen" } : null;
+        return { ok: true, fenster: f, aktiv: lf || null };
+      }
       default: return undefined;
     }
   });

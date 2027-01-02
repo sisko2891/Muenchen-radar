@@ -170,12 +170,11 @@ export function rpcAntwort(nutzlast) {
 }
 
 // ---------- Zugang zum Broker aus rriot
-export function mqttZugang(rriot, { klartextErlaubt = false } = {}) {
-  const m = /^(ssl|tcp):\/\/([^:/]+):(\d+)$/.exec(String(rriot?.r?.m || ""));
-  if (!m) throw new Error("Broker-Adresse unlesbar");
-  if (m[1] !== "ssl" && !klartextErlaubt) throw new Error("Broker ohne TLS abgelehnt");
+export function mqttZugang(rriot) {
+  const m = /^ssl:\/\/([^:/]+):(\d+)$/.exec(String(rriot?.r?.m || ""));   // nur TLS (ssl://)
+  if (!m) throw new Error("Broker-Adresse unlesbar oder ohne TLS");
   return {
-    host: m[2], port: +m[3], tls: m[1] === "ssl",
+    host: m[1], port: +m[2],
     benutzer: md5hex(rriot.u + ":" + rriot.k).slice(2, 10),
     passwort: md5hex(rriot.s + ":" + rriot.k).slice(16),
   };

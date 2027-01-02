@@ -1,5 +1,5 @@
 // ---------- js/app.js, Teil „zuhause“: Katzen (Futter, Klo), Gäste-WLAN, Besuch im Kalender, Bild des Hausherrn ----------
-// Futter & Katzenklo: Zeitpunkte im Lichtdienst (gleicher Stand auf allen Geräten), orange nach 12 h bzw. 24 h
+// Futter & Katzenklo: Zeitpunkte im Lichtdienst (gleicher Stand auf allen Geräten), orange nach 24 h
 const PET_DUE={futter:24,klo:24}, PET_GRR=30, PET_FX={futter:["🐟","❤️","🐟","✨","❤️","🐾"],klo:["✨","🫧","✨","🐾","🫧","✨"]};
 let petData=null, toastTimer=null, petGen=0;   // petGen: zählt Einträge – eine Abfrage von davor ist überholt
 function petAgo(t){if(!t)return "–";const m=Math.max(0,Math.round((Date.now()-t)/60000));

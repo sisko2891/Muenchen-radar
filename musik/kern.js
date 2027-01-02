@@ -438,7 +438,7 @@ export class Musik {
     if (!liste && (!da || (aktiv && m.zustand !== "spielt"))) {
       const vorher = m.gid;
       await this.gruppen();
-      if (m.gid && m.gid !== vorher) da = await this.einzelheiten(zwang);
+      if (m.gid && m.gid !== vorher) await this.einzelheiten(zwang);
     }
     await this.sitzungFuehren();
     m.gut = now; this.bremse = 0;

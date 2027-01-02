@@ -63,9 +63,6 @@ const S4_KURZ = /Leienfels|Pasing|\bLaim\b|Hirschgarten|Donnersbergerbr|Hackerbr
 const s4KurzHinweis = t => /\b(nur bis|endet|wendet)\b/i.test(t) && S4_KURZ.test(String(t).replace(/Berg am Laim/gi, ""));
 const S4_TAGE = 730, S4_AB = 5;                     // so viele Tage bleiben gezählt; „verspätet“ (mit/ohne Grund) ab so vielen Minuten
 const S4_FAHRTEN_TAGE = 90;                         // so lange bleibt jede gezählte Fahrt einzeln gemerkt
-// Neustart der Zählung (einmalig beim nächsten Lauf, wenn der gespeicherte Zähler eine andere Marke trägt): Tage und
-// einzelne Fahrten werden gelöscht; offene und eben gezählte Fahrten bleiben (nichts doppelt, nichts verloren)
-const S4_NEUSTART = "2026-11-26";
 // befristete, angekündigte S4-Baustellen (Meldungen „Fahrplanänderung“ der MVG, höchstens 30 Tage lang) entschuldigen fehlende
 // Fahrten; Dauerbaustellen stehen ohnehin im Soll-Fahrplan. Gestrichene Fahrten zählen nur mit Bau-Grund als Baustelle.
 const S4_MELD_URL = "https://www.mvg.de/api/bgw-pt/v3/messages?messageTypes=SCHEDULE_CHANGE", S4_BAU_MAX = 30 * 864e5;
@@ -176,7 +173,7 @@ export default {
   // ansteht (Daten älter als ca. 2,5 h); „anlass: zeitplan“ unterscheidet den Anstoß von einem Start von Hand.
   // Der Zeitplan feuert viermal je Stunde: um :23 wie beschrieben, um :08, :38 und :53 mit „anlass: zaehlen“ – dann
   // schreibt der Ablauf nur die Auslastung der Bäder mit (GitHubs eigener Zeitplan käme dafür viel zu selten).
-  async scheduled(event, env, ctx) {
+  async scheduled(event, env) {
     if (event.cron === "*/5 * * * *") {             // S4-Zähler
       // mit Zeitgrenze: ein hängender Abruf darf nicht in den nächsten Lauf hineinreichen
       const r = await fetch(S4_URL, { headers: { "User-Agent": "Mozilla/5.0 (compatible; S4-Zaehler/1.0)", Accept: "application/json" }, signal: AbortSignal.timeout(20000) });
@@ -294,33 +291,17 @@ class Bremse {
   nacheinander(fn) { const p = this.kette.then(fn, fn); this.kette = p.catch(() => {}); return p; }
   async laden() {
     const now = Date.now();
+    // ip: Fehlversuche je Anschluss; ok und ger: Freistellungen je Ablage („name|adresse“ bzw. „name|gerät“) – Adressen nur als Marke
     let r = await this.s.get("rl");
     if (!r) r = { ip: {}, ok: {}, alle: { n: 0, t: now }, sperre: 0 };
     if (!r.tag || now - r.tag.t >= TAG_WINDOW) r.tag = { n: 0, t: now };
     r.ger = r.ger || {};
     r.qt = r.qt || {};
     for (const k of Object.keys(r.qt)) if (!(now - r.qt[k].t < TAG_WINDOW)) delete r.qt[k];
-    // Freistellungen gelten je Ablage („name|adresse“ bzw. „name|gerät“); Einträge der früheren Fassung ohne Ablage fallen weg
-    for (const o of [r.ok, r.ger]) for (const k of Object.keys(o)) if (!k.includes("|")) delete o[k];
     for (const k of Object.keys(r.ger)) if (now - r.ger[k] > OK_TTL) delete r.ger[k];
     for (const k of Object.keys(r.ip)) if (now - r.ip[k].t > FAIL_WINDOW) delete r.ip[k];
     for (const k of Object.keys(r.ok)) if (now - r.ok[k] > OK_TTL) delete r.ok[k];
     if (now - r.alle.t > ALL_WINDOW) r.alle = { n: 0, t: now };
-    // Einträge der früheren Fassung mit Klartext-Adresse einmalig auf die Marke umschlüsseln (das Zuhause bleibt frei)
-    const istMarke = a => /^h[0-9a-f]{32}$/.test(a);
-    let um = false;
-    for (const k of Object.keys(r.ip)) if (!istMarke(k)) {
-      const m = await this.marke(k);
-      if (!r.ip[m] || r.ip[m].n < r.ip[k].n) r.ip[m] = r.ip[k];
-      delete r.ip[k]; um = true;
-    }
-    for (const k of Object.keys(r.ok)) {
-      const i = k.indexOf("|"), a = k.slice(i + 1);
-      if (i < 0 || istMarke(a)) continue;
-      const m = k.slice(0, i) + "|" + await this.marke(a);
-      r.ok[m] = Math.max(r.ok[m] || 0, r.ok[k]); delete r.ok[k]; um = true;
-    }
-    if (um) await this.s.put("rl", r);
     return r;
   }
   // Pseudonym eines Anschlusses: HMAC mit zufälligem Schlüssel, der nur in diesem Speicher liegt. Gespeichert wird so nie die
@@ -466,7 +447,7 @@ export class DatenState {
       if (req.method === "GET" && art === "blob") return await this.lesen(req, name, ip);
       if ((req.method === "PUT" && art !== "stand") || (req.method === "GET" && art === "stand")) return await this.abgleich(req, art, name, ip);
       return json(req, 405, { error: "nicht erlaubt" });
-    } catch (e) {
+    } catch {
       return json(req, 500, { error: "Fehler" });
     }
   }
@@ -487,15 +468,12 @@ export class DatenState {
   // die MVG („ohne Echtzeit“).
   async s4Zaehlen(liste, now, db = null) {
     if (!Array.isArray(liste)) return { ok: false };
-    const mvgVon = a => (a && a.m && typeof a.m === "object" ? a.m
-      : a && a.q !== "db" ? { a: !!a.aus, k: !!a.kurz, g: Array.isArray(a.g) ? a.g : [] } : { a: false, k: false, g: [] });   // ältere Einträge ohne m
     // die DB hat die Fahrt eben noch bestätigt; ab zwei Minuten nach der Planzeit gilt der dann festgehaltene Stand (dbFest),
     // damit eine später schweigende DB eine schon getroffene Einordnung („zu spät“ der Fahrt davor) nicht mehr umwirft
     const dbJetzt = f => !!f && f.q === "db" && !!f.d && f.d.z >= now - 10 * 60e3;
     const dbFrisch = f => (f && typeof f.dbFest === "boolean" ? f.dbFest : dbJetzt(f));
     const dbSetzen = (f, p) => {
-      const m = f.m && typeof f.m === "object" ? f.m : (f.m = mvgVon(f));
-      const e = db && typeof db === "object" ? db[s4Lokal(p)] : null;
+      const m = f.m, e = db && typeof db === "object" ? db[s4Lokal(p)] : null;
       // Herbst: Die Uhrzeit dieser Stunde gibt es zweimal – nicht eindeutig zuzuordnen
       const zweimal = s4Lokal(p - 3600e3) === s4Lokal(p) || s4Lokal(p + 3600e3) === s4Lokal(p);
       if (e && typeof e === "object" && !zweimal) {
@@ -514,32 +492,10 @@ export class DatenState {
         f.rt = false; delete f.q; f.aus = !!m.a; f.kurz = !!m.k; f.g = Array.isArray(m.g) ? m.g.slice(0, 4) : []; f.t = p; f.v = 0;
       }
     };
-    let s = (await this.s.get("s4")) || { seit: s4Tag(now), offen: {}, tage: {}, fertig: {}, neu: S4_NEUSTART };
-    s.fertig = s.fertig || {};
-    const weg = [];   // Speicherwerte, die am Ende gelöscht werden
-    if (s.neu !== S4_NEUSTART) {
-      for (const tag of Array.isArray(s.fTage) ? s.fTage : []) weg.push("s4f:" + tag);
-      s = { seit: s4Tag(now), offen: s.offen || {}, tage: {}, fertig: s.fertig, fertigAus: s.fertigAus || {}, fTage: [], neu: S4_NEUSTART };
-    }
-    // Einmalig: schon gezählte Fahrten mit Hinweis „Fährt nur bis Pasing“ o. ä. nachträglich als „nicht bis Marienplatz“
-    if (s.kurzHinweis !== 1) {
-      const fT = Array.isArray(s.fTage) ? s.fTage : [], neu = {};
-      for (const [k, l] of fT.length ? await this.s.get(fT.map(t => "s4f:" + t)) : new Map()) {
-        const z = s.tage[k.slice(4)];
-        if (!Array.isArray(l) || !z) continue;
-        for (const r of l) {
-          if (!r || r.k || r.art || r.a === 1 || (r.rt === 1 && Number.isFinite(r.n) && Number.isFinite(r.t) && r.t >= r.n)) continue;   // Ausfälle zählen dort nicht
-          if (Array.isArray(r.g) && r.g.some(s4KurzHinweis)) { r.k = 1; z.kurz = (z.kurz || 0) + 1; neu[k] = l; }
-        }
-      }
-      if (Object.keys(neu).length) await this.s.put(neu);
-      // … und die noch offenen (von der früheren Fassung ohne diese Regel eingeordnet)
-      for (const f of Object.values(s.offen || {})) if (f && !f.kurz && Array.isArray(f.g) && f.g.some(s4KurzHinweis)) f.kurz = true;
-      s.kurzHinweis = 1;
-    }
+    const s = (await this.s.get("s4")) || { seit: s4Tag(now), offen: {}, tage: {}, fertig: {}, fertigAus: {}, fTage: [], luecken: [] };
     // Lücken des Zählers: über 12 min kein Lauf, oder nur Läufe ohne eine einzige S4 Richtung Innenstadt (Datenausfall der
     // MVG, nachts). Was in solche Zeiten fällt, ist unbekannt und zählt nicht als „fehlte“. Eine noch offene Lücke gilt mit.
-    s.luecken = (Array.isArray(s.luecken) ? s.luecken : []).filter(l => Array.isArray(l) && l[1] > now - 14 * 864e5);
+    s.luecken = s.luecken.filter(l => l[1] > now - 14 * 864e5);
     const s4Da = liste.some(d => d && d.label === "S4" && !S4_WEST.test(d.destination || "") && Number.isFinite(d.plannedDepartureTime));
     const letzt = Number.isFinite(s.okS4) ? s.okS4 : s.ok, lang = !Number.isFinite(letzt) || now - letzt > 12 * 60e3;
     const von = Number.isFinite(letzt) ? letzt : now - 6 * 3600e3;   // noch nie gelaufen: was davor lag, ist unbekannt
@@ -586,22 +542,20 @@ export class DatenState {
     // „fehlt“ bleibt reine Beobachtung der MVG; ob die DB die Fahrt kennt, entscheidet erst die Wertung (dbFrisch)
     for (const [p, f] of Object.entries(s.offen)) {
       if (f && typeof f.dbFest !== "boolean" && +p <= now - 120e3) f.dbFest = dbJetzt(f);
-      if (gelistet.has(p) || (f.m && typeof f.m === "object" ? f.m.a : f.aus)) continue;   // nur eine Streichung der MVG selbst
+      if (gelistet.has(p) || f.m.a) continue;   // nur eine Streichung der MVG selbst
       if (+p > now + 2 * 60e3 && f.t > now + 2 * 60e3 && spaeteste > +p) f.fehlt = (f.fehlt || 0) + 1;
     }
     // Abfahrten laut Fahrplan aller bekannten, nicht gestrichenen Fahrten (noch offen oder in den letzten 6 h gezählt) – für
     // „zu spät“. Gestrichene zählen nicht als „die nächste“: Fährt die verspätete im Takt der gestrichenen (Zugtausch), ist
     // das ein Ausfall (die gestrichene), nicht zwei.
-    s.fertigAus = s.fertigAus || {};
     const plan = [...new Set([...Object.keys(s.offen).filter(p => !s.offen[p].aus && !(s.offen[p].fehlt >= 2 && !dbFrisch(s.offen[p]))), ...Object.keys(s.fertig).filter(p => !s.fertigAus[p])])]
       .map(Number).filter(Number.isFinite).sort((x, y) => x - y);
     const naechste = p => plan.find(x => x > p) ?? null;
     const fahrten = {};   // je Tag die eben gezählten Fahrten
     const tagVon = p => { const tag = s4Tag(p), z = s.tage[tag] || (s.tage[tag] = { n: 0, kurz: 0, g: {} });
-      // v: Aufteilung der Fahrten mit eigener Fahrtenzahl (Tage ohne v stammen aus einer älteren Fassung). Ausgefallen (aus):
-      // davon zu spät (ausSp), verschwunden (ausVw), fehlte im Fahrplan der MVG (ausFe), der Rest gestrichen. bau: wegen
-      // angekündigter Bauarbeiten entfallen (zählt nirgends mit), zus: von der MVG gezeigt, aber nicht im Soll-Fahrplan
-      // db: davon mit der Echtzeit der DB (Reserve) gezählt
+      // v: Aufteilung der Fahrten. Ausgefallen (aus): davon zu spät (ausSp), verschwunden (ausVw), fehlte im Fahrplan der MVG
+      // (ausFe), der Rest gestrichen. bau: wegen angekündigter Bauarbeiten entfallen (zählt nirgends mit), zus: von der MVG
+      // gezeigt, aber nicht im Soll-Fahrplan, db: davon mit der Echtzeit der DB (Reserve) gezählt
       const v = z.v || (z.v = { n: 0, aus: 0, ausSp: 0, ausVw: 0, ausFe: 0, bau: 0, zus: 0, og: 0, ogMin: 0, mg: 0, mgMin: 0, oe: 0, db: 0 });
       return { tag, z, v }; };
     const merken = (tag, r) => (fahrten[tag] || (fahrten[tag] = [])).push(r);
@@ -615,7 +569,7 @@ export class DatenState {
       if (f.rt === false && gelistet.has(p) && now - +p < 90 * 60e3) continue;
       delete s.offen[p]; s.fertig[p] = now; if (f.aus || vw) s.fertigAus[p] = now;
       // verschwunden trotz (veralteter) DB-Angaben: nur die eigenen Angaben der MVG festhalten, wie ohne DB
-      if (vw && f.q === "db") { const m = f.m && typeof f.m === "object" ? f.m : {}; f.rt = false; delete f.q; f.t = +p; f.v = 0; f.aus = !!m.a; f.kurz = !!m.k; f.g = Array.isArray(m.g) ? m.g.slice(0, 4) : []; }
+      if (vw && f.q === "db") { const m = f.m; f.rt = false; delete f.q; f.t = +p; f.v = 0; f.aus = !!m.a; f.kurz = !!m.k; f.g = Array.isArray(m.g) ? m.g.slice(0, 4) : []; }
       const n = naechste(+p), spaet = !f.aus && !vw && f.rt !== false && n !== null && f.t >= n;
       const gr = Array.isArray(f.g) ? f.g : [];
       // angekündigte Bauarbeiten: gestrichen mit Bau-Grund, oder verschwunden während einer befristeten S4-Baustelle
@@ -626,14 +580,14 @@ export class DatenState {
       const { tag, z, v } = tagVon(+p);
       merken(tag, { p: +p, t: f.t, v: f.v, rt: f.rt === false ? 0 : 1, a: f.aus ? 1 : 0, k: f.kurz ? 1 : 0, ...(art ? { art } : {}), ...(ausDb ? { q: "db" } : {}),
         n, s: Number.isFinite(f.s) ? f.s : null, r1: Number.isFinite(f.r1) ? f.r1 : null, z: typeof f.ziel === "string" ? f.ziel : "", g: gr });
-      if (bau) { v.bau = (v.bau || 0) + 1; continue; }   // zählt nicht als Fahrt (offizielle Baustelle)
+      if (bau) { v.bau++; continue; }   // zählt nicht als Fahrt (offizielle Baustelle)
       z.n++; v.n++;
-      if (ausDb) v.db = (v.db || 0) + 1;
-      if (imSoll(+p) === false) v.zus = (v.zus || 0) + 1;
+      if (ausDb) v.db++;
+      if (imSoll(+p) === false) v.zus++;
       if (art) {   // ausgefallen; die Gründe zählen bei den Ursachen mit
         v.aus++;
-        if (art === "s") v.ausSp = (v.ausSp || 0) + 1;
-        if (art === "v") v.ausVw = (v.ausVw || 0) + 1;
+        if (art === "s") v.ausSp++;
+        if (art === "v") v.ausVw++;
         gruendeZaehlen(z, gr);
         continue;
       }
@@ -669,8 +623,8 @@ export class DatenState {
           if (!b && block(p) > 3) continue;   // Nachbarprobe
           const ziel = String(hilfe.soll.ziele?.[x[1]] ?? "").slice(0, 40), t = tagVon(p);
           merken(t.tag, { p, t: p, v: 0, rt: 0, a: 0, k: 0, art: b ? "b" : "f", n: null, s: null, r1: null, z: ziel, g: [] });
-          if (b) { t.v.bau = (t.v.bau || 0) + 1; continue; }
-          t.z.n++; t.v.n++; t.v.aus++; t.v.ausFe = (t.v.ausFe || 0) + 1;
+          if (b) { t.v.bau++; continue; }
+          t.z.n++; t.v.n++; t.v.aus++; t.v.ausFe++;
         }
       }
     }
@@ -682,20 +636,18 @@ export class DatenState {
     // Größe begrenzen (ein Speicherwert, höchstens 2 MB): Tage älter als 60 Tage behalten nur ihre fünf häufigsten Gründe
     const grenze = s4Tag(now - 60 * 864e5);
     for (const [tag, z] of Object.entries(s.tage)) {
-      delete z.aus; delete z.og; delete z.ogMin;   // Felder früherer Fassung (die Seite liest nur v)
       const g = Object.entries(z.g || {});
       if (tag < grenze && g.length > 5) z.g = Object.fromEntries(g.sort((a, b) => b[1] - a[1]).slice(0, 5));
     }
     // einzelne Fahrten: je Tag ein Speicherwert, höchstens 300 Fahrten, nach S4_FAHRTEN_TAGE gelöscht
     const schreiben = {}, fGrenze = s4Tag(now - S4_FAHRTEN_TAGE * 864e5);
-    s.fTage = Array.isArray(s.fTage) ? s.fTage : [];
     for (const [tag, l] of Object.entries(fahrten)) {
-      const k = "s4f:" + tag, alt = weg.includes(k) ? [] : await this.s.get(k);   // nach dem Neustart: alte Fahrten nicht übernehmen
-      schreiben[k] = [...(Array.isArray(alt) ? alt : []), ...l].slice(-300);
+      const k = "s4f:" + tag;
+      schreiben[k] = [...((await this.s.get(k)) || []), ...l].slice(-300);
       if (!s.fTage.includes(tag)) s.fTage.push(tag);
     }
-    for (const tag of s.fTage) if (tag < fGrenze) { weg.push("s4f:" + tag); delete schreiben["s4f:" + tag]; }
-    for (let i = weg.length - 1; i >= 0; i--) if (weg[i] in schreiben) weg.splice(i, 1);   // neu geschrieben: nicht löschen
+    const weg = s.fTage.filter(tag => tag < fGrenze).map(tag => "s4f:" + tag);
+    for (const k of weg) delete schreiben[k];
     s.fTage = s.fTage.filter(t => t >= fGrenze).sort();
     s.ok = now;
     schreiben.s4 = s;
@@ -825,7 +777,7 @@ export class DatenState {
     return karte;
   }
   // Summen für 7 Tage, 30 Tage und alles; je Zeitraum die zehn häufigsten Ursachen (Gründe von Verspätungen und Ausfällen).
-  // v: Aufteilung der Fahrten – nur die Fahrten, die schon mit „mit Grund“ gezählt wurden; vAb: erster Tag damit im Zeitraum
+  // v: Aufteilung der Fahrten (siehe s4Zaehlen)
   // h: Hochrechnung der Fahrten ohne Echtzeit – sie sind gefahren, nur ihre Verspätung ist unbekannt: Jede bekommt die
   // Verteilung der gefahrenen Fahrten mit Echtzeit ihrer Woche (Mo–So, die laufende mit dem Stand bisher) auf pünktlich,
   // verspätet und „zu spät“. h.n: so viele Fahrten sind geschätzt; Wochen ganz ohne Echtzeit bleiben offen.
@@ -835,13 +787,11 @@ export class DatenState {
     const hilfe = (await this.s.get("s4hilfe")) || {};
     const VK = ["n", "aus", "ausSp", "ausVw", "ausFe", "bau", "zus", "og", "ogMin", "mg", "mgMin", "oe", "db"], HK = ["ausSp", "og", "ogMin", "mg", "mgMin"];
     const zahl = x => { x = +x; return Number.isFinite(x) && x > 0 ? x : 0; };
-    const vVon = t => (t.v && typeof t.v === "object" ? t.v : null);
     const woche = tag => { const d = new Date(tag + "T12:00:00Z"); return Number.isFinite(d.getTime()) ? new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10) : "?"; };
     const wochen = {};
     for (const [tag, t] of Object.entries(s.tage)) {
-      const tv = vVon(t); if (!tv) continue;
       const w = wochen[woche(tag)] || (wochen[woche(tag)] = Object.fromEntries(VK.map(k => [k, 0])));
-      for (const k of VK) w[k] += zahl(tv[k]);
+      for (const k of VK) w[k] += zahl(t.v[k]);
     }
     // gefahrene Fahrten mit Echtzeit einer Woche: ohne „ohne Echtzeit“ und ohne die nicht gefahrenen Ausfälle
     const gefahren = w => w.n - w.oe - Math.max(0, w.aus - w.ausSp);
@@ -849,30 +799,22 @@ export class DatenState {
     const fTage = (Array.isArray(s.fTage) ? s.fTage : []).filter(t => t >= new Date(Date.parse(s4Tag(now) + "T12:00:00Z") - 29 * 864e5).toISOString().slice(0, 10));
     const fWerte = fTage.length ? await this.s.get(fTage.map(t => "s4f:" + t)) : new Map();
     const ausfaelle = [];
-    // Fahrten einer früheren Fassung tragen keine Art: gestrichen (a) bzw. „zu spät“ (Echtzeit, abgefahren ab der nächsten)
-    const artVon = r => (typeof r.art === "string" ? r.art : r.a === 1 ? "g" : r.rt === 1 && Number.isFinite(r.n) && Number.isFinite(r.t) && r.t >= r.n ? "s" : "");
-    for (const [k, l] of fWerte) for (const r of Array.isArray(l) ? l : []) { const art = r ? artVon(r) : "";
-      if (["g", "s", "v", "f"].includes(art) && Number.isFinite(r.p))
-        ausfaelle.push({ tag: k.slice(4), p: r.p, t: Number.isFinite(r.t) ? r.t : r.p, v: zahl(r.v), art, z: typeof r.z === "string" ? r.z : "", n: Number.isFinite(r.n) ? r.n : null, g: Array.isArray(r.g) && typeof r.g[0] === "string" ? r.g[0] : "", ...(r.q === "db" ? { q: "db" } : {}) }); }
+    for (const [k, l] of fWerte) for (const r of l) if (["g", "s", "v", "f"].includes(r.art))
+      ausfaelle.push({ tag: k.slice(4), p: r.p, t: r.t, v: zahl(r.v), art: r.art, z: r.z, n: r.n, g: r.g[0] ?? "", ...(r.q === "db" ? { q: "db" } : {}) });
     ausfaelle.sort((a, b) => b.p - a.p);
     const summe = ab => {
       const z = { n: 0, kurz: 0 }, v = Object.fromEntries(VK.map(k => [k, 0])), h = { n: 0, aus: 0, ...Object.fromEntries(HK.map(k => [k, 0])) }, g = {};
-      let vAb = null;
       for (const [tag, t] of Object.entries(s.tage)) {
         if (ab && tag < ab) continue;
         for (const k of Object.keys(z)) z[k] += t[k] || 0;
-        const tv = vVon(t);
-        if (tv) {
-          for (const k of VK) v[k] += zahl(tv[k]);
-          if (!vAb || tag < vAb) vAb = tag;
-          const oe = zahl(tv.oe), w = wochen[woche(tag)], basis = gefahren(w);
-          if (oe && basis > 0) { h.n += oe; for (const k of HK) h[k] += oe * w[k] / basis; }
-        }
+        for (const k of VK) v[k] += zahl(t.v[k]);
+        const oe = zahl(t.v.oe), w = wochen[woche(tag)], basis = gefahren(w);
+        if (oe && basis > 0) { h.n += oe; for (const k of HK) h[k] += oe * w[k] / basis; }
         for (const [text, n] of Object.entries(t.g || {})) g[text] = (g[text] || 0) + n;
       }
       h.aus = h.ausSp;   // geschätzte Ausfälle sind nur „zu spät“ (gestrichen, verschwunden und fehlend ist immer bekannt)
       for (const k of Object.keys(h)) if (k !== "n") h[k] = Math.round(h[k] * 1000) / 1000;
-      return { ...z, v, vAb, h, top: Object.entries(g).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "de")).slice(0, 10),
+      return { ...z, v, h, top: Object.entries(g).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "de")).slice(0, 10),
         ausfaelle: ausfaelle.filter(a => !ab || a.tag >= ab).slice(0, 40) };
     };
     // erster Tag des Zeitraums nach dem Kalender (nicht „jetzt minus 24 h“ – sonst um die Zeitumstellung ein Tag zu viel/wenig)

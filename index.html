@@ -166,7 +166,6 @@ input[type=text],input[type=password]{font:inherit;min-height:40px;padding:6px 1
 .seite>h2 small{font:400 .95rem var(--f);color:var(--mu)}
 .spalte{display:flex;flex-direction:column;gap:14px;min-width:0}
 .box{background:var(--karte);border-radius:24px;padding:16px 18px;min-width:0;box-shadow:var(--glas)}
-.box.breit{grid-column:1/-1}
 /* Glas: was dahinter liegt (Himmel, unten das Panorama), scheint weich durch – sonst störten Fenster und Dächer beim Lesen. Der Wert
    steht zweimal da statt in einer Variablen: Safari 18 übergeht Variablen in -webkit-backdrop-filter */
 .box,section.heute,.tage-n,.kachel,.pk,.zh-r,.sa-k,.abf-z,.bus-z,.warnung,.wahl{-webkit-backdrop-filter:blur(22px) saturate(1.25);backdrop-filter:blur(22px) saturate(1.25)}
@@ -467,9 +466,7 @@ section.heute{display:grid;grid-template-columns:minmax(0,1fr);grid-template-row
 .kachel.gf{background:var(--hl),var(--karte);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hl-rand) 55%,transparent)}   /* „Gemeinsam frei“: grüner Verlauf wie die Räume auf „Steuern“ */
 .kachel.pin b{color:var(--ac)}
 .kachel b.rot{color:var(--ba)}
-.zl .e.hl,.zl .e.st{border-radius:10px;padding:6px 10px;margin:2px -10px 4px}
-.zl .e.hl{background:var(--nav-an)}
-.zl .e.st{background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 40%,transparent)}
+.zl .e.st{border-radius:10px;padding:6px 10px;margin:2px -10px 4px;background:var(--stoer);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ba) 40%,transparent)}
 .zl .e.st b{color:var(--stoer-ink)} .zl .e.st small{color:var(--stoer-mu)}
 .zl .e.aus b{color:var(--ba);text-decoration:line-through} .zl .e.aus .u{color:var(--ba);text-decoration:line-through} .zl .e.aus small{color:var(--ba)}
 .zl .e.lila b{color:var(--lila)}   /* Saugroboter-Automatik (geplant bzw. läuft) */
@@ -762,11 +759,11 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 13px;border:0;border-radius:999px;background:var(--k2);color:var(--mu2);font:560 .86rem var(--f);cursor:pointer;touch-action:manipulation}
 /* gewählt (Filter, Umschalter): helles Glas */
-:is(.chip,.s4-tabs button,#s4-info,.dn-abruf .ab-chips button)[aria-pressed="true"],.ausl-um button[aria-selected="true"],.bd-knopf[aria-expanded="true"]{background:var(--an);color:#fff;box-shadow:var(--an-rand)}
+:is(.chip,.s4-tabs button,#s4-info,.dn-abruf .ab-chips button)[aria-pressed="true"],.chip.kw,.ausl-um button[aria-selected="true"],.bd-knopf[aria-expanded="true"]{background:var(--an);color:#fff;box-shadow:var(--an-rand)}
 .kw button{position:relative;border:0;background:none;color:inherit;opacity:.7;cursor:pointer;font-size:1rem;padding:0 2px}
 .kw button::after{content:"";position:absolute;inset:-12px -13px -12px -13px}
 .tag{font:700 .66rem var(--f);text-transform:uppercase;letter-spacing:.06em;padding:2px 6px;border-radius:6px;background:var(--k3);color:var(--mu2)}
-.tag.now{background:var(--ba);color:#1b0508} .tag.plan{background:var(--wa);color:#2a1500} .tag.new{background:#4a3a1a;color:#ffd08a}
+.tag.now{background:var(--ba);color:#1b0508} .tag.plan{background:var(--wa);color:#2a1500}
 
 /* ---------- S4: Abfahrten, Hinweis, Pünktlichkeit ---------- */
 #deps{display:grid}
@@ -1035,11 +1032,6 @@ input.pill[type=date]{color:var(--ink);flex:0 0 auto}
 .kev-item.film-n img{width:34px;height:48px;object-fit:cover;border-radius:10px;background:var(--k2);box-shadow:0 6px 18px -8px rgba(0,0,0,.7)}
 .kev-item.hit{padding-inline:8px}
 #kw-form{margin:8px 0}
-
-.li{padding:7px 0;border-bottom:1px solid var(--rand)}
-.li:last-child{border-bottom:0}
-.li b{font-weight:600}
-.li small{display:block;color:var(--mu);font-size:.8rem}
 
 /* ---------- Wetter (Seite „Wetter“) ---------- */
 /* Hinweis oben (app/warnung.js warnungZeigen): Glätte bzw. amtliche Warnung – Stufe orange hier, rot (.rot) wie das Band der Übersicht */
@@ -2014,7 +2006,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         <section class="heute" id="heute" aria-label="Heute">
           <div class="h-kopf"><span class="h-lab">Heute</span><span class="h-dat" id="heute-dat"></span><span class="h-ft" id="heute-ft" hidden></span></div>
           <div class="h-wer" id="werwo" hidden></div>
-          <div class="zl" id="zeitleiste" aria-label="Heute: Termine und was läuft"></div>
+          <div class="zl" id="zeitleiste" role="group" aria-label="Heute: Termine und was läuft"></div>
         </section>
         <!-- Nächste Tage: je Tag eine Zeile – wer wo ist (mit PIN-Daten) und Termine bzw. Merkliste (app/uebersicht.js tageskartenZeigen) -->
         <section class="tage-n" id="tageskarten" aria-label="Nächste Tage" hidden></section>
@@ -2051,7 +2043,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <button type="button" class="pk" data-art="klo" aria-label="Katzenklo – antippen: jetzt gereinigt"><span>Klo<b>–</b></span></button>
           </div>
           <!-- Räume: je Zeile Name · Ist · Feuchte, darunter klein der Hinweis; antippen → „Steuern“ (dort wird geregelt, app/uebersicht.js raeumeHTML) -->
-          <div class="zh-r" id="zuhause-r" aria-label="Räume" hidden></div>
+          <div class="zh-r" id="zuhause-r" role="group" aria-label="Räume" hidden></div>
           <a class="zh-f" id="zuhause-f" href="#steuern" hidden></a>
           <!-- Saugroboter „Robby“: Kopf (Zustand, Akku, Knöpfe) und eine Zeile zuletzt/Automatik bzw. laufende Reinigung; Modus und Räume
                wählt man in „Haushalt“ (app/sauger.js saKarteHTML) -->
@@ -2067,8 +2059,8 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
       <!-- links die Dienste (Wochenliste, Stundenkonto, Abrufpause, Arbeitsweg), Namen und – nur wenn nötig – der Kalender
            (Passwort, Hinweis; app/termine.js renderCal) · rechts die Homeoffice-Auswahl. Die Termine stehen auf der Übersicht. Schmal (Handy,
            Hochformat) steht alles untereinander, die Homeoffice-Auswahl zuerst (index.html .s-dienst) -->
-      <div class="spalte dn-l">
-        <div class="box dienste" id="dienste"><div class="dn-in" id="dn-in">
+      <div class="spalte">
+        <div class="box dienste" id="dienste"><div id="dn-in">
           <div class="dn-kopf"><h3>Dienste</h3><span class="dn-stand" id="dn-stand"></span></div>
           <div class="dn-sperre" id="dn-sperre" hidden><p id="dn-sperre-t"></p>
             <form id="pin-form" class="row" hidden>
@@ -2114,10 +2106,10 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     </section>
 
     <!-- S4: Abfahrten, Meldungen, Statistik -->
-    <section class="seite s-s4" data-seite="s4" aria-label="S4" hidden>
+    <section class="seite" data-seite="s4" aria-label="S4" hidden>
       <h2>S4 Aubing → Innenstadt <small>live · Quelle MVG, DB als Absicherung</small><span class="punkt" id="dep-punkt" hidden><i></i><span></span></span></h2>
       <div class="spalte">
-        <div class="box board-deps" aria-label="Abfahrten S4 Aubing Richtung Innenstadt">
+        <div class="box board-deps" role="group" aria-label="Abfahrten S4 Aubing Richtung Innenstadt">
           <div class="dep-alarm" id="dep-alarm" role="status" hidden></div>
           <div id="bus-alt" hidden></div>
           <div id="deps"><div class="empty">Lade Abfahrten…</div></div>
@@ -2132,16 +2124,16 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <div id="umsgs" class="empty">Lade…</div>
         </div>
       </div>
-      <div class="box s4box" id="s4stat" aria-label="Statistik der S4 ab Aubing">
-        <div class="dn-kopf"><h3>Statistik</h3><span class="dn-stand" id="s4-stand"></span><button type="button" class="dn-zu s4-ib" id="s4-info" aria-label="So wird gezählt" aria-pressed="false"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="2.6" r="1.2" fill="currentColor"/><path d="M6 5.4v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
-        <div class="s4-in" id="s4-in"><div class="s4-inhalt" id="s4-inhalt"></div></div>
+      <div class="box s4box" id="s4stat" role="group" aria-label="Statistik der S4 ab Aubing">
+        <div class="dn-kopf"><h3>Statistik</h3><span class="dn-stand" id="s4-stand"></span><button type="button" class="dn-zu" id="s4-info" aria-label="So wird gezählt" aria-pressed="false"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="2.6" r="1.2" fill="currentColor"/><path d="M6 5.4v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
+        <div class="s4-inhalt" id="s4-inhalt"></div>
       </div>
     </section>
 
     <!-- FREIZEIT: Kino (Cineplex Germering, Mathäser, Kino-Events, Bergson), Musik, Merkliste, Neu im Kino -->
-    <section class="seite s-freizeit" data-seite="freizeit" aria-label="Freizeit" hidden>
+    <section class="seite" data-seite="freizeit" aria-label="Freizeit" hidden>
       <h2>Freizeit <small>Kino · Bergson · Merkliste</small></h2>
-      <div class="box" id="kino-box">
+      <div class="box">
         <div class="kino-wahl"><div class="chips" id="cinema-pick">
           <button class="chip" data-c="3209" aria-pressed="true">Cineplex Germering</button>
           <button class="chip" data-c="1081" aria-pressed="false">Mathäser</button>
@@ -2157,7 +2149,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
           <div class="mu-box" id="mu-box"></div>
           <div id="mu-msg" class="heat-msg" hidden></div>
         </section>
-        <div class="box" id="kw-box">
+        <div class="box">
           <h3>Merkliste</h3>
           <p class="muted">Stichwörter wie „Harry Potter“ oder Künstlernamen. Treffer im Kino, bei den Kino-Events und im Bergson werden markiert und auf der Übersicht gemeldet. Gespeichert nur in diesem Browser.</p>
           <form class="row" id="kw-form">
@@ -2193,10 +2185,10 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <section class="seite s-wetter" data-seite="wetter" aria-label="Wetter" hidden>
       <h2>Wetter Aubing <small>Open-Meteo · Radar und Pollen DWD</small></h2>
       <div class="wx-warn" id="wx-warn" role="status" hidden></div>
-      <div class="wx-s" id="wx" aria-label="Wetter Aubing"><div class="box"><div class="empty">Lade Wetter…</div></div></div>
+      <div class="wx-s" id="wx" role="group" aria-label="Wetter Aubing"><div class="box"><div class="empty">Lade Wetter…</div></div></div>
       <div class="wx-unten">
-        <div class="box" id="wx-std" aria-label="Wetter der nächsten 12 Stunden" hidden></div>
-        <div class="box rd" id="radar" aria-label="Regenradar" hidden>
+        <div class="box" id="wx-std" role="group" aria-label="Wetter der nächsten 12 Stunden" hidden></div>
+        <div class="box" id="radar" role="group" aria-label="Regenradar" hidden>
           <h3>Regenradar <small>nächste 2 Stunden</small></h3>
           <div class="empty" id="rd-leer">Lade Radar …</div>
           <div id="rd-da" hidden>
@@ -2207,7 +2199,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
             <div class="rd-fuss"><span class="rd-lg"><span><i class="s1"></i>leicht</span><span><i class="s2"></i>mäßig</span><span><i class="s3"></i>stark</span><span><i class="s4"></i>sehr stark</span></span><span id="rd-stand"></span></div>
           </div>
         </div>
-        <div class="box" id="wx-week" aria-label="Wetter der nächsten 7 Tage" hidden></div>
+        <div class="box" id="wx-week" role="group" aria-label="Wetter der nächsten 7 Tage" hidden></div>
       </div>
     </section>
 
@@ -2215,7 +2207,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <section class="seite s-steuern" data-seite="steuern" aria-label="Steuern" hidden>
       <h2>Steuern <small>Heizung und Licht mit Passwort</small></h2>
       <section class="box heat" id="heat" aria-label="Heizung" hidden>
-        <div class="kopf" id="heat-head"><h3>Heizung</h3><span class="muted" id="heat-stamp"></span></div>
+        <div class="kopf"><h3>Heizung</h3><span class="muted" id="heat-stamp"></span></div>
         <div id="heat-msg" class="heat-msg" hidden></div>
         <div id="ab-band" hidden></div>
         <form id="heat-form" class="row" hidden>
@@ -2252,7 +2244,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
         </div>
       </section>
       <section class="box licht" id="licht" aria-label="Licht" hidden>
-        <div class="kopf" id="licht-head"><h3>Licht</h3><span class="row" style="gap:8px;flex-wrap:nowrap"><button class="rb sm" type="button" id="licht-aus" hidden>Alles aus</button><span class="muted" id="licht-stamp"></span></span></div>
+        <div class="kopf"><h3>Licht</h3><span class="row" style="gap:8px;flex-wrap:nowrap"><button class="rb sm" type="button" id="licht-aus" hidden>Alles aus</button><span class="muted" id="licht-stamp"></span></span></div>
         <div id="licht-msg" class="heat-msg" hidden></div>
         <form id="licht-form" class="row" hidden>
           <input type="password" id="licht-pass" placeholder="Licht-Passwort" autocomplete="current-password" aria-label="Licht-Passwort">
@@ -2266,12 +2258,12 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
     <!-- HAUSHALT: links die Aufgaben (Haushalts-Rad) · rechts Futter und Klo, Notiz und Gäste-WLAN, der Saugroboter (Zustand, Räume,
          Automatik, Wartung, Konto), dieses Gerät (Besuch, Abmelden), Datenstand. An der Wand blättert jede Spalte für sich.
          Kästen ohne sichtbaren Knopf fallen weg (index.html); ohne Licht-Passwort steht oben ein Hinweis (app/haushalt.js hhLeerZeigen) -->
-    <section class="seite s-haushalt" data-seite="haushalt" aria-label="Haushalt" hidden>
+    <section class="seite" data-seite="haushalt" aria-label="Haushalt" hidden>
       <h2>Haushalt <small>Aufgaben, Katzen, Haus und Saugroboter</small></h2>
       <div class="spalte">
         <p class="seite-leer" id="hh-leer" hidden></p>
         <!-- Haushalts-Rad: wiederkehrende Aufgaben (im Lichtdienst, mit dem Licht-Passwort); Inhalt aus app/haushalt.js (hhKasten) -->
-        <section class="box hh-box" id="haushalt" aria-label="Aufgaben" hidden>
+        <section class="box" id="haushalt" aria-label="Aufgaben" hidden>
           <div class="kopf"><h3>Aufgaben</h3><span class="muted" id="hh-zahl"></span></div>
           <div class="hh-l" id="hh-l"></div>
           <div class="hh-fuss"><span>Zeile antippen: Hinweis und ändern</span><button type="button" id="hh-neu" aria-haspopup="dialog">＋ Aufgabe</button></div>
@@ -2325,7 +2317,7 @@ html.nacht :is(#nz,#nz-licht,#nz-zettel),html.nacht :is(#nz,#nz-licht,#nz-zettel
              ohne PIN und im Besuchsmodus (app/datenstand.js dsKasten) -->
         <section class="box ds" id="datenstand" aria-label="Datenstand">
           <div class="kopf"><h3>Datenstand</h3><span class="muted" id="ds-sum"></span></div>
-          <div class="ds-l" id="ds-l" role="list" aria-label="Quellen des Datenabgleichs"><p class="ds-leer">Lade …</p></div>
+          <div class="ds-l" id="ds-l" role="list" aria-label="Quellen des Datenabgleichs"><p class="ds-leer" role="listitem">Lade …</p></div>
           <h3 id="ds-live-k" hidden>Live auf diesem Gerät</h3>
           <div class="ds-l" id="ds-live" role="list" aria-label="Live auf diesem Gerät"></div>
           <!-- Herkunft der Bilder hinter der Seite (README „Panorama“) -->

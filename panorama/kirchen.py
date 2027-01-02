@@ -84,8 +84,7 @@ def bauen():
     return dict(a=a,c=c,m0=m0,fl=fl.clip(0,1).astype(np.float32),s13=s13.astype(np.float32),X=X,Y=Y,dach=d.astype(np.float32))
 # ---------- je Himmel neu beleuchten ----------
 def fassungen(q):
-    a,c,m,F,s,X,Y,d=(q[k] for k in('a','c','m0','fl','s13','X','Y','dach')); l=L(F)[...,None]; o={}
-    ho=(1155-Y)*S                                                          # Höhe über dem Horizont in CSS-Punkten
+    a,c,m,F,s,X,Y,d=(q[k] for k in('a','c','m0','fl','s13','X','Y','dach')); o={}
     # Tag: Nachmittagslicht; Schatten etwas offener
     t=scharf(c,a,1.4,.35); t=t+(.055*(1-L(t))**4)[...,None]*np.float32([.85,.95,1.25]); t=t*np.float32([1.0,.985,.965])
     # Grünstich der Aufnahme aus Stein und Ziegel nehmen; das Kupfer der Hauben bleibt grün

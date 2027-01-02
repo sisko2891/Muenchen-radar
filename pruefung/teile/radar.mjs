@@ -135,7 +135,6 @@ async function animation(p) {
 
 // ---------- Abrufe und Takt
 async function abrufe(p) {
-  const u = p.UHR;
   let s = await wetterSeite(p, () => 0);
   const q = a => Object.fromEntries(new URL(a.url).searchParams);
   p.eq("Abruf auf „Wetter“: Karte 30 km um die gerundete Lage, ab 15 min vor jetzt bis 2 h danach",

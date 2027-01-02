@@ -1,6 +1,6 @@
 // Prüft die Übersicht mit privaten Daten: Heute-Karte, „wer ist wo“, nächste Tage, Losfahren, Besuchsmodus, Nachtanzeige, Katzinger-Figuren – alle Daten erfunden.
 import { speicher, wegDienst, dienste, termine, angemeldet, lager, sauber, passtBreite, zugangSchluessel, PIN, KAL_PASS, WEG_PASS, BOESE, FRUEH, SPAET, NACHT, GRUEN, BLAU, REGELN } from "./dienst.mjs";
-import { datei, berlinTag, tagPlus, dienstAdresse } from "../welt.mjs";
+import { berlinTag, tagPlus, dienstAdresse } from "../welt.mjs";
 import { fahrt, mvg, dbKey } from "./s4.mjs";
 
 const kurz = t => (t ?? "").replace(/\s+/g, " ").trim();
@@ -16,7 +16,7 @@ const katzen = s => s.js(() => [...document.querySelectorAll(".kzg:not(.ab)")].m
   return (g.closest("#night") ? "Nacht: " : g.closest("#kz") ? "" : "fremd: ") + g.className.replace(/\bkzg\b|\bauf\b/g, "").trim() + "[" + f.map(x => x.getAttribute("class").replace(/^kz /, "")).join(", ") + "]" + (drin ? "" : " außerhalb"); }));
 const eigen = (U, wochen = {}) => ({ v: 1, wochen, geaendert: U - 5000, namen: { du: "Alex", sie: "Kim" } });
 
-const szene = s => s.js(() => { const g = document.querySelector("#kz .kzg:not(.ab) svg.p-sitz + *, #kz .kzg:not(.ab)"); const k = document.querySelector("#kz");
+const szene = s => s.js(() => { const k = document.querySelector("#kz");
   return ["dampf", "tropf", "herz", "konf", "zzz", "arm"].filter(c => k.querySelector(".kzg:not(.ab) ." + c)); });
 // Kopfschmuck zur Jahreszeit (Mütze, Kürbis, Hütchen) an den sichtbaren Figuren
 const schmuck = s => s.js(() => [...document.querySelectorAll(".kzg:not(.ab) .deko")].map(x => (x.closest("#night") ? "Nacht: " : "") + x.getAttribute("class").replace(/^deko /, "")));
@@ -118,7 +118,7 @@ export default async function (p) {
       return { s, d, w };
     };
     // heute gesperrt, morgen vermutlich Spät, Freitag vermutlich frei (zweite Person frei), Samstag offen und dazu vermutlich Nacht, Sonntag ohne Vermutung
-    let { s, w } = await bild(U, [[0, ...zu(V)], [1, ...zu(V)], [2, ...zu({ frei: true })], [3, ...FRUEH], [3, ...zu(VN)], [4, ...zu(undefined, { bem: "Schulung" })]]);
+    let { s } = await bild(U, [[0, ...zu(V)], [1, ...zu(V)], [2, ...zu({ frei: true })], [3, ...FRUEH], [3, ...zu(VN)], [4, ...zu(undefined, { bem: "Schulung" })]]);
     await da(s); await s.zeit(3000);
     p.eq("vermutet: nächste Tage mit „?“, zusätzlicher Dienst als eigene Angabe, nie „beide zu Hause“", await karten(s),
       ["Do 14. | Spät? vermutlich 13:42–21:56 | frei | –", "Fr 15. | frei? vermutlich | frei | –", "Sa 16. | Früh 06:13–14:27 · vermutlich 21:18–06:36 | Wochenende | –", "So 17. | gesperrt Schulung | Wochenende | –"]);

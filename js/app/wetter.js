@@ -29,7 +29,7 @@ const DIRS=["N","NO","O","SO","S","SW","W","NW"];
 const windRicht=c=>DIRS[Math.round(((c.wind_direction_10m%360)+360)%360/45)%8];
 // Pfeil in Windrichtung (wohin der Wind weht); dir = woher in Grad
 const windPfeil=dir=>`<svg class="wpf" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${(Math.round(+dir||0)+180)%360}deg)"><path d="M12 3v18M12 3l-5 5.5M12 3l5 5.5"/></svg>`;
-const ico=(code,day,label)=>`<svg role="img" aria-label="${esc(label||"")}"><use href="#i-${wxIcon(code,day)}"/></svg>`;
+const ico=(code,day,label)=>`<svg ${label?`role="img" aria-label="${esc(label)}"`:'aria-hidden="true"'}><use href="#i-${wxIcon(code,day)}"/></svg>`;
 // Sonnenauf- und -untergang gehören zur Grundabfrage (auch die einfache Rückfall-Abfrage liefert sie): Daraus kommt der Himmel (Morgen, Tag, Abend, Nacht)
 const WX_URL="https://api.open-meteo.com/v1/forecast?latitude=48.15&longitude=11.41&current=temperature_2m,apparent_temperature,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Europe%2FBerlin&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset";
 // wxRoh: letzte vollständige Antwort {d,c,h,iNow} – Abruf (loadWx) und Darstellung (wxZeigen) sind getrennt
@@ -128,6 +128,7 @@ function regenHinweis(c,h,iNow,jetzt=Date.now()){
 // Antwort übernehmen: gerade geholt oder vom Gerät (gemerkt: true); t = Zeitpunkt des Abrufs, ersatz: Werte vom DWD (wxErsatz)
 function wxSetzen(d,t,ersatz,gemerkt){
     if(!d||typeof d!=="object"||!d.current||!d.hourly||!Array.isArray(d.hourly.time)||!Array.isArray(d.hourly.temperature_2m))throw new Error(d.reason||"unvollständige Antwort");
+    d.hourly.time=d.hourly.time.map(String);
     const h=d.hourly, c=d.current, nowH=String(c.time||"").slice(0,13);
     const iNow=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===nowH));
     const dy=d.daily&&Array.isArray(d.daily.time)&&Array.isArray(d.daily.temperature_2m_max)&&Array.isArray(d.daily.temperature_2m_min)?d.daily:{time:[]};
@@ -229,7 +230,7 @@ function wxJetztZeigen(){
   const el=$("#wx-jetzt");if(!el)return;
   let h="", lab="";
   if(wxRoh){const {c}=wxRoh, t=Math.round(c.temperature_2m), w=WMO[c.weather_code]||"Wetter", alt=Date.now()-wxOk>30*60000;
-    h=`${ico(c.weather_code,c.is_day,"")}<b>${t}°</b>${alt?`<small class="wx-alt">Stand ${esc(fmtT(wxOk))}</small>`:""}`;
+    h=`${ico(c.weather_code,c.is_day)}<b>${t}°</b>${alt?`<small class="wx-alt">Stand ${esc(fmtT(wxOk))}</small>`:""}`;
     lab=`Wetter jetzt: ${w}, ${t} Grad${alt?", Stand "+fmtT(wxOk):""} – antippen für Stunden und 7 Tage`;}
   if(el.hidden!==!h)el.hidden=!h;
   if(el._html!==h){el.innerHTML=h;el._html=h;el.setAttribute("aria-label",lab);el.title=lab.replace(/ – .*$/,"");}
@@ -257,7 +258,7 @@ function wxSeiteZeigen(){
   const codeAb=i=>h.weather_code?.[i+1]??h.weather_code?.[i];
   const hm=i0>=0?` · heute ${Math.round(dy.temperature_2m_max[i0])}° / ${Math.round(dy.temperature_2m_min[i0])}°`:"";
   const satz=s?s.t+(s.s&&s.s!=="trocken"?", "+s.s:""):"";
-  const k1=`<div class="wk wk-jetzt"><div class="wk-gross">${ico(c.weather_code,c.is_day,WMO[c.weather_code]||"")}<b>${Math.round(c.temperature_2m)}°</b><span>${esc(WMO[c.weather_code]||"")}</span></div>`
+  const k1=`<div class="wk wk-jetzt"><div class="wk-gross">${ico(c.weather_code,c.is_day,WMO[c.weather_code])}<b>${Math.round(c.temperature_2m)}°</b><span>${esc(WMO[c.weather_code]||"")}</span></div>`
     +`<small>${esc((satz&&satz!==WMO[c.weather_code]?satz+" · ":"")+[c.apparent_temperature!=null?"gefühlt "+Math.round(c.apparent_temperature)+"°":"",hm.replace(/^ · /,"")].filter(Boolean).join(" · "))}${wxRoh.ersatz?" · Quelle DWD":""}${wxAltTxt()}</small></div>`;
   let k2="";
   if(c.wind_speed_10m!=null){const g=Math.round(c.wind_gusts_10m||0), gm=i0>=0&&dy.wind_gusts_10m_max?Math.round(dy.wind_gusts_10m_max[i0]||0):null;
@@ -269,7 +270,7 @@ function wxSeiteZeigen(){
   const reihe=(lab,f)=>`<span class="rl">${lab}</span>`+ii.map(f).join("");
   const rp=i=>{const p=regenAb(h,i);return `<span class="r${p?"":" n"}"><i><b style="height:${Math.min(100,p)}%"></b></i>${p} %</span>`;};
   const std=reihe("",i=>`<span class="z${i===iNow?" j":""}">${i===iNow?"Jetzt":esc(h.time[i].slice(11,16))}</span>`)
-    +reihe("",i=>i===iNow?ico(c.weather_code,c.is_day,WMO[c.weather_code]||""):ico(codeAb(i),h.is_day?.[i],WMO[codeAb(i)]||""))
+    +reihe("",i=>i===iNow?ico(c.weather_code,c.is_day,WMO[c.weather_code]):ico(codeAb(i),h.is_day?.[i],WMO[codeAb(i)]))
     +reihe("Temp.",i=>`<span class="t">${Math.round(i===iNow?c.temperature_2m:h.temperature_2m[i])}°</span>`)
     +`<span class="sep"></span>`+reihe("Regen",rp)
     +(Array.isArray(h.wind_speed_10m)?`<span class="sep"></span>`+reihe('Wind <small>km/h</small>',i=>`<span class="w">${windPfeil(h.wind_direction_10m?.[i])}${Math.round(h.wind_speed_10m[i]||0)}</span>`)
@@ -292,7 +293,7 @@ const luftStufe=v=>{const i=LUFT_ST.findIndex(x=>v<x[0]);return i<0?LUFT_ST.leng
 function showLuft(){
   const el=$("#luft");if(!el)return;
   const c=luftAktuell(), p=pollenText(), r=x=>x==null?"–":Math.round(x);
-  let kl="wk", w="", u=[];
+  let kl="wk", w, u=[];
   if(c){const k=luftStufe(c.european_aqi);kl+=k>=3?" rot":k===2?" wa":"";
     w=`<div class="wk-wert">LQI ${Math.round(c.european_aqi)} <i>${esc(LUFT_ST[k][1])}</i></div>`;u.push(`Feinstaub ${r(c.pm2_5)} · Ozon ${r(c.ozone)} · NO₂ ${r(c.nitrogen_dioxide)}`);}
   else w=`<div class="wk-wert"><i>Luft gerade nicht abrufbar</i></div>`;

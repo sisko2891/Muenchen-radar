@@ -15,13 +15,14 @@ binde("#sp-ab","click",()=>{
   try{absenkLeeren();}catch{}   // Absenkplan im Heizungsdienst löschen, solange das Passwort noch da ist
   try{saPlanLeeren(true);}catch{}   // ebenso beim Saugroboter-Dienst
   try{if(besuch)saBesuchAus();}catch{}   // Besuch hier beenden (der Dienst merkt ihn je Gerät; sonst ruht die Automatik bis zu 72 h)
-  GERAET_GEHEIM.forEach(k=>{try{localStorage.removeItem(k);}catch{}});
   abgemeldetZeigen();
 });
-// nach dem Abmelden: Inhalt sofort leeren (keine Dienste/Termine mehr im Speicher der Seite) und neu laden, sobald die Seite
-// erreichbar ist – offline stünde sonst eine Fehlerseite an der Wand. Gilt auch für weitere offene Tabs dieses Browsers.
+// Abmelden: Privates vom Gerät löschen, Inhalt sofort leeren (keine Dienste/Termine mehr im Speicher der Seite) und neu laden,
+// sobald die Seite erreichbar ist – offline stünde sonst eine Fehlerseite an der Wand. Gilt auch für weitere offene Tabs dieses
+// Browsers: Jeder löscht selbst noch einmal, was er zwischen dem Abmelden im anderen Tab und der Nachricht davon abgelegt hat.
 function abgemeldetZeigen(){
-  if(abgemeldet)return;abgemeldet=true;
+  if(abgemeldet)return;abgemeldet=true;   // ab hier schreibt nichts mehr auf das Gerät
+  GERAET_GEHEIM.forEach(k=>{try{localStorage.removeItem(k);}catch{}});
   try{dnPause=undefined;dnWahl=null;hoDaten=null;hoGeladen=false;hoAenderung={};clearTimeout(hoTimer);hoTimer=null;clearTimeout(abTimer);clearTimeout(frTimer);namenRaeumen();}catch{}
   // alles Übrige, das hinter einem Passwort lag: Notizen, Heizung, Licht, Futter/Klo, Fahrzeit, WLAN – vor dem Neuzeichnen
   // (renderDuty zeichnet die Übersicht neu; mit noch vorhandenen Daten stünden die Räume sonst wieder da)

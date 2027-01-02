@@ -877,6 +877,43 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
     d.webSocketMessage(); d.webSocketError(); const x = buchse(); d.webSocketClose(x, 1006); eq("Verbindung sauber geschlossen", x.zu, 1000);
     eq("zu großer Befehl: 413", (await ruf("/befehl", { method: "POST", body: "x".repeat(600) })).status, 413);
     eq("unbekannter Weg: 404", (await ruf("/favoriten")).status, 404);
+    d.webSocketClose(buchsen[0] = buchse(), 3001); eq("Verbindung: eigener Schlusscode der Seite bleibt", buchsen[0].zu, 3001);
+    buchsen.length = 0; for (let i = 0; i < 2; i++) { const b = buchse(); b.serializeAttachment({ seit: uhr }); buchsen.push(b); }
+    buchsen[0].send = () => { throw new Error("weg"); }; d.k.hoerer.senden("{}"); eq("Verteilen: eine abgerissene Verbindung hält die übrigen nicht auf", buchsen[1].post, ["{}"]);
+    buchsen.length = 0;
+    await karte(); uhr += 31000; w.uhr = uhr; await karte(); eq("abgelaufene Karten werden vergessen", d.karten.size, 1);
+    // Befehle, Räume, Bild und Trennen über den ganzen Weg
+    const js = async (pfad, o) => { const r = await ruf(pfad, o); return [r.status, await r.json()]; }, post = k => ({ method: "POST", ...(k === undefined ? {} : { body: typeof k === "string" ? k : JSON.stringify(k) }) });
+    w.spiel("G1:1", "PLAYING"); uhr += 10000; w.uhr = uhr;
+    const stand = (await js("/status"))[1]; let a = await js("/befehl", post({ was: "pause" }));
+    eq("Befehl über den ganzen Weg", [a[0], a[1].zustand, w.befehle.at(-1)], [200, "pause", "pause"]);
+    const vorher = w.befehle.length;
+    for (const k of [undefined, "{", [1], "null", { was: "alles" }]) eq(`Befehl unbrauchbar (${JSON.stringify(k)}): 400`, (await js("/befehl", post(k)))[0], 400);
+    eq("… und nichts davon ging an Sonos", w.befehle.length, vorher);
+    a = await js("/raeume"); eq("Räume über den ganzen Weg", [a[0], a[1].raeume.map(x => [x.name, x.laut])], [200, [["Wohnzimmer", 24], ["Küche", 10], ["Bad", 15]]]);
+    const b = await ruf("/bild?h=" + stand.bild);
+    eq("Bild über den ganzen Weg", [b.status, b.headers.get("Content-Type"), b.headers.get("X-Content-Type-Options"), b.headers.get("Cache-Control"), [...new Uint8Array(await b.arrayBuffer())]], [200, "image/jpeg", "nosniff", "private, max-age=86400", [255, 216, 255, 1, 2, 3]]);
+    eq("Bild mit fremder Adresse oder ohne Kennung: 404", [(await js("/bild?h=" + encodeURIComponent("https://boese.example/x.jpg")))[0], (await js("/bild"))[0]], [404, 404]);
+    for (const p of ["/befehl", "/verbinden", "/trennen"]) eq(`${p} nur per POST: 405`, (await js(p))[0], 405);
+    eq("… Sonos bleibt verbunden", (await js("/status"))[1].verbunden, true);
+    eq("zu großer Befehl mit Längenangabe: 413, niemand geweckt", await (async () => { const n = geweckt, r = await ruf("/befehl", { ...post("x".repeat(600)), headers: { "Content-Length": "600" } }); return [r.status, geweckt - n]; })(), [413, 0]);
+    const vorab = await ruf("/befehl", { method: "OPTIONS", ohne: true, headers: { Origin: "https://boese.example" } });
+    eq("Vorabfrage einer fremden Seite: nur die eigene Adresse erlaubt", [vorab.status, vorab.headers.get("Access-Control-Allow-Origin")], [204, H]);
+    // Passwortprüfung: gesperrt, gestört, Wechsel
+    const licht = env.LICHT.get, lichtSagt = (status, body) => { env.LICHT.get = () => ({ fetch: async () => { if (!status) throw new Error("weg"); return new echtResponse(body, { status }); } }); }, mit = p => ({ headers: { "X-Castle-Pass": p } });
+    lichtSagt(429, '{"bis":5}'); eq("gesperrt: 429 mit Ende", await js("/status", mit("x")), [429, { error: "gesperrt", bis: 5 }]);
+    lichtSagt(0); eq("Licht-Dienst nicht erreichbar: 503", (await js("/status", mit("x")))[0], 503);
+    lichtSagt(500, "kaputt"); eq("Licht-Dienst gestört: 503", (await js("/status", mit("x")))[0], 503);
+    lichtSagt(401, "{}"); uhr += 6 * 60e3; w.uhr = uhr; eq("nach einem Passwortwechsel gilt das alte nicht weiter", [(await js("/status"))[0], (await js("/status"))[0]], [401, 401]);
+    env.LICHT.get = licht;
+    // Rücksprung: Unsinn weckt niemanden; eine erfundene Kennung ändert nichts
+    g = geweckt; const seite = async (pfad, o) => { const r = await ruf(pfad, { ohne: true, ...o }); return [r.status, (await r.text()).match(/<h1[^>]*>([^<]*)/)[1]]; };
+    eq("Rücksprung mit Unsinn: niemand geweckt", [await seite("/callback?state=x&code=1"), await seite("/callback"), await seite("/callback?state=" + "a".repeat(36) + "&code=" + "x".repeat(401)), geweckt - g], [[200, "Anmeldung abgelaufen"], [200, "Anmeldung abgelaufen"], [200, "Anmeldung abgelaufen"], 0]);
+    await ruf("/callback?state=00000000-0000-4000-8000-000000000000&code=code-1", { ohne: true }); eq("Rücksprung mit erfundener Kennung: Zugang bleibt", (await js("/status"))[1].verbunden, true);
+    const sg = ctx.storage.get; ctx.storage.get = async () => { throw new Error("Speicher: innere Einzelheit"); };
+    eq("Unerwartetes verrät keine Einzelheiten", [await js("/raeume"), await seite("/callback?state=00000000-0000-4000-8000-000000000000&code=1")], [[502, { error: "Sonos nicht erreichbar" }], [200, "Verbindung fehlgeschlagen"]]); ctx.storage.get = sg;
+    eq("Ereignis: andere Verfahren 403, Kopfabfrage 200", [(await weg.fetch(new Request("https://musik.example/ereignis", { method: "PUT", body: "x" }), env)).status, (await weg.fetch(new Request("https://musik.example/ereignis", { method: "HEAD" }), env)).status], [403, 200]);
+    eq("Trennen", [await js("/trennen", post()), (await js("/status"))[1].verbunden, (await js("/raeume"))[0], ["refresh", "access"].map(k => w.speicher.has(k))], [[200, { ok: true }], false, 409, [false, false]]);
   } finally { Date.now = echtJetzt; globalThis.Response = echtResponse; globalThis.fetch = echtFetch; }
 }
 

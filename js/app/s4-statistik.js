@@ -25,8 +25,7 @@ function s4Verlauf(roh){
     <div class="s4-wv-leg"><span class="s4-c-sp">ab 5 min verspätet</span><span class="s4-c-aus">ausgefallen</span></div>
     <p class="s4-wv-t" aria-live="polite">${esc(text(w))}</p></div>`;
 }
-// Aufteilung (pünktlich / ab 5 min mit Grund / ohne Grund / ausgefallen) aus z.v: nur Fahrten, bei denen „mit Grund“ schon
-// gezählt wurde (Tage einer älteren Fassung fehlen darin) – „nicht bis Marienplatz“ und die Ursachen zählen über den ganzen Zeitraum.
+// Aufteilung (pünktlich / ab 5 min mit Grund / ohne Grund / ausgefallen) aus z.v.
 // „Nicht planmäßig“ = ab 5 min verspätet + ausgefallen. Ausgefallen: gestrichen, zu spät (erst abgefahren, als laut Fahrplan
 // schon die nächste fahren sollte), verschwunden (vor der Abfahrt aus der Anzeige) oder fehlte (im Soll-Fahrplan des MVV, von
 // der MVG nie angezeigt). Wegen angekündigter Bauarbeiten entfallene Fahrten zählen nicht.
@@ -52,18 +51,18 @@ function s4Zeigen(meldung){
   const z=s4Daten.z?.[s4Zeit]||{}, n=zahl(z,"n"), kurz=Math.min(n,zahl(z,"kurz"));
   const top=(Array.isArray(z.top)?z.top:[]).filter(t=>Array.isArray(t)&&typeof t[0]==="string").slice(0,10).map(t=>[t[0],ganz(t[1])]), max=Math.max(1,...top.map(t=>t[1]));
   // (unplausible Zahlen werden gekappt, damit die Anteile zusammen nie über 100 % gehen)
-  const v=z.v&&typeof z.v==="object"?z.v:{}, vn=zahl(v,"n"), aus=Math.min(vn,zahl(v,"aus")), oe=Math.min(vn-aus,zahl(v,"oe")), mg=Math.min(vn-aus-oe,zahl(v,"mg")), og=Math.min(vn-aus-oe-mg,zahl(v,"og"));
+  const v=z.v&&typeof z.v==="object"?z.v:{}, aus=Math.min(n,zahl(v,"aus")), oe=Math.min(n-aus,zahl(v,"oe")), mg=Math.min(n-aus-oe,zahl(v,"mg")), og=Math.min(n-aus-oe-mg,zahl(v,"og"));
   // Ausgefallen nach Art: zu spät (ausSp), verschwunden (ausVw), fehlte (ausFe), der Rest gestrichen
   const ausSp=Math.min(aus,zahl(v,"ausSp")), ausVw=Math.min(aus-ausSp,zahl(v,"ausVw")), ausFe=Math.min(aus-ausSp-ausVw,zahl(v,"ausFe")), ausG=aus-ausSp-ausVw-ausFe;
-  const bau=zahl(v,"bau"), zus=Math.min(vn,zahl(v,"zus")), dbN=Math.min(vn,zahl(v,"db"));   // dbN: mit der Echtzeit der DB gezählt (Reserve)
+  const bau=zahl(v,"bau"), zus=Math.min(n,zahl(v,"zus")), dbN=Math.min(n,zahl(v,"db"));   // dbN: mit der Echtzeit der DB gezählt (Reserve)
   // Hochrechnung (z.h, vom Zähler): Fahrten ohne Echtzeit bekommen die Verteilung der gefahrenen Fahrten mit Echtzeit ihrer
   // Woche. Kommazahlen, gekappt wie oben – zusammen nie mehr als die geschätzten Fahrten
   const h=z.h&&typeof z.h==="object"?z.h:{}, kz=x=>{x=+x;return Number.isFinite(x)&&x>0?x:0;};
   const he=Math.min(oe,ganz(h.n)), hAus=Math.min(he,kz(h.aus)), hMg=Math.min(he-hAus,kz(h.mg)), hOg=Math.min(he-hAus-hMg,kz(h.og));
-  const AUS=aus+hAus, MG=mg+hMg, OG=og+hOg, SP=MG+OG, OE=oe-he, OK=Math.max(0,vn-AUS-SP-OE), NP=SP+AUS;
+  const AUS=aus+hAus, MG=mg+hMg, OG=og+hOg, SP=MG+OG, OE=oe-he, OK=Math.max(0,n-AUS-SP-OE), NP=SP+AUS;
   const minMg=zahl(v,"mgMin")+(hMg?kz(h.mgMin):0), minOg=zahl(v,"ogMin")+(hOg?kz(h.ogMin):0);
   // ganze Zahlen für die Anzeige, die zusammen genau die gezählten Fahrten ergeben (größte Reste zuerst)
-  const [rOk,rMg,rOg,rAus,rOe]=(()=>{const w=[OK,MG,OG,AUS,OE].map(x=>Math.max(0,x)),g=w.map(Math.floor);let rest=vn-g.reduce((a,b)=>a+b,0);
+  const [rOk,rMg,rOg,rAus,rOe]=(()=>{const w=[OK,MG,OG,AUS,OE].map(x=>Math.max(0,x)),g=w.map(Math.floor);let rest=n-g.reduce((a,b)=>a+b,0);
     w.map((x,i)=>[x-g[i],i]).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{if(rest>0){g[i]++;rest--;}});return g;})();
   const rSp=rMg+rOg, rNp=rSp+rAus, ca=he?"≈ ":"";
   const rAusSp=Math.max(0,rAus-ausG-ausVw-ausFe);   // „zu spät“ bekommt den Rest: darin steckt die Schätzung (gestrichen, verschwunden und fehlte sind immer bekannt)
@@ -84,9 +83,8 @@ function s4Zeigen(meldung){
   const hinweise=[zus?`${zus===1?"1 Fahrt zeigte":fz(zus)+" Fahrten zeigte"} die MVG zusätzlich (nicht im Fahrplan) – ${zus===1?"sie zählt":"sie zählen"} mit.`:"",
     dbN?`Bei ${dbN===1?"1 Fahrt":fz(dbN)+" Fahrten"} ohne Echtzeit der MVG stammt sie von der Deutschen Bahn.`:"",
     he?`${he===1?"1 Fahrt":fz(he)+" Fahrten"} ohne Echtzeit („laut Fahrplan“) ${he===1?"ist":"sind"} nach dem Schnitt ihrer Woche verteilt (geschätzt).`:"",
-    bau?`${bau===1?"1 Fahrt entfiel":fz(bau)+" Fahrten entfielen"} wegen angekündigter Bauarbeiten – ${bau===1?"sie zählt":"sie zählen"} nicht.`:"",
-    vn<n?`Verspätungen mit Grund werden ${tagD(z.vAb)?"erst seit "+tagD(z.vAb):"ab jetzt"} gezählt${vn?` – die Aufteilung beruht auf ${fz(vn)} der ${fz(n)} Fahrten`:""}.`:""].filter(Boolean);
-  // einzelne Ausfälle (vom Zähler: höchstens die 40 neuesten der letzten 30 Tage); fehlt die Liste (ältere Fassung), kein Abschnitt
+    bau?`${bau===1?"1 Fahrt entfiel":fz(bau)+" Fahrten entfielen"} wegen angekündigter Bauarbeiten – ${bau===1?"sie zählt":"sie zählen"} nicht.`:""].filter(Boolean);
+  // einzelne Ausfälle (vom Zähler: höchstens die 40 neuesten der letzten 30 Tage); fehlt die Liste, kein Abschnitt
   const ausL=Array.isArray(z.ausfaelle)?z.ausfaelle.filter(a=>a&&typeof a==="object"&&Number.isFinite(a.p)&&Object.hasOwn(S4_ARTEN,a.art)).slice(0,40).map(a=>({p:a.p,art:a.art,
     t:Number.isFinite(a.t)?a.t:a.p,v:ganz(a.v),n:Number.isFinite(a.n)?a.n:null,z:typeof a.z==="string"?a.z.slice(0,40):"",g:typeof a.g==="string"?a.g.slice(0,80):"",q:a.q==="db"?"db":""})):null;
   setzT("#s4-stand",seit?`gezählt seit ${seit}`:"");
@@ -113,17 +111,17 @@ function s4Zeigen(meldung){
   box.innerHTML=`${leiste}
     <div class="s4-cols"><div>
       <div class="s4-k">
-        <div class="s4-kz s4-c-sp"><h4>Nicht planmäßig</h4><b>${gross(NP,vn)}</b><p>${vn?`${ca}${fz(rNp)} von ${fz(vn)} ${basis}`:n?"wird ab jetzt gezählt":"noch keine Fahrten"}</p>
-          ${vn?`<div class="s4-split" aria-hidden="true"><i class="s4-c-sp" style="width:${breite(SP,NP)}"></i><i class="s4-c-aus" style="width:${breite(AUS,NP)}"></i></div>
+        <div class="s4-kz s4-c-sp"><h4>Nicht planmäßig</h4><b>${gross(NP,n)}</b><p>${n?`${ca}${fz(rNp)} von ${fz(n)} ${basis}`:"noch keine Fahrten"}</p>
+          ${n?`<div class="s4-split" aria-hidden="true"><i class="s4-c-sp" style="width:${breite(SP,NP)}"></i><i class="s4-c-aus" style="width:${breite(AUS,NP)}"></i></div>
           <div class="s4-split-t"><span class="s4-c-sp">${ca}${fz(rSp)} ab 5 min verspätet</span><span class="s4-c-aus">${hAus?ca:""}${fz(rAus)} ausgefallen</span></div>`:""}</div>
         <div class="s4-kz s4-c-kurz"><h4>Nicht bis Marienplatz</h4><b>${gross(kurz,n)}</b><p>${fz(kurz)} von ${fz(n)} Fahrten endeten vorher (etwa in Pasing) oder fuhren mit Ersatzverkehr</p></div>
       </div>
-      <h3>So fuhren die Züge ${vn?`<small>${fz(vn)} ${basis}</small>`:""}</h3>
-      ${vn?`<div class="s4-vt-bar" aria-hidden="true">${zeilen.filter(r=>r[4]>=0.005).map(r=>`<i class="s4-c-${r[0]}" style="width:${breite(r[4],vn)}"></i>`).join("")}</div>
-      <div class="s4-vt">${zeilen.map(([k,l,x,a,w])=>`<i class="d s4-c-${k}"></i><span class="l${k==="aus"?" s4-aus-l":""}">${l}${x?`<small>${x}</small>`:""}</span><span class="z">${fz(a)}</span><span class="p">${klein(w<0.005?0:w,vn)}</span>`).join("")}</div>
-      <div class="s4-vt s4-vt-sum"><i></i><span class="l">ab 5 min verspätet</span><span class="z">${fz(rSp)}</span><span class="p">${klein(SP,vn)}</span></div>
-      <div class="s4-vt s4-vt-sum s4-vt-np s4-c-sp"><i></i><span class="l">nicht planmäßig gesamt<small>verspätet + ausgefallen</small></span><span class="z">${fz(rNp)}</span><span class="p">${klein(NP,vn)}</span></div>`
-      :`<div class="empty">${n?"Die Aufteilung (pünktlich, verspätet mit/ohne Grund, ausgefallen) beginnt mit den nächsten Fahrten.":"Noch keine Fahrten gezählt."}</div>`}
+      <h3>So fuhren die Züge ${n?`<small>${fz(n)} ${basis}</small>`:""}</h3>
+      ${n?`<div class="s4-vt-bar" aria-hidden="true">${zeilen.filter(r=>r[4]>=0.005).map(r=>`<i class="s4-c-${r[0]}" style="width:${breite(r[4],n)}"></i>`).join("")}</div>
+      <div class="s4-vt">${zeilen.map(([k,l,x,a,w])=>`<i class="d s4-c-${k}"></i><span class="l${k==="aus"?" s4-aus-l":""}">${l}${x?`<small>${x}</small>`:""}</span><span class="z">${fz(a)}</span><span class="p">${klein(w<0.005?0:w,n)}</span>`).join("")}</div>
+      <div class="s4-vt s4-vt-sum"><i></i><span class="l">ab 5 min verspätet</span><span class="z">${fz(rSp)}</span><span class="p">${klein(SP,n)}</span></div>
+      <div class="s4-vt s4-vt-sum s4-vt-np s4-c-sp"><i></i><span class="l">nicht planmäßig gesamt<small>verspätet + ausgefallen</small></span><span class="z">${fz(rNp)}</span><span class="p">${klein(NP,n)}</span></div>`
+      :`<div class="empty">Noch keine Fahrten gezählt.</div>`}
     </div><div>
       ${ausL?`<h3>Ausfälle im Einzelnen <small>neueste zuerst${s4Zeit==="alle"?" · letzte 30 Tage":""}</small></h3>
       <div class="s4-al">${ausL.length?(s4AlleAus?ausL:ausL.slice(0,4)).map(s4Ausfall).join(""):`<div class="empty">${!n?"Noch keine Fahrten gezählt.":aus?"Für diesen Zeitraum sind keine einzelnen Ausfälle gespeichert (nur die letzten 30 Tage).":"Keine Ausfälle in diesem Zeitraum."}</div>`}</div>

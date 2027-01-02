@@ -15,7 +15,7 @@
      saPlanSenden, nur solange sie an ist); „Wir sind da“ (absenkEnde) beendet das Fenster auch dort. Besuchsmodus: Zeile und Knöpfe
      bleiben, die Automatik ruht (/besuch). Geplanter Start und Lauf stehen lila in der Zeitleiste (nur mit PIN-Daten).
    Raumnamen kommen nur vom Roboter (nie im Code), Zugang und E-Mail-Adresse liegen nie auf dem Gerät. */
-var saUrl=null, saUrlFehl=false, saData=null, saStand=0, saZuletzt=0, saBefehlT=0, saBusy="", saLaedt=false, saNicht=false, saMeldung="",
+var saUrl=null, saUrlFehl=false, saData=null, saStand=0, saZuletzt=0, saBefehlT=0, saBusy="", saLaedt=false, saNochmal=false, saNicht=false, saMeldung="",
   saWahl={modus:null,leistung:null}, saRaeume=[], saEin=null, saAutoT=null, saFrageFn=null, saFrageAb=0, saPlanLaeuft=false, saZlSchl="", saPlanAnstoss=0, saPlanAbgleich=0;
 var SA_MODI=[["saugen","Saugen"],["beides","Saugen + Wischen"],["wischen","Wischen"]],
   SA_LEISTUNG=[["leise","Leise"],["normal","Normal"],["turbo","Turbo"],["max","Max"],["maxplus","Max+"]],
@@ -94,13 +94,15 @@ async function saUrlHolen(){
     catch(e){saUrl=e?.message==="404"?"":null;saUrlFehl=saUrl===null;}}   // offline: später erneut (saUrlFehl: Hinweis in „Haushalt“)
   return saUrl;
 }
-async function saLaden(){
-  if(abgemeldet||saLaedt)return;
+// neu: nach einem Befehl – eine Abfrage, die da noch läuft, kennt ihn nicht: ihre Antwort verwerfen und gleich noch einmal fragen
+async function saLaden(neu){
+  if(abgemeldet)return;
+  if(saLaedt){if(neu===true)saNochmal=true;return;}
   await saUrlHolen();
   if(!saUrl||!store.get(LICHT_KEY,"")){saZeichnen();return;}
   saLaedt=true;saZuletzt=Date.now();
   try{const d=saGut(await saCall("/status?besuch="+(besuch?1:0)));
-    if(abgemeldet)return;
+    if(abgemeldet||saNochmal)return;
     if(saAutoT&&saData)d.automatik=saData.automatik;   // Einstellung wird gerade gespeichert: die eigene Eingabe stehen lassen
     saData=d;saStand=Date.now();saNicht=false;saMeldung="";
     // Automatik an, aber der Dienst kennt noch keinen Plan von hier (Seite neu geladen, anderes Gerät, neu eingerichtet):
@@ -111,7 +113,7 @@ async function saLaden(){
   catch(e){
     if(e.status===409&&e.data?.eingerichtet===false){saData=null;saNicht=true;saMeldung="";}
     else saMeldung=e.status===502||e.status===503||!e.status?"Saugroboter nicht erreichbar"+(e.status?"":" ("+errTxt(e)+")"):saFehlerText(e);}   // 401: Licht-Passwort bleibt (das regelt „Licht“)
-  finally{saLaedt=false;}
+  finally{saLaedt=false;if(saNochmal){saNochmal=false;saLaden();}}
   saZeichnen();
 }
 // Angaben im Kasten als Gruppen (je eine Liste von HTML-Stücken, in der Gruppe mit „ · “ verbunden): Umbrochen wird nur zwischen
@@ -383,7 +385,7 @@ async function saBefehl(pfad,body,ok){
   try{await saCall(pfad,body||{});saBefehlT=Date.now();if(pfad==="/raeume")saRaeume=[];if(ok)toast(ok);}
   catch(e){toast("Saugroboter: "+saFehlerText(e));if(e.status===409&&e.data?.eingerichtet===false){saData=null;saNicht=true;}}
   finally{saBusy="";}
-  saZeichnen();await saLaden();
+  saZeichnen();saLaden(true);
 }
 function saKlick(b){
   const a=b.dataset.sa, d=saData;
@@ -425,7 +427,7 @@ function saAutoSetzen(neu){
     try{await saCall("/automatik",{an:a.an,ab:a.ab,raeume:a.raeume,nurNachTag:a.nurNachTag});
       if(a.an){try{localStorage.removeItem("saPlan");}catch{}absenkPruefen();}else saPlanLeeren(false);}
     catch(e){toast("Automatik nicht gespeichert: "+saFehlerText(e));}
-    if(saAutoT===t){saAutoT=null;saZuletzt=0;saLaden();}});},700);
+    if(saAutoT===t){saAutoT=null;saLaden(true);}});},700);
   saAutoT=t;
 }
 let saAutoKette=Promise.resolve();
@@ -476,7 +478,7 @@ binde("#sa-ein","submit",async e=>{
       if(saEin&&(x.status===410||x.status===429&&/neu anfordern/.test(x.message)))saEin.schritt=1;   // Code abgelaufen oder zu oft falsch
       setzT("#sa-ein-err",x.status===400&&x.data?.rest!=null?`Code falsch – noch ${x.data.rest} ${x.data.rest===1?"Versuch":"Versuche"}`:saFehlerText(x));}
     finally{if(saEin)saEin.busy=false;if(c)c.value="";}
-    if(fertig){saEinZu();saNicht=false;saMeldung="";toast("Saugroboter verbunden");saZuletzt=0;saLaden();}
+    if(fertig){saEinZu();saNicht=false;saMeldung="";toast("Saugroboter verbunden");saLaden(true);}
     else{saEinZeigen();(saEin?.schritt===2?c:$("#sa-mail"))?.focus();}
   }
 });
@@ -494,14 +496,14 @@ async function saPlanSenden(fenster){
   if(gleich&&(!anders||jetzt-saPlanAbgleich<30*60e3))return;
   if(gleich)saPlanAbgleich=jetzt;
   saPlanLaeuft=true;
-  try{const n=await saNachweis();await saCall("/plan",n?{v:1,fenster,n}:{v:1,fenster});store.set("saPlan",{f:fenster,t:Date.now()});saZuletzt=0;setTimeout(saLaden,500);}
+  try{const n=await saNachweis();await saCall("/plan",n?{v:1,fenster,n}:{v:1,fenster});store.set("saPlan",{f:fenster,t:Date.now()});setTimeout(()=>saLaden(true),500);}
   catch(e){console.warn("Saugroboter-Plan:",e&&e.message);}   // nächster Versuch beim nächsten Abgleich der Absenkung
   finally{saPlanLaeuft=false;}
 }
 // „Wir sind da“: laufendes Fenster auch beim Saugroboter beenden; hat die Automatik ihn gestartet, fährt er zur Station
 async function saPlanEnde(){
   if(!saZeigen()||!saData)return;
-  try{const d=await saCall("/plan/ende",{});if(d?.station){saBefehlT=Date.now();setTimeout(()=>toast("Der Saugroboter fährt zur Station"),2500);}saZuletzt=0;saLaden();}catch{}
+  try{const d=await saCall("/plan/ende",{});if(d?.station){saBefehlT=Date.now();setTimeout(()=>toast("Der Saugroboter fährt zur Station"),2500);}saLaden(true);}catch{}
 }
 // Plan leeren (Automatik aus, Gerät abmelden – dann noch mit dem Passwort, bevor es entfernt wird)
 function saPlanLeeren(keepalive){
@@ -519,7 +521,7 @@ function saBesuchAus(){
 // Besuchsmodus an/aus: die Automatik ruht (der Dienst merkt es sich je Gerät, höchstens 72 h); der Abruf meldet ihn ebenfalls mit
 function saBesuch(an){
   if(!saZeigen())return;
-  saCall("/besuch",{an}).then(()=>{saZuletzt=0;saLaden();}).catch(()=>{});
+  saCall("/besuch",{an}).then(()=>saLaden(true)).catch(()=>{});
   saZeichnen();
 }
 setTimeout(saLaden,2000);
