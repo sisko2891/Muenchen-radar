@@ -454,8 +454,12 @@ export default async function (p) {
     await s.tippe('[data-ab="wahl"]'); p.eq("Auswahl offen", (await wahl()).length, 5);
     await s.zeit(140e3);
     p.eq("gut zwei Minuten Ruhe: Übersicht", await s.js(() => location.hash), "#start");
+    const gefragt = () => s.an("/pause/privat").filter(a => a.methode === "GET").length, n1 = gefragt();
     await s.gehe("dienst");
     p.eq("zurück auf „Dienst“: Auswahl ist zu", [(await wahl()).length, await abruf(s)], [0, "Dienste werden automatisch abgerufen Pausieren"]);
+    // „Dienst“ fragt beim Öffnen selbst nach der Pause: diese Antwort abwarten – mit der neuen PIN meldete sonst schon sie die Seite ab
+    for (const bis = Date.now() + 5000; gefragt() === n1 && Date.now() < bis;) await new Promise(r => setTimeout(r, 15));
+    await s.ruhe(); p.eq("zurück auf „Dienst“: fragt einmal nach der Pause", gefragt() - n1, 1);
     // PIN inzwischen geändert: Auftrag abgelehnt → Dienste weg, PIN-Feld
     d.ablagen.privat.zugang = { p: "0".repeat(64) };
     await s.tippe('[data-ab="wahl"]'); await s.tippe('[data-ab="pausieren"]');
