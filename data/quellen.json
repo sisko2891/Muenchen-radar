@@ -2,31 +2,31 @@
 "baeder":
 {"name":"Bäder-Auslastung","reiter":"baeder","grenze":{"tag":60,"nacht":600,"nacht_ab":23,"nacht_bis":8},"versuch":"2027-01-01T22:08:21Z","erfolg":"2027-01-01T22:08:21Z","ok":true,"serie":0,"anzahl":24},
 "baeder-seiten":
-{"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2027-01-01T23:09:57Z","erfolg":"2027-01-01T23:09:57Z","ok":true,"serie":0,"anzahl":19},
+{"name":"Bäder-Öffnungszeiten","reiter":"baeder","grenze":{"tag":720},"versuch":"2027-01-02T02:16:54Z","erfolg":"2027-01-02T02:16:54Z","ok":true,"serie":0,"anzahl":19},
 "bergson":
-{"name":"Bergson-Programm","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2027-01-01T22:50:52Z","erfolg":"2027-01-01T22:50:52Z","ok":true,"serie":0,"anzahl":214},
+{"name":"Bergson-Programm","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2027-01-02T02:16:33Z","erfolg":"2027-01-02T02:16:33Z","ok":true,"serie":0,"anzahl":211},
 "ereignisse-eishockey":
-{"name":"Eishockeyspiele","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-01T17:16:26Z","erfolg":"2027-01-01T17:16:26Z","ok":true,"serie":0,"anzahl":26},
+{"name":"Eishockeyspiele","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-02T02:17:49Z","erfolg":"2027-01-02T02:17:49Z","ok":true,"serie":0,"anzahl":26},
 "ereignisse-fussball":
-{"name":"Fußballspiele","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-01T17:16:26Z","erfolg":"2027-01-01T17:16:26Z","ok":true,"serie":0,"anzahl":13},
+{"name":"Fußballspiele","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-02T02:17:49Z","erfolg":"2027-01-02T02:17:49Z","ok":true,"serie":0,"anzahl":12},
 "ereignisse-hand":
-{"name":"Veranstaltungsliste von Hand","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-01T22:51:40Z","erfolg":"2027-01-01T22:51:40Z","ok":true,"serie":0,"anzahl":17},
+{"name":"Veranstaltungsliste von Hand","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-02T02:17:49Z","erfolg":"2027-01-02T02:17:49Z","ok":true,"serie":0,"anzahl":17},
 "ereignisse-olympiapark":
-{"name":"Olympiapark-Veranstaltungen","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-01T17:16:26Z","erfolg":"2027-01-01T17:16:26Z","ok":true,"serie":0,"anzahl":36},
+{"name":"Olympiapark-Veranstaltungen","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-02T02:17:49Z","erfolg":"2027-01-02T02:17:49Z","ok":true,"serie":0,"anzahl":37},
 "ereignisse-wiesn":
-{"name":"Wiesn-Termine","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-01T22:51:40Z","erfolg":"2027-01-01T22:51:40Z","ok":true,"serie":0,"anzahl":2},
+{"name":"Wiesn-Termine","reiter":null,"grenze":{"tag":1440},"versuch":"2027-01-02T02:17:49Z","erfolg":"2027-01-02T02:17:49Z","ok":true,"serie":0,"anzahl":2},
 "ferien":
-{"name":"Schulferien","reiter":null,"grenze":{"tag":10080},"versuch":"2027-01-01T22:51:06Z","erfolg":"2027-01-01T22:51:06Z","ok":true,"serie":0,"anzahl":15},
+{"name":"Schulferien","reiter":null,"grenze":{"tag":10080},"versuch":"2027-01-02T02:16:48Z","erfolg":"2027-01-02T02:16:48Z","ok":true,"serie":0,"anzahl":15},
 "kino":
-{"name":"Kinopreise","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2027-01-01T22:51:08Z","erfolg":"2027-01-01T22:51:08Z","ok":true,"serie":0,"anzahl":440},
+{"name":"Kinopreise","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2027-01-02T02:16:49Z","erfolg":"2027-01-02T02:16:49Z","ok":true,"serie":0,"anzahl":392},
 "kino-events":
-{"name":"Kino-Events","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2027-01-01T22:50:52Z","erfolg":"2027-01-01T22:50:52Z","ok":true,"serie":0,"anzahl":14},
+{"name":"Kino-Events","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2027-01-02T02:16:33Z","erfolg":"2027-01-02T02:16:33Z","ok":true,"serie":0,"anzahl":13},
 "kino-germering":
-{"name":"Kino Germering","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2027-01-01T22:51:11Z","erfolg":"2027-01-01T22:51:11Z","ok":true,"serie":0,"anzahl":158,"hinweis":"Reserve nicht nötig"},
+{"name":"Kino Germering","reiter":"freizeit","grenze":{"tag":1440},"versuch":"2027-01-02T02:16:52Z","erfolg":"2027-01-02T02:16:52Z","ok":true,"serie":0,"anzahl":158,"hinweis":"Reserve nicht nötig"},
 "pollen":
-{"name":"Pollenflug","reiter":"wetter","grenze":{"tag":1440},"versuch":"2027-01-01T22:51:07Z","erfolg":"2027-01-01T22:51:07Z","ok":true,"serie":0,"anzahl":3},
+{"name":"Pollenflug","reiter":"wetter","grenze":{"tag":1440},"versuch":"2027-01-02T02:16:49Z","erfolg":"2027-01-02T02:16:49Z","ok":true,"serie":0,"anzahl":3},
 "pr":
-{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2027-01-01T23:10:53Z","erfolg":"2027-01-01T23:10:53Z","ok":true,"serie":0,"anzahl":11},
+{"name":"P+R-Auslastung","reiter":"pr","grenze":{"tag":60,"nacht":480,"nacht_ab":0,"nacht_bis":7},"versuch":"2027-01-02T02:17:57Z","erfolg":"2027-01-02T02:17:57Z","ok":true,"serie":0,"anzahl":11},
 "s4-soll":
 {"name":"S4-Sollfahrplan","reiter":"s4","grenze":{"tag":21600},"versuch":"2026-12-28T12:24:26Z","erfolg":"2026-12-28T12:24:26Z","ok":true,"serie":0,"anzahl":1371}
 }}
