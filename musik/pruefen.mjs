@@ -344,6 +344,62 @@ async function verbunden() {
   eq("Fernseher kommt dazu: Musik bleibt", (await v.k.status()).raum, "Küche");
 }
 
+// ---------- Pausiertes bleibt stehen: Die Kachel der Seite darf nicht verschwinden und wiederkommen, solange die Musik nur pausiert ist
+{
+  const TV = { container: { name: "TV Audio", type: "linein.homeTheater.hdmi" } };
+  const pausiert = async () => { const w = await verbunden(); w.spiel("G2:1", "PLAYING"); w.uhr += 10000; await w.k.status(); w.spiel("G2:1", "PAUSED"); w.uhr += 10000; await w.k.status(); await w.still(); w.post = []; return w; };
+  // alle 8 s nachgefragt, wie die Seite es tut: „Zustand Raum“, gleiche Antworten hintereinander zusammengefasst
+  const folge = async (w, ms) => { const l = []; for (const ende = w.uhr + ms; w.uhr < ende;) { w.uhr += 8000; const s = await w.k.status(), x = `${s.zustand} ${s.raum || ""}`.trim(); await w.still(); if (l.at(-1) !== x) l.push(x); } return l; };
+  let w = await pausiert(); w.meta["G1:1"] = TV; w.spiel("G1:1", "PLAYING"); let n = w.seit();
+  eq("Fernseher an, Küche pausiert: 10 min lang ohne Unterbrechung „pausiert“", await folge(w, 10 * 60e3), ["pause Küche"]);
+  const tv = n().filter(a => a.includes("G1:1"));
+  eq("… beim Fernseher nur alle 32 s nachgesehen (erst alles, dann je eine Anfrage)", [tv.length, [...new Set(tv.slice(3))]], [3 + 18, ["GET /groups/G1:1/playbackMetadata"]]);
+  eq("… der Raum ist als Fernsehton gekennzeichnet", (await w.k.raeume()).raeume[0].lage, "tv");
+  w.spiel("G1:1", "IDLE");
+  eq("Fernseher aus: weiter pausiert, der Raum ist still", [await folge(w, 60e3), (await w.k.raeume()).raeume[0].lage], [["pause Küche"], "aus"]);
+  w.meta["G1:1"] = META; w.spiel("G1:1", "PLAYING");
+  eq("jetzt Musik auf der Soundbar: die wird gezeigt", await folge(w, 40e3), ["spielt Wohnzimmer"]);
+  w = await pausiert(); w.meta["G2:1"] = TV; w.spiel("G2:1", "PLAYING");
+  eq("Fernseher im selben Raum: nicht mehr „pausiert“", await folge(w, 60e3), ["aus"]);
+
+  // Sonos antwortet nicht oder bremst: dort ändert sich von allein nichts – nach einer Viertelstunde weiß man es nicht mehr
+  w = await pausiert(); w.netzAus = true;
+  eq("kein Netz zu Sonos: 14 min weiter „pausiert“", await folge(w, 14 * 60e3), ["pause Küche"]);
+  eq("… danach „aus“", (await folge(w, 2 * 60e3)).at(-1), "aus");
+  w.netzAus = false;
+  eq("… Netz wieder da: wieder „pausiert“", (await folge(w, 30e3)).at(-1), "pause Küche");
+  w = await pausiert(); w.status429 = true; const brems = await folge(w, 5 * 60e3); w.status429 = false;
+  eq("Sonos bremst 5 min: durchgehend „pausiert“", [brems, await folge(w, 5 * 60e3)], [["pause Küche"], ["pause Küche"]]);
+  // der Fehler trifft genau das Umschalten: Fernseher geht an, von ihm kommt aber nichts
+  w = await pausiert(); w.meta["G1:1"] = TV; w.spiel("G1:1", "PLAYING"); delete w.laut["G1:1"]; delete w.lage["G1:1"]; const hole = w.hole;
+  w.k.hole = async (u, o) => { if (decodeURIComponent(u).includes("/groups/G1:1/")) throw new Error("Aussetzer"); return hole(u, o); };
+  eq("keine Einzelheiten von der neuen Gruppe: die pausierte bleibt", [await folge(w, 60e3), (await w.k.raeume()).raeume.length], [["pause Küche"], 3]);
+
+  // Was eine Abfrage erst halb umgeschaltet hat, sieht niemand
+  w = await pausiert(); w.hoerer = 1; w.meta["G1:1"] = TV; w.spiel("G1:1", "PLAYING"); w.uhr += 10000;
+  let los; const tor = new Promise(r => { los = r; }); w.k.hole = async (u, o) => { if (decodeURIComponent(u).includes("/groups/G1:1/")) await tor; return w.hole(u, o); };
+  const lauf = w.k.status(); await w.still();
+  const mitten = [w.k.verteilen(), w.k.befehl({ was: "raumLaut", raum: "P3", um: 2 })]; await w.still(); los();
+  eq("mitten im Umschalten verteilt und bedient: nirgends „aus“", [(await lauf).zustand, (await Promise.all(mitten))[1].zustand, [...new Set(w.post.map(x => x.zustand))]], ["pause", "pause", ["pause"]]);
+
+  // Sonos nennt die Gruppe kurz still, die Einzelheiten widersprechen der Liste, oder sie heißt nach einem Umbau anders
+  w = await pausiert(); w.spiel("G2:1", "IDLE"); const kurz = await folge(w, 90e3); w.spiel("G2:1", "PAUSED");
+  eq("90 s still gemeldet, dann wieder pausiert: durchgehend „pausiert“", [kurz, await folge(w, 60e3)], [["pause Küche"], ["pause Küche"]]);
+  w.spiel("G2:1", "IDLE");
+  eq("länger als 2 min still: aus", await folge(w, 4 * 60e3), ["pause Küche", "aus"]);
+  w = await pausiert(); w.lage["G2:1"].playbackState = "PLAYBACK_STATE_IDLE"; w.k.m.zeit = 0;
+  eq("nur die Einzelheiten sagen „still“: Es gilt die Liste", await folge(w, 5 * 60e3), ["pause Küche"]);
+  w = await pausiert(); for (const k of ["lage", "meta", "laut"]) w[k]["G2:7"] = w[k]["G2:1"];
+  w.gruppen = [w.gruppen[0], { ...w.gruppen[1], id: "G2:7", name: "Küche + 1", playerIds: ["P2", "P3"] }];
+  eq("Raum in der Sonos-App dazugenommen (neue Kennung, gleicher führender Lautsprecher): weiter „pausiert“", await folge(w, 5 * 60e3), ["pause Küche + 1"]);
+  w.k = w.neu();
+  eq("… auch nach dem Entladen des Dienstes", await folge(w, 30e3), ["pause Küche + 1"]);
+  // ein Ereignis von Sonos holt alles neu: auch dabei keine Lücke
+  w = await pausiert(); w.adresse = true; w.hoerer = 1; await w.k.zuhoeren(false); w.meta["G1:1"] = TV; w.spiel("G1:1", "PLAYING");
+  for (let i = 0; i < 30; i++) { w.uhr += 7000; await w.k.ereignis("playback", i % 2 ? "G1:1" : "G2:1"); await w.still(); if (i % 9 === 0) { await w.k.status(); await w.still(); } }
+  eq("mit Ereignissen von Sonos: an die Seite geht nie „aus“", [w.post.length > 0, [...new Set(w.post.map(x => x.zustand))]], [true, ["pause"]]);
+}
+
 // ---------- Befehle
 {
   const w = await verbunden();

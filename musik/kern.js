@@ -17,13 +17,15 @@ const ALTER = { ruhe: [6e3, 25e3, 30e3], gruppen: [30e3, 25e3, 60e3], spiel: [4e
 // 25-fach) – so stimmt die Zahl auch, wenn der Dienst zwischendurch aus dem Arbeitsspeicher fällt, und der Speicher bleibt geschont
 const TAG_KNAPP = 15e3, TAG_PROBE = 25;
 const SPRUNG_MS = 2500;    // weicht die Stelle im Titel stärker von der erwarteten ab: anderer Titel oder gespult
-const TV_MS = 30e3;        // Gruppe mit Fernsehton: so lange nicht wieder ansehen (danach genügt eine Anfrage zum Nachsehen)
+const TV_MS = 30e3;        // Gruppe mit Fernsehton: so oft nachsehen, ob dort inzwischen Musik läuft (eine Anfrage)
 const SITZUNG_NEU = 60e3;  // länger als das pausiert oder still: der nächste Start zählt als neuer Start („seit“)
 const SITZUNG_LUECKE = 6 * 60e3;   // zuletzt spielte es, und seither sah niemand nach: so lange gilt es als dasselbe Hören
 const SITZUNG_SICHERN = 20e3;
 const PAUSE_ZEIGEN = 12 * 3600e3;  // so lange gilt „pausiert“ nach dem letzten Spielen; danach „aus“
 const BREMSE_MIN = 60e3, BREMSE_MAX = 10 * 60e3;   // Sonos bremst (429): 1 min Pause, dann doppelt so lange, höchstens 10 min
 const ALT_OK = [30e3, 180e3, 120e3];   // bei einem Aussetzer so lange den letzten Stand weiter ausgeben (wie ALTER)
+const PAUSE_OK = 15 * 60e3;        // … „pausiert“ länger als jede Bremse: Dort ändert sich von allein nichts
+const PAUSE_WEG = 2 * 60e3;        // nennt Sonos das Pausierte auf einmal still oder gar nicht mehr: erst nach dieser Zeit „aus“
 const BILD_MAX = 2e6, BILD_ARTEN = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const LAUT_HOCH = 20;      // Lautstärke: je Befehl höchstens so viel hinauf (kein Sprung auf 100) – die Seite fragt weiter, bis ihr Wert erreicht ist
 const SPRUENGE = 10;       // höchstens so viele Titel je Befehl weiter oder zurück
@@ -121,7 +123,7 @@ export class Musik {
     this.leer();
   }
   leer() {
-    this.m = { gid: "", raum: "", zustand: "aus", zeit: 0, gruppenZeit: 0, meta: null, metaGid: "", metaZeit: 0, pos: 0, posZeit: 0, lief: "", kann: null, modus: null, laut: null, stumm: false, fest: false, lautZeit: 0, gut: 0 };
+    this.m = { gid: "", raum: "", zustand: "aus", zeit: 0, gruppenZeit: 0, meta: null, metaGid: "", metaZeit: 0, pos: 0, posZeit: 0, lief: "", da: 0, kann: null, modus: null, laut: null, stumm: false, fest: false, lautZeit: 0, gut: 0 };
     this.liste = []; this.spieler = []; this.rlaut = new Map(); this.ziel = null; this.tv = new Map(); this.sitzung = null; this.gesichert = 0; this.bremseBis = 0; this.bremse = 0; this.bremseGeladen = false; this.bremseDa = false; this.laeuft = null; this.bilder = [];
     this.abos = null; this.neu = new Set(); this.stoss = null; this.nach = null; this.nochmal = false; this.wischt = -Infinity; this.wischNr = 0; this.gemeldet = ""; this.anfang = 0;
   }
@@ -266,13 +268,22 @@ export class Musik {
     this.danach();
     return this.sicht();
   }
-  // höchstens eine Abfrage gleichzeitig; bei einem Aussetzer gilt kurz der letzte Stand weiter
+  // Höchstens eine Abfrage gleichzeitig. Was vorher da war, gilt weiter, wenn sie abbricht und schon eine andere Gruppe gewählt war (von
+  // der ist noch nichts da) – und Pausiertes auch dann, wenn es nur kurz nicht zu finden ist: Die Seite soll es nicht weg- und wieder hinzeigen
+  einmal(zwang) {
+    const m = this.m, { gid, raum, zustand } = m, zurueck = () => Object.assign(m, { gid, raum, zustand });
+    if (!this.laeuft) this.laeuft = this.abfragen(zwang).then(
+      () => { if (zustand === "pause" && m.zustand === "aus" && m.metaGid === gid && !this.tv.has(gid) && this.jetzt() - m.da < PAUSE_WEG) zurueck(); },
+      e => { if (gid && m.gid !== gid) zurueck(); throw e; },
+    ).finally(() => { this.laeuft = null; });
+    return this.laeuft;
+  }
+  // bei einem Aussetzer gilt kurz der letzte Stand weiter
   async frisch(zwang) {
-    if (!this.laeuft) this.laeuft = this.abfragen(zwang).finally(() => { this.laeuft = null; });
-    try { await this.laeuft; }
+    try { await this.einmal(zwang); }
     catch (e) {
       if (e.extra?.fest) throw e;                                  // nicht (mehr) verbunden, kein System im Konto
-      if (!this.m.gut || this.jetzt() - this.m.gut > ALT_OK[this.stufe]) { if (this.m.zustand !== "aus") { this.m.zustand = "aus"; this.m.gid = ""; } if (!this.m.gut) throw e; }
+      if (!this.m.gut || this.jetzt() - this.m.gut > (this.m.zustand === "pause" ? PAUSE_OK : ALT_OK[this.stufe])) { this.m.zustand = "aus"; this.m.gid = ""; this.m.gruppenZeit = 0; if (!this.m.gut) throw e; }
     }
   }
   // Nach einer Abfrage, ohne dass jemand darauf wartet: den neuen Stand an alle zuhörenden Seiten, die Lautstärke der Räume
@@ -328,15 +339,26 @@ export class Musik {
       .map(g => ({ id: g.id, name: text(g.name, 60), z: zustand(g.playbackState), pids: (Array.isArray(g.playerIds) ? g.playerIds : []).filter(kurz) }));
     this.spieler = (Array.isArray(d.players) ? d.players : []).filter(p => p && kurz(p.id)).slice(0, RAUM_MAX).map(p => ({ id: p.id, name: text(p.name, 60) || "Raum" }));
     this.m.gruppenZeit = this.jetzt();
+    await this.tvNachsehen();
     await this.waehlen();
+  }
+  // Fernsehton: Eine Soundbar meldet dabei „spielt“. Spielt sonst nichts, alle TV_MS nachsehen, ob dort inzwischen Musik läuft –
+  // nebenbei, ohne die Anzeige anzurühren: Sonst wäre pausierte Musik aus einem anderen Raum jedes Mal kurz weg
+  async tvNachsehen() {
+    const now = this.jetzt(), spielt = this.liste.filter(g => g.z === "spielt");
+    if (!spielt.every(g => this.tv.has(g.id))) return;
+    for (const g of spielt) if (now - this.tv.get(g.id) >= TV_MS) {
+      const t = await this.api("GET", `/groups/${encodeURIComponent(g.id)}/playbackMetadata`).then(titelAus, e => { if (e.code === 503 || e.extra?.fest) throw e; });   // keine Antwort: nächstes Mal
+      if (t && t.art !== "tv") this.tv.delete(g.id); else this.tv.set(g.id, now);
+    }
   }
   // Gruppenliste höchstens „alt“ ms alt – nie gleichzeitig mit einer laufenden Abfrage
   async listeFrisch(alt) {
     if (this.laeuft) await this.laeuft.catch(() => {});
-    if (this.jetzt() - this.m.gruppenZeit < alt) return;
-    if (await this.gebremst()) throw err("Sonos bremst gerade", 503);
-    if (!this.laeuft) this.laeuft = this.gruppen().finally(() => { this.laeuft = null; });
-    await this.laeuft;
+    const fehlt = () => this.jetzt() - this.m.gruppenZeit >= alt;
+    if (!fehlt()) return;
+    this.m.gruppenZeit = 0;
+    await this.einmal(false).catch(e => { if (fehlt()) throw e; });
   }
   // Der von Hand gewählte Raum (Kennung des Lautsprechers – die der Gruppe ändert sich beim Zusammenschalten)
   async zielLesen() {
@@ -359,32 +381,36 @@ export class Musik {
     return (z.zeit >= s.zuletzt ? gz || gs : gs || gz) || this.liste[0] || null;
   }
   // Gruppe aus der zuletzt geholten Liste wählen: Was spielt, geht vor (die bisherige Gruppe zuerst); pausiert zählt nur die
-  // Gruppe, die zuletzt hier gespielt hat. Gruppen mit Fernsehton (Soundbar bei laufendem Fernseher meldet „spielt“) bleiben
-  // außen vor – sonst verdeckte der Fernseher die Musik in einem anderen Raum. Ein eben von Hand gewählter Raum geht vor,
-  // solange dort etwas spielt oder pausiert ist.
+  // Gruppe, die zuletzt hier gespielt hat. Gruppen mit Fernsehton bleiben außen vor – sonst verdeckte der Fernseher die Musik in
+  // einem anderen Raum. Ein eben von Hand gewählter Raum geht vor, solange dort etwas spielt oder pausiert ist. Kommt ein Raum dazu
+  // oder geht einer, ändert sich die Kennung der Gruppe nur hinter dem „:“ – davor steht der führende Lautsprecher.
   async waehlen() {
-    const m = this.m, now = this.jetzt();
-    const bisher = m.gid || (await this.sitzungLesen()).gid || "";
-    const spielt = this.liste.filter(g => g.z === "spielt" && !((this.tv.get(g.id) ?? -Infinity) > now - TV_MS));
-    const z = await this.zielLesen(), gz = z.pid && now - z.zeit < WAHL_MS ? this.liste.find(x => x.pids.includes(z.pid)) : null;
-    const wahl = gz && (spielt.includes(gz) || (gz.z === "pause" && !this.tv.has(gz.id))) ? gz : null;
-    const g = wahl || spielt.find(x => x.id === bisher) || spielt[0] || this.liste.find(x => x.id === bisher && x.z === "pause" && !this.tv.has(x.id)) || null;
+    const m = this.m, da = this.liste.filter(g => g.z !== "aus" && !this.tv.has(g.id)), spielt = da.filter(g => g.z === "spielt");
+    const bisher = m.gid && !this.tv.has(m.gid) ? m.gid : (await this.sitzungLesen()).gid, z = await this.zielLesen();
+    const wahl = z.pid && this.jetzt() - z.zeit < WAHL_MS ? da.find(x => x.pids.includes(z.pid)) : null;
+    const dieselbe = x => x.id === bisher || (!!bisher && x.id.split(":")[0] === bisher.split(":")[0]);
+    const g = wahl || spielt.find(dieselbe) || spielt[0] || da.find(dieselbe) || null;
     if (!g) { m.gid = ""; m.raum = ""; m.zustand = "aus"; return; }
     if (g.id !== m.gid) { m.metaZeit = 0; m.lautZeit = 0; m.zeit = 0; }
-    m.gid = g.id; m.raum = g.name; m.zustand = g.z;
+    m.gid = g.id; m.raum = g.name; m.zustand = g.z; m.da = this.jetzt();
   }
-  // Einzelheiten zur gewählten Gruppe; false = die Gruppe gibt es so nicht mehr (Räume zusammengelegt oder getrennt),
-  // "tv" = dort läuft Fernsehton. War es beim letzten Mal Fernsehton, wird zuerst nur danach gesehen (eine Anfrage).
-  // In der Pause ändert sich von allein nichts: Zustand und Titel nur einmal (und wenn sie als überholt gelten, Zeit 0).
+  // Einzelheiten zur gewählten Gruppe; stellt sich dort Fernsehton heraus, kommt die nächste dran
   async einzelheiten(zwang) {
+    let da;
+    while ((da = await this.gruppeLesen(zwang)) === "tv") await this.waehlen();
+    return da;
+  }
+  // false = die Gruppe gibt es so nicht mehr (Räume zusammengelegt oder getrennt), "tv" = dort läuft Fernsehton.
+  // In der Pause ändert sich von allein nichts: Zustand und Titel nur einmal (und wenn sie als überholt gelten, Zeit 0).
+  async gruppeLesen(zwang) {
     const m = this.m, now = this.jetzt(), nr = this.wischNr, alt = (zeit, k) => now - zeit >= ALTER[k][this.stufe];
     if (!m.gid || m.zustand === "aus") return true;
-    const g = encodeURIComponent(m.gid), nurMeta = this.tv.has(m.gid), spielt = m.zustand === "spielt" && !nurMeta, pause = m.zustand === "pause" && !nurMeta;
+    const g = encodeURIComponent(m.gid), spielt = m.zustand === "spielt", pause = !spielt;
     const ende = m.meta?.dauer && spielt && m.metaGid === m.gid ? m.posZeit + (m.meta.dauer - m.pos) : Infinity;
     const erwartet = spielt && m.lief === m.gid && m.meta?.dauer ? m.pos + now - m.posZeit : null;   // Radio hat keine Stelle
     const brauche = {
       lage: (spielt && (zwang || alt(m.zeit, "spiel"))) || (pause && (!m.modus || !m.zeit)),
-      meta: nurMeta || m.metaGid !== m.gid || !m.meta || (spielt && (zwang || alt(m.metaZeit, "meta") || now >= ende)) || (pause && !m.metaZeit),
+      meta: m.metaGid !== m.gid || !m.meta || (spielt && (zwang || alt(m.metaZeit, "meta") || now >= ende)) || (pause && !m.metaZeit),
       laut: spielt ? zwang || alt(m.lautZeit, "laut") : pause && now - m.lautZeit >= 60e3,
     };
     try {
@@ -395,8 +421,11 @@ export class Musik {
         brauche.laut ? this.api("GET", `/groups/${g}/groupVolume`).catch(e => { if (e.code === 410 || e.code === 503) throw e; return null; }) : null,
       ]);
       let sprung = false;
+      const fern = x => { const ja = !!x && titelAus(x).art === "tv"; if (ja) this.tv.set(m.gid, now); return ja; };
+      if (fern(meta)) return "tv";   // davon nichts übernehmen: Gleich gilt wieder, was vorher da war
       if (lage) {
-        m.zustand = zustand(lage.playbackState); m.zeit = now;
+        const z = zustand(lage.playbackState); if (!(pause && z === "aus")) m.zustand = z;   // ob eine pausierte Gruppe still ist, sagt allein die Liste
+        m.zeit = now;
         m.pos = Number.isFinite(lage.positionMillis) && lage.positionMillis >= 0 ? Math.round(lage.positionMillis) : 0; m.posZeit = now;
         m.lief = m.zustand === "spielt" ? m.gid : "";
         sprung = erwartet !== null && m.zustand === "spielt" && Math.abs(m.pos - erwartet) > SPRUNG_MS;
@@ -405,12 +434,10 @@ export class Musik {
         const pm = lage.playModes || {};
         m.modus = { zufall: pm.shuffle === true, wieder: pm.repeatOne === true ? "eins" : pm.repeat === true ? "alle" : "aus" };
       }
-      if (sprung && !meta) meta = await this.api("GET", `/groups/${g}/playbackMetadata`);   // anderer Titel (oder gespult)
+      if (sprung && !meta && fern(meta = await this.api("GET", `/groups/${g}/playbackMetadata`))) return "tv";   // anderer Titel (oder gespult)
       if (meta) {
         const vor = titelKurz(m.meta);
         m.meta = titelAus(meta); m.metaGid = m.gid; m.metaZeit = sprung && titelKurz(m.meta) === vor ? 0 : now;   // gesprungen und doch derselbe Titel: beim nächsten Mal noch einmal fragen
-        if (m.meta.art === "tv") { this.tv.set(m.gid, now); return "tv"; }
-        if (nurMeta) { this.tv.delete(m.gid); m.zeit = 0; m.lautZeit = 0; return this.einzelheiten(false); }   // kein Fernsehton mehr: jetzt den Rest holen
       }
       if (laut && nr === this.wischNr) {   // kam inzwischen ein eigener Lautstärke-Befehl, ist der gelesene Wert schon überholt
         const neu = lautWert(laut.volume);
@@ -419,7 +446,7 @@ export class Musik {
       }
     } catch (e) {
       if (e.code !== 410) throw e;
-      m.gid = ""; m.zustand = "aus"; m.meta = null; m.metaGid = "";
+      m.gid = ""; m.zustand = "aus";
       return false;
     }
     return true;
@@ -431,9 +458,7 @@ export class Musik {
     const aktiv = !!m.gid && m.zustand === "spielt";
     let liste = false;
     if (zwang || now - m.gruppenZeit >= ALTER[aktiv ? "gruppen" : "ruhe"][this.stufe]) { await this.gruppen(); liste = true; }
-    let da = await this.einzelheiten(zwang);
-    // Fernsehton: eine andere spielende Gruppe nehmen, falls es eine gibt (höchstens zwei weitere Versuche)
-    for (let i = 0; da === "tv" && i < 2; i++) { await this.waehlen(); da = await this.einzelheiten(zwang); }
+    const da = await this.einzelheiten(zwang);
     // Gruppe umgebaut – oder gerade nicht mehr am Spielen (Pause, Ende): nachsehen, ob (woanders) etwas läuft
     if (!liste && (!da || (aktiv && m.zustand !== "spielt"))) {
       const vorher = m.gid;
@@ -470,6 +495,7 @@ export class Musik {
   // Was die Seite bekommt: was läuft (oder pausiert ist) und die Räume – jeder mit Lautstärke; „dabei“ = gehört zur Ziel-Gruppe
   // (siehe zielGruppe), „live“ = Sonos meldet Änderungen selbst, die Seite muss nur noch selten fragen
   async sicht() {
+    if (this.laeuft && this.m.metaGid !== this.m.gid) await this.laeuft.catch(() => {});   // gerade wird umgeschaltet: nichts Halbes zeigen
     const m = this.m, now = this.jetzt(), s = await this.sitzungLesen(), g = await this.zielGruppe(), live = await this.live(), t = m.meta && m.metaGid === m.gid ? m.meta : null;
     let z = m.gid && t && t.art !== "tv" ? m.zustand : "aus";
     if (z === "pause" && !(s.zuletzt && now - s.zuletzt < PAUSE_ZEIGEN)) z = "aus";
@@ -477,7 +503,7 @@ export class Musik {
       ziel: g ? g.name : "", laeuft: !!g && g.id === m.gid && m.zustand !== "aus",
       raeume: this.spieler.map(p => {
         const x = this.liste.find(y => y.pids.includes(p.id)), v = this.rlaut.get(p.id);
-        return { id: p.id, name: p.name, dabei: !!g && !!x && x.id === g.id, lage: x ? (this.tv.has(x.id) ? "tv" : x.z) : "weg", laut: v && !v.fest ? v.laut : null, stumm: !!v && v.stumm };
+        return { id: p.id, name: p.name, dabei: !!g && !!x && x.id === g.id, lage: x ? (x.z !== "aus" && this.tv.has(x.id) ? "tv" : x.z) : "weg", laut: v && !v.fest ? v.laut : null, stumm: !!v && v.stumm };
       }) };
     if (z === "aus") return { verbunden: true, zustand: "aus", jetzt: now, ...um };
     const lied = t.art === "musik", k = m.kann || {}, n = t.naechstes;

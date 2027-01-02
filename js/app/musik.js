@@ -9,6 +9,7 @@ var muUrl=null, muData=null, muEmpfang=0, muLaedt=false, muFehl=0, muTimer=null,
   muNeu=null, muStand=0, muQ=[], muWeg=null, muZug=null, muEigen=0, muErw=null, muReihe=null,               // Befehle: wartend, unterwegs, Finger
   muWs=null, muWsT=null, muWsP=null, muWsN=0, muWsGut=0, muGefragt=0, muTaub=0, muTaubBis=0;        // Verbindung
 const MU_SCHRITT=3, MU_HOCH=20, MU_TITEL=10;   // Lautstärke je Tipp · so viel hebt ein Befehl höchstens an · so viele Titel springt einer höchstens (wie im Dienst)
+const MU_PAUSE_OK=15*60e3;   // so lange bleibt Pausiertes ohne Antwort des Dienstes stehen (wie im Dienst ohne Antwort von Sonos)
 const muText=(v,max=160)=>typeof v==="string"?v.slice(0,max):"";
 const muWert=v=>Number.isFinite(v)?Math.max(0,Math.min(100,Math.round(v))):null;
 // Antwort des Dienstes prüfen und auf das Nötige kürzen; alles Unerwartete gilt als Störung
@@ -54,13 +55,14 @@ function muPos(){
 
 // ---------- Stand holen
 // Abfragetakt: Meldet Sonos Änderungen selbst, beim Spielen 1 min, sonst 2,5 min; ohne das 5 und 8 s. Endet der Titel vorher, gleich danach.
-// Ohne Zugang 1 min; in der Nachtanzeige und nicht verbunden 5 min. Steht nach „weiter“ noch der neue Titel aus (muErw), 1,2 s. Ein verdecktes
-// Fenster fragt nicht (muLaden), ohne eingerichteten Dienst (keine Adresse) endet der Takt. vorziehen===true: eine frühere (auch eben fällige) bleibt stehen
+// Ohne Zugang 1 min; in der Nachtanzeige und nicht verbunden 5 min; antwortet der Dienst nicht, 30 s. Steht nach „weiter“ noch der neue Titel
+// aus (muErw), 1,2 s. Ein verdecktes Fenster fragt nicht (muLaden), ohne eingerichteten Dienst (keine Adresse) endet der Takt.
+// vorziehen===true: eine frühere (auch eben fällige) bleibt stehen
 const muLiveAn=()=>!!muWs&&muWs.readyState===1&&!!muData&&muData.live===true&&Date.now()>muTaubBis;
 function muTakt(vorziehen){
   if(muUrl===""){clearTimeout(muTimer);return;}
   const d=muData, sp=!!d&&d.zustand==="spielt", rest=sp&&d.dauer>muPos()?d.dauer-muPos()+700:Infinity;
-  const ms=!muBereit()?60e3:muNacht()?5*60e3:!d?30e3:!d.verbunden?5*60e3:muErw&&Date.now()<muErw.bis?1200:d.alt?10e3:Math.min(muLiveAn()?(sp?60e3:150e3):sp?5e3:8e3,Math.max(1e3,rest));
+  const ms=!muBereit()?60e3:muNacht()?5*60e3:!d||muFehl>2?30e3:!d.verbunden?5*60e3:muErw&&Date.now()<muErw.bis?1200:d.alt?10e3:Math.min(muLiveAn()?(sp?60e3:150e3):sp?5e3:8e3,Math.max(1e3,rest));
   const um=Date.now()+ms;if(vorziehen===true&&muUm>Date.now()-3e3&&muUm<=um)return;
   clearTimeout(muTimer);muUm=um;muTimer=setTimeout(muLaden,ms);
 }
@@ -73,7 +75,9 @@ async function muLaden(raeume){
     await muUrlHolen();
     if(muBereit()){
       try{const d=muGut(await muCall(raeume===true&&muData?.verbunden?"/raeume":"/status"));muFehl=0;muTaubPruefen(d);muGefragt=Date.now();muNimm(d);}
-      catch(e){if(e.status===401||e.status===429||++muFehl>=3)muData=muNeu=null;}   // drei Aussetzer in Folge: nichts mehr zeigen
+      catch(e){   // drei Aussetzer in Folge: nichts mehr zeigen – Pausiertes erst später (von allein ändert sich dort nichts), sonst käme und ginge die Kachel
+        if([401,429].includes(e.status)||(++muFehl>2&&!(muData?.zustand==="pause"&&Date.now()-muGefragt<MU_PAUSE_OK)))muData=muNeu=null;
+      }
     }else muData=muNeu=null;
   }finally{muLaedt=false;}
   muAlles();muTakt();muWsPflegen();

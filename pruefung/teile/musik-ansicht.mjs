@@ -207,6 +207,17 @@ async function kachelTeil(p) {
   p.eq("11 min pausiert: nur ohne neue Zeile (andere Kacheln, S4-Leiste: 0+ja, 0+nein, 1+nein, 1+ja, 2+nein, 2+ja, 3+nein)", await platz(), [true, false, true, false, true, true, false]);
   w.ruhe = 5 * MIN; await s.zeit(9 * SEK); await still(s);
   p.eq("… in den ersten 10 min überall", await platz(), [true, true, true, true, true, true, true]);
+
+  // Dienst nicht erreichbar (etwa das WLAN hakt): An pausierter Musik ändert sich von allein nichts – die Kachel bleibt stehen, statt zu kommen und zu gehen
+  const minuten = async n => { const l = []; for (let i = 0; i < n; i++) { await s.zeit(MIN); await still(s); l.push(!!await kachel(s)); } return l; };
+  w.statusFehler = "aus"; const n0 = status(s), da = await minuten(14), n1 = status(s);
+  p.eq("14 min ohne Antwort: die Kachel der pausierten Musik steht durchgehend", da, Array(14).fill(true));
+  p.wahr("… gefragt wird dabei nur noch alle 30 s", n1 - n0 >= 26 && n1 - n0 <= 31);
+  p.eq("… nach einer Viertelstunde ist sie weg", (await minuten(2)).at(-1), false);
+  w.statusFehler = null; await s.zeit(31 * SEK); await still(s);
+  p.eq("… Dienst wieder da: sie ist wieder da", await kachel(s), ["Gleis ohne Ende", "Die Kartografen", "Weiter spielen"]);
+  w.statusFehler = { status: 429, body: { error: "gesperrt", bis: p.UHR + 3600e3 } }; await s.zeit(9 * SEK); await still(s);
+  p.eq("gesperrt (429): auch Pausiertes ist sofort weg", await kachel(s), null);
   await s.zu();
 }
 
