@@ -225,6 +225,9 @@ async function taub(p) {
   p.eq("… und fragt eine halbe Stunde lang wieder alle 5 s, danach wieder selten", [a >= 5 && a <= 7, status(s) - v2 <= 1], [true, true]);
   w.lief = 0; w.pos = 3000; w.lied = 0; await s.zeit(61e3); w.lied = 1; await s.zeit(61e3); await still(s);
   p.eq("ein Titel, der gerade erst anfing, zählt nicht (die Meldung wäre gleich gekommen)", w.karten.length, 2);
+  w.zustand = "pause"; w.ruhe = 9 * 60e3; await sage(s, w.sicht()); await s.zeit(100e3); w.zustand = "aus"; await s.zeit(60e3); await still(s);
+  w.zustand = "spielt"; w.ruhe = 0; w.pos = 60000; await s.zeit(151e3); await still(s);
+  p.eq("Pausiertes, das nach 10 min von selbst abläuft, zählt auch nicht", w.karten.length, 2);
   await s.zu();
 }
 

@@ -231,17 +231,19 @@ async function verbunden() {
   eq("Titelwechsel", [s2.titel, s2.dauer, s2.pos, s2.naechstes, s2.seit], ["Gleis ohne Ende", 180000, 2000, null, t0]);
   eq("Titelwechsel: Angaben vor Ablauf der 15 s geholt", n().includes("GET /groups/G1:1/playbackMetadata"), true);
 
-  // Pause: sofort erkannt, bleibt 12 h abrufbar, „seit“ bleibt bei kurzer Unterbrechung
+  // Pause: sofort erkannt, gilt 10 min nach dem letzten Ton, „seit“ bleibt bei kurzer Unterbrechung
   w.spiel("G1:1", "PAUSED"); w.uhr += 5000;
   const s3 = await w.k.status();
   eq("Pause", [s3.zustand, s3.titel, s3.seit, s3.zuletzt], ["pause", "Gleis ohne Ende", t0, w.uhr]);
   w.spiel("G1:1", "PLAYING"); w.uhr += 20000;
   eq("weiter nach 25 s: gleiche Sitzung", (await w.k.status()).seit, t0);
   w.spiel("G1:1", "PAUSED"); w.uhr += 5000; await w.k.status();
-  const tp = w.uhr; w.uhr += 11 * 3600e3; const s3b = await w.k.status();
-  eq("Pause nach 11 h noch abrufbar, mit der Zeit des letzten Spielens", [s3b.zustand, s3b.titel, s3b.zuletzt], ["pause", "Gleis ohne Ende", tp]);
-  w.uhr += 2 * 3600e3;
-  eq("Pause nach 13 h: aus", (await w.k.status()).zustand, "aus");
+  const tp = w.uhr; w.uhr += 10 * 60e3 - 1; const s3b = await w.k.status();
+  eq("Pause: bis 10 min nach dem letzten Ton da, mit der Zeit des letzten Spielens", [s3b.zustand, s3b.titel, s3b.zuletzt], ["pause", "Gleis ohne Ende", tp]);
+  w.uhr += 1; const s3c = await w.k.status();
+  eq("… dann „aus“: ohne Titel, die Räume sind noch da", [s3c.zustand, s3c.titel, s3c.raeume.length], ["aus", undefined, 3]);
+  w.k = w.neu(); w.uhr += 3600e3;
+  eq("… das bleibt so, auch nach einem Neustart des Dienstes", (await w.k.status()).zustand, "aus");
   w.spiel("G1:1", "PLAYING"); w.uhr += 10000;
   const s4 = await w.k.status();
   eq("Neustart nach langer Pause: neue Sitzung", [s4.zustand, s4.seit], ["spielt", w.uhr]);
@@ -267,8 +269,8 @@ async function verbunden() {
   eq("50 s Pause: gleiches Hören", (await w.k.status()).seit, t1);
   w.spiel("G1:1", "PAUSED"); w.uhr += 5000; await w.k.status(); w.uhr += 70000; w.spiel("G1:1", "PLAYING");
   eq("70 s Pause: neuer Start", (await w.k.status()).seit, w.uhr);
-  w.spiel("G1:1", "PAUSED"); w.uhr += 2 * 3600e3; const s = await w.k.status();
-  eq("Pause erst nach 2 h bemerkt: als Ende gilt das letzte Nachsehen", [s.zustand, s.zuletzt], ["pause", w.uhr - 2 * 3600e3]);
+  w.spiel("G1:1", "PAUSED"); w.uhr += 8 * 60e3; const s = await w.k.status(); w.uhr += 2 * 60e3;
+  eq("Pause erst nach 8 min bemerkt: als Ende gilt das letzte Nachsehen, 10 min danach „aus“", [s.zustand, w.uhr - s.zuletzt, (await w.k.status()).zustand], ["pause", 10 * 60e3, "aus"]);
 }
 
 // ---------- Titelwechsel vor der Zeit (am Handy weitergetippt): Die Stelle springt – Titelangaben gleich mit
@@ -344,32 +346,33 @@ async function verbunden() {
   eq("Fernseher kommt dazu: Musik bleibt", (await v.k.status()).raum, "Küche");
 }
 
-// ---------- Pausiertes bleibt stehen: Die Kachel der Seite darf nicht verschwinden und wiederkommen, solange die Musik nur pausiert ist
+// ---------- Pausiertes bleibt stehen und verschwindet nach 10 min ein für alle Mal: Die Kachel der Seite darf nicht kommen und gehen
 {
   const TV = { container: { name: "TV Audio", type: "linein.homeTheater.hdmi" } };
   const pausiert = async () => { const w = await verbunden(); w.spiel("G2:1", "PLAYING"); w.uhr += 10000; await w.k.status(); w.spiel("G2:1", "PAUSED"); w.uhr += 10000; await w.k.status(); await w.still(); w.post = []; return w; };
   // alle 8 s nachgefragt, wie die Seite es tut: „Zustand Raum“, gleiche Antworten hintereinander zusammengefasst
   const folge = async (w, ms) => { const l = []; for (const ende = w.uhr + ms; w.uhr < ende;) { w.uhr += 8000; const s = await w.k.status(), x = `${s.zustand} ${s.raum || ""}`.trim(); await w.still(); if (l.at(-1) !== x) l.push(x); } return l; };
   let w = await pausiert(); w.meta["G1:1"] = TV; w.spiel("G1:1", "PLAYING"); let n = w.seit();
-  eq("Fernseher an, Küche pausiert: 10 min lang ohne Unterbrechung „pausiert“", await folge(w, 10 * 60e3), ["pause Küche"]);
+  eq("Fernseher an, Küche pausiert: 10 min ohne Unterbrechung „pausiert“, dann „aus“ – und dabei bleibt es", [await folge(w, 9.5 * 60e3), await folge(w, 20.5 * 60e3)], [["pause Küche"], ["pause Küche", "aus"]]);
   const tv = n().filter(a => a.includes("G1:1"));
-  eq("… beim Fernseher nur alle 32 s nachgesehen (erst alles, dann je eine Anfrage)", [tv.length, [...new Set(tv.slice(3))]], [3 + 18, ["GET /groups/G1:1/playbackMetadata"]]);
+  eq("… beim Fernseher nur alle 32 s nachgesehen (erst alles, dann je eine Anfrage)", [tv.length, [...new Set(tv.slice(3))]], [3 + 56, ["GET /groups/G1:1/playbackMetadata"]]);
   eq("… der Raum ist als Fernsehton gekennzeichnet", (await w.k.raeume()).raeume[0].lage, "tv");
-  w.spiel("G1:1", "IDLE");
-  eq("Fernseher aus: weiter pausiert, der Raum ist still", [await folge(w, 60e3), (await w.k.raeume()).raeume[0].lage], [["pause Küche"], "aus"]);
+  w = await pausiert(); w.meta["G1:1"] = TV; w.spiel("G1:1", "PLAYING"); await folge(w, 2 * 60e3); w.spiel("G1:1", "IDLE");
+  eq("Fernseher nach 2 min aus: weiter pausiert, der Raum ist still", [await folge(w, 60e3), (await w.k.raeume()).raeume[0].lage], [["pause Küche"], "aus"]);
   w.meta["G1:1"] = META; w.spiel("G1:1", "PLAYING");
   eq("jetzt Musik auf der Soundbar: die wird gezeigt", await folge(w, 40e3), ["spielt Wohnzimmer"]);
   w = await pausiert(); w.meta["G2:1"] = TV; w.spiel("G2:1", "PLAYING");
   eq("Fernseher im selben Raum: nicht mehr „pausiert“", await folge(w, 60e3), ["aus"]);
 
-  // Sonos antwortet nicht oder bremst: dort ändert sich von allein nichts – nach einer Viertelstunde weiß man es nicht mehr
+  // Sonos antwortet nicht oder bremst: dort ändert sich von allein nichts
   w = await pausiert(); w.netzAus = true;
-  eq("kein Netz zu Sonos: 14 min weiter „pausiert“", await folge(w, 14 * 60e3), ["pause Küche"]);
-  eq("… danach „aus“", (await folge(w, 2 * 60e3)).at(-1), "aus");
+  eq("kein Netz zu Sonos: auch dann 10 min „pausiert“, dann „aus“", [await folge(w, 9.5 * 60e3), await folge(w, 5 * 60e3)], [["pause Küche"], ["pause Küche", "aus"]]);
   w.netzAus = false;
-  eq("… Netz wieder da: wieder „pausiert“", (await folge(w, 30e3)).at(-1), "pause Küche");
+  eq("… Netz wieder da: Es bleibt dabei", await folge(w, 60e3), ["aus"]);
+  w = await pausiert(); w.netzAus = true; const hakt = await folge(w, 3 * 60e3); w.netzAus = false;
+  eq("3 min kein Netz: durchgehend „pausiert“", [hakt, await folge(w, 5 * 60e3)], [["pause Küche"], ["pause Küche"]]);
   w = await pausiert(); w.status429 = true; const brems = await folge(w, 5 * 60e3); w.status429 = false;
-  eq("Sonos bremst 5 min: durchgehend „pausiert“", [brems, await folge(w, 5 * 60e3)], [["pause Küche"], ["pause Küche"]]);
+  eq("Sonos bremst 5 min: durchgehend „pausiert“", [brems, await folge(w, 4 * 60e3)], [["pause Küche"], ["pause Küche"]]);
   // der Fehler trifft genau das Umschalten: Fernseher geht an, von ihm kommt aber nichts
   w = await pausiert(); w.meta["G1:1"] = TV; w.spiel("G1:1", "PLAYING"); delete w.laut["G1:1"]; delete w.lage["G1:1"]; const hole = w.hole;
   w.k.hole = async (u, o) => { if (decodeURIComponent(u).includes("/groups/G1:1/")) throw new Error("Aussetzer"); return hole(u, o); };

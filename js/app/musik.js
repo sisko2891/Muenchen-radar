@@ -9,7 +9,7 @@ var muUrl=null, muData=null, muEmpfang=0, muLaedt=false, muFehl=0, muTimer=null,
   muNeu=null, muStand=0, muQ=[], muWeg=null, muZug=null, muEigen=0, muErw=null, muReihe=null,               // Befehle: wartend, unterwegs, Finger
   muWs=null, muWsT=null, muWsP=null, muWsN=0, muWsGut=0, muGefragt=0, muTaub=0, muTaubBis=0;        // Verbindung
 const MU_SCHRITT=3, MU_HOCH=20, MU_TITEL=10;   // Lautstärke je Tipp · so viel hebt ein Befehl höchstens an · so viele Titel springt einer höchstens (wie im Dienst)
-const MU_PAUSE_OK=15*60e3;   // so lange bleibt Pausiertes ohne Antwort des Dienstes stehen (wie im Dienst ohne Antwort von Sonos)
+const MU_RUHE=10*60e3;   // so lange nach dem letzten Ton gilt Musik als „pausiert“, auch ohne Antwort des Dienstes; danach läuft nichts mehr (wie im Dienst)
 const muText=(v,max=160)=>typeof v==="string"?v.slice(0,max):"";
 const muWert=v=>Number.isFinite(v)?Math.max(0,Math.min(100,Math.round(v))):null;
 // Antwort des Dienstes prüfen und auf das Nötige kürzen; alles Unerwartete gilt als Störung
@@ -41,7 +41,7 @@ async function muUrlHolen(){
   return muUrl;
 }
 const muBereit=()=>!!muUrl&&!!store.get(LICHT_KEY,"")&&!abgemeldet;
-const muLaeuft=()=>muBereit()&&!!muData&&muData.verbunden&&muData.zustand!=="aus";
+const muLaeuft=()=>muBereit()&&!!muData&&muData.verbunden&&(muData.zustand==="spielt"||(muData.zustand==="pause"&&muJetzt()-muData.zuletzt<MU_RUHE));
 const muNacht=()=>{const n=$("#night");return !!n&&!n.hidden;};
 const muFehlerText=e=>[409,503].includes(e.status)&&e.message?e.message:"Das hat gerade nicht geklappt";
 const muKurz=d=>[d?.zustand,d?.titel||"",d?.von||""].join("|");
@@ -75,8 +75,8 @@ async function muLaden(raeume){
     await muUrlHolen();
     if(muBereit()){
       try{const d=muGut(await muCall(raeume===true&&muData?.verbunden?"/raeume":"/status"));muFehl=0;muTaubPruefen(d);muGefragt=Date.now();muNimm(d);}
-      catch(e){   // drei Aussetzer in Folge: nichts mehr zeigen – Pausiertes erst später (von allein ändert sich dort nichts), sonst käme und ginge die Kachel
-        if([401,429].includes(e.status)||(++muFehl>2&&!(muData?.zustand==="pause"&&Date.now()-muGefragt<MU_PAUSE_OK)))muData=muNeu=null;
+      catch(e){   // drei Aussetzer in Folge: nichts mehr zeigen – außer Pausiertem (von allein ändert sich dort nichts), sonst käme und ginge die Kachel
+        if([401,429].includes(e.status)||(++muFehl>2&&!(muData?.zustand==="pause"&&muLaeuft())))muData=muNeu=null;
       }
     }else muData=muNeu=null;
   }finally{muLaedt=false;}
@@ -129,10 +129,10 @@ async function muWsAuf(){
     },30e3);
   }catch{if(muWs===w)muWsWeg();}
 }
-// Meldet Sonos Änderungen selbst, darf beim Nachfragen nichts Neues auffallen. Geschieht das doch zweimal, verlässt sich die Seite eine halbe
-// Stunde nicht darauf (fragt wieder öfter) und lässt den Dienst die Meldungen neu bestellen
+// Meldet Sonos Änderungen selbst, darf beim Nachfragen nichts Neues auffallen (dass Pausiertes abläuft, ist nichts Neues). Geschieht das doch
+// zweimal, verlässt sich die Seite eine halbe Stunde nicht darauf (fragt wieder öfter) und lässt den Dienst die Meldungen neu bestellen
 function muTaubPruefen(d){
-  if(!muLiveAn()||!d.live||muKurz(d)===muKurz(muData)||Date.now()-muEigen<10e3||(d.dauer&&d.jetzt-(d.posZeit-d.pos)<8e3)||++muTaub<2)return;
+  if(!muLiveAn()||!d.live||muKurz(d)===muKurz(muData)||(d.zustand==="aus"&&!muLaeuft())||Date.now()-muEigen<10e3||(d.dauer&&d.jetzt-(d.posZeit-d.pos)<8e3)||++muTaub<2)return;
   muTaub=0;muTaubBis=Date.now()+30*60e3;muCall("/live",{neu:true}).catch(()=>{});
 }
 

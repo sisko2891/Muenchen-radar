@@ -200,24 +200,23 @@ async function kachelTeil(p) {
   w.zustand = "aus"; await s.zeit(9 * SEK); await still(s); await zu(s);
   p.eq("Musik aus: Ansicht zu, Kachel weg", await kachel(s), null);
 
-  // länger pausiert: bleibt, wo in der Zeile Platz ist
-  w.zustand = "pause"; w.ruhe = 9 * MIN; await s.zeit(9 * SEK); await still(s); const neun = !!await kachel(s); w.ruhe = 11 * MIN; await s.zeit(9 * SEK); await still(s);
-  p.eq("9 und 11 min pausiert: Kachel bleibt (neben der Leiste der S4 ist Platz)", [neun, !!await kachel(s)], [true, true]);
-  const platz = () => s.js(() => { const a = [[0, true], [0, false], [1, false], [1, true], [2, false], [2, true], [3, false]].map(([n, s4]) => muKachelHTML(n, s4) !== ""); fokusZeigen(); return a; });
-  p.eq("11 min pausiert: nur ohne neue Zeile (andere Kacheln, S4-Leiste: 0+ja, 0+nein, 1+nein, 1+ja, 2+nein, 2+ja, 3+nein)", await platz(), [true, false, true, false, true, true, false]);
-  w.ruhe = 5 * MIN; await s.zeit(9 * SEK); await still(s);
-  p.eq("… in den ersten 10 min überall", await platz(), [true, true, true, true, true, true, true]);
+  // pausiert: 10 min nach dem letzten Ton ist die Kachel weg
+  w.zustand = "pause"; w.ruhe = 9 * MIN; await s.zeit(9 * SEK); await still(s); const neun = !!await kachel(s); w.ruhe = 10 * MIN; await s.zeit(9 * SEK); await still(s);
+  p.eq("9 min pausiert: Kachel da, nach 10 min weg – auch unter „Freizeit“ läuft dann nichts mehr", [neun, await kachel(s), await s.js(() => document.querySelector("#mu-box .mu-lz").textContent)], [true, null, "Gerade läuft nichts."]);
+  w.live = true; w.ruhe = 8 * MIN; await sage(s, w.sicht()); const n0 = status(s); await s.zeit(105 * SEK); const knapp = !!await kachel(s); await s.zeit(30 * SEK);
+  p.eq("… auch zwischen zwei Abfragen (Sonos meldet Änderungen selbst, die Seite fragt in der Pause nur alle 2,5 min)", [knapp, await kachel(s), status(s) - n0], [true, null, 0]);
+  w.live = false; w.ruhe = 0; await sage(s, w.sicht()); await s.zeit(9 * SEK); await still(s);
 
   // Dienst nicht erreichbar (etwa das WLAN hakt): An pausierter Musik ändert sich von allein nichts – die Kachel bleibt stehen, statt zu kommen und zu gehen
   const minuten = async n => { const l = []; for (let i = 0; i < n; i++) { await s.zeit(MIN); await still(s); l.push(!!await kachel(s)); } return l; };
-  w.statusFehler = "aus"; const n0 = status(s), da = await minuten(14), n1 = status(s);
-  p.eq("14 min ohne Antwort: die Kachel der pausierten Musik steht durchgehend", da, Array(14).fill(true));
-  p.wahr("… gefragt wird dabei nur noch alle 30 s", n1 - n0 >= 26 && n1 - n0 <= 31);
-  p.eq("… nach einer Viertelstunde ist sie weg", (await minuten(2)).at(-1), false);
-  w.statusFehler = null; await s.zeit(31 * SEK); await still(s);
-  p.eq("… Dienst wieder da: sie ist wieder da", await kachel(s), ["Gleis ohne Ende", "Die Kartografen", "Weiter spielen"]);
-  w.statusFehler = { status: 429, body: { error: "gesperrt", bis: p.UHR + 3600e3 } }; await s.zeit(9 * SEK); await still(s);
-  p.eq("gesperrt (429): auch Pausiertes ist sofort weg", await kachel(s), null);
+  w.statusFehler = "aus"; const n1 = status(s), da = await minuten(9), n2 = status(s);
+  p.eq("9 min ohne Antwort: die Kachel der pausierten Musik steht durchgehend", da, Array(9).fill(true));
+  p.wahr("… gefragt wird dabei nur noch alle 30 s", n2 - n1 >= 16 && n2 - n1 <= 21);
+  p.eq("… 10 min nach dem letzten Ton ist sie weg", (await minuten(2)).at(-1), false);
+  w.statusFehler = null; w.ruhe = 11 * MIN; await s.zeit(31 * SEK); await still(s);
+  p.eq("… Dienst wieder da: Es bleibt dabei", await kachel(s), null);
+  w.ruhe = MIN; await s.zeit(9 * SEK); await still(s); const steht = await kachel(s); w.statusFehler = { status: 429, body: { error: "gesperrt", bis: p.UHR + 3600e3 } }; await s.zeit(9 * SEK); await still(s);
+  p.eq("gesperrt (429): auch Pausiertes ist sofort weg", [steht, await kachel(s)], [["Gleis ohne Ende", "Die Kartografen", "Weiter spielen"], null]);
   await s.zu();
 }
 
@@ -270,8 +269,8 @@ async function groessen(p) {
   await new Promise(r => setTimeout(r, 150));      // ein Tipp im selben Augenblick wie das Loslassen gälte dem Browser als Teil des Wischens
   await q.tippe('#mu-g [data-mu="zu"]'); await zu(q); await q.gehe("freizeit");
   p.eq("Handy: Kasten auf „Freizeit“ passt ins Bild, Raumnamen ganz zu lesen", await q.js(() => { const b = document.querySelector("#musik").getBoundingClientRect(); return [document.documentElement.scrollWidth <= innerWidth, b.left >= 0 && b.right <= innerWidth, [...document.querySelectorAll("#mu-box .mu-rm .n")].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)]; }), [true, true, []]);
-  h.zustand = "pause"; h.ruhe = 11 * MIN; await q.gehe("start"); await q.zeit(9 * SEK); await still(q);
-  p.eq("Handy: länger pausiert verschwindet die Kachel (sie hätte immer eine eigene Zeile)", await kachel(q), null);
+  h.zustand = "pause"; h.ruhe = 10 * MIN; await q.gehe("start"); await q.zeit(9 * SEK); await still(q);
+  p.eq("Handy: nach 10 min Pause ist die Kachel weg", await kachel(q), null);
   await q.zu();
 }
 async function sonstiges(p) {

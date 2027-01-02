@@ -3,9 +3,9 @@
    Stand und Befehle kommen aus dem Teil „musik“. Auf dem Tablet geht die große Ansicht beim Abspielen von selbst auf; ein Tipp auf
    Himmel, Bild oder Titel macht sie klein, das gilt dann für dieses Hören („seit“, MU_KLEIN). In der Pause wird es Nacht, 2 min
    später geht sie zu. Den Himmel malt js/musikhimmel.js aus den Farben des Titelbilds. */
-var muGross=false, muUhr=null, muZ="", muZSeit=0, muKleinBis=0, muKachelAlt="", muKachelPlatz=[0,false],
+var muGross=false, muUhr=null, muZ="", muZSeit=0, muKleinBis=0, muKachelAlt="",
   muBilder=new Map(), muHi={key:"",n:0,oben:0,t:null}, muSpul=null, muGriff=null, muZugEnde=0;
-const MU_KLEIN="muKlein", MU_RUHE=10*60e3;   // so lange steht pausierte Musik in jedem Fall auf der Übersicht, danach nur, wo in der Zeile Platz ist
+const MU_KLEIN="muKlein";
 const muSvg=(d,kl="")=>`<svg viewBox="0 0 24 24" aria-hidden="true"${kl&&` class="${kl}"`}><path d="${d}"/></svg>`;
 const MU_SVG={zurueck:muSvg("M6 5h2.5v14H6zM20 5.5v13L10 12z"),weiter:muSvg("M15.5 5H18v14h-2.5zM4 5.5v13L14 12z"),pause:muSvg("M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"),spielen:muSvg("M8 4.8v14.4L19.5 12z"),
   zufall:muSvg("M10.6 9.2 5.4 4 4 5.4l5.2 5.2zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4zm.3 9.4-1.4 1.4 3.1 3.1-2 2.1H20v-5.5l-2 2z"),wieder:muSvg("M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"),
@@ -22,7 +22,7 @@ function muAlles(){
   try{
     const z=muLaeuft()?muData.zustand:"aus";if(z!==muZ){muZ=z;muZSeit=Date.now();}
     muAuto();muGrossZeigen();muKasten();
-    const k=muKachelHTML(...muKachelPlatz);if(k!==muKachelAlt){muKachelAlt=k;if(uebBereit)fokusZeigen();}
+    const k=muKachelHTML();if(k!==muKachelAlt){muKachelAlt=k;if(uebBereit)fokusZeigen();}
     if(z!=="aus"){muBildHolen(muData.bild);if(muData.naechstes&&(muGross||!HANDY.matches))muBildHolen(muData.naechstes.bild);}
     muBilderSetzen();muUhrStellen();
   }catch(e){console.warn("Musik:",e&&e.message);}
@@ -67,9 +67,10 @@ function muAuto(){
   if(innerWidth<700||isNight()||muNacht()||document.documentElement.classList.contains("nz-offen")||Date.now()-lastTouch<20e3||/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName||""))return;
   muAuf(false);
 }
-// Takt alle 15 s (Teil „seiten“): pausiert und 2 min nicht bedient – zu; zu und inzwischen Ruhe – auf
+// Takt alle 15 s (Teil „seiten“): pausiert und 2 min nicht bedient – zu; zu und inzwischen Ruhe – auf; zu lange pausiert (MU_RUHE) – Kachel weg
 function muRuhePruefen(){
-  if(!muGross)muAuto();
+  if(muZ==="pause"&&!muLaeuft())muAlles();
+  else if(!muGross)muAuto();
   else if(muData?.zustand==="pause"&&Date.now()-Math.max(lastTouch,muZSeit)>=120e3)muZu(false);
 }
 function muAuf(hand){
@@ -258,13 +259,10 @@ for(const art of ["pointerup","pointercancel"])binde("#mu-spul",art,e=>{
   muLauf();
 });
 
-// ---------- Kachel auf der Übersicht: ein Tipp aufs Titelbild hält an bzw. spielt weiter, daneben geht die große Ansicht auf. n: andere Kacheln in
-// der Zeile, s4: Leiste der S4-Fahrten da. Länger als 10 min pausiert bleibt sie nur, wo sie keine neue Zeile braucht
-function muKachelHTML(n=0,s4=false){
-  muKachelPlatz=[n,s4];
+// ---------- Kachel auf der Übersicht: ein Tipp aufs Titelbild hält an bzw. spielt weiter, daneben geht die große Ansicht auf
+function muKachelHTML(){
   if(!muLaeuft())return "";
   const d=muData, sp=d.zustand==="spielt", f=muBilder.get(d.bild)?.f, H=window.MuHimmel;
-  if(!sp&&d.zuletzt&&muJetzt()-d.zuletzt>MU_RUHE&&(HANDY.matches||!(n===2||(n===0&&s4)||(n===1&&!s4))))return "";
   const geht=!sp||d.kann.pause, [a,b]=f&&H?H.kachel(f):["#2c3358","#1b2140"];
   return `<div class="kachel mu-k${sp?"":" still"}${d.blass?" blass":""}" style="--mu-a:${a};--mu-b:${b};--mu-l:${f&&H?H.akzent(f):"#dfe6f5"}">`
     +`<button type="button" class="mu-c" data-mu="${geht?"pp":"auf"}" aria-label="${geht?sp?"Pause":"Weiter spielen":"Musik groß zeigen"}"><img data-mu-bild alt="">${geht?`<span class="pp">${sp?MU_SVG.pause:MU_SVG.spielen}</span>`:""}</button>`
@@ -273,7 +271,7 @@ function muKachelHTML(n=0,s4=false){
 // Die Übersicht hat ihre Kacheln neu gesetzt (app/uebersicht.js fokusZeigen): unverändert kommt die alte Kachel wieder hinein, sonst flackerte das Bild
 function muKachelDa(alt){
   const neu=$("#fokus-kacheln .mu-k");
-  if(neu){if(alt&&alt._sig===muKachelAlt)neu.replaceWith(alt);else{neu._sig=muKachelAlt=muKachelHTML(...muKachelPlatz);muBilderSetzen();}muLauf();}
+  if(neu){if(alt&&alt._sig===muKachelAlt)neu.replaceWith(alt);else{neu._sig=muKachelAlt=muKachelHTML();muBilderSetzen();}muLauf();}
   muUhrStellen();
 }
 

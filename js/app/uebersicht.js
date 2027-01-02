@@ -40,9 +40,9 @@ function fokusZeigen(L){
   // „Du morgen“/„Sie morgen“: Symbol + „morgen“ (x.wer, x.ow); mit Symbol/Name darf die Zeile 3 Zeilen nehmen (.mn, index.html):
   // „[du]Alex · nächster Dienst“ bricht in schmalen Kacheln in 3 Zeilen um
   // läuft Musik, steht sie als letzte Kachel da (vor der Zeile der S4-Fahrten) – bei drei Kacheln statt der dritten (die
-  // PIN-Kachel bleibt). Länger pausiert nur, wo Platz ist (muKachelHTML)
+  // PIN-Kachel bleibt)
   const s4=L.s4z?L.s4z.z:L.kacheln.filter(x=>x.f), ka=L.kacheln.filter(x=>!x.f);
-  const mk=muKachelHTML(ka.length,!!L.s4z||s4.length>0), kl=mk&&ka.length>2?(ka[2].pin?[ka[0],ka[2]]:ka.slice(0,2)):ka;
+  const mk=muKachelHTML(), kl=mk&&ka.length>2?(ka[2].pin?[ka[0],ka[2]]:ka.slice(0,2)):ka;
   // S4-Fahrten als eine Zeile kleiner Abfahrten (statt drei hoher Kacheln): groß die Minuten, daneben die Planzeit und, was
   // abweicht („+2“ orange, „fällt aus“ bzw. „bis Pasing“ rot); die passende Fahrt grün umrandet. Gleis, Quelle und „auch …“
   // stehen einmal dahinter. Steht davor genau eine Kachel (beide müssen los: dein Auto; oder die Musik), rückt die Zeile neben sie (index.html).

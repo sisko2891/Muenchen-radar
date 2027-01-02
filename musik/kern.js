@@ -21,10 +21,9 @@ const TV_MS = 30e3;        // Gruppe mit Fernsehton: so oft nachsehen, ob dort i
 const SITZUNG_NEU = 60e3;  // länger als das pausiert oder still: der nächste Start zählt als neuer Start („seit“)
 const SITZUNG_LUECKE = 6 * 60e3;   // zuletzt spielte es, und seither sah niemand nach: so lange gilt es als dasselbe Hören
 const SITZUNG_SICHERN = 20e3;
-const PAUSE_ZEIGEN = 12 * 3600e3;  // so lange gilt „pausiert“ nach dem letzten Spielen; danach „aus“
+const PAUSE_ZEIGEN = 10 * 60e3;    // so lange gilt „pausiert“ nach dem letzten Ton, auch bei einem Aussetzer; danach „aus“
 const BREMSE_MIN = 60e3, BREMSE_MAX = 10 * 60e3;   // Sonos bremst (429): 1 min Pause, dann doppelt so lange, höchstens 10 min
 const ALT_OK = [30e3, 180e3, 120e3];   // bei einem Aussetzer so lange den letzten Stand weiter ausgeben (wie ALTER)
-const PAUSE_OK = 15 * 60e3;        // … „pausiert“ länger als jede Bremse: Dort ändert sich von allein nichts
 const PAUSE_WEG = 2 * 60e3;        // nennt Sonos das Pausierte auf einmal still oder gar nicht mehr: erst nach dieser Zeit „aus“
 const BILD_MAX = 2e6, BILD_ARTEN = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const LAUT_HOCH = 20;      // Lautstärke: je Befehl höchstens so viel hinauf (kein Sprung auf 100) – die Seite fragt weiter, bis ihr Wert erreicht ist
@@ -283,7 +282,7 @@ export class Musik {
     try { await this.einmal(zwang); }
     catch (e) {
       if (e.extra?.fest) throw e;                                  // nicht (mehr) verbunden, kein System im Konto
-      if (!this.m.gut || this.jetzt() - this.m.gut > (this.m.zustand === "pause" ? PAUSE_OK : ALT_OK[this.stufe])) { this.m.zustand = "aus"; this.m.gid = ""; this.m.gruppenZeit = 0; if (!this.m.gut) throw e; }
+      if (!this.m.gut || this.jetzt() - this.m.gut > (this.m.zustand === "pause" ? PAUSE_ZEIGEN : ALT_OK[this.stufe])) { this.m.zustand = "aus"; this.m.gid = ""; this.m.gruppenZeit = 0; if (!this.m.gut) throw e; }
     }
   }
   // Nach einer Abfrage, ohne dass jemand darauf wartet: den neuen Stand an alle zuhörenden Seiten, die Lautstärke der Räume
