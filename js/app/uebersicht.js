@@ -59,7 +59,7 @@ function fokusZeigen(L){
     az=`<div class="abf-z">${lab}${ab}${n?`<small>${fett(n)}</small>`:""}</div>`;
   }
   const kh=kl.map(x=>`<a class="kachel ${x.kl||""}" href="#${esc(x.ziel||"start")}"${x.pin?' data-pin="1"':""}><small${x.wer&&x.ow?' class="mn"':""}>${x.wer&&x.ow?werMit(x.wer,L.namen)+" "+oben(x.ow):oben(x.o)}</small><b class="${x.wkl||""}${String(x.w).length>7?" lang":""}">${esc(x.w)}</b><small>${fett(x.u||"")}</small></a>`).join("")+mk+az;
-  if(k._html!==kh){const alt=k.querySelector(".mu-k");k.innerHTML=kh;k._html=kh;muKachelDa(alt);}
+  if(k._html!==kh){const alt=k.querySelector(".mu-k");k.innerHTML=kh;k._html=kh;muKachelDa(alt);abfPassen();}
 }
 /* „Heute“ (unter Fokus und Kacheln): links wer heute wo ist (nur mit PIN-Daten, je Person Symbol, Name, Dienst bzw. Büro und
    darunter klein die Zeiten), rechts Termine und was heute läuft (zeitleisteZeigen). Sind beide den ganzen Tag zu Hause, liegt
@@ -128,6 +128,13 @@ function tageskartenZeigen(L){
   if(el._html!==h){el.innerHTML=h;el._html=h;}
   zlRand();
 }
+// S4-Leiste („S4 Innenstadt“ und drei Fahrten): Passt neben einer Kachel nicht alles in eine Zeile (Ausfälle, Verspätungen), stehen die
+// Fahrten gemeinsam unter der Überschrift (.zwei, index.html) – sonst rutschte nur die dritte in eine zweite Zeile
+function abfPassen(){
+  const z=document.querySelector("#fokus-kacheln .abf-l")?.parentElement, f=z?z.querySelectorAll(".abf"):[];if(!f.length)return;
+  z.classList.remove("zwei");
+  if(f[f.length-1].offsetTop>f[0].offsetTop)z.classList.add("zwei");
+}
 // Wand: Bleiben unter Fokus und Kacheln weniger als KOMPAKT px für „Heute“ und „Nächste Tage“ (z. B. Unwetterband, Notiz und
 // Saugroboter-Fehler zugleich), wird die Mitte kompakt (.knapp an .mitte: Bänder einzeilig, Fokus und Kacheln kleiner, index.html);
 // unter KNAPP px zeigt das Lüftungsband nur seinen Titel (.knapp, einzeilig – der Hinweis entfällt). Erst ohne „knapp“ messen, im
@@ -137,7 +144,7 @@ function lueftKnapp(){
   const mi=u.parentElement;if(!mi.clientHeight)return;   // andere Seite sichtbar: nichts ändern
   const wand=getComputedStyle(mi).overflowY==="hidden";   // nur an der Wand hat die Mitte eine feste Höhe (index.html)
   mi.classList.remove("knapp");el?.classList.remove("knapp");
-  fokusPassen();   // Überschrift in der vollen Größe einpassen – sie bestimmt mit, wie viel unten bleibt
+  fokusPassen();abfPassen();   // Überschrift und S4-Leiste in der vollen Größe einpassen – sie bestimmen mit, wie viel unten bleibt
   const frei=()=>mi.getBoundingClientRect().bottom-(parseFloat(getComputedStyle(mi).paddingBottom)||0)-u.getBoundingClientRect().top;
   const h=wand?frei():1e9;
   if(h<KOMPAKT){mi.classList.add("knapp");fokusPassen();}

@@ -279,6 +279,15 @@ export default async function (p) {
     p.eq("PIN-Kachel neben der S4-Leiste mit Zeiten der DB", [await t(s, "#fokus-kacheln .kachel"), await t(s, "#fokus-kacheln .abf-z")], ["Dienste & Homeoffice PIN antippen zum Freischalten", "S4 Innenstadt 19′ 10:42 +7 39′ 11:02 +7 59′ 11:22 +7 Quelle DB"]);
     for (const [b, h] of GROESSEN) { await s.groesse(b, h); await s.zeit(1000); p.eq(`PIN-Kachel (${b}×${h}): in der S4-Leiste überdeckt sich nichts`, await leiste(s), [[], true]); }
     await s.zu();
+    // alle drei fallen aus: zu breit für eine Zeile neben der Kachel – die Fahrten bleiben beisammen, unter „S4 Innenstadt“
+    s = await p.seite({ quellen: [...speicher({ uhr: U, privat: dienste(U, [[0, ...FRUEH]]) }).quellen, ...mvg([12, 32, 52].map(m => fahrt(U, m, { cancelled: true })))] });
+    await s.warte(() => document.querySelectorAll("#fokus-kacheln .kachel+.abf-z .abf.aus").length === 3, { was: "drei Ausfälle neben der PIN-Kachel" });
+    const lagen = () => s.js(() => { const m = e => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }, l = m(document.querySelector("#fokus-kacheln .abf-l")), a = [...document.querySelectorAll("#fokus-kacheln .abf")].map(m); return [new Set(a).size, a[0] > l + 20]; });
+    for (const [b, h, unter] of [[1920, 1080, false], ...GROESSEN.map(g => [...g, true])]) { await s.groesse(b, h); await s.zeit(1000);
+      p.eq(`drei Ausfälle (${b}×${h}): die Fahrten stehen in einer Zeile, nichts überdeckt sich`, [await lagen(), await leiste(s)], [[1, unter], [[], true]]); }
+    await s.groesse(1180, 820); await s.zeit(1000); await s.js(() => { document.querySelector("#fokus-kacheln")._html = ""; fokusZeigen(); });
+    p.eq("drei Ausfälle, nur die Kacheln neu gezeichnet (wie bei einem neuen Musikstück): die Fahrten bleiben beisammen", await lagen(), [1, true]);
+    await s.zu();
   }
 
   // ---------- Tageswechsel um Mitternacht
